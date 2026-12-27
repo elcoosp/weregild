@@ -1,0 +1,60 @@
+namespace weregild.tax
+
+/// Net, tax and gross of a taxable line. All three amounts are in currency `C` and exact
+/// to its minor unit.
+@derive(Copy)
+pub struct TaxBreakdown<C> {
+    pub net: weregild.money.Money<C>
+    pub tax: weregild.money.Money<C>
+    pub gross: weregild.money.Money<C>
+}
+
+/// Result of applying a VAT rule to a net amount: the tax charged, the gross, the rate
+/// used and the treatment that selected it.
+@derive(Copy)
+pub struct Taxed<C> {
+    pub net: weregild.money.Money<C>
+    pub tax: weregild.money.Money<C>
+    pub gross: weregild.money.Money<C>
+    pub rate: weregild.vat.VatRate
+    pub treatment: weregild.vat.VatTreatment
+}
+
+/// VAT on a net amount: `net * bps / 10000`, exact decimal, rounded once into the
+/// currency's minor unit with `rounding`.
+pub fn tax_on<C: weregild.currency.Currency + std.Copy>(net: weregild.money.Money<C>, rate: weregild.vat.VatRate, rounding: decimal.Rounding) -> weregild.money.Money<C> fails { decimal.InvalidScale, std.Overflow } {
+    let factor: decimal.Decimal = decimal.Decimal.from_u64_scale(rate.bps.to_u64(), 4u8) ?? decimal.Decimal.ZERO
+    weregild.money.Money.mul(net, factor, rounding)?
+}
+
+/// VAT contained in a gross amount: `gross * bps / (10000 + bps)`, exact decimal, rounded
+/// once into the currency's minor unit with `rounding`.
+pub fn tax_from_gross<C: weregild.currency.Currency + std.Copy>(gross: weregild.money.Money<C>, rate: weregild.vat.VatRate, rounding: decimal.Rounding) -> weregild.money.Money<C> fails { decimal.InvalidScale, std.Overflow } {
+    let numerator: weregild.money.Money<C> = weregild.money.Money.scale_by(gross, rate.bps.to_i64())?
+    let divisor: decimal.Decimal = decimal.Decimal.from_u64(10000u64 + rate.bps.to_u64())
+    weregild.money.Money.div(numerator, divisor, rounding) catch {
+        std.DivByZero { .. } => fail std.Overflow {}
+        e => fail e
+    }
+}
+
+/// Splits a net amount into net, tax and gross (`gross = net + tax`).
+pub fn breakdown<C: weregild.currency.Currency + std.Copy>(net: weregild.money.Money<C>, rate: weregild.vat.VatRate, rounding: decimal.Rounding) -> TaxBreakdown<C> fails { decimal.InvalidScale, std.Overflow } {
+    let tax: weregild.money.Money<C> = tax_on(net, rate, rounding)?
+    let gross: weregild.money.Money<C> = weregild.money.Money.add(net, tax)?
+    TaxBreakdown { net, tax, gross }
+}
+
+/// Applies the VAT treatment to a net amount in `country` (the customer's member state
+/// for OSS B2C sales). Reverse charge, export and exemption charge zero tax and carry the
+/// treatment tag in the result; domestic and intra-EU B2C supplies use the member state
+/// rate for the category. Fails `weregild.vat.NoSuchRate` when no rate exists.
+pub fn apply<C: weregild.currency.Currency + std.Copy>(net: weregild.money.Money<C>, country: weregild.vat.EuCountry, category: weregild.vat.VatCategory, treatment: weregild.vat.VatTreatment, rounding: decimal.Rounding) -> Taxed<C> fails { decimal.InvalidScale, std.Overflow, weregild.vat.NoSuchRate } {
+    let rate: weregild.vat.VatRate = match weregild.vat.effective_rate(country, category, treatment) {
+        .Some(r) => r,
+        .None => fail weregild.vat.NoSuchRate { country, category },
+    }
+    let tax: weregild.money.Money<C> = tax_on(net, rate, rounding)?
+    let gross: weregild.money.Money<C> = weregild.money.Money.add(net, tax)?
+    Taxed { net, tax, gross, rate, treatment }
+}

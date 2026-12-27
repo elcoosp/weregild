@@ -1,0 +1,199 @@
+namespace weregild.vat
+
+/// The 27 European Union member states, identified at compile time by their official
+/// VAT country code (`EL` for Greece, `CY` for Cyprus).
+@derive(Copy, Eq, std.Show)
+pub enum EuCountry {
+    AT
+    BE
+    BG
+    CY
+    CZ
+    DE
+    DK
+    EE
+    EL
+    ES
+    FI
+    FR
+    HR
+    HU
+    IE
+    IT
+    LT
+    LU
+    LV
+    MT
+    NL
+    PL
+    PT
+    RO
+    SE
+    SI
+    SK
+}
+
+/// A VAT rate stored as integer basis points (`1% = 100 bps`, `20% = 2000 bps`).
+/// No floating-point value is ever involved.
+@derive(Copy, Eq, std.Show)
+pub struct VatRate {
+    pub bps: u32,
+}
+
+pub const VatRate.ZERO: VatRate = VatRate { bps: 0u32 }
+
+/// Builds a rate from basis points.
+pub fn VatRate.from_bps(bps: u32) -> VatRate { VatRate { bps } }
+
+/// Rate in basis points.
+pub fn VatRate.bps(r: VatRate) -> u32 { r.bps }
+
+/// Exact decimal form of the rate, scale 2 (`2000 bps` -> `20.00`, `550 bps` -> `5.50`).
+pub fn VatRate.decimal(r: VatRate) -> decimal.Decimal {
+    decimal.Decimal.from_u64_scale(r.bps.to_u64(), 2u8) ?? decimal.Decimal.ZERO
+}
+
+/// Canonical text form of the rate (`"20.00"`, `"5.50"`).
+pub fn VatRate.text(r: VatRate) -> str { decimal.Decimal.to_str(VatRate.decimal(r)) }
+
+/// Category of supply for VAT rate selection.
+@derive(Copy, Eq, std.Show)
+pub enum VatCategory {
+    Standard
+    Reduced
+    SuperReduced
+    Parking
+    Zero
+    Exempt
+}
+
+/// How a supply is treated for VAT, independent of its category.
+@derive(Copy, Eq, std.Show)
+pub enum VatTreatment {
+    /// Supplier and customer in the same member state: local rate applies.
+    DomesticTaxable
+    /// Cross-border B2B inside the EU: customer self-assesses, supplier charges 0.
+    IntraEuB2BReverseCharge
+    /// Cross-border B2C inside the EU (OSS): destination member state's rate applies.
+    IntraEuB2C
+    /// Supply exported outside the EU: zero-rated.
+    ExportZeroRated
+    /// Statutory exemption: no VAT.
+    Exempt
+}
+
+/// Compile-time VAT table row for one member state. Rates are integer basis points;
+/// `0` in `reduced_bps`, `super_reduced_bps` or `parking_bps` means the member state has
+/// no rate of that kind. `standard_bps` is always non-zero.
+pub struct CountryVat {
+    pub country: EuCountry
+    pub code: str
+    pub name: str
+    pub standard_bps: u32
+    pub reduced_bps: u32
+    pub super_reduced_bps: u32
+    pub parking_bps: u32
+}
+
+/// EU-27 VAT rates as of December 2026, from the European Commission "VAT rates applied in
+/// EU member countries" table (standard / reduced / super-reduced / parking). When a member
+/// state has several reduced rates the lowest reduced rate is recorded; the second reduced
+/// rate is not part of this table.
+pub const EU27: [CountryVat; 27] = [
+    CountryVat { country: .AT, code: "AT", name: "Austria", standard_bps: 2000u32, reduced_bps: 1000u32, super_reduced_bps: 0u32, parking_bps: 1300u32 },
+    CountryVat { country: .BE, code: "BE", name: "Belgium", standard_bps: 2100u32, reduced_bps: 600u32, super_reduced_bps: 0u32, parking_bps: 1200u32 },
+    CountryVat { country: .BG, code: "BG", name: "Bulgaria", standard_bps: 2000u32, reduced_bps: 900u32, super_reduced_bps: 0u32, parking_bps: 0u32 },
+    CountryVat { country: .CY, code: "CY", name: "Cyprus", standard_bps: 1900u32, reduced_bps: 500u32, super_reduced_bps: 300u32, parking_bps: 0u32 },
+    CountryVat { country: .CZ, code: "CZ", name: "Czechia", standard_bps: 2100u32, reduced_bps: 1200u32, super_reduced_bps: 0u32, parking_bps: 0u32 },
+    CountryVat { country: .DE, code: "DE", name: "Germany", standard_bps: 1900u32, reduced_bps: 700u32, super_reduced_bps: 0u32, parking_bps: 0u32 },
+    CountryVat { country: .DK, code: "DK", name: "Denmark", standard_bps: 2500u32, reduced_bps: 0u32, super_reduced_bps: 0u32, parking_bps: 0u32 },
+    CountryVat { country: .EE, code: "EE", name: "Estonia", standard_bps: 2400u32, reduced_bps: 900u32, super_reduced_bps: 0u32, parking_bps: 0u32 },
+    CountryVat { country: .EL, code: "EL", name: "Greece", standard_bps: 2400u32, reduced_bps: 600u32, super_reduced_bps: 400u32, parking_bps: 0u32 },
+    CountryVat { country: .ES, code: "ES", name: "Spain", standard_bps: 2100u32, reduced_bps: 1000u32, super_reduced_bps: 400u32, parking_bps: 0u32 },
+    CountryVat { country: .FI, code: "FI", name: "Finland", standard_bps: 2550u32, reduced_bps: 1000u32, super_reduced_bps: 0u32, parking_bps: 0u32 },
+    CountryVat { country: .FR, code: "FR", name: "France", standard_bps: 2000u32, reduced_bps: 550u32, super_reduced_bps: 210u32, parking_bps: 0u32 },
+    CountryVat { country: .HR, code: "HR", name: "Croatia", standard_bps: 2500u32, reduced_bps: 500u32, super_reduced_bps: 0u32, parking_bps: 0u32 },
+    CountryVat { country: .HU, code: "HU", name: "Hungary", standard_bps: 2700u32, reduced_bps: 500u32, super_reduced_bps: 0u32, parking_bps: 0u32 },
+    CountryVat { country: .IE, code: "IE", name: "Ireland", standard_bps: 2300u32, reduced_bps: 900u32, super_reduced_bps: 0u32, parking_bps: 0u32 },
+    CountryVat { country: .IT, code: "IT", name: "Italy", standard_bps: 2200u32, reduced_bps: 500u32, super_reduced_bps: 400u32, parking_bps: 0u32 },
+    CountryVat { country: .LT, code: "LT", name: "Lithuania", standard_bps: 2100u32, reduced_bps: 500u32, super_reduced_bps: 0u32, parking_bps: 0u32 },
+    CountryVat { country: .LU, code: "LU", name: "Luxembourg", standard_bps: 1700u32, reduced_bps: 800u32, super_reduced_bps: 300u32, parking_bps: 1400u32 },
+    CountryVat { country: .LV, code: "LV", name: "Latvia", standard_bps: 2100u32, reduced_bps: 500u32, super_reduced_bps: 0u32, parking_bps: 0u32 },
+    CountryVat { country: .MT, code: "MT", name: "Malta", standard_bps: 1800u32, reduced_bps: 500u32, super_reduced_bps: 0u32, parking_bps: 1200u32 },
+    CountryVat { country: .NL, code: "NL", name: "Netherlands", standard_bps: 2100u32, reduced_bps: 900u32, super_reduced_bps: 0u32, parking_bps: 0u32 },
+    CountryVat { country: .PL, code: "PL", name: "Poland", standard_bps: 2300u32, reduced_bps: 500u32, super_reduced_bps: 0u32, parking_bps: 0u32 },
+    CountryVat { country: .PT, code: "PT", name: "Portugal", standard_bps: 2300u32, reduced_bps: 600u32, super_reduced_bps: 0u32, parking_bps: 1300u32 },
+    CountryVat { country: .RO, code: "RO", name: "Romania", standard_bps: 2100u32, reduced_bps: 1100u32, super_reduced_bps: 0u32, parking_bps: 0u32 },
+    CountryVat { country: .SE, code: "SE", name: "Sweden", standard_bps: 2500u32, reduced_bps: 600u32, super_reduced_bps: 0u32, parking_bps: 0u32 },
+    CountryVat { country: .SI, code: "SI", name: "Slovenia", standard_bps: 2200u32, reduced_bps: 500u32, super_reduced_bps: 0u32, parking_bps: 0u32 },
+    CountryVat { country: .SK, code: "SK", name: "Slovakia", standard_bps: 2300u32, reduced_bps: 500u32, super_reduced_bps: 0u32, parking_bps: 0u32 },
+]
+
+/// ISO-like VAT country code of a member state (`"FR"`, `"DE"`, `"EL"`).
+pub fn code_of(country: EuCountry) -> str {
+    match country {
+        .AT => "AT", .BE => "BE", .BG => "BG", .CY => "CY", .CZ => "CZ", .DE => "DE"
+        .DK => "DK", .EE => "EE", .EL => "EL", .ES => "ES", .FI => "FI", .FR => "FR"
+        .HR => "HR", .HU => "HU", .IE => "IE", .IT => "IT", .LT => "LT", .LU => "LU"
+        .LV => "LV", .MT => "MT", .NL => "NL", .PL => "PL", .PT => "PT", .RO => "RO"
+        .SE => "SE", .SI => "SI", .SK => "SK",
+    }
+}
+
+/// English name of a member state (`"France"`, `"Germany"`).
+pub fn name_of(country: EuCountry) -> str {
+    match country {
+        .AT => "Austria", .BE => "Belgium", .BG => "Bulgaria", .CY => "Cyprus"
+        .CZ => "Czechia", .DE => "Germany", .DK => "Denmark", .EE => "Estonia"
+        .EL => "Greece", .ES => "Spain", .FI => "Finland", .FR => "France"
+        .HR => "Croatia", .HU => "Hungary", .IE => "Ireland", .IT => "Italy"
+        .LT => "Lithuania", .LU => "Luxembourg", .LV => "Latvia", .MT => "Malta"
+        .NL => "Netherlands", .PL => "Poland", .PT => "Portugal", .RO => "Romania"
+        .SE => "Sweden", .SI => "Slovenia", .SK => "Slovakia",
+    }
+}
+
+priv fn category_rate(row: view CountryVat, category: VatCategory) -> Option<VatRate> {
+    match category {
+        .Standard => .Some(VatRate { bps: row.standard_bps }),
+        .Reduced => if row.reduced_bps == 0u32 { .None } else { .Some(VatRate { bps: row.reduced_bps }) },
+        .SuperReduced => if row.super_reduced_bps == 0u32 { .None } else { .Some(VatRate { bps: row.super_reduced_bps }) },
+        .Parking => if row.parking_bps == 0u32 { .None } else { .Some(VatRate { bps: row.parking_bps }) },
+        .Zero => .Some(VatRate.ZERO),
+        .Exempt => .Some(VatRate.ZERO),
+    }
+}
+
+/// Compile-time VAT rate for a supply in `country` with the given `category`.
+/// Returns `.None` when that member state has no rate of that kind (for example Denmark
+/// has no reduced rate), so an unavailable rate can never silently become 0%.
+pub fn rule_for(country: EuCountry, category: VatCategory) -> Option<VatRate> {
+    for row in EU27 {
+        if row.country == country { return category_rate(row, category) }
+    }
+    .None
+}
+
+/// Destination principle for cross-border B2C sales inside the EU (OSS): the VAT rate of
+/// the customer's member state (`destination`) applies.
+pub fn oss_rule_for(destination: EuCountry, category: VatCategory) -> Option<VatRate> {
+    rule_for(destination, category)
+}
+
+/// Rate that governs a supply once its treatment is known: reverse charge, export and
+/// exemption are zero-rated; domestic and intra-EU B2C supplies use the member state rate.
+pub fn effective_rate(country: EuCountry, category: VatCategory, treatment: VatTreatment) -> Option<VatRate> {
+    if treatment is .IntraEuB2BReverseCharge | .ExportZeroRated | .Exempt {
+        .Some(VatRate.ZERO)
+    } else {
+        rule_for(country, category)
+    }
+}
+
+/// Raised when a country has no rate for the requested category, so no tax may be charged
+/// without an explicit decision by the caller.
+@derive(Copy, std.Eq, std.Show)
+pub struct NoSuchRate {
+    pub country: EuCountry
+    pub category: VatCategory
+}
