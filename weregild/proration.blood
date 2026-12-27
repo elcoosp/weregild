@@ -1,0 +1,57 @@
+namespace weregild.proration
+
+/// Money movement for a mid-cycle change or cancellation: `credit` is returned for the
+/// unused days of the old plan, `charge` is billed for the remaining days of the new plan,
+/// and `net` is exactly `charge - credit` (negative when the customer is owed money).
+@derive(Copy)
+pub struct Proration<C> {
+    pub credit: weregild.money.Money<C>,
+    pub charge: weregild.money.Money<C>,
+    pub net: weregild.money.Money<C>,
+}
+
+/// Prorates `amount` over `total_days` for `kept_days` with a single rounding at the
+/// currency's minor unit: `(amount * kept_days) / total_days`.
+///
+/// The integer multiplication is exact, and the division rounds once directly into the
+/// minor unit (no intermediate ratio, so no double rounding). Negative day counts fail
+/// `std.Malformed`; a zero `total_days` fails `std.DivByZero`.
+pub fn prorate<C: weregild.currency.Currency + std.Copy>(amount: weregild.money.Money<C>, kept_days: i64, total_days: i64, rounding: decimal.Rounding) -> weregild.money.Money<C> fails { std.Malformed, std.DivByZero, decimal.InvalidScale, std.Overflow } {
+    if kept_days < 0i64 || total_days < 0i64 { fail std.Malformed { at: 0u64 } }
+    if total_days == 0i64 { fail std.DivByZero {} }
+    let numerator: weregild.money.Money<C> = weregild.money.Money.scale_by(amount, kept_days)?
+    weregild.money.Money.div(numerator, decimal.Decimal.from_i64(total_days), rounding)?
+}
+
+/// Days of `cycle` that remain at `at_day` (clamped to the full cycle before its start
+/// and to zero at or after its end).
+priv fn unused_days(cycle: weregild.subscription.Cycle, at_day: i64) -> i64 {
+    if at_day <= cycle.start_day {
+        cycle.days()
+    } else if at_day >= cycle.end_day {
+        0i64
+    } else {
+        cycle.end_day - at_day
+    }
+}
+
+/// Mid-cycle plan change at `at_day`: credits the unused days of `current`'s plan and
+/// charges the remaining days of `next` over the same cycle. Both legs use the same
+/// remaining-day count, each prorated by its own plan's `period_days`.
+pub fn change_plan<C: weregild.currency.Currency + std.Copy>(current: weregild.subscription.Subscription<C>, next: weregild.subscription.Plan<C>, at_day: i64, rounding: decimal.Rounding) -> Proration<C> fails { std.Malformed, std.DivByZero, decimal.InvalidScale, std.Overflow } {
+    let left: i64 = unused_days(current.cycle, at_day)
+    let credit: weregild.money.Money<C> = prorate(current.plan.period_amount, left, current.plan.period_days, rounding)?
+    let charge: weregild.money.Money<C> = prorate(next.period_amount, left, next.period_days, rounding)?
+    let net: weregild.money.Money<C> = weregild.money.Money.sub(charge, credit)?
+    Proration { credit, charge, net }
+}
+
+/// Cancels `sub` at `at_day`: credits the unused days of its plan, charges nothing, and
+/// reports `net = -credit`. Cancelling at the cycle end credits zero.
+pub fn cancel_at<C: weregild.currency.Currency + std.Copy>(sub: weregild.subscription.Subscription<C>, at_day: i64, rounding: decimal.Rounding) -> Proration<C> fails { std.Malformed, std.DivByZero, decimal.InvalidScale, std.Overflow } {
+    let left: i64 = unused_days(sub.cycle, at_day)
+    let credit: weregild.money.Money<C> = prorate(sub.plan.period_amount, left, sub.plan.period_days, rounding)?
+    let zero: weregild.money.Money<C> = weregild.money.Money.sub(credit, credit)?
+    let net: weregild.money.Money<C> = weregild.money.Money.sub(zero, credit)?
+    Proration { credit, charge: zero, net }
+}

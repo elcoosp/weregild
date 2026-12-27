@@ -1,0 +1,259 @@
+namespace weregild
+
+// G3 — subscription proration exactness tests. Every expectation is exact decimal text; no float.
+
+priv fn r3_eur(minor: i64) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn r3_jpy(minor: i64) -> weregild.money.Money<weregild.currency.JPY> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+}
+
+priv fn r3_kwd(minor: i64) -> weregild.money.Money<weregild.currency.KWD> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.KWD {}) ?? weregild.money.Money.zero(move weregild.currency.KWD {})
+}
+
+priv fn r3_cycle(start: i64, days: i64) -> weregild.subscription.Cycle {
+    weregild.subscription.Cycle.new(start, start + days) ?? weregild.subscription.Cycle { start_day: 0i64, end_day: 0i64 }
+}
+
+priv fn r3_plan(code: str, minor: i64, days: i64) -> weregild.subscription.Plan<weregild.currency.EUR> {
+    weregild.subscription.Plan.new(code, r3_eur(minor), days) ?? weregild.subscription.Plan { code: "fallback", period_amount: r3_eur(0i64), period_days: 1i64 }
+}
+
+priv fn r3_zero_proration() -> weregild.proration.Proration<weregild.currency.EUR> {
+    weregild.proration.Proration { credit: r3_eur(0i64), charge: r3_eur(0i64), net: r3_eur(0i64) }
+}
+
+test "r3 cycle days overlap and containment" {
+    let c = r3_cycle(100i64, 30i64)
+    assert weregild.subscription.Cycle.days(c) == 30i64
+    let other = r3_cycle(115i64, 30i64)
+    assert weregild.subscription.Cycle.overlap(c, other) == 15i64
+    let disjoint = r3_cycle(200i64, 10i64)
+    assert weregild.subscription.Cycle.overlap(c, disjoint) == 0i64
+    assert weregild.subscription.Cycle.contains(c, 100i64)
+    assert weregild.subscription.Cycle.contains(c, 129i64)
+    assert !weregild.subscription.Cycle.contains(c, 130i64)
+    assert !weregild.subscription.Cycle.contains(c, 99i64)
+    try {
+        let _ = weregild.subscription.Cycle.new(10i64, 9i64)?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+    }
+}
+
+test "r3 plan rejects non-positive period days" {
+    try {
+        let _ = weregild.subscription.Plan.new("zero", r3_eur(1000i64), 0i64)?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+    }
+    try {
+        let _ = weregild.subscription.Plan.new("negative", r3_eur(1000i64), -30i64)?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+    }
+    let ok = r3_plan("monthly", 1000i64, 30i64)
+    assert ok.code == "monthly"
+    assert ok.period_days == 30i64
+    assert weregild.money.Money.format(ok.period_amount) == "EUR 10.00"
+}
+
+test "r3 prorate full cycle returns the exact full amount" {
+    let periods: [i64; 5] = [28i64, 30i64, 31i64, 365i64, 366i64]
+    for days in periods {
+        let amt = r3_eur(12345i64)
+        let full = weregild.proration.prorate(amt, days, days, .HalfEven) ?? r3_eur(0i64)
+        assert weregild.money.Money.format(full) == "EUR 123.45"
+        assert weregild.money.Money.exact_eq(full, amt)
+    }
+}
+
+test "r3 prorate zero days is zero" {
+    let amt = r3_eur(10000i64)
+    let z = weregild.proration.prorate(amt, 0i64, 30i64, .HalfAwayFromZero) ?? r3_eur(1i64)
+    assert weregild.money.Money.format(z) == "EUR 0.00"
+    assert weregild.money.Money.is_zero(z)
+    let zj = weregild.proration.prorate(r3_jpy(1500i64), 0i64, 365i64, .HalfEven) ?? r3_jpy(1i64)
+    assert weregild.money.Money.format(zj) == "JPY 0"
+}
+
+test "r3 prorate 28 30 31 day periods are exact" {
+    let m28 = weregild.proration.prorate(r3_eur(2800i64), 7i64, 28i64, .HalfEven) ?? r3_eur(0i64)
+    assert weregild.money.Money.format(m28) == "EUR 7.00"
+    let m30 = weregild.proration.prorate(r3_eur(3000i64), 10i64, 30i64, .HalfEven) ?? r3_eur(0i64)
+    assert weregild.money.Money.format(m30) == "EUR 10.00"
+    let m31 = weregild.proration.prorate(r3_eur(3100i64), 7i64, 31i64, .HalfEven) ?? r3_eur(0i64)
+    assert weregild.money.Money.format(m31) == "EUR 7.00"
+    // 2999 cents * 10 / 30 = 999.666... cents, rounded once to 1000 cents.
+    let q30 = weregild.proration.prorate(r3_eur(2999i64), 10i64, 30i64, .HalfEven) ?? r3_eur(0i64)
+    assert weregild.money.Money.format(q30) == "EUR 10.00"
+}
+
+test "r3 prorate 365 and 366 day leap periods are exact" {
+    let y365 = weregild.proration.prorate(r3_eur(36500i64), 73i64, 365i64, .HalfEven) ?? r3_eur(0i64)
+    assert weregild.money.Money.format(y365) == "EUR 73.00"
+    let y366 = weregild.proration.prorate(r3_eur(36600i64), 61i64, 366i64, .HalfEven) ?? r3_eur(0i64)
+    assert weregild.money.Money.format(y366) == "EUR 61.00"
+    // 1000.00 over 366 days for one day = 2.7322... -> 2.73.
+    let day = weregild.proration.prorate(r3_eur(100000i64), 1i64, 366i64, .HalfEven) ?? r3_eur(0i64)
+    assert weregild.money.Money.format(day) == "EUR 2.73"
+    // 29.99 over 365 days for 100 days = 8.2164... -> 8.22.
+    let part = weregild.proration.prorate(r3_eur(2999i64), 100i64, 365i64, .HalfEven) ?? r3_eur(0i64)
+    assert weregild.money.Money.format(part) == "EUR 8.22"
+}
+
+test "r3 prorate half-even and half-away rounding" {
+    // 100 cents over 8 days for 1 day is exactly 12.5 cents.
+    let even = weregild.proration.prorate(r3_eur(100i64), 1i64, 8i64, .HalfEven) ?? r3_eur(0i64)
+    assert weregild.money.Money.format(even) == "EUR 0.12"
+    let away = weregild.proration.prorate(r3_eur(100i64), 1i64, 8i64, .HalfAwayFromZero) ?? r3_eur(0i64)
+    assert weregild.money.Money.format(away) == "EUR 0.13"
+    // 108 cents over 8 days for 1 day is 13.5 cents: both rules round up.
+    let even2 = weregild.proration.prorate(r3_eur(108i64), 1i64, 8i64, .HalfEven) ?? r3_eur(0i64)
+    assert weregild.money.Money.format(even2) == "EUR 0.14"
+    let away2 = weregild.proration.prorate(r3_eur(108i64), 1i64, 8i64, .HalfAwayFromZero) ?? r3_eur(0i64)
+    assert weregild.money.Money.format(away2) == "EUR 0.14"
+}
+
+test "r3 prorate rejects negative or zero divisors" {
+    try {
+        let _ = weregild.proration.prorate(r3_eur(1000i64), -1i64, 30i64, .HalfEven)?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    try {
+        let _ = weregild.proration.prorate(r3_eur(1000i64), 1i64, -30i64, .HalfEven)?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    try {
+        let _ = weregild.proration.prorate(r3_eur(1000i64), 1i64, 0i64, .HalfEven)?
+        assert false
+    } catch {
+        std.DivByZero { .. } => assert true
+        _ => assert false
+    }
+}
+
+test "r3 complementary halves sum to the whole within one minor unit" {
+    let periods: [i64; 4] = [28i64, 30i64, 365i64, 366i64]
+    for days in periods {
+        let total = r3_eur(9999i64)
+        let first_days: i64 = days / 2i64
+        let second_days: i64 = days - first_days
+        let first = weregild.proration.prorate(total, first_days, days, .HalfEven) ?? r3_eur(0i64)
+        let second = weregild.proration.prorate(total, second_days, days, .HalfEven) ?? r3_eur(0i64)
+        let sum_minor: i64 = (weregild.money.Money.minor(first) ?? 0i64) + (weregild.money.Money.minor(second) ?? 0i64)
+        let total_minor: i64 = weregild.money.Money.minor(total) ?? 0i64
+        let diff: i64 = sum_minor - total_minor
+        assert diff <= 1i64 && diff >= -1i64
+    }
+}
+
+test "r3 allocation across halves is penny exact" {
+    // Largest-remainder allocation: leftovers go to the largest fractional remainder.
+    let total = r3_eur(10000i64)
+    let shares = weregild.money.Money.allocate(total, [182u64, 183u64]) ?? Vec.new<weregild.money.Money<weregild.currency.EUR>>()
+    assert shares.len() == 2u64
+    assert weregild.money.Money.format(shares[0u64]) == "EUR 49.86"
+    assert weregild.money.Money.format(shares[1u64]) == "EUR 50.14"
+    let sum = weregild.money.Money.sum(shares.view_of(), move weregild.currency.EUR {}) ?? r3_eur(0i64)
+    assert weregild.money.Money.exact_eq(sum, total)
+    // 10.00 over 30 days split 10/20 -> 3.33 + 6.67 = 10.00 exactly.
+    let month = r3_eur(1000i64)
+    let mshares = weregild.money.Money.allocate(month, [10u64, 20u64]) ?? Vec.new<weregild.money.Money<weregild.currency.EUR>>()
+    assert weregild.money.Money.format(mshares[0u64]) == "EUR 3.33"
+    assert weregild.money.Money.format(mshares[1u64]) == "EUR 6.67"
+    let msum = weregild.money.Money.sum(mshares.view_of(), move weregild.currency.EUR {}) ?? r3_eur(0i64)
+    assert weregild.money.Money.exact_eq(msum, month)
+}
+
+test "r3 change plan upgrade has positive net and exact legs" {
+    let current = weregild.subscription.Subscription.new(r3_plan("basic", 1000i64, 30i64), r3_cycle(0i64, 30i64))
+    let next = r3_plan("pro", 3000i64, 30i64)
+    let pr = weregild.proration.change_plan(current, next, 10i64, .HalfEven) ?? r3_zero_proration()
+    assert weregild.money.Money.format(pr.credit) == "EUR 6.67"
+    assert weregild.money.Money.format(pr.charge) == "EUR 20.00"
+    assert weregild.money.Money.format(pr.net) == "EUR 13.33"
+    let recomputed = weregild.money.Money.sub(pr.charge, pr.credit) ?? r3_eur(0i64)
+    assert weregild.money.Money.exact_eq(pr.net, recomputed)
+}
+
+test "r3 change plan downgrade has negative net" {
+    let current = weregild.subscription.Subscription.new(r3_plan("pro", 3000i64, 30i64), r3_cycle(0i64, 30i64))
+    let next = r3_plan("basic", 1000i64, 30i64)
+    let pr = weregild.proration.change_plan(current, next, 10i64, .HalfEven) ?? r3_zero_proration()
+    assert weregild.money.Money.format(pr.credit) == "EUR 20.00"
+    assert weregild.money.Money.format(pr.charge) == "EUR 6.67"
+    assert weregild.money.Money.format(pr.net) == "EUR -13.33"
+    assert weregild.money.Money.is_negative(pr.net)
+    let recomputed = weregild.money.Money.sub(pr.charge, pr.credit) ?? r3_eur(0i64)
+    assert weregild.money.Money.exact_eq(pr.net, recomputed)
+}
+
+test "r3 change plan at cycle start and end" {
+    let current = weregild.subscription.Subscription.new(r3_plan("basic", 1000i64, 30i64), r3_cycle(0i64, 30i64))
+    let next = r3_plan("pro", 3000i64, 30i64)
+    let at_start = weregild.proration.change_plan(current, next, 0i64, .HalfEven) ?? r3_zero_proration()
+    assert weregild.money.Money.format(at_start.credit) == "EUR 10.00"
+    assert weregild.money.Money.format(at_start.charge) == "EUR 30.00"
+    assert weregild.money.Money.format(at_start.net) == "EUR 20.00"
+    let current2 = weregild.subscription.Subscription.new(r3_plan("basic", 1000i64, 30i64), r3_cycle(0i64, 30i64))
+    let at_end = weregild.proration.change_plan(current2, next, 30i64, .HalfEven) ?? r3_zero_proration()
+    assert weregild.money.Money.format(at_end.credit) == "EUR 0.00"
+    assert weregild.money.Money.format(at_end.charge) == "EUR 0.00"
+    assert weregild.money.Money.format(at_end.net) == "EUR 0.00"
+}
+
+test "r3 cancel_at credits unused days and zero at end" {
+    let sub = weregild.subscription.Subscription.new(r3_plan("pro", 3000i64, 30i64), r3_cycle(0i64, 30i64))
+    let mid = weregild.proration.cancel_at(sub, 10i64, .HalfEven) ?? r3_zero_proration()
+    assert weregild.money.Money.format(mid.credit) == "EUR 20.00"
+    assert weregild.money.Money.format(mid.charge) == "EUR 0.00"
+    assert weregild.money.Money.format(mid.net) == "EUR -20.00"
+    let sub2 = weregild.subscription.Subscription.new(r3_plan("pro", 3000i64, 30i64), r3_cycle(0i64, 30i64))
+    let end = weregild.proration.cancel_at(sub2, 30i64, .HalfEven) ?? r3_zero_proration()
+    assert weregild.money.Money.format(end.credit) == "EUR 0.00"
+    assert weregild.money.Money.format(end.charge) == "EUR 0.00"
+    assert weregild.money.Money.format(end.net) == "EUR 0.00"
+    let sub3 = weregild.subscription.Subscription.new(r3_plan("pro", 3000i64, 30i64), r3_cycle(0i64, 30i64))
+    let before = weregild.proration.cancel_at(sub3, -5i64, .HalfEven) ?? r3_zero_proration()
+    assert weregild.money.Money.format(before.credit) == "EUR 30.00"
+}
+
+test "r3 trial activate and cancel statuses" {
+    let plan = r3_plan("basic", 1000i64, 30i64)
+    let trial = weregild.subscription.Subscription.trial(plan, r3_cycle(0i64, 30i64))
+    assert trial.status == weregild.subscription.SubscriptionStatus.Trialing
+    let active = weregild.subscription.activate(trial)
+    assert active.status == weregild.subscription.SubscriptionStatus.Active
+    let stopped = weregild.subscription.cancel(active)
+    assert stopped.status == weregild.subscription.SubscriptionStatus.Canceled
+    assert stopped.plan.code == "basic"
+}
+
+test "r3 change plan with differing period lengths" {
+    let current = weregild.subscription.Subscription.new(r3_plan("annual", 36500i64, 365i64), r3_cycle(0i64, 366i64))
+    let next = r3_plan("leap", 36600i64, 366i64)
+    let pr = weregild.proration.change_plan(current, next, 266i64, .HalfEven) ?? r3_zero_proration()
+    assert weregild.money.Money.format(pr.credit) == "EUR 100.00"
+    assert weregild.money.Money.format(pr.charge) == "EUR 100.00"
+    assert weregild.money.Money.format(pr.net) == "EUR 0.00"
+}
+
+test "r3 prorate honours zero-decimal and three-decimal currencies" {
+    let jpy = weregild.proration.prorate(r3_jpy(1500i64), 10i64, 30i64, .HalfEven) ?? r3_jpy(0i64)
+    assert weregild.money.Money.format(jpy) == "JPY 500"
+    let kwd = weregild.proration.prorate(r3_kwd(1000i64), 1i64, 3i64, .HalfEven) ?? r3_kwd(0i64)
+    assert weregild.money.Money.format(kwd) == "KWD 0.333"
+}

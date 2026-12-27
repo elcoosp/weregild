@@ -1,0 +1,80 @@
+namespace weregild.subscription
+
+/// A half-open day range `[start_day, end_day)`; day numbers count days since the epoch.
+@derive(Copy, Eq)
+pub struct Cycle {
+    pub start_day: i64,
+    pub end_day: i64,
+}
+
+/// Builds a cycle, refusing a range that ends before it starts (`std.Malformed`).
+pub fn Cycle.new(start_day: i64, end_day: i64) -> Cycle fails { std.Malformed } {
+    if end_day < start_day { fail std.Malformed { at: 0u64 } }
+    Cycle { start_day, end_day }
+}
+
+/// Length of the cycle in whole days.
+pub fn Cycle.days(c: Cycle) -> i64 { c.end_day - c.start_day }
+
+/// Days shared by two cycles; zero when they are disjoint.
+pub fn Cycle.overlap(a: Cycle, b: Cycle) -> i64 {
+    let start: i64 = if a.start_day > b.start_day { a.start_day } else { b.start_day }
+    let end: i64 = if a.end_day < b.end_day { a.end_day } else { b.end_day }
+    if end <= start { 0i64 } else { end - start }
+}
+
+/// Membership of a day in the half-open range `[start_day, end_day)`.
+pub fn Cycle.contains(c: Cycle, day: i64) -> bool { day >= c.start_day && day < c.end_day }
+
+/// A recurring billing plan: a stable code, the amount charged per full period, and the
+/// period length in days (always positive).
+pub struct Plan<C> {
+    pub code: str,
+    pub period_amount: weregild.money.Money<C>,
+    pub period_days: i64,
+}
+
+/// Builds a plan, refusing a non-positive `period_days` (`std.Malformed`).
+pub fn Plan.new<C: weregild.currency.Currency + std.Copy>(code: str, period_amount: weregild.money.Money<C>, period_days: i64) -> Plan<C> fails { std.Malformed } {
+    if period_days <= 0i64 { fail std.Malformed { at: 0u64 } }
+    Plan { code: code.clone(), period_amount, period_days }
+}
+
+/// Lifecycle state of a subscription.
+@derive(Copy, Eq)
+pub enum SubscriptionStatus {
+    Trialing,
+    Active,
+    Canceled,
+}
+
+/// A subscription binds a plan to a billing cycle and a lifecycle status.
+pub struct Subscription<C> {
+    pub plan: Plan<C>,
+    pub cycle: Cycle,
+    pub status: SubscriptionStatus,
+}
+
+priv fn clone_plan<C: weregild.currency.Currency + std.Copy>(p: Plan<C>) -> Plan<C> {
+    Plan { code: p.code.clone(), period_amount: p.period_amount, period_days: p.period_days }
+}
+
+/// A new active subscription for `plan` over `cycle`.
+pub fn Subscription.new<C: weregild.currency.Currency + std.Copy>(plan: Plan<C>, cycle: Cycle) -> Subscription<C> {
+    Subscription { plan: clone_plan(plan), cycle, status: SubscriptionStatus.Active }
+}
+
+/// A new trial subscription for `plan` over `cycle`; it is not billed until activated.
+pub fn Subscription.trial<C: weregild.currency.Currency + std.Copy>(plan: Plan<C>, cycle: Cycle) -> Subscription<C> {
+    Subscription { plan: clone_plan(plan), cycle, status: SubscriptionStatus.Trialing }
+}
+
+/// Promotes a subscription (typically a trial) to active.
+pub fn activate<C: weregild.currency.Currency + std.Copy>(sub: Subscription<C>) -> Subscription<C> {
+    Subscription { plan: clone_plan(sub.plan), cycle: sub.cycle, status: SubscriptionStatus.Active }
+}
+
+/// Marks a subscription as canceled; billing stops at its cycle end unless prorated out.
+pub fn cancel<C: weregild.currency.Currency + std.Copy>(sub: Subscription<C>) -> Subscription<C> {
+    Subscription { plan: clone_plan(sub.plan), cycle: sub.cycle, status: SubscriptionStatus.Canceled }
+}
