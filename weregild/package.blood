@@ -6,6 +6,6 @@ Package {
     deps: [
         Dep { name: "decimal", source: .Blood, caps: [] }
         Dep { name: "merkle", source: .Blood, caps: [] }
-        Dep { name: "glotte", source: .Git { url: "https://github.com/elcoosp/glotte.git", tag: "v0.2.1", path: "glotte" }, caps: [] }
+        Dep { name: "glotte", source: .Git { url: "https://github.com/elcoosp/glotte.git", tag: "v0.3.0", path: "glotte" }, caps: [] }
     ]
 }

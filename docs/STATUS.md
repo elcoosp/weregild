@@ -7,27 +7,31 @@ are green, the gate binary passes, and the claim rows for the phase are verified
 
 | Gate | Meaning | State |
 |---|---|---|
-| G0 | no-float: no binary float in library source; exact decimal money | pass (R0) |
-| G1 | comptime VAT rules | pending (R1) |
-| G2 | invoice lifecycle | pending (R2) |
-| G3 | subscription proration | pending (R3) |
-| G4 | usage ingestion | pending (R4) |
-| G5 | FX + glotte locale formats | pending (R5) |
-| G6 | PDF write path | pending (R6) |
-| G7 | hash-chained audit | pending (R6) |
-| G8 | aorte CLI | pending (R6) |
+| G0 | no-float: no binary float in library source; exact decimal money | pass |
+| G1 | comptime VAT rules | pass |
+| G2 | invoice lifecycle + idempotency | pass |
+| G3 | subscription proration | pass |
+| G4 | usage ingestion | pass |
+| G5 | FX + glotte locale formats | pass |
+| G6 | PDF write path | pass |
+| G7 | hash-chained audit | pass |
+| G8 | aorte CLI | pass |
+
+## Test totals
+
+`blood test`: 119 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (5 members).
 
 ## Phase log
 
 | Phase | Scope | Doc | State |
 |---|---|---|---|
 | R0 | `Money<Cur>` decimal, G0 | [R0.md](R0.md) | done |
-| R1 | comptime VAT rules | — | in progress |
-| R2 | invoice lifecycle | — | in progress |
-| R3 | subscription proration | — | in progress |
-| R4 | usage ingestion | — | in progress |
-| R5 | fx + glotte locale formats | — | in progress |
-| R6 | PDF write + audit + aorte CLI | — | in progress |
+| R1 | comptime VAT rules, G1 | [phases/R1.md](phases/R1.md) | done |
+| R2 | invoice lifecycle, G2 | [phases/R2.md](phases/R2.md) | done |
+| R3 | subscription proration, G3 | [phases/R3.md](phases/R3.md) | done |
+| R4 | usage ingestion, G4 | [phases/R4.md](phases/R4.md) | done |
+| R5 | fx + glotte locale formats, G5 | [phases/R5.md](phases/R5.md) | done |
+| R6 | PDF write + audit + aorte CLI, G6–G8 | [phases/R6.md](phases/R6.md) | done |
 
 ## Finish gate (run from the repo root)
 
@@ -35,4 +39,5 @@ are green, the gate binary passes, and the claim rows for the phase are verified
 export PATH="$HOME/.blood/bin:$PATH"
 blood check && blood lint && blood test
 blood run weregild.gates.main -- weregild
+blood bench weregild.bench
 ```
