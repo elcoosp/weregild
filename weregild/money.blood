@@ -1,0 +1,160 @@
+namespace weregild.money
+
+/// A monetary amount in one specific currency `C`, backed by `decimal.Decimal` (never a
+/// floating-point number). Invariant: `amount` always carries the currency's minor-unit
+/// scale (`EUR` 2, `JPY` 0, `KWD` 3), so every stored value is a whole number of cents.
+@derive(Copy)
+pub struct Money<C> {
+    amount: decimal.Decimal,
+    cur: C,
+}
+
+/// Zero in currency `C`.
+pub fn Money.zero<C: weregild.currency.Currency + std.Copy>(move cur: C) -> Money<C> {
+    Money { amount: decimal.Decimal.from_i64_scale(0i64, cur.minor_units()) ?? decimal.Decimal.ZERO, cur }
+}
+
+/// Builds an amount from its minor units (`from_minor(1234, EUR)` is EUR 12.34).
+pub fn Money.from_minor<C: weregild.currency.Currency + std.Copy>(minor: i64, move cur: C) -> Money<C> fails { decimal.InvalidScale } {
+    Money { amount: decimal.Decimal.from_i64_scale(minor, cur.minor_units())?, cur }
+}
+
+/// Builds an amount from whole major units (`from_major(12, EUR)` is EUR 12.00).
+pub fn Money.from_major<C: weregild.currency.Currency + std.Copy>(major: i64, move cur: C) -> Money<C> fails { decimal.InvalidScale, std.Overflow } {
+    let mu: u8 = cur.minor_units()
+    Money { amount: decimal.Decimal.from_i64(major).rescale(mu, .HalfEven)?, cur }
+}
+
+/// Quantizes an arbitrary decimal into the currency's minor units with the given rounding.
+pub fn Money.from_decimal<C: weregild.currency.Currency + std.Copy>(value: decimal.Decimal, move cur: C, rounding: decimal.Rounding) -> Money<C> fails { decimal.InvalidScale, std.Overflow } {
+    let mu: u8 = cur.minor_units()
+    Money { amount: value.rescale(mu, rounding)?, cur }
+}
+
+/// Parses a plain decimal string (`"12.34"`, `"-0.05"`) into `C`; digits beyond the currency's
+/// minor unit are refused (`decimal.Inexact`) rather than silently rounded.
+pub fn Money.parse<C: weregild.currency.Currency + std.Copy>(text: str, move cur: C) -> Money<C> fails { std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact } {
+    let mu: u8 = cur.minor_units()
+    let d: decimal.Decimal = decimal.Decimal.parse(text)?
+    Money { amount: d.rescale_exact(mu)?, cur }
+}
+
+/// Underlying exact decimal at the currency's minor-unit scale.
+pub fn Money.amount<C: weregild.currency.Currency + std.Copy>(m: Money<C>) -> decimal.Decimal { m.amount }
+
+/// Number of minor-unit decimal places of the currency.
+pub fn Money.minor_units<C: weregild.currency.Currency + std.Copy>(m: Money<C>) -> u8 { m.cur.minor_units() }
+
+/// ISO 4217 code of the currency.
+pub fn Money.currency_code<C: weregild.currency.Currency + std.Copy>(m: Money<C>) -> str { m.cur.code() }
+
+/// Conventional symbol of the currency.
+pub fn Money.symbol<C: weregild.currency.Currency + std.Copy>(m: Money<C>) -> str { m.cur.symbol() }
+
+/// The amount as a signed count of minor units (cents). Fails `std.Overflow` when it does not
+/// fit in an `i64`.
+pub fn Money.minor<C: weregild.currency.Currency + std.Copy>(m: Money<C>) -> i64 fails { std.Overflow } {
+    let (lo, hi, neg, sc): (u64, u32, bool, u8) = m.amount.to_parts()
+    if hi != 0u32 { fail std.Overflow {} }
+    if lo > 9223372036854775807u64 { fail std.Overflow {} }
+    let mag: i64 = lo.to_i64()
+    if neg { 0i64 - mag } else { mag }
+}
+
+priv fn wrap<C: weregild.currency.Currency + std.Copy>(value: decimal.Decimal, cur: C) -> Money<C> fails { decimal.InvalidScale, std.Overflow } {
+    let mu: u8 = cur.minor_units()
+    Money { amount: value.rescale(mu, .HalfEven)?, cur }
+}
+
+/// Addition in the same currency (checked: fails `std.Overflow`).
+pub fn Money.add<C: weregild.currency.Currency + std.Copy>(a: Money<C>, b: Money<C>) -> Money<C> fails { decimal.InvalidScale, std.Overflow } {
+    let total: decimal.Decimal = a.amount.checked_add(b.amount)?
+    wrap(total, a.cur)?
+}
+
+/// Subtraction in the same currency (checked: fails `std.Overflow`).
+pub fn Money.sub<C: weregild.currency.Currency + std.Copy>(a: Money<C>, b: Money<C>) -> Money<C> fails { decimal.InvalidScale, std.Overflow } {
+    let total: decimal.Decimal = a.amount.checked_sub(b.amount)?
+    wrap(total, a.cur)?
+}
+
+/// Additive inverse; preserves scale and currency.
+pub fn Money.neg<C: weregild.currency.Currency + std.Copy>(a: Money<C>) -> Money<C> {
+    Money { amount: a.amount.neg(), cur: a.cur }
+}
+
+/// Absolute value; preserves scale and currency.
+pub fn Money.abs<C: weregild.currency.Currency + std.Copy>(a: Money<C>) -> Money<C> {
+    Money { amount: a.amount.abs(), cur: a.cur }
+}
+
+/// Multiplies by an exact integer factor (negative factors flip the sign).
+pub fn Money.scale_by<C: weregild.currency.Currency + std.Copy>(a: Money<C>, factor: i64) -> Money<C> fails { decimal.InvalidScale, std.Overflow } {
+    let product: decimal.Decimal = a.amount.checked_mul(decimal.Decimal.from_i64(factor))?
+    wrap(product, a.cur)?
+}
+
+/// Multiplies by a decimal quantity (price x quantity), rounding once directly into the
+/// currency's minor units.
+pub fn Money.mul<C: weregild.currency.Currency + std.Copy>(a: Money<C>, quantity: decimal.Decimal, rounding: decimal.Rounding) -> Money<C> fails { decimal.InvalidScale, std.Overflow } {
+    let mu: u8 = a.cur.minor_units()
+    let product: decimal.Decimal = a.amount.mul_rounded(quantity, mu, rounding)?
+    Money { amount: product, cur: a.cur }
+}
+
+/// Divides by a decimal divisor, rounding once directly into the currency's minor units.
+pub fn Money.div<C: weregild.currency.Currency + std.Copy>(a: Money<C>, divisor: decimal.Decimal, rounding: decimal.Rounding) -> Money<C> fails { decimal.InvalidScale, std.DivByZero, std.Overflow } {
+    let mu: u8 = a.cur.minor_units()
+    let quotient: decimal.Decimal = a.amount.div_rounded(divisor, mu, rounding)?
+    Money { amount: quotient, cur: a.cur }
+}
+
+/// Penny-exact largest-remainder allocation across `weights`; the shares always sum to `a`.
+pub fn Money.allocate<C: weregild.currency.Currency + std.Copy>(a: Money<C>, weights: [u64]) -> Vec<Money<C>> fails { decimal.InvalidScale, std.Malformed, decimal.Inexact, std.Overflow } {
+    let mu: u8 = a.cur.minor_units()
+    let parts: Vec<decimal.Decimal> = decimal.Decimal.allocate(a.amount, weights, mu)?
+    let n: u64 = parts.len()
+    let out: Vec<Money<C>> = Vec.with_capacity<Money<C>>(n)
+    for i in 0u64..n {
+        out.push(Money { amount: parts[i], cur: a.cur })
+    }
+    out
+}
+
+/// Sums a slice of same-currency amounts (empty slice is zero in `cur`).
+pub fn Money.sum<C: weregild.currency.Currency + std.Copy>(xs: [Money<C>], move cur: C) -> Money<C> fails { decimal.InvalidScale, std.Overflow } {
+    if xs.len() == 0u64 { return Money.zero(move cur) }
+    let n: u64 = xs.len()
+    let acc: decimal.Decimal = xs[0u64].amount
+    let i: u64 = 1u64
+    while i < n {
+        acc = acc.checked_add(xs[i].amount)?
+        i += 1u64
+    }
+    wrap(acc, cur)?
+}
+
+/// Value comparison of two amounts in the same currency.
+pub fn Money.cmp<C: weregild.currency.Currency + std.Copy>(a: Money<C>, b: Money<C>) -> Ordering { a.amount.cmp(b.amount) }
+
+pub fn Money.lt<C: weregild.currency.Currency + std.Copy>(a: Money<C>, b: Money<C>) -> bool { Money.cmp(a, b) is .Less }
+pub fn Money.le<C: weregild.currency.Currency + std.Copy>(a: Money<C>, b: Money<C>) -> bool { !(Money.cmp(a, b) is .Greater) }
+pub fn Money.gt<C: weregild.currency.Currency + std.Copy>(a: Money<C>, b: Money<C>) -> bool { Money.cmp(a, b) is .Greater }
+pub fn Money.ge<C: weregild.currency.Currency + std.Copy>(a: Money<C>, b: Money<C>) -> bool { !(Money.cmp(a, b) is .Less) }
+pub fn Money.min<C: weregild.currency.Currency + std.Copy>(a: Money<C>, b: Money<C>) -> Money<C> { if Money.le(a, b) { a } else { b } }
+pub fn Money.max<C: weregild.currency.Currency + std.Copy>(a: Money<C>, b: Money<C>) -> Money<C> { if Money.ge(a, b) { a } else { b } }
+
+pub fn Money.is_zero<C: weregild.currency.Currency + std.Copy>(m: Money<C>) -> bool { m.amount.is_zero() }
+pub fn Money.is_negative<C: weregild.currency.Currency + std.Copy>(m: Money<C>) -> bool { m.amount.is_negative() }
+pub fn Money.is_positive<C: weregild.currency.Currency + std.Copy>(m: Money<C>) -> bool { m.amount.is_positive() }
+
+/// Exact equality within the same currency (scale-equal because of the minor-unit invariant).
+pub fn Money.exact_eq<C: weregild.currency.Currency + std.Copy>(a: Money<C>, b: Money<C>) -> bool {
+    a.cur.code() == b.cur.code() && decimal.Decimal.exact_eq(a.amount, b.amount)
+}
+
+/// Canonical text form used in ledgers and PDFs: `"EUR 12.34"`.
+pub fn Money.format<C: weregild.currency.Currency + std.Copy>(m: Money<C>) -> str {
+    let body: str = decimal.Decimal.to_str(m.amount)
+    "${m.cur.code()} $body"
+}

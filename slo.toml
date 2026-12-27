@@ -1,0 +1,18 @@
+# weregild performance and correctness budgets.
+# A gate never lowers these numbers; a phase either meets them or is reported as unmet.
+
+[toolchain]
+blood = "0.0.25"
+
+[gates]
+# G0: no binary floating point in the library source (token-level scan).
+g0_no_float = true
+
+[money]
+# Every money op stays exact: no heap allocation for add/sub/neg/abs/scale_by/mul/div/compare.
+max_heap_allocs_add = 0
+max_heap_allocs_mul = 0
+# Reference timings from the R0 baseline (nanoseconds per op, arm64 Mac mini); regression
+# above 2x on the same machine fails `blood bench --compare`.
+budget_ns_add = 250
+budget_ns_mul = 2000

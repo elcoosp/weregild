@@ -1,0 +1,228 @@
+namespace weregild.currency
+
+/// ISO 4217 currency metadata, implemented by zero-sized marker types so a `Money<C>`
+/// can never be combined with a different currency at compile time.
+pub trait Currency {
+    /// ISO 4217 three-letter code (`"EUR"`).
+    fn code(c: Self) -> str
+    /// Number of minor-unit decimal places (`2` for EUR, `0` for JPY, `3` for KWD).
+    fn minor_units(c: Self) -> u8
+    /// Conventional symbol (`"€"`, `"$"`, `"£"`).
+    fn symbol(c: Self) -> str
+}
+
+@derive(Copy)
+pub struct AED {}
+impl Currency for AED {
+    fn code(c: Self) -> str { "AED" }
+    fn minor_units(c: Self) -> u8 { 2u8 }
+    fn symbol(c: Self) -> str { "د.إ" }
+}
+
+@derive(Copy)
+pub struct AUD {}
+impl Currency for AUD {
+    fn code(c: Self) -> str { "AUD" }
+    fn minor_units(c: Self) -> u8 { 2u8 }
+    fn symbol(c: Self) -> str { "A$" }
+}
+
+@derive(Copy)
+pub struct BGN {}
+impl Currency for BGN {
+    fn code(c: Self) -> str { "BGN" }
+    fn minor_units(c: Self) -> u8 { 2u8 }
+    fn symbol(c: Self) -> str { "лв" }
+}
+
+@derive(Copy)
+pub struct BRL {}
+impl Currency for BRL {
+    fn code(c: Self) -> str { "BRL" }
+    fn minor_units(c: Self) -> u8 { 2u8 }
+    fn symbol(c: Self) -> str { "R$" }
+}
+
+@derive(Copy)
+pub struct CAD {}
+impl Currency for CAD {
+    fn code(c: Self) -> str { "CAD" }
+    fn minor_units(c: Self) -> u8 { 2u8 }
+    fn symbol(c: Self) -> str { "C$" }
+}
+
+@derive(Copy)
+pub struct CHF {}
+impl Currency for CHF {
+    fn code(c: Self) -> str { "CHF" }
+    fn minor_units(c: Self) -> u8 { 2u8 }
+    fn symbol(c: Self) -> str { "CHF" }
+}
+
+@derive(Copy)
+pub struct CNY {}
+impl Currency for CNY {
+    fn code(c: Self) -> str { "CNY" }
+    fn minor_units(c: Self) -> u8 { 2u8 }
+    fn symbol(c: Self) -> str { "¥" }
+}
+
+@derive(Copy)
+pub struct CZK {}
+impl Currency for CZK {
+    fn code(c: Self) -> str { "CZK" }
+    fn minor_units(c: Self) -> u8 { 2u8 }
+    fn symbol(c: Self) -> str { "Kč" }
+}
+
+@derive(Copy)
+pub struct DKK {}
+impl Currency for DKK {
+    fn code(c: Self) -> str { "DKK" }
+    fn minor_units(c: Self) -> u8 { 2u8 }
+    fn symbol(c: Self) -> str { "kr" }
+}
+
+@derive(Copy)
+pub struct EUR {}
+impl Currency for EUR {
+    fn code(c: Self) -> str { "EUR" }
+    fn minor_units(c: Self) -> u8 { 2u8 }
+    fn symbol(c: Self) -> str { "€" }
+}
+
+@derive(Copy)
+pub struct GBP {}
+impl Currency for GBP {
+    fn code(c: Self) -> str { "GBP" }
+    fn minor_units(c: Self) -> u8 { 2u8 }
+    fn symbol(c: Self) -> str { "£" }
+}
+
+@derive(Copy)
+pub struct HUF {}
+impl Currency for HUF {
+    fn code(c: Self) -> str { "HUF" }
+    fn minor_units(c: Self) -> u8 { 2u8 }
+    fn symbol(c: Self) -> str { "Ft" }
+}
+
+@derive(Copy)
+pub struct INR {}
+impl Currency for INR {
+    fn code(c: Self) -> str { "INR" }
+    fn minor_units(c: Self) -> u8 { 2u8 }
+    fn symbol(c: Self) -> str { "₹" }
+}
+
+@derive(Copy)
+pub struct ISK {}
+impl Currency for ISK {
+    fn code(c: Self) -> str { "ISK" }
+    fn minor_units(c: Self) -> u8 { 0u8 }
+    fn symbol(c: Self) -> str { "kr" }
+}
+
+@derive(Copy)
+pub struct JPY {}
+impl Currency for JPY {
+    fn code(c: Self) -> str { "JPY" }
+    fn minor_units(c: Self) -> u8 { 0u8 }
+    fn symbol(c: Self) -> str { "¥" }
+}
+
+@derive(Copy)
+pub struct KRW {}
+impl Currency for KRW {
+    fn code(c: Self) -> str { "KRW" }
+    fn minor_units(c: Self) -> u8 { 0u8 }
+    fn symbol(c: Self) -> str { "₩" }
+}
+
+@derive(Copy)
+pub struct KWD {}
+impl Currency for KWD {
+    fn code(c: Self) -> str { "KWD" }
+    fn minor_units(c: Self) -> u8 { 3u8 }
+    fn symbol(c: Self) -> str { "د.ك" }
+}
+
+@derive(Copy)
+pub struct MXN {}
+impl Currency for MXN {
+    fn code(c: Self) -> str { "MXN" }
+    fn minor_units(c: Self) -> u8 { 2u8 }
+    fn symbol(c: Self) -> str { "MX$" }
+}
+
+@derive(Copy)
+pub struct NOK {}
+impl Currency for NOK {
+    fn code(c: Self) -> str { "NOK" }
+    fn minor_units(c: Self) -> u8 { 2u8 }
+    fn symbol(c: Self) -> str { "kr" }
+}
+
+@derive(Copy)
+pub struct NZD {}
+impl Currency for NZD {
+    fn code(c: Self) -> str { "NZD" }
+    fn minor_units(c: Self) -> u8 { 2u8 }
+    fn symbol(c: Self) -> str { "NZ$" }
+}
+
+@derive(Copy)
+pub struct PLN {}
+impl Currency for PLN {
+    fn code(c: Self) -> str { "PLN" }
+    fn minor_units(c: Self) -> u8 { 2u8 }
+    fn symbol(c: Self) -> str { "zł" }
+}
+
+@derive(Copy)
+pub struct RON {}
+impl Currency for RON {
+    fn code(c: Self) -> str { "RON" }
+    fn minor_units(c: Self) -> u8 { 2u8 }
+    fn symbol(c: Self) -> str { "lei" }
+}
+
+@derive(Copy)
+pub struct SEK {}
+impl Currency for SEK {
+    fn code(c: Self) -> str { "SEK" }
+    fn minor_units(c: Self) -> u8 { 2u8 }
+    fn symbol(c: Self) -> str { "kr" }
+}
+
+@derive(Copy)
+pub struct SGD {}
+impl Currency for SGD {
+    fn code(c: Self) -> str { "SGD" }
+    fn minor_units(c: Self) -> u8 { 2u8 }
+    fn symbol(c: Self) -> str { "S$" }
+}
+
+@derive(Copy)
+pub struct TRY {}
+impl Currency for TRY {
+    fn code(c: Self) -> str { "TRY" }
+    fn minor_units(c: Self) -> u8 { 2u8 }
+    fn symbol(c: Self) -> str { "₺" }
+}
+
+@derive(Copy)
+pub struct USD {}
+impl Currency for USD {
+    fn code(c: Self) -> str { "USD" }
+    fn minor_units(c: Self) -> u8 { 2u8 }
+    fn symbol(c: Self) -> str { "$" }
+}
+
+@derive(Copy)
+pub struct ZAR {}
+impl Currency for ZAR {
+    fn code(c: Self) -> str { "ZAR" }
+    fn minor_units(c: Self) -> u8 { 2u8 }
+    fn symbol(c: Self) -> str { "R" }
+}

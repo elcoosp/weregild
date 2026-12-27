@@ -1,0 +1,110 @@
+namespace weregild.gates
+
+/// Identifiers refused by the G0 no-float gate: binary float types and their conversions.
+pub const FLOATING_TOKENS: [str; 6] = ["f32", "f64", "to_f32", "to_f64", "from_f32", "from_f64"]
+
+priv fn is_ident_start(c: u8) -> bool {
+    (c >= 65u8 && c <= 90u8) || (c >= 97u8 && c <= 122u8) || c == 95u8
+}
+
+priv fn is_ident_cont(c: u8) -> bool {
+    is_ident_start(c) || (c >= 48u8 && c <= 57u8)
+}
+
+priv fn token_eq(buf: [u8], start: u64, end: u64, want: str) -> bool {
+    let wb: [u8] = std.bytes.of_str(want)
+    if end - start != wb.len() { return false }
+    let k: u64 = 0u64
+    while k < wb.len() {
+        if buf[start + k] != wb[k] { return false }
+        k += 1u64
+    }
+    true
+}
+
+/// Returns every forbidden floating-point identifier occurrence, in source order.
+pub fn scan(src: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    let buf: [u8] = std.bytes.of_str(src)
+    let n: u64 = buf.len()
+    let i: u64 = 0u64
+    while i < n {
+        let c: u8 = buf[i]
+        if c == 47u8 && i + 1u64 < n && buf[i + 1u64] == 47u8 {
+            while i < n && buf[i] != 10u8 { i += 1u64 }
+        } else if c == 34u8 {
+            i += 1u64
+            while i < n && buf[i] != 34u8 {
+                if buf[i] == 92u8 { i += 1u64 }
+                i += 1u64
+            }
+            i += 1u64
+        } else if c == 114u8 && i + 2u64 < n && buf[i + 1u64] == 35u8 && buf[i + 2u64] == 34u8 {
+            i += 3u64
+            while i + 1u64 < n && !(buf[i] == 34u8 && buf[i + 1u64] == 35u8) { i += 1u64 }
+            i += 2u64
+        } else if is_ident_start(c) {
+            let start: u64 = i
+            while i < n && is_ident_cont(buf[i]) { i += 1u64 }
+            for f in FLOATING_TOKENS {
+                if token_eq(buf, start, i, f) { out.push(f.clone()) }
+            }
+        } else {
+            i += 1u64
+        }
+    }
+    out
+}
+
+priv fn collect_blood_files(path: str, mut files: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } {
+    let entries = std.sys.Fs.list(path) catch {
+        _ => {
+            std.sys.Stdio.eprintln("G0 no-float: cannot list $path")
+            return
+        }
+    }
+    for ent in entries {
+        let child: str = std.path.join(path, ent.name)
+        if ent.kind is .Dir {
+            collect_blood_files(child, mut files)
+        } else if ent.name.ends_with(".blood") {
+            files.push(child)
+        }
+    }
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } {
+        let args: Vec<str> = std.os.args()
+        let roots: Vec<str> = Vec.new<str>()
+        if args.len() == 0u64 {
+            roots.push("weregild")
+        } else {
+            for a in args { roots.push(a.clone()) }
+        }
+        let files: Vec<str> = Vec.new<str>()
+        for r in roots {
+            if r.ends_with(".blood") {
+                files.push(r.clone())
+            } else {
+                collect_blood_files(r, mut files)
+            }
+        }
+        let violations: u64 = 0u64
+        for f in files {
+            let text: str = std.sys.Fs.read_text(f)?
+            let hits: Vec<str> = scan(text)
+            if hits.len() > 0u64 {
+                for h in hits {
+                    std.sys.Stdio.write_out("G0 no-float violation: $h in $f\n")?
+                    violations += 1u64
+                }
+            }
+        }
+        if violations > 0u64 {
+            std.sys.Stdio.write_out("G0 no-float: FAIL ($violations occurrences in ${files.len()} files)\n")?
+            std.sys.Process.exit(1u8)
+        }
+        std.sys.Stdio.write_out("G0 no-float: OK (${files.len()} files scanned)\n")?
+    }
+}

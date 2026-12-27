@@ -1,0 +1,9 @@
+Package {
+    name: "weregild.bench"
+    version: "0.1.0"
+    caps: [.Clock]
+    deps: [
+        Dep { name: "weregild", caps: [] }
+        Dep { name: "decimal", source: .Blood, caps: [] }
+    ]
+}
