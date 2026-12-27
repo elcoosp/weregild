@@ -1,0 +1,283 @@
+namespace weregild.invoice
+
+/// Lifecycle state of an invoice. Legal transitions:
+/// Draft -> Issued (issue), Issued -> Paid (pay), Draft|Issued -> Void (void).
+@derive(Copy, Eq, Show)
+pub enum InvoiceStatus {
+    Draft
+    Issued
+    Paid
+    Void
+}
+
+/// Typed failure of an invoice lifecycle operation.
+@derive(Copy, Eq, Show)
+pub enum InvoiceError {
+    InvalidTransition { from: InvoiceStatus, to: InvoiceStatus }
+    NotIssued
+    AlreadyPaid
+    EmptyInvoice
+    MissingNumber
+}
+
+/// One billed line: an owned description, exact decimal quantity, unit price in `C`
+/// and a VAT rate in basis points (`2000` = 20%).
+pub struct LineItem<C: weregild.currency.Currency + std.Copy> {
+    pub description: str
+    pub quantity: decimal.Decimal
+    pub unit_price: weregild.money.Money<C>
+    pub vat_bps: u32
+}
+
+/// Builds a line item, owning a copy of `description`.
+pub fn LineItem.new<C: weregild.currency.Currency + std.Copy>(description: str, quantity: decimal.Decimal, unit_price: weregild.money.Money<C>, vat_bps: u32) -> LineItem<C> {
+    LineItem { description: description.clone(), quantity, unit_price, vat_bps }
+}
+
+/// Line net: `unit_price * quantity`, rounded once HalfEven into the minor unit.
+pub fn LineItem.net<C: weregild.currency.Currency + std.Copy>(item: LineItem<C>) -> weregild.money.Money<C> fails { decimal.InvalidScale, std.Overflow } {
+    weregild.money.Money.mul(item.unit_price, item.quantity, .HalfEven)?
+}
+
+/// Line tax: `net * vat_bps / 10000`, rounded once HalfEven into the minor unit.
+pub fn LineItem.tax<C: weregild.currency.Currency + std.Copy>(item: LineItem<C>) -> weregild.money.Money<C> fails { decimal.InvalidScale, std.Overflow } {
+    let net: weregild.money.Money<C> = LineItem.net(item)?
+    let factor: decimal.Decimal = decimal.Decimal.from_i64_scale(item.vat_bps.to_i64(), 4u8) ?? decimal.Decimal.ZERO
+    weregild.money.Money.mul(net, factor, .HalfEven)?
+}
+
+/// Line gross: net plus tax.
+pub fn LineItem.gross<C: weregild.currency.Currency + std.Copy>(item: LineItem<C>) -> weregild.money.Money<C> fails { decimal.InvalidScale, std.Overflow } {
+    let net: weregild.money.Money<C> = LineItem.net(item)?
+    let tax: weregild.money.Money<C> = LineItem.tax(item)?
+    weregild.money.Money.add(net, tax)?
+}
+
+/// An invoice in one currency `C`, with a status, a number and its lines.
+pub struct Invoice<C: weregild.currency.Currency + std.Copy> {
+    pub number: str
+    pub status: InvoiceStatus
+    pub lines: Vec<LineItem<C>>
+    pub cur: C
+}
+
+/// A new empty Draft invoice with the given number in currency `C`.
+pub fn Invoice.new<C: weregild.currency.Currency + std.Copy>(number: str, move cur: C) -> Invoice<C> {
+    Invoice { number: number.clone(), status: InvoiceStatus.Draft, lines: Vec.new<LineItem<C>>(), cur }
+}
+
+/// Number of lines on the invoice.
+pub fn Invoice.line_count<C: weregild.currency.Currency + std.Copy>(inv: Invoice<C>) -> u64 {
+    inv.lines.len()
+}
+
+/// Appends a line; only legal while the invoice is Draft.
+pub fn Invoice.add_line<C: weregild.currency.Currency + std.Copy>(inv: Invoice<C>, item: LineItem<C>) -> Invoice<C> fails { InvoiceError } {
+    match inv.status {
+        InvoiceStatus.Draft => {
+            let lines: Vec<LineItem<C>> = inv.lines.clone()
+            lines.push(item.clone())
+            Invoice { number: inv.number.clone(), status: InvoiceStatus.Draft, lines, cur: inv.cur }
+        }
+        InvoiceStatus.Issued => fail InvoiceError.InvalidTransition { from: InvoiceStatus.Issued, to: InvoiceStatus.Draft },
+        InvoiceStatus.Paid => fail InvoiceError.InvalidTransition { from: InvoiceStatus.Paid, to: InvoiceStatus.Draft },
+        InvoiceStatus.Void => fail InvoiceError.InvalidTransition { from: InvoiceStatus.Void, to: InvoiceStatus.Draft }
+    }
+}
+
+/// Draft -> Issued. Requires at least one line and a non-empty number.
+pub fn Invoice.issue<C: weregild.currency.Currency + std.Copy>(inv: Invoice<C>) -> Invoice<C> fails { InvoiceError } {
+    match inv.status {
+        InvoiceStatus.Draft => {
+            if inv.lines.len() == 0u64 { fail InvoiceError.EmptyInvoice }
+            if inv.number.is_empty() { fail InvoiceError.MissingNumber }
+            Invoice { number: inv.number.clone(), status: InvoiceStatus.Issued, lines: inv.lines.clone(), cur: inv.cur }
+        }
+        InvoiceStatus.Issued => fail InvoiceError.InvalidTransition { from: InvoiceStatus.Issued, to: InvoiceStatus.Issued },
+        InvoiceStatus.Paid => fail InvoiceError.InvalidTransition { from: InvoiceStatus.Paid, to: InvoiceStatus.Issued },
+        InvoiceStatus.Void => fail InvoiceError.InvalidTransition { from: InvoiceStatus.Void, to: InvoiceStatus.Issued }
+    }
+}
+
+/// Issued -> Paid. A Draft is NotIssued; a Paid invoice is AlreadyPaid.
+pub fn Invoice.pay<C: weregild.currency.Currency + std.Copy>(inv: Invoice<C>) -> Invoice<C> fails { InvoiceError } {
+    match inv.status {
+        InvoiceStatus.Draft => fail InvoiceError.NotIssued,
+        InvoiceStatus.Issued => Invoice { number: inv.number.clone(), status: InvoiceStatus.Paid, lines: inv.lines.clone(), cur: inv.cur },
+        InvoiceStatus.Paid => fail InvoiceError.AlreadyPaid,
+        InvoiceStatus.Void => fail InvoiceError.InvalidTransition { from: InvoiceStatus.Void, to: InvoiceStatus.Paid }
+    }
+}
+
+/// Draft or Issued -> Void. A Paid invoice is already settled and cannot be voided.
+pub fn Invoice.void<C: weregild.currency.Currency + std.Copy>(inv: Invoice<C>) -> Invoice<C> fails { InvoiceError } {
+    match inv.status {
+        InvoiceStatus.Draft | InvoiceStatus.Issued => Invoice { number: inv.number.clone(), status: InvoiceStatus.Void, lines: inv.lines.clone(), cur: inv.cur },
+        InvoiceStatus.Paid => fail InvoiceError.InvalidTransition { from: InvoiceStatus.Paid, to: InvoiceStatus.Void },
+        InvoiceStatus.Void => fail InvoiceError.InvalidTransition { from: InvoiceStatus.Void, to: InvoiceStatus.Void }
+    }
+}
+
+/// Totals of an invoice, always recomputed from its lines (never cached).
+@derive(Copy)
+pub struct Totals<C: weregild.currency.Currency + std.Copy> {
+    pub subtotal: weregild.money.Money<C>
+    pub tax: weregild.money.Money<C>
+    pub total: weregild.money.Money<C>
+}
+
+/// Sums line nets, line taxes and the grand total penny-exactly on demand.
+pub fn Invoice.totals<C: weregild.currency.Currency + std.Copy>(inv: Invoice<C>) -> Totals<C> fails { decimal.InvalidScale, std.Overflow } {
+    let subtotal_d: decimal.Decimal = decimal.Decimal.ZERO
+    let tax_d: decimal.Decimal = decimal.Decimal.ZERO
+    for line in inv.lines {
+        let net: weregild.money.Money<C> = LineItem.net(line)?
+        let tax: weregild.money.Money<C> = LineItem.tax(line)?
+        subtotal_d = subtotal_d.checked_add(net.amount())?
+        tax_d = tax_d.checked_add(tax.amount())?
+    }
+    let cur: C = inv.cur
+    let subtotal: weregild.money.Money<C> = weregild.money.Money.from_decimal(subtotal_d, move cur, .HalfEven)?
+    let cur2: C = inv.cur
+    let tax: weregild.money.Money<C> = weregild.money.Money.from_decimal(tax_d, move cur2, .HalfEven)?
+    let total: weregild.money.Money<C> = weregild.money.Money.add(subtotal, tax)?
+    Totals { subtotal, tax, total }
+}
+
+/// An idempotency key: an owned string newtype with value equality.
+@derive(Eq)
+pub struct IdempotencyKey {
+    raw: str
+}
+
+pub fn IdempotencyKey.from(text: str) -> IdempotencyKey {
+    IdempotencyKey { raw: text.clone() }
+}
+
+/// The key's text as an owned string.
+pub fn IdempotencyKey.value(key: IdempotencyKey) -> str {
+    key.raw.clone()
+}
+
+/// True when the key carries no text.
+pub fn IdempotencyKey.is_empty(key: IdempotencyKey) -> bool {
+    key.raw.is_empty()
+}
+
+/// Value equality of two keys.
+pub fn IdempotencyKey.matches(a: IdempotencyKey, b: IdempotencyKey) -> bool {
+    a.raw == b.raw
+}
+
+/// The lifecycle commands an invoice book can apply.
+@derive(Copy, Eq, Show)
+pub enum InvoiceCommand {
+    Issue
+    Pay
+    Void
+}
+
+/// Result of applying a command: freshly applied, or replayed for a repeated key.
+pub enum Outcome<C: weregild.currency.Currency + std.Copy> {
+    Applied { invoice: Invoice<C>, key: IdempotencyKey }
+    Replayed { invoice: Invoice<C>, key: IdempotencyKey }
+}
+
+pub fn Outcome.invoice<C: weregild.currency.Currency + std.Copy>(o: Outcome<C>) -> Invoice<C> {
+    match o {
+        Outcome.Applied { invoice, .. } => invoice.clone(),
+        Outcome.Replayed { invoice, .. } => invoice.clone()
+    }
+}
+
+pub fn Outcome.key<C: weregild.currency.Currency + std.Copy>(o: Outcome<C>) -> IdempotencyKey {
+    match o {
+        Outcome.Applied { key, .. } => key.clone(),
+        Outcome.Replayed { key, .. } => key.clone()
+    }
+}
+
+pub fn Outcome.is_applied<C: weregild.currency.Currency + std.Copy>(o: Outcome<C>) -> bool {
+    o is .Applied { .. }
+}
+
+pub fn Outcome.is_replayed<C: weregild.currency.Currency + std.Copy>(o: Outcome<C>) -> bool {
+    o is .Replayed { .. }
+}
+
+priv struct JournalEntry<C: weregild.currency.Currency + std.Copy> {
+    key: IdempotencyKey
+    command: InvoiceCommand
+    invoice: Invoice<C>
+}
+
+/// An invoice book owning one current invoice, its sequential number counter and the
+/// journal of applied idempotency keys.
+pub struct InvoiceBook<C: weregild.currency.Currency + std.Copy> {
+    seq: u64
+    current: Invoice<C>
+    journal: Vec<JournalEntry<C>>
+}
+
+/// A book whose current invoice is `inv`, with an empty key journal and counter at zero.
+pub fn InvoiceBook.new<C: weregild.currency.Currency + std.Copy>(move inv: Invoice<C>) -> InvoiceBook<C> {
+    InvoiceBook { seq: 0u64, current: inv, journal: Vec.new<JournalEntry<C>>() }
+}
+
+/// The book's current invoice (a copy).
+pub fn InvoiceBook.current<C: weregild.currency.Currency + std.Copy>(book: InvoiceBook<C>) -> Invoice<C> {
+    book.current.clone()
+}
+
+/// How many numbers the book has handed out.
+pub fn InvoiceBook.sequence<C: weregild.currency.Currency + std.Copy>(book: InvoiceBook<C>) -> u64 {
+    book.seq
+}
+
+/// How many distinct keys the book has applied.
+pub fn InvoiceBook.applied_count<C: weregild.currency.Currency + std.Copy>(book: InvoiceBook<C>) -> u64 {
+    book.journal.len()
+}
+
+/// Next sequential number in the form `PREFIX-000001`, `PREFIX-000002`, ...; the counter
+/// advances by exactly one per call so a single-instance book never leaves a gap.
+pub fn InvoiceBook.next_number<C: weregild.currency.Currency + std.Copy>(mut book: InvoiceBook<C>, series_prefix: str) -> str {
+    book.seq += 1u64
+    let n: u64 = book.seq
+    let body: str = ""
+    std.text.push_u64(mut body, n)
+    let width: u64 = body.len()
+    if width >= 6u64 { return "${series_prefix}-${body}" }
+    let pad: str = ""
+    let k: u64 = 6u64 - width
+    let i: u64 = 0u64
+    while i < k {
+        pad.push("0")
+        i += 1u64
+    }
+    "${series_prefix}-${pad}${body}"
+}
+
+/// Applies `command` to the current invoice under `key`.
+/// A key already in the journal returns the recorded invoice as `Replayed` without
+/// changing the invoice state, the journal or the number sequence, so a duplicate key
+/// can never double-apply. A command refused by the state machine fails with
+/// `InvoiceError` and records nothing.
+pub fn InvoiceBook.apply<C: weregild.currency.Currency + std.Copy>(mut book: InvoiceBook<C>, key: IdempotencyKey, command: InvoiceCommand) -> Outcome<C> fails { InvoiceError } {
+    let n: u64 = book.journal.len()
+    let i: u64 = 0u64
+    while i < n {
+        if IdempotencyKey.matches(book.journal[i].key, key) {
+            return Outcome.Replayed { invoice: book.journal[i].invoice.clone(), key: book.journal[i].key.clone() }
+        }
+        i += 1u64
+    }
+    let next: Invoice<C> = match command {
+        InvoiceCommand.Issue => book.current.issue()?,
+        InvoiceCommand.Pay => book.current.pay()?,
+        InvoiceCommand.Void => book.current.void()?
+    }
+    book.current = next.clone()
+    book.journal.push(JournalEntry { key: key.clone(), command, invoice: next.clone() })
+    Outcome.Applied { invoice: next, key: key.clone() }
+}

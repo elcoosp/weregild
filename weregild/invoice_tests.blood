@@ -1,0 +1,415 @@
+namespace weregild
+
+// G2 — invoice lifecycle + idempotency gate tests. Every monetary expectation is exact text.
+
+priv fn eur_zero() -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn eur_money(text: str) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn eur_line(description: str, quantity: str, unit_price: str, vat_bps: u32) -> weregild.invoice.LineItem<weregild.currency.EUR> {
+    let q: decimal.Decimal = decimal.Decimal.parse(quantity) ?? decimal.Decimal.ZERO
+    weregild.invoice.LineItem.new(description, q, eur_money(unit_price), vat_bps)
+}
+
+priv fn eur_totals(inv: weregild.invoice.Invoice<weregild.currency.EUR>) -> weregild.invoice.Totals<weregild.currency.EUR> {
+    inv.totals() ?? weregild.invoice.Totals { subtotal: eur_zero(), tax: eur_zero(), total: eur_zero() }
+}
+
+priv fn eur_draft(number: str) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    weregild.invoice.Invoice.new(number, move weregild.currency.EUR {})
+}
+
+priv fn eur_draft_with(number: str, item: weregild.invoice.LineItem<weregild.currency.EUR>) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = eur_draft(number)
+    inv.add_line(item) ?? inv
+}
+
+priv fn eur_issued(number: str) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = eur_draft_with(number, eur_line("Hosting", "1", "100.00", 2000u32))
+    inv.issue() ?? inv
+}
+
+test "invoice line net tax gross exact" {
+    let item = eur_line("Hosting", "3.5", "19.99", 2000u32)
+    let net = weregild.invoice.LineItem.net(item) ?? eur_zero()
+    let tax = weregild.invoice.LineItem.tax(item) ?? eur_zero()
+    let gross = weregild.invoice.LineItem.gross(item) ?? eur_zero()
+    assert weregild.money.Money.format(net) == "EUR 69.96"
+    assert weregild.money.Money.format(tax) == "EUR 13.99"
+    assert weregild.money.Money.format(gross) == "EUR 83.95"
+    assert item.description == "Hosting"
+}
+
+test "invoice line tax rounds once half even" {
+    let low = eur_line("LowVat", "1", "0.05", 1000u32)
+    let high = eur_line("HighVat", "1", "0.05", 3000u32)
+    let low_tax = weregild.invoice.LineItem.tax(low) ?? eur_zero()
+    let high_tax = weregild.invoice.LineItem.tax(high) ?? eur_zero()
+    assert weregild.money.Money.format(low_tax) == "EUR 0.00"
+    assert weregild.money.Money.format(high_tax) == "EUR 0.02"
+}
+
+test "invoice totals multiple lines with mixed vat" {
+    let inv = eur_draft("INV-000001")
+    let a = eur_line("Hosting", "1", "100.00", 2000u32)
+    let b = eur_line("Support", "2.5", "40.00", 1000u32)
+    let c = eur_line("Setup", "1", "99.99", 2100u32)
+    let inv1 = inv.add_line(a) ?? inv
+    let inv2 = inv1.add_line(b) ?? inv1
+    let inv3 = inv2.add_line(c) ?? inv2
+    let totals = eur_totals(inv3)
+    assert weregild.money.Money.format(totals.subtotal) == "EUR 299.99"
+    assert weregild.money.Money.format(totals.tax) == "EUR 51.00"
+    assert weregild.money.Money.format(totals.total) == "EUR 350.99"
+    assert inv3.line_count() == 3u64
+}
+
+test "invoice totals of empty draft are zero" {
+    let inv = eur_draft("INV-000002")
+    let totals = eur_totals(inv)
+    assert weregild.money.Money.format(totals.subtotal) == "EUR 0.00"
+    assert weregild.money.Money.format(totals.tax) == "EUR 0.00"
+    assert weregild.money.Money.format(totals.total) == "EUR 0.00"
+}
+
+test "invoice totals recomputed on demand" {
+    let inv = eur_draft_with("INV-000003", eur_line("Hosting", "1", "100.00", 2000u32))
+    let before = eur_totals(inv)
+    let grown = inv.add_line(eur_line("Setup", "1", "99.99", 2100u32)) ?? inv
+    let after = eur_totals(grown)
+    assert weregild.money.Money.format(before.subtotal) == "EUR 100.00"
+    assert weregild.money.Money.format(after.subtotal) == "EUR 199.99"
+    assert weregild.money.Money.format(after.total) == "EUR 240.99"
+}
+
+test "invoice issue moves draft to issued" {
+    let inv = eur_draft_with("INV-000004", eur_line("Hosting", "1", "100.00", 2000u32))
+    let issued = inv.issue() ?? inv
+    assert issued.status == weregild.invoice.InvoiceStatus.Issued
+    assert issued.number == "INV-000004"
+    assert issued.line_count() == 1u64
+    assert inv.status == weregild.invoice.InvoiceStatus.Draft
+    let t = eur_totals(issued)
+    assert weregild.money.Money.format(t.total) == "EUR 120.00"
+}
+
+test "invoice issue refuses empty invoice" {
+    let inv = eur_draft("INV-000005")
+    let refused: bool = try {
+        let _ = inv.issue()?
+        false
+    } catch {
+        weregild.invoice.InvoiceError.EmptyInvoice => true
+        weregild.invoice.InvoiceError.InvalidTransition { .. } => false
+        weregild.invoice.InvoiceError.NotIssued => false
+        weregild.invoice.InvoiceError.AlreadyPaid => false
+        weregild.invoice.InvoiceError.MissingNumber => false
+    }
+    assert refused
+    assert inv.status == weregild.invoice.InvoiceStatus.Draft
+}
+
+test "invoice issue refuses missing number" {
+    let inv = eur_draft_with("", eur_line("Hosting", "1", "100.00", 2000u32))
+    let refused: bool = try {
+        let _ = inv.issue()?
+        false
+    } catch {
+        weregild.invoice.InvoiceError.MissingNumber => true
+        weregild.invoice.InvoiceError.InvalidTransition { .. } => false
+        weregild.invoice.InvoiceError.NotIssued => false
+        weregild.invoice.InvoiceError.AlreadyPaid => false
+        weregild.invoice.InvoiceError.EmptyInvoice => false
+    }
+    assert refused
+}
+
+test "invoice issue twice is an invalid transition" {
+    let issued = eur_issued("INV-000006")
+    let refused: bool = try {
+        let _ = issued.issue()?
+        false
+    } catch {
+        weregild.invoice.InvoiceError.InvalidTransition { from, to } => {
+            assert from == weregild.invoice.InvoiceStatus.Issued
+            assert to == weregild.invoice.InvoiceStatus.Issued
+            true
+        }
+        weregild.invoice.InvoiceError.NotIssued => false
+        weregild.invoice.InvoiceError.AlreadyPaid => false
+        weregild.invoice.InvoiceError.EmptyInvoice => false
+        weregild.invoice.InvoiceError.MissingNumber => false
+    }
+    assert refused
+}
+
+test "invoice pay moves issued to paid" {
+    let issued = eur_issued("INV-000007")
+    let paid = issued.pay() ?? issued
+    assert paid.status == weregild.invoice.InvoiceStatus.Paid
+    assert paid.number == "INV-000007"
+    assert issued.status == weregild.invoice.InvoiceStatus.Issued
+}
+
+test "invoice pay draft is not issued" {
+    let inv = eur_draft_with("INV-000008", eur_line("Hosting", "1", "100.00", 2000u32))
+    let refused: bool = try {
+        let _ = inv.pay()?
+        false
+    } catch {
+        weregild.invoice.InvoiceError.NotIssued => true
+        weregild.invoice.InvoiceError.InvalidTransition { .. } => false
+        weregild.invoice.InvoiceError.AlreadyPaid => false
+        weregild.invoice.InvoiceError.EmptyInvoice => false
+        weregild.invoice.InvoiceError.MissingNumber => false
+    }
+    assert refused
+}
+
+test "invoice pay paid twice is already paid" {
+    let issued = eur_issued("INV-000009")
+    let paid = issued.pay() ?? issued
+    let refused: bool = try {
+        let _ = paid.pay()?
+        false
+    } catch {
+        weregild.invoice.InvoiceError.AlreadyPaid => true
+        weregild.invoice.InvoiceError.InvalidTransition { .. } => false
+        weregild.invoice.InvoiceError.NotIssued => false
+        weregild.invoice.InvoiceError.EmptyInvoice => false
+        weregild.invoice.InvoiceError.MissingNumber => false
+    }
+    assert refused
+}
+
+test "invoice pay void is an invalid transition" {
+    let issued = eur_issued("INV-000010")
+    let voided = issued.void() ?? issued
+    let refused: bool = try {
+        let _ = voided.pay()?
+        false
+    } catch {
+        weregild.invoice.InvoiceError.InvalidTransition { from, to } => {
+            assert from == weregild.invoice.InvoiceStatus.Void
+            assert to == weregild.invoice.InvoiceStatus.Paid
+            true
+        }
+        weregild.invoice.InvoiceError.NotIssued => false
+        weregild.invoice.InvoiceError.AlreadyPaid => false
+        weregild.invoice.InvoiceError.EmptyInvoice => false
+        weregild.invoice.InvoiceError.MissingNumber => false
+    }
+    assert refused
+}
+
+test "invoice void draft and issued" {
+    let draft = eur_draft_with("INV-000011", eur_line("Hosting", "1", "100.00", 2000u32))
+    let void_draft = draft.void() ?? draft
+    assert void_draft.status == weregild.invoice.InvoiceStatus.Void
+    let issued = eur_issued("INV-000012")
+    let void_issued = issued.void() ?? issued
+    assert void_issued.status == weregild.invoice.InvoiceStatus.Void
+    assert issued.status == weregild.invoice.InvoiceStatus.Issued
+}
+
+test "invoice void after paid is refused" {
+    let issued = eur_issued("INV-000013")
+    let paid = issued.pay() ?? issued
+    let refused: bool = try {
+        let _ = paid.void()?
+        false
+    } catch {
+        weregild.invoice.InvoiceError.InvalidTransition { from, to } => {
+            assert from == weregild.invoice.InvoiceStatus.Paid
+            assert to == weregild.invoice.InvoiceStatus.Void
+            true
+        }
+        weregild.invoice.InvoiceError.NotIssued => false
+        weregild.invoice.InvoiceError.AlreadyPaid => false
+        weregild.invoice.InvoiceError.EmptyInvoice => false
+        weregild.invoice.InvoiceError.MissingNumber => false
+    }
+    assert refused
+    assert paid.status == weregild.invoice.InvoiceStatus.Paid
+}
+
+test "invoice void twice is an invalid transition" {
+    let issued = eur_issued("INV-000014")
+    let voided = issued.void() ?? issued
+    let refused: bool = try {
+        let _ = voided.void()?
+        false
+    } catch {
+        weregild.invoice.InvoiceError.InvalidTransition { from, to } => {
+            assert from == weregild.invoice.InvoiceStatus.Void
+            assert to == weregild.invoice.InvoiceStatus.Void
+            true
+        }
+        weregild.invoice.InvoiceError.NotIssued => false
+        weregild.invoice.InvoiceError.AlreadyPaid => false
+        weregild.invoice.InvoiceError.EmptyInvoice => false
+        weregild.invoice.InvoiceError.MissingNumber => false
+    }
+    assert refused
+}
+
+test "invoice add line only in draft" {
+    let draft = eur_draft("INV-000015")
+    let with_one = draft.add_line(eur_line("Hosting", "1", "100.00", 2000u32)) ?? draft
+    let with_two = with_one.add_line(eur_line("Support", "2.5", "40.00", 1000u32)) ?? with_one
+    assert draft.line_count() == 0u64
+    assert with_two.line_count() == 2u64
+    let issued = with_two.issue() ?? with_two
+    let refused: bool = try {
+        let _ = issued.add_line(eur_line("Late", "1", "10.00", 2000u32))?
+        false
+    } catch {
+        weregild.invoice.InvoiceError.InvalidTransition { from, to } => {
+            assert from == weregild.invoice.InvoiceStatus.Issued
+            assert to == weregild.invoice.InvoiceStatus.Draft
+            true
+        }
+        weregild.invoice.InvoiceError.NotIssued => false
+        weregild.invoice.InvoiceError.AlreadyPaid => false
+        weregild.invoice.InvoiceError.EmptyInvoice => false
+        weregild.invoice.InvoiceError.MissingNumber => false
+    }
+    assert refused
+}
+
+test "invoice idempotency replay returns identical invoice" {
+    let draft = eur_draft_with("INV-000016", eur_line("Hosting", "1", "100.00", 2000u32))
+    let book = weregild.invoice.InvoiceBook.new(draft)
+    let key = weregild.invoice.IdempotencyKey.from("req-0001")
+    let first = book.apply(key, weregild.invoice.InvoiceCommand.Issue) ?? reject_outcome()
+    assert first.is_applied()
+    let first_inv = first.invoice()
+    assert first_inv.status == weregild.invoice.InvoiceStatus.Issued
+    let second = book.apply(key, weregild.invoice.InvoiceCommand.Issue) ?? reject_outcome()
+    assert second.is_replayed()
+    let second_inv = second.invoice()
+    assert second_inv.status == weregild.invoice.InvoiceStatus.Issued
+    assert second_inv.number == first_inv.number
+    assert second_inv.line_count() == first_inv.line_count()
+    assert weregild.invoice.IdempotencyKey.matches(first.key(), second.key())
+    assert weregild.invoice.IdempotencyKey.matches(second.key(), key)
+    assert book.applied_count() == 1u64
+    assert book.current().status == weregild.invoice.InvoiceStatus.Issued
+}
+
+test "invoice idempotency replay does not advance numbering or state" {
+    let draft = eur_draft_with("INV-000017", eur_line("Hosting", "1", "100.00", 2000u32))
+    let book = weregild.invoice.InvoiceBook.new(draft)
+    let first_number = book.next_number("INV")
+    assert first_number == "INV-000001"
+    let key = weregild.invoice.IdempotencyKey.from("req-0002")
+    let applied = book.apply(key, weregild.invoice.InvoiceCommand.Issue) ?? reject_outcome()
+    assert applied.is_applied()
+    let replayed = book.apply(key, weregild.invoice.InvoiceCommand.Pay) ?? reject_outcome()
+    assert replayed.is_replayed()
+    assert replayed.invoice().status == weregild.invoice.InvoiceStatus.Issued
+    let second_number = book.next_number("INV")
+    assert second_number == "INV-000002"
+    assert book.sequence() == 2u64
+    assert book.applied_count() == 1u64
+    assert book.current().status == weregild.invoice.InvoiceStatus.Issued
+}
+
+test "invoice idempotency duplicate key never double applies" {
+    let draft = eur_draft_with("INV-000018", eur_line("Hosting", "1", "100.00", 2000u32))
+    let book = weregild.invoice.InvoiceBook.new(draft)
+    let key = weregild.invoice.IdempotencyKey.from("req-0003")
+    let issued = book.apply(key, weregild.invoice.InvoiceCommand.Issue) ?? reject_outcome()
+    assert issued.is_applied()
+    let dup_void = book.apply(key, weregild.invoice.InvoiceCommand.Void) ?? reject_outcome()
+    assert dup_void.is_replayed()
+    assert dup_void.invoice().status == weregild.invoice.InvoiceStatus.Issued
+    assert book.current().status == weregild.invoice.InvoiceStatus.Issued
+    assert book.applied_count() == 1u64
+    let fresh = weregild.invoice.IdempotencyKey.from("req-0004")
+    let voided = book.apply(fresh, weregild.invoice.InvoiceCommand.Void) ?? reject_outcome()
+    assert voided.is_applied()
+    assert voided.invoice().status == weregild.invoice.InvoiceStatus.Void
+    assert book.applied_count() == 2u64
+}
+
+test "invoice idempotency failed command records nothing" {
+    let draft = eur_draft_with("INV-000019", eur_line("Hosting", "1", "100.00", 2000u32))
+    let book = weregild.invoice.InvoiceBook.new(draft)
+    let key = weregild.invoice.IdempotencyKey.from("req-0005")
+    let refused: bool = try {
+        let _ = book.apply(key, weregild.invoice.InvoiceCommand.Pay)?
+        false
+    } catch {
+        weregild.invoice.InvoiceError.NotIssued => true
+        weregild.invoice.InvoiceError.InvalidTransition { .. } => false
+        weregild.invoice.InvoiceError.AlreadyPaid => false
+        weregild.invoice.InvoiceError.EmptyInvoice => false
+        weregild.invoice.InvoiceError.MissingNumber => false
+    }
+    assert refused
+    assert book.applied_count() == 0u64
+    assert book.current().status == weregild.invoice.InvoiceStatus.Draft
+    let issued = book.apply(key, weregild.invoice.InvoiceCommand.Issue) ?? reject_outcome()
+    assert issued.is_applied()
+    assert book.current().status == weregild.invoice.InvoiceStatus.Issued
+    let paid = book.apply(weregild.invoice.IdempotencyKey.from("req-0006"), weregild.invoice.InvoiceCommand.Pay) ?? reject_outcome()
+    assert paid.is_applied()
+    assert book.current().status == weregild.invoice.InvoiceStatus.Paid
+}
+
+test "invoice book sequential numbering has no gaps" {
+    let draft = eur_draft("INV-000020")
+    let book = weregild.invoice.InvoiceBook.new(draft)
+    assert book.next_number("INV") == "INV-000001"
+    assert book.next_number("INV") == "INV-000002"
+    assert book.next_number("INV") == "INV-000003"
+    assert book.sequence() == 3u64
+    assert book.next_number("CR") == "CR-000004"
+    assert book.sequence() == 4u64
+}
+
+test "invoice idempotency key equality and value" {
+    let a = weregild.invoice.IdempotencyKey.from("order-42")
+    let b = weregild.invoice.IdempotencyKey.from("order-42")
+    let c = weregild.invoice.IdempotencyKey.from("order-43")
+    assert a == b
+    assert !(a == c)
+    assert weregild.invoice.IdempotencyKey.matches(a, b)
+    assert !weregild.invoice.IdempotencyKey.matches(a, c)
+    assert weregild.invoice.IdempotencyKey.value(a) == "order-42"
+    assert !weregild.invoice.IdempotencyKey.is_empty(a)
+    assert weregild.invoice.IdempotencyKey.is_empty(weregild.invoice.IdempotencyKey.from(""))
+}
+
+test "invoice sum of line gross equals total" {
+    let inv = eur_draft("INV-000021")
+    let a = eur_line("Hosting", "1", "100.00", 2000u32)
+    let b = eur_line("Support", "2.5", "40.00", 1000u32)
+    let c = eur_line("Setup", "1", "99.99", 2100u32)
+    let inv1 = inv.add_line(a) ?? inv
+    let inv2 = inv1.add_line(b) ?? inv1
+    let inv3 = inv2.add_line(c) ?? inv2
+    let totals = eur_totals(inv3)
+    let sum_lines = weregild.money.Money.add(
+        weregild.money.Money.add(
+            weregild.invoice.LineItem.gross(a) ?? eur_zero(),
+            weregild.invoice.LineItem.gross(b) ?? eur_zero()
+        ) ?? eur_zero(),
+        weregild.invoice.LineItem.gross(c) ?? eur_zero()
+    ) ?? eur_zero()
+    assert weregild.money.Money.exact_eq(sum_lines, totals.total)
+    let subtotal_plus_tax = weregild.money.Money.add(totals.subtotal, totals.tax) ?? eur_zero()
+    assert weregild.money.Money.exact_eq(subtotal_plus_tax, totals.total)
+}
+
+priv fn reject_outcome() -> weregild.invoice.Outcome<weregild.currency.EUR> {
+    weregild.invoice.Outcome.Replayed {
+        invoice: eur_draft("FALLBACK"),
+        key: weregild.invoice.IdempotencyKey.from("fallback")
+    }
+}
