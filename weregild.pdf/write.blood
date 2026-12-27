@@ -1,0 +1,137 @@
+namespace weregild.pdf
+
+// Minimal from-scratch PDF 1.7 writer: one A4 page with Helvetica text, a classic xref
+// table with exact byte offsets, a trailer and `%%EOF`. Pure: no capabilities, no float.
+
+/// A plain invoice rendered as a laid-out one-page PDF.
+pub struct InvoiceDoc {
+    pub number: str,
+    pub seller: str,
+    pub buyer: str,
+    pub currency: str,
+    pub lines: Vec<str>,
+    pub subtotal: str,
+    pub tax: str,
+    pub total: str,
+}
+
+/// Escapes a PDF literal string: backslash and both parentheses are backslash-escaped.
+pub fn escape_pdf_text(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..text.len() {
+        let c: u8 = text.byte(i)
+        if c == 92u8 || c == 40u8 || c == 41u8 {
+            out.push_byte(92u8)
+        }
+        out.push_byte(c)
+    }
+    out.to_str() ?? ""
+}
+
+/// Decodes PDF bytes back to text when they are valid UTF-8.
+pub fn bytes_to_str(bytes: [u8]) -> str fails { std.Malformed } {
+    std.text.from_utf8_slice(bytes)?
+}
+
+/// Emits one `BT ... ET` text operator block at `(x, y)` with font size `size`.
+priv fn push_text(mut out: std.bytes.Bytes, x: u64, y: u64, size: u64, text: str) {
+    out.push_str("BT /F1 ")
+    out.push_u64(size)
+    out.push_str(" Tf ")
+    out.push_u64(x)
+    out.push_str(" ")
+    out.push_u64(y)
+    out.push_str(" Td (")
+    out.push_str(escape_pdf_text(text))
+    out.push_str(") Tj ET\n")
+}
+
+priv fn padded10(value: u64) -> str {
+    let digits = std.bytes.Bytes.new()
+    digits.push_u64(value)
+    let text = digits.to_str() ?? "0"
+    let pad: u64 = if text.len() >= 10u64 { 0u64 } else { 10u64 - text.len() }
+    let out = std.bytes.Bytes.new()
+    for _ in 0..pad {
+        out.push_byte(48u8)
+    }
+    out.push_str(text)
+    out.to_str() ?? "0000000000"
+}
+
+priv fn build_pdf(content: str) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_str("%PDF-1.7\n")
+    let offsets: Vec<u64> = Vec.with_capacity(6u64)
+    offsets.push(0u64)
+
+    offsets.push(out.len())
+    out.push_str("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
+
+    offsets.push(out.len())
+    out.push_str("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n")
+
+    offsets.push(out.len())
+    out.push_str("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>\nendobj\n")
+
+    offsets.push(out.len())
+    out.push_str("4 0 obj\n<< /Length ")
+    out.push_u64(content.len())
+    out.push_str(" >>\nstream\n")
+    out.push_str(content)
+    out.push_str("endstream\nendobj\n")
+
+    offsets.push(out.len())
+    out.push_str("5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n")
+
+    let xref_offset: u64 = out.len()
+    out.push_str("xref\n0 6\n0000000000 65535 f \n")
+    for i in 1..6u64 {
+        out.push_str(padded10(offsets[i]))
+        out.push_str(" 00000 n \n")
+    }
+    out.push_str("trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n")
+    out.push_u64(xref_offset)
+    out.push_str("\n%%EOF")
+    out.into_vec()
+}
+
+/// Produces a valid one-page PDF 1.7 with one text line per entry of `lines`.
+pub fn text_page(lines: [str]) -> Vec<u8> {
+    let content = std.bytes.Bytes.new()
+    let y: u64 = 780u64
+    let step: u64 = 16u64
+    let current = y
+    for line in lines {
+        push_text(mut content, 50u64, current, 12u64, line)
+        current = if current > step + 40u64 { current - step } else { 40u64 }
+    }
+    let text = content.to_str() ?? ""
+    build_pdf(text)
+}
+
+/// Renders an `InvoiceDoc` as a valid one-page PDF 1.7 invoice.
+pub fn render_invoice(invoice: InvoiceDoc) -> Vec<u8> {
+    let content = std.bytes.Bytes.new()
+    push_text(mut content, 50u64, 800u64, 20u64, "INVOICE")
+    push_text(mut content, 50u64, 770u64, 12u64, "Invoice: ${invoice.number}")
+    push_text(mut content, 50u64, 748u64, 11u64, "Seller: ${invoice.seller}")
+    push_text(mut content, 50u64, 730u64, 11u64, "Buyer: ${invoice.buyer}")
+    push_text(mut content, 50u64, 712u64, 11u64, "Currency: ${invoice.currency}")
+    push_text(mut content, 50u64, 690u64, 11u64, "Lines:")
+    let y: u64 = 672u64
+    let step: u64 = 14u64
+    let current = y
+    for line in invoice.lines {
+        push_text(mut content, 66u64, current, 11u64, line)
+        current = if current > step + 80u64 { current - step } else { 80u64 }
+    }
+    let summary_y: u64 = if current > 70u64 { current - 10u64 } else { 70u64 }
+    push_text(mut content, 50u64, summary_y, 11u64, "Subtotal: ${invoice.subtotal}")
+    let tax_y: u64 = if summary_y > 24u64 { summary_y - 18u64 } else { summary_y }
+    push_text(mut content, 50u64, tax_y, 11u64, "Tax: ${invoice.tax}")
+    let total_y: u64 = if tax_y > 24u64 { tax_y - 18u64 } else { tax_y }
+    push_text(mut content, 50u64, total_y, 12u64, "Total: ${invoice.total}")
+    let text = content.to_str() ?? ""
+    build_pdf(text)
+}

@@ -1,0 +1,143 @@
+namespace weregild
+
+// G7 — hash-chained audit trail tests.
+
+priv fn sample_log() -> weregild.AuditLog {
+    let log = weregild.AuditLog.new()
+    let _ = log.append("first")
+    let _ = log.append("second")
+    let _ = log.append("third")
+    log
+}
+
+test "audit empty log verifies and has no head entry or root" {
+    let log = weregild.AuditLog.new()
+    assert log.verify()
+    assert log.len() == 0u64
+    assert log.entry(0u64).is_none()
+    assert log.head().is_none()
+    assert log.root().is_none()
+    assert log.proof(0u64).is_none()
+    assert log.digest_hex().len() == 64u64
+}
+
+test "audit append links each entry to the previous hash" {
+    let log = sample_log()
+    assert log.len() == 3u64
+    let e0 = log.entry(0u64) ?? weregild.AuditEntry {
+        seq: 0u64,
+        prev: merkle.Digest.zero(),
+        hash: merkle.Digest.zero(),
+        payload_hash: merkle.Digest.zero(),
+    }
+    let e1 = log.entry(1u64) ?? e0
+    let e2 = log.entry(2u64) ?? e0
+    assert e0.seq == 0u64
+    assert e1.seq == 1u64
+    assert e2.seq == 2u64
+    assert e0.prev == merkle.Digest.zero()
+    assert e1.prev == e0.hash
+    assert e2.prev == e1.hash
+    assert log.payload(1u64) is .Some("second")
+}
+
+test "audit verify true after appends and head equals last hash" {
+    let log = sample_log()
+    assert log.verify()
+    let e2 = log.entry(2u64) ?? weregild.AuditEntry {
+        seq: 0u64,
+        prev: merkle.Digest.zero(),
+        hash: merkle.Digest.zero(),
+        payload_hash: merkle.Digest.zero(),
+    }
+    let head = log.head() ?? merkle.Digest.zero()
+    assert head == e2.hash
+}
+
+test "audit flipped payload byte breaks verify" {
+    let log = sample_log()
+    let entries = log.entries()
+    let payloads = log.payloads()
+    assert weregild.verify_chain(entries.view_of(), payloads.view_of())
+    let tampered = payloads.clone()
+    tampered[1u64] = "SECOND"
+    assert !weregild.verify_chain(entries.view_of(), tampered.view_of())
+}
+
+test "audit flipped seq breaks verify" {
+    let log = sample_log()
+    let entries = log.entries()
+    let payloads = log.payloads()
+    let e1 = entries[1u64]
+    entries[1u64] = weregild.AuditEntry { seq: 7u64, ..e1 }
+    assert !weregild.verify_chain(entries.view_of(), payloads.view_of())
+}
+
+test "audit flipped entry hash breaks verify" {
+    let log = sample_log()
+    let entries = log.entries()
+    let payloads = log.payloads()
+    let e2 = entries[2u64]
+    entries[2u64] = weregild.AuditEntry { hash: merkle.Digest.zero(), ..e2 }
+    assert !weregild.verify_chain(entries.view_of(), payloads.view_of())
+}
+
+test "audit dropped middle entry breaks verify" {
+    let log = sample_log()
+    let all_entries = log.entries()
+    let all_payloads = log.payloads()
+    let entries: Vec<weregild.AuditEntry> = Vec.new<weregild.AuditEntry>()
+    entries.push(all_entries[0u64])
+    entries.push(all_entries[2u64])
+    let payloads: Vec<str> = Vec.new<str>()
+    payloads.push(all_payloads[0u64].clone())
+    payloads.push(all_payloads[2u64].clone())
+    assert !weregild.verify_chain(entries.view_of(), payloads.view_of())
+}
+
+test "audit root matches merkle tree over entry hashes" {
+    let log = sample_log()
+    let leaves: Vec<merkle.Digest> = Vec.with_capacity(3u64)
+    let empty = weregild.AuditEntry {
+        seq: 0u64,
+        prev: merkle.Digest.zero(),
+        hash: merkle.Digest.zero(),
+        payload_hash: merkle.Digest.zero(),
+    }
+    for i in 0..3u64 {
+        let e = log.entry(i) ?? empty
+        leaves.push(e.hash)
+    }
+    let tree = merkle.Tree.from_leaf_hashes(merkle.HashAlg.Sha256, leaves.view_of())
+    let root = log.root() ?? merkle.Digest.zero()
+    assert root == tree.root()
+    let head = log.tree_head() ?? tree.head()
+    assert head.root == tree.root()
+    assert head.tree_size == 3u64
+}
+
+test "audit inclusion proof verifies and rejects a wrong index" {
+    let log = sample_log()
+    let proof = log.proof(1u64) ?? merkle.Proof.new(merkle.HashAlg.Sha256, 0u64, 0u64, Vec.new<merkle.Digest>())
+    let head = log.tree_head() ?? merkle.TreeHead { alg: merkle.HashAlg.Sha256, tree_size: 0u64, root: merkle.Digest.zero() }
+    assert log.verify_inclusion(1u64, proof, head)
+    assert !log.verify_inclusion(0u64, proof, head)
+    assert !log.verify_inclusion(2u64, proof, head)
+}
+
+test "audit hex is 64 lowercase chars and deterministic across identical logs" {
+    let a = sample_log()
+    let b = sample_log()
+    let ha = a.digest_hex()
+    let hb = b.digest_hex()
+    assert ha == hb
+    assert ha.len() == 64u64
+    for i in 0..ha.len() {
+        let c = ha.byte(i)
+        let hex = (c >= 48u8 && c <= 57u8) || (c >= 97u8 && c <= 102u8)
+        assert hex
+    }
+    let c = weregild.AuditLog.new()
+    let _ = c.append("different")
+    assert c.digest_hex() != ha
+}

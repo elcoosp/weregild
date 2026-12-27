@@ -1,0 +1,104 @@
+namespace weregild.pdf
+
+// G6 — PDF write path tests: valid PDF 1.7 bytes verified with pkg/pdf.
+
+priv fn sample_invoice() -> weregild.pdf.InvoiceDoc {
+    weregild.pdf.InvoiceDoc {
+        number: "INV-2026-001",
+        seller: "Acme Ltd",
+        buyer: "Globex SA",
+        currency: "EUR",
+        lines: ["Consulting 120.00", "Support 24.00"],
+        subtotal: "144.00",
+        tax: "28.80",
+        total: "172.80",
+    }
+}
+
+priv fn extract_text(bytes: [u8]) -> str fails { pdf.Error } {
+    let doc = pdf.parse_doc(bytes)?
+    let pages = pdf.collect_pages(bytes, mut doc)?
+    let out = std.bytes.Bytes.new()
+    pdf.extract_all_text(bytes, mut doc, pages.view_of(), mut out)?
+    out.to_str() ?? ""
+}
+
+test "pdf text_page emits a pdf 1.7 header and %%EOF" {
+    let lines: [str] = ["Hello", "World"]
+    let bytes = weregild.pdf.text_page(lines)
+    let text = weregild.pdf.bytes_to_str(bytes.view_of()) ?? ""
+    assert text.starts_with("%PDF-1.7")
+    assert text.ends_with("%%EOF")
+    assert text.contains("xref")
+    assert text.contains("trailer")
+    assert text.contains("startxref")
+}
+
+test "pdf text_page round-trips through parse check and text extraction" {
+    let lines: [str] = ["Invoice INV-7", "Total 12.34"]
+    let bytes = weregild.pdf.text_page(lines)
+    let doc = pdf.parse_doc(bytes.view_of())?
+    let summary = pdf.check_doc(bytes.view_of(), mut doc)?
+    assert summary.pages == 1u64
+    assert summary.version.major == 1u8
+    assert summary.version.minor == 7u8
+    let text = extract_text(bytes.view_of())?
+    assert text.contains("Invoice INV-7")
+    assert text.contains("Total 12.34")
+}
+
+test "pdf render_invoice is a valid document with number and total" {
+    let bytes = weregild.pdf.render_invoice(sample_invoice())
+    let raw = weregild.pdf.bytes_to_str(bytes.view_of()) ?? ""
+    assert raw.starts_with("%PDF-1.7")
+    assert raw.ends_with("%%EOF")
+    assert raw.contains("INV-2026-001")
+    assert raw.contains("172.80")
+    let text = extract_text(bytes.view_of())?
+    assert text.contains("INV-2026-001")
+    assert text.contains("172.80")
+    assert text.contains("Acme Ltd")
+    assert text.contains("Globex SA")
+    assert text.contains("Subtotal: 144.00")
+    assert text.contains("Tax: 28.80")
+}
+
+test "pdf render_invoice passes check_doc with one A4 page" {
+    let bytes = weregild.pdf.render_invoice(sample_invoice())
+    let doc = pdf.parse_doc(bytes.view_of())?
+    let summary = pdf.check_doc(bytes.view_of(), mut doc)?
+    assert summary.pages == 1u64
+    let pages = pdf.collect_pages(bytes.view_of(), mut doc)?
+    assert pages.len() == 1u64
+    assert pages[0u64].has_mediabox
+    assert pages[0u64].has_resources
+}
+
+test "pdf escape escapes backslash and parentheses" {
+    let escaped = weregild.pdf.escape_pdf_text("a(b)c\\d")
+    assert escaped == "a\\(b\\)c\\\\d"
+    let plain = weregild.pdf.escape_pdf_text("plain text")
+    assert plain == "plain text"
+}
+
+test "pdf output is deterministic across identical inputs" {
+    let a = weregild.pdf.render_invoice(sample_invoice())
+    let b = weregild.pdf.render_invoice(sample_invoice())
+    let sa = weregild.pdf.bytes_to_str(a.view_of()) ?? ""
+    let sb = weregild.pdf.bytes_to_str(b.view_of()) ?? ""
+    assert sa == sb
+    let p1 = weregild.pdf.text_page(["same"])
+    let p2 = weregild.pdf.text_page(["same"])
+    let s1 = weregild.pdf.bytes_to_str(p1.view_of()) ?? ""
+    let s2 = weregild.pdf.bytes_to_str(p2.view_of()) ?? ""
+    assert s1 == s2
+}
+
+test "pdf special characters survive escaping and parsing" {
+    let bytes = weregild.pdf.text_page(["Price (net) 10\\unit"])
+    let doc = pdf.parse_doc(bytes.view_of())?
+    let summary = pdf.check_doc(bytes.view_of(), mut doc)?
+    assert summary.pages == 1u64
+    let text = extract_text(bytes.view_of())?
+    assert text.contains("Price (net) 10\\unit")
+}

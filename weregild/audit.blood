@@ -1,0 +1,196 @@
+namespace weregild
+
+// Hash-chained audit trail (G7). Every entry commits to its sequence number, the previous
+// entry's hash (genesis is the all-zero digest) and the domain-separated hash of its
+// payload. All hashing goes through pkg/merkle's public API (no std.crypto here).
+
+/// One link in the append-only audit chain.
+@derive(Copy, Show)
+pub struct AuditEntry {
+    pub seq: u64,
+    pub prev: merkle.Digest,
+    pub hash: merkle.Digest,
+    pub payload_hash: merkle.Digest,
+}
+
+/// An append-only log of payloads and their chained entry hashes.
+pub struct AuditLog {
+    priv entries: Vec<AuditEntry>,
+    priv payloads: Vec<str>,
+}
+
+/// Empty audit log; `verify` is true and there is no head, entry or root.
+pub fn AuditLog.new() -> AuditLog {
+    AuditLog { entries: Vec.new<AuditEntry>(), payloads: Vec.new<str>() }
+}
+
+priv fn seq_digest(seq: u64) -> merkle.Digest {
+    let buf = std.bytes.Bytes.new()
+    buf.push_u64_le(seq)
+    merkle.HashAlg.Sha256.hash_leaf(buf.view_of())
+}
+
+priv fn link_hash(prev: merkle.Digest, payload_hash: merkle.Digest, seq: u64) -> merkle.Digest {
+    let inner: merkle.Digest = merkle.HashAlg.Sha256.hash_node(prev, payload_hash)
+    merkle.HashAlg.Sha256.hash_node(inner, seq_digest(seq))
+}
+
+/// Appends `payload` and returns the new chain entry. The entry hash commits to the
+/// previous entry's hash (zero digest for the first entry), the payload hash and `seq`.
+pub fn AuditLog.append(mut log: AuditLog, payload: str) -> AuditEntry {
+    let seq: u64 = log.entries.len()
+    let prev: merkle.Digest = if seq == 0u64 {
+        merkle.Digest.zero()
+    } else {
+        log.entries[seq - 1u64].hash
+    }
+    let payload_bytes: Vec<u8> = std.bytes.of_str(payload)
+    let payload_hash: merkle.Digest = merkle.HashAlg.Sha256.hash_leaf(payload_bytes.view_of())
+    let hash: merkle.Digest = link_hash(prev, payload_hash, seq)
+    let entry = AuditEntry { seq, prev, hash, payload_hash }
+    log.entries.push(entry)
+    log.payloads.push(payload.clone())
+    entry
+}
+
+/// Number of entries in the log.
+pub fn AuditLog.len(log: AuditLog) -> u64 {
+    log.entries.len()
+}
+
+/// Entry at index `i`, or none when `i` is out of range.
+pub fn AuditLog.entry(log: AuditLog, i: u64) -> Option<AuditEntry> {
+    log.entries.get_cloned(i)
+}
+
+/// Payload text recorded at index `i`, or none when `i` is out of range.
+pub fn AuditLog.payload(log: AuditLog, i: u64) -> Option<str> {
+    match log.payloads.get_view(i) {
+        .Some(value) => .Some(value.to_owned()),
+        .None => .None,
+    }
+}
+
+/// Owned copy of every chain entry, in order.
+pub fn AuditLog.entries(log: AuditLog) -> Vec<AuditEntry> {
+    log.entries.clone()
+}
+
+/// Owned copy of every recorded payload, in order.
+pub fn AuditLog.payloads(log: AuditLog) -> Vec<str> {
+    log.payloads.clone()
+}
+
+/// Hash of the most recent entry (the chain head), or none for an empty log.
+pub fn AuditLog.head(log: AuditLog) -> Option<merkle.Digest> {
+    if log.entries.len() == 0u64 {
+        return .None
+    }
+    .Some(log.entries[log.entries.len() - 1u64].hash)
+}
+
+/// Recomputes the entire chain from the genesis digest, checking sequence numbers, link
+/// hashes and payload hashes. Any changed payload, seq or entry hash breaks verification.
+pub fn verify_chain(entries: [AuditEntry], payloads: [str]) -> bool {
+    let n: u64 = entries.len()
+    if payloads.len() != n {
+        return false
+    }
+    let prev: merkle.Digest = merkle.Digest.zero()
+    for i in 0..n {
+        let e: AuditEntry = entries[i]
+        if e.seq != i {
+            return false
+        }
+        if !(e.prev == prev) {
+            return false
+        }
+        let payload_bytes: Vec<u8> = std.bytes.of_str(payloads[i])
+        let payload_hash: merkle.Digest = merkle.HashAlg.Sha256.hash_leaf(payload_bytes.view_of())
+        if !(e.payload_hash == payload_hash) {
+            return false
+        }
+        let expected: merkle.Digest = link_hash(e.prev, e.payload_hash, e.seq)
+        if !(e.hash == expected) {
+            return false
+        }
+        prev = e.hash
+    }
+    true
+}
+
+/// Verifies the whole chain in `log`.
+pub fn AuditLog.verify(log: AuditLog) -> bool {
+    verify_chain(log.entries.view_of(), log.payloads.view_of())
+}
+
+priv fn leaf_hashes(log: AuditLog) -> Vec<merkle.Digest> {
+    let hashes: Vec<merkle.Digest> = Vec.with_capacity(log.entries.len())
+    for e in log.entries {
+        hashes.push(e.hash)
+    }
+    hashes
+}
+
+/// Merkle tree root over the entry hashes, or none for an empty log.
+pub fn AuditLog.root(log: AuditLog) -> Option<merkle.Digest> {
+    if log.entries.len() == 0u64 {
+        return .None
+    }
+    let hashes = leaf_hashes(log)
+    let tree = merkle.Tree.from_leaf_hashes(merkle.HashAlg.Sha256, hashes.view_of())
+    .Some(tree.root())
+}
+
+/// Canonical `<algorithm, tree_size, root>` head over the entry hashes, or none when empty.
+pub fn AuditLog.tree_head(log: AuditLog) -> Option<merkle.TreeHead> {
+    if log.entries.len() == 0u64 {
+        return .None
+    }
+    let hashes = leaf_hashes(log)
+    let tree = merkle.Tree.from_leaf_hashes(merkle.HashAlg.Sha256, hashes.view_of())
+    .Some(tree.head())
+}
+
+/// Inclusion proof for entry `i` in the Merkle tree over the entry hashes, or none when
+/// `i` is out of range.
+pub fn AuditLog.proof(log: AuditLog, i: u64) -> Option<merkle.Proof> {
+    if i >= log.entries.len() {
+        return .None
+    }
+    let hashes = leaf_hashes(log)
+    let tree = merkle.Tree.from_leaf_hashes(merkle.HashAlg.Sha256, hashes.view_of())
+    let fallback = merkle.Proof.new(merkle.HashAlg.Sha256, 0u64, 0u64, Vec.new<merkle.Digest>())
+    .Some(tree.proof(i) ?? fallback)
+}
+
+/// Verifies that `proof` binds entry `i`'s hash to the committed `head`.
+pub fn AuditLog.verify_inclusion(log: AuditLog, i: u64, proof: merkle.Proof, head: merkle.TreeHead) -> bool {
+    let entry = match log.entry(i) {
+        .Some(e) => e,
+        .None => return false,
+    }
+    try {
+        proof.verify_leaf_hash_at(head, i, entry.hash)?
+        true
+    } catch {
+        merkle.Error.EmptyTree => false,
+        merkle.Error.RootMismatch => false,
+        merkle.Error.IndexOutOfRange { .. } => false,
+        merkle.Error.InvalidProofLength { .. } => false,
+        merkle.Error.AlgorithmMismatch { .. } => false,
+        merkle.Error.TreeSizeMismatch { .. } => false,
+        merkle.Error.LeafIndexMismatch { .. } => false,
+        merkle.Error.InvalidDigestLength { .. } => false,
+        merkle.Error.InvalidHex { .. } => false,
+        merkle.Error.MalformedEncoding { .. } => false,
+    }
+}
+
+/// Deterministic 64-character lowercase hex digest of the log (the Merkle root over entry
+/// hashes; the empty-tree root when the log is empty).
+pub fn AuditLog.digest_hex(log: AuditLog) -> str {
+    let hashes = leaf_hashes(log)
+    let tree = merkle.Tree.from_leaf_hashes(merkle.HashAlg.Sha256, hashes.view_of())
+    tree.root().to_hex()
+}
