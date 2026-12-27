@@ -1,0 +1,237 @@
+namespace weregild.usage
+
+/// Typed refusal for a malformed usage event.
+@derive(Copy, Eq)
+pub enum UsageError {
+    EmptyId,
+    EmptyMetric,
+    NonPositiveQuantity,
+}
+
+/// Outcome of ingesting one usage event into a ledger.
+@derive(Copy, Eq)
+pub enum Ingest {
+    Accepted,
+    Duplicate,
+    Conflict,
+}
+
+/// Pricing model applied to an aggregated usage quantity.
+@derive(Copy, Eq)
+pub enum TierMode {
+    Graduated,
+    Volume,
+}
+
+/// One usage record: an idempotency key `id`, a metric name, an exact positive quantity and a
+/// unix-second timestamp. Fields are validated by `UsageEvent.validate` / `UsageEvent.new`.
+pub struct UsageEvent {
+    pub id: str,
+    pub metric: str,
+    pub quantity: decimal.Decimal,
+    pub at: u64,
+}
+
+/// Builds a usage event and refuses malformed payloads.
+pub fn UsageEvent.new(id: str, metric: str, quantity: decimal.Decimal, at: u64) -> UsageEvent fails { UsageError } {
+    let event: UsageEvent = UsageEvent { id: id.clone(), metric: metric.clone(), quantity, at }
+    UsageEvent.validate(event)?
+    event
+}
+
+/// Validates an event: id and metric must be non-empty, quantity strictly positive.
+pub fn UsageEvent.validate(event: UsageEvent) -> () fails { UsageError } {
+    if event.id.is_empty() { fail UsageError.EmptyId }
+    if event.metric.is_empty() { fail UsageError.EmptyMetric }
+    if !event.quantity.is_positive() { fail UsageError.NonPositiveQuantity }
+}
+
+priv fn same_payload(a: UsageEvent, b: UsageEvent) -> bool {
+    a.id == b.id
+        && a.metric == b.metric
+        && a.at == b.at
+        && decimal.Decimal.cmp(a.quantity, b.quantity) is .Equal
+}
+
+/// Append-only usage ledger. Ingestion is idempotent by event id and keeps insertion order.
+pub struct UsageLedger {
+    events: Vec<UsageEvent>,
+}
+
+/// Empty ledger.
+pub fn UsageLedger.new() -> UsageLedger {
+    UsageLedger { events: Vec.new<UsageEvent>() }
+}
+
+/// Number of distinct events stored in the ledger.
+pub fn UsageLedger.len(ledger: UsageLedger) -> u64 {
+    ledger.events.len()
+}
+
+/// Event ids in insertion order.
+pub fn UsageLedger.ids(ledger: UsageLedger) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    for e in ledger.events {
+        out.push(e.id.clone())
+    }
+    out
+}
+
+/// Ingests `event` once: a fresh id is `Accepted`; a repeated id with the same payload is
+/// `Duplicate`; a repeated id with a different payload is `Conflict`. Malformed events fail
+/// `UsageError` and are never stored.
+pub fn UsageLedger.ingest(mut ledger: UsageLedger, event: UsageEvent) -> Ingest fails { UsageError } {
+    UsageEvent.validate(event)?
+    for existing in ledger.events {
+        if existing.id == event.id {
+            if same_payload(existing, event) {
+                return Ingest.Duplicate
+            } else {
+                return Ingest.Conflict
+            }
+        }
+    }
+    ledger.events.push(event.clone())
+    Ingest.Accepted
+}
+
+priv fn sum_metric(ledger: UsageLedger, metric: str, from: u64, to: u64, bounded: bool) -> decimal.Decimal fails { std.Overflow } {
+    let parts: Vec<decimal.Decimal> = Vec.new<decimal.Decimal>()
+    for e in ledger.events {
+        if e.metric == metric && (!bounded || (e.at >= from && e.at < to)) {
+            parts.push(e.quantity)
+        }
+    }
+    decimal.Decimal.sum(parts.view_of())?
+}
+
+/// Sum of every quantity for `metric` across the whole ledger (zero when none).
+pub fn UsageLedger.total(ledger: UsageLedger, metric: str) -> decimal.Decimal fails { std.Overflow } {
+    sum_metric(ledger, metric, 0u64, 0u64, false)?
+}
+
+/// Sum of quantities for `metric` with `from <= at < to` (half-open window, exact decimals).
+pub fn UsageLedger.total_between(ledger: UsageLedger, metric: str, from: u64, to: u64) -> decimal.Decimal fails { std.Overflow } {
+    sum_metric(ledger, metric, from, to, true)?
+}
+
+/// One pricing tier: `up_to` is the cumulative upper bound of the tier (`None` = unbounded last
+/// tier) and `unit_price` is the price per unit in currency `C`.
+@derive(Copy)
+pub struct Tier<C> {
+    pub up_to: Option<decimal.Decimal>,
+    pub unit_price: weregild.money.Money<C>,
+}
+
+/// Metric price plan: tier table plus the way the quantity is applied to it.
+pub struct PricePlan<C> {
+    pub metric: str,
+    pub tiers: Vec<Tier<C>>,
+    pub mode: TierMode,
+}
+
+/// Result of rating a windowed usage quantity against a plan.
+pub struct Rated<C> {
+    pub metric: str,
+    pub quantity: decimal.Decimal,
+    pub lines: Vec<weregild.money.Money<C>>,
+    pub total: weregild.money.Money<C>,
+}
+
+/// Rates `quantity` against `plan`. Returns one `Money` line per tier slice (an empty vector for
+/// a non-positive quantity). Each line is `unit_price * slice` rounded once by `Money.mul` into
+/// the currency's minor units; the sum of the lines is the charge.
+///
+/// `Graduated`: each tier's slice is priced at that tier's unit price. `Volume`: the whole
+/// quantity is priced at the unit price of the tier it falls into (the first tier whose `up_to`
+/// cap is at least the quantity, or the unbounded tier; a quantity beyond every finite tier uses
+/// the last tier). A plan must carry at least one tier for its currency to be recoverable.
+pub fn rate<C: weregild.currency.Currency + std.Copy>(plan: PricePlan<C>, quantity: decimal.Decimal, rounding: decimal.Rounding) -> Vec<weregild.money.Money<C>> fails { decimal.InvalidScale, std.Overflow } {
+    let lines: Vec<weregild.money.Money<C>> = Vec.new<weregild.money.Money<C>>()
+    if !quantity.is_positive() {
+        return lines
+    }
+    if plan.mode is .Volume {
+        let n: u64 = plan.tiers.len()
+        let i: u64 = 0u64
+        while i < n {
+            let cap: Option<decimal.Decimal> = plan.tiers[i].up_to
+            let price: weregild.money.Money<C> = plan.tiers[i].unit_price
+            if cap is .Some(limit) {
+                if decimal.Decimal.le(quantity, limit) {
+                    lines.push(weregild.money.Money.mul(price, quantity, rounding)?)
+                    return lines
+                }
+            } else {
+                lines.push(weregild.money.Money.mul(price, quantity, rounding)?)
+                return lines
+            }
+            i += 1u64
+        }
+        if n > 0u64 {
+            let last_price: weregild.money.Money<C> = plan.tiers[n - 1u64].unit_price
+            lines.push(weregild.money.Money.mul(last_price, quantity, rounding)?)
+        }
+        return lines
+    }
+    let remaining: decimal.Decimal = quantity
+    let floor: decimal.Decimal = decimal.Decimal.ZERO
+    let n: u64 = plan.tiers.len()
+    let i: u64 = 0u64
+    while i < n {
+        if !remaining.is_positive() {
+            break
+        }
+        let price: weregild.money.Money<C> = plan.tiers[i].unit_price
+        let bound: Option<decimal.Decimal> = plan.tiers[i].up_to
+        if bound is .Some(cap) {
+            let span: decimal.Decimal = cap.checked_sub(floor)?
+            let slice: decimal.Decimal = if decimal.Decimal.lt(span, remaining) { span } else { remaining }
+            if slice.is_positive() {
+                lines.push(weregild.money.Money.mul(price, slice, rounding)?)
+                remaining = remaining.checked_sub(slice)?
+            }
+            floor = cap
+        } else {
+            lines.push(weregild.money.Money.mul(price, remaining, rounding)?)
+            remaining = decimal.Decimal.ZERO
+        }
+        i += 1u64
+    }
+    lines
+}
+
+priv fn sum_lines<C: weregild.currency.Currency + std.Copy>(lines: Vec<weregild.money.Money<C>>, plan: PricePlan<C>) -> weregild.money.Money<C> fails { decimal.InvalidScale, std.Overflow } {
+    if lines.len() == 0u64 {
+        let first: weregild.money.Money<C> = plan.tiers[0u64].unit_price.clone()
+        return weregild.money.Money.sub(first, first)?
+    }
+    let acc: weregild.money.Money<C> = lines[0u64].clone()
+    let i: u64 = 1u64
+    while i < lines.len() {
+        acc = weregild.money.Money.add(acc, lines[i].clone())?
+        i += 1u64
+    }
+    acc
+}
+
+/// Charges all usage of `plan.metric` strictly before `at_period_end` (half-open [0, at_period_end)).
+pub fn charge<C: weregild.currency.Currency + std.Copy>(plan: PricePlan<C>, ledger: UsageLedger, at_period_end: u64, rounding: decimal.Rounding) -> Vec<weregild.money.Money<C>> fails { std.Overflow, decimal.InvalidScale } {
+    let quantity: decimal.Decimal = UsageLedger.total_between(ledger, plan.metric, 0u64, at_period_end)?
+    rate(plan, quantity, rounding)?
+}
+
+/// Sum of the `charge` lines (zero in the plan's currency when nothing is billable).
+pub fn charge_total<C: weregild.currency.Currency + std.Copy>(plan: PricePlan<C>, ledger: UsageLedger, at_period_end: u64, rounding: decimal.Rounding) -> weregild.money.Money<C> fails { std.Overflow, decimal.InvalidScale } {
+    let quantity: decimal.Decimal = UsageLedger.total_between(ledger, plan.metric, 0u64, at_period_end)?
+    let lines: Vec<weregild.money.Money<C>> = rate(plan, quantity, rounding)?
+    sum_lines(lines, plan)?
+}
+
+/// Aggregates `plan.metric` over the half-open window `[from, to)` and rates it against `plan`.
+pub fn UsageLedger.rollup<C: weregild.currency.Currency + std.Copy>(ledger: UsageLedger, plan: PricePlan<C>, from: u64, to: u64, rounding: decimal.Rounding) -> Rated<C> fails { std.Overflow, decimal.InvalidScale } {
+    let quantity: decimal.Decimal = UsageLedger.total_between(ledger, plan.metric, from, to)?
+    let lines: Vec<weregild.money.Money<C>> = rate(plan, quantity, rounding)?
+    let total: weregild.money.Money<C> = sum_lines(lines, plan)?
+    Rated { metric: plan.metric.clone(), quantity, lines, total }
+}

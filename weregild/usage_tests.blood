@@ -1,0 +1,266 @@
+namespace weregild
+
+// G4 — usage ingestion idempotency and exact tier rating. Every expectation is exact decimal text.
+
+priv fn r4_dec(text: str) -> decimal.Decimal {
+    decimal.Decimal.parse(text) ?? decimal.Decimal.ZERO
+}
+
+priv fn r4_eur(text: str) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn r4_event(id: str, metric: str, qty: str, at: u64) -> weregild.usage.UsageEvent {
+    weregild.usage.UsageEvent { id: id.clone(), metric: metric.clone(), quantity: r4_dec(qty), at }
+}
+
+priv fn r4_graduated() -> weregild.usage.PricePlan<weregild.currency.EUR> {
+    let tiers: Vec<weregild.usage.Tier<weregild.currency.EUR>> = Vec.new<weregild.usage.Tier<weregild.currency.EUR>>()
+    tiers.push(weregild.usage.Tier { up_to: .Some(r4_dec("10")), unit_price: r4_eur("0.10") })
+    tiers.push(weregild.usage.Tier { up_to: .Some(r4_dec("20")), unit_price: r4_eur("0.05") })
+    tiers.push(weregild.usage.Tier { up_to: .None, unit_price: r4_eur("0.02") })
+    weregild.usage.PricePlan { metric: "api_calls", tiers, mode: .Graduated }
+}
+
+priv fn r4_volume() -> weregild.usage.PricePlan<weregild.currency.EUR> {
+    let tiers: Vec<weregild.usage.Tier<weregild.currency.EUR>> = Vec.new<weregild.usage.Tier<weregild.currency.EUR>>()
+    tiers.push(weregild.usage.Tier { up_to: .Some(r4_dec("10")), unit_price: r4_eur("0.10") })
+    tiers.push(weregild.usage.Tier { up_to: .Some(r4_dec("100")), unit_price: r4_eur("0.05") })
+    tiers.push(weregild.usage.Tier { up_to: .None, unit_price: r4_eur("0.02") })
+    weregild.usage.PricePlan { metric: "api_calls", tiers, mode: .Volume }
+}
+
+test "usage event validation refuses empty id" {
+    try {
+        let _ = weregild.usage.UsageEvent.new("", "api_calls", r4_dec("1.00"), 42u64)?
+        assert false
+    } catch {
+        weregild.usage.UsageError.EmptyId { .. } => assert true
+        _ => assert false
+    }
+}
+
+test "usage event validation refuses empty metric" {
+    try {
+        let _ = weregild.usage.UsageEvent.new("evt-1", "", r4_dec("1.00"), 42u64)?
+        assert false
+    } catch {
+        weregild.usage.UsageError.EmptyMetric { .. } => assert true
+        _ => assert false
+    }
+}
+
+test "usage event validation refuses zero and negative quantity" {
+    try {
+        let _ = weregild.usage.UsageEvent.new("evt-1", "api_calls", r4_dec("0"), 42u64)?
+        assert false
+    } catch {
+        weregild.usage.UsageError.NonPositiveQuantity { .. } => assert true
+        _ => assert false
+    }
+    try {
+        let _ = weregild.usage.UsageEvent.new("evt-1", "api_calls", r4_dec("-1.50"), 42u64)?
+        assert false
+    } catch {
+        weregild.usage.UsageError.NonPositiveQuantity { .. } => assert true
+        _ => assert false
+    }
+    let ok: weregild.usage.UsageEvent = weregild.usage.UsageEvent.new("evt-1", "api_calls", r4_dec("1.50"), 42u64)?
+    weregild.usage.UsageEvent.validate(ok)?
+    assert ok.id == "evt-1"
+}
+
+test "usage ingest accepts then ignores duplicate id" {
+    let ledger = weregild.usage.UsageLedger.new()
+    let first: weregild.usage.Ingest = weregild.usage.UsageLedger.ingest(mut ledger, r4_event("evt-1", "api_calls", "2.50", 100u64))?
+    assert first is .Accepted
+    let again: weregild.usage.Ingest = weregild.usage.UsageLedger.ingest(mut ledger, r4_event("evt-1", "api_calls", "2.50", 100u64))?
+    assert again is .Duplicate
+    let third: weregild.usage.Ingest = weregild.usage.UsageLedger.ingest(mut ledger, r4_event("evt-1", "api_calls", "2.500", 100u64))?
+    assert third is .Duplicate
+    assert weregild.usage.UsageLedger.len(ledger) == 1u64
+    let total: decimal.Decimal = weregild.usage.UsageLedger.total(ledger, "api_calls")?
+    assert decimal.Decimal.to_str(total) == "2.50"
+}
+
+test "usage ingest reports conflict for repeated id with different payload" {
+    let ledger = weregild.usage.UsageLedger.new()
+    let first: weregild.usage.Ingest = weregild.usage.UsageLedger.ingest(mut ledger, r4_event("evt-1", "api_calls", "3.00", 100u64))?
+    assert first is .Accepted
+    let conflict_qty: weregild.usage.Ingest = weregild.usage.UsageLedger.ingest(mut ledger, r4_event("evt-1", "api_calls", "4.00", 100u64))?
+    assert conflict_qty is .Conflict
+    let conflict_at: weregild.usage.Ingest = weregild.usage.UsageLedger.ingest(mut ledger, r4_event("evt-1", "api_calls", "3.00", 101u64))?
+    assert conflict_at is .Conflict
+    let conflict_metric: weregild.usage.Ingest = weregild.usage.UsageLedger.ingest(mut ledger, r4_event("evt-1", "storage", "3.00", 100u64))?
+    assert conflict_metric is .Conflict
+    assert weregild.usage.UsageLedger.len(ledger) == 1u64
+    let total: decimal.Decimal = weregild.usage.UsageLedger.total(ledger, "api_calls")?
+    assert decimal.Decimal.to_str(total) == "3.00"
+}
+
+test "usage ingest rejects malformed event without storing" {
+    let ledger = weregild.usage.UsageLedger.new()
+    try {
+        let _ = weregild.usage.UsageLedger.ingest(mut ledger, r4_event("", "api_calls", "1.00", 1u64))?
+        assert false
+    } catch {
+        weregild.usage.UsageError.EmptyId { .. } => assert true
+        _ => assert false
+    }
+    try {
+        let _ = weregild.usage.UsageLedger.ingest(mut ledger, r4_event("evt-1", "api_calls", "0", 1u64))?
+        assert false
+    } catch {
+        weregild.usage.UsageError.NonPositiveQuantity { .. } => assert true
+        _ => assert false
+    }
+    assert weregild.usage.UsageLedger.len(ledger) == 0u64
+}
+
+test "usage ledger totals exact decimals per metric" {
+    let ledger = weregild.usage.UsageLedger.new()
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, r4_event("a", "api_calls", "1.25", 10u64))?
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, r4_event("b", "api_calls", "2.50", 20u64))?
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, r4_event("c", "api_calls", "4.25", 30u64))?
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, r4_event("d", "storage", "9.99", 15u64))?
+    let api: decimal.Decimal = weregild.usage.UsageLedger.total(ledger, "api_calls")?
+    assert decimal.Decimal.to_str(api) == "8.00"
+    let storage: decimal.Decimal = weregild.usage.UsageLedger.total(ledger, "storage")?
+    assert decimal.Decimal.to_str(storage) == "9.99"
+    let missing: decimal.Decimal = weregild.usage.UsageLedger.total(ledger, "unknown")?
+    assert decimal.Decimal.is_zero(missing)
+}
+
+test "usage total_between is half-open" {
+    let ledger = weregild.usage.UsageLedger.new()
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, r4_event("a", "api_calls", "1.25", 100u64))?
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, r4_event("b", "api_calls", "2.50", 199u64))?
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, r4_event("c", "api_calls", "4.00", 200u64))?
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, r4_event("d", "api_calls", "8.00", 300u64))?
+    let window: decimal.Decimal = weregild.usage.UsageLedger.total_between(ledger, "api_calls", 100u64, 200u64)?
+    assert decimal.Decimal.to_str(window) == "3.75"
+    let second: decimal.Decimal = weregild.usage.UsageLedger.total_between(ledger, "api_calls", 200u64, 300u64)?
+    assert decimal.Decimal.to_str(second) == "4.00"
+    let before: decimal.Decimal = weregild.usage.UsageLedger.total_between(ledger, "api_calls", 0u64, 100u64)?
+    assert decimal.Decimal.is_zero(before)
+    let last: decimal.Decimal = weregild.usage.UsageLedger.total_between(ledger, "api_calls", 300u64, 400u64)?
+    assert decimal.Decimal.to_str(last) == "8.00"
+    let empty: decimal.Decimal = weregild.usage.UsageLedger.total_between(ledger, "api_calls", 400u64, 500u64)?
+    assert decimal.Decimal.is_zero(empty)
+}
+
+test "usage ledger keeps deterministic insertion order" {
+    let ledger = weregild.usage.UsageLedger.new()
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, r4_event("c", "api_calls", "1.00", 1u64))?
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, r4_event("a", "api_calls", "1.00", 2u64))?
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, r4_event("b", "api_calls", "1.00", 3u64))?
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, r4_event("a", "api_calls", "1.00", 2u64))?
+    let ids: Vec<str> = weregild.usage.UsageLedger.ids(ledger)
+    assert ids.len() == 3u64
+    assert ids[0u64] == "c"
+    assert ids[1u64] == "a"
+    assert ids[2u64] == "b"
+}
+
+test "usage graduated pricing across three tiers is exact to the cent" {
+    let plan: weregild.usage.PricePlan<weregild.currency.EUR> = r4_graduated()
+    let lines: Vec<weregild.money.Money<weregild.currency.EUR>> = weregild.usage.rate(plan, r4_dec("25"), .HalfEven)?
+    assert lines.len() == 3u64
+    assert weregild.money.Money.format(lines[0u64]) == "EUR 1.00"
+    assert weregild.money.Money.format(lines[1u64]) == "EUR 0.50"
+    assert weregild.money.Money.format(lines[2u64]) == "EUR 0.10"
+    let sum: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.add(lines[0u64], lines[1u64])??
+        weregild.money.Money.zero(move weregild.currency.EUR {})
+    let total: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.add(sum, lines[2u64])??
+        weregild.money.Money.zero(move weregild.currency.EUR {})
+    assert weregild.money.Money.format(total) == "EUR 1.60"
+}
+
+test "usage graduated pricing stops at exact tier edge" {
+    let plan: weregild.usage.PricePlan<weregild.currency.EUR> = r4_graduated()
+    let ten: Vec<weregild.money.Money<weregild.currency.EUR>> = weregild.usage.rate(plan, r4_dec("10"), .HalfEven)?
+    assert ten.len() == 1u64
+    assert weregild.money.Money.format(ten[0u64]) == "EUR 1.00"
+    let twenty: Vec<weregild.money.Money<weregild.currency.EUR>> = weregild.usage.rate(plan, r4_dec("20"), .HalfEven)?
+    assert twenty.len() == 2u64
+    assert weregild.money.Money.format(twenty[0u64]) == "EUR 1.00"
+    assert weregild.money.Money.format(twenty[1u64]) == "EUR 0.50"
+    let sum: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.add(twenty[0u64], twenty[1u64])??
+        weregild.money.Money.zero(move weregild.currency.EUR {})
+    assert weregild.money.Money.format(sum) == "EUR 1.50"
+}
+
+test "usage volume pricing charges whole quantity at one tier" {
+    let plan: weregild.usage.PricePlan<weregild.currency.EUR> = r4_volume()
+    let mid: Vec<weregild.money.Money<weregild.currency.EUR>> = weregild.usage.rate(plan, r4_dec("25"), .HalfEven)?
+    assert mid.len() == 1u64
+    assert weregild.money.Money.format(mid[0u64]) == "EUR 1.25"
+    let edge: Vec<weregild.money.Money<weregild.currency.EUR>> = weregild.usage.rate(plan, r4_dec("10"), .HalfEven)?
+    assert edge.len() == 1u64
+    assert weregild.money.Money.format(edge[0u64]) == "EUR 1.00"
+    let top: Vec<weregild.money.Money<weregild.currency.EUR>> = weregild.usage.rate(plan, r4_dec("100.01"), .HalfEven)?
+    assert top.len() == 1u64
+    assert weregild.money.Money.format(top[0u64]) == "EUR 2.00"
+}
+
+test "usage rating rounds once per tier into minor units" {
+    let tiers: Vec<weregild.usage.Tier<weregild.currency.EUR>> = Vec.new<weregild.usage.Tier<weregild.currency.EUR>>()
+    tiers.push(weregild.usage.Tier { up_to: .None, unit_price: r4_eur("0.01") })
+    let plan: weregild.usage.PricePlan<weregild.currency.EUR> = weregild.usage.PricePlan { metric: "api_calls", tiers, mode: .Graduated }
+    let even: Vec<weregild.money.Money<weregild.currency.EUR>> = weregild.usage.rate(plan, r4_dec("0.5"), .HalfEven)?
+    assert even.len() == 1u64
+    assert weregild.money.Money.format(even[0u64]) == "EUR 0.00"
+    let away: Vec<weregild.money.Money<weregild.currency.EUR>> = weregild.usage.rate(plan, r4_dec("0.5"), .HalfAwayFromZero)?
+    assert away.len() == 1u64
+    assert weregild.money.Money.format(away[0u64]) == "EUR 0.01"
+}
+
+test "usage zero quantity rates to no lines" {
+    let plan: weregild.usage.PricePlan<weregild.currency.EUR> = r4_graduated()
+    let lines: Vec<weregild.money.Money<weregild.currency.EUR>> = weregild.usage.rate(plan, r4_dec("0"), .HalfEven)?
+    assert lines.len() == 0u64
+}
+
+test "usage empty ledger charges nothing" {
+    let plan: weregild.usage.PricePlan<weregild.currency.EUR> = r4_graduated()
+    let ledger = weregild.usage.UsageLedger.new()
+    let lines: Vec<weregild.money.Money<weregild.currency.EUR>> = weregild.usage.charge(plan, ledger, 1000u64, .HalfEven)?
+    assert lines.len() == 0u64
+    let total: weregild.money.Money<weregild.currency.EUR> = weregild.usage.charge_total(plan, ledger, 1000u64, .HalfEven)?
+    assert weregild.money.Money.format(total) == "EUR 0.00"
+    let rated: weregild.usage.Rated<weregild.currency.EUR> = weregild.usage.UsageLedger.rollup(ledger, plan, 0u64, 1000u64, .HalfEven)?
+    assert decimal.Decimal.is_zero(rated.quantity)
+    assert rated.lines.len() == 0u64
+    assert weregild.money.Money.format(rated.total) == "EUR 0.00"
+    assert rated.metric == "api_calls"
+}
+
+test "usage charge uses half-open window ending at period end" {
+    let plan: weregild.usage.PricePlan<weregild.currency.EUR> = r4_graduated()
+    let ledger = weregild.usage.UsageLedger.new()
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, r4_event("p-1", "api_calls", "5.00", 100u64))?
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, r4_event("p-2", "api_calls", "7.00", 200u64))?
+    let before: weregild.money.Money<weregild.currency.EUR> = weregild.usage.charge_total(plan, ledger, 200u64, .HalfEven)?
+    assert weregild.money.Money.format(before) == "EUR 0.50"
+    let after: weregild.money.Money<weregild.currency.EUR> = weregild.usage.charge_total(plan, ledger, 201u64, .HalfEven)?
+    assert weregild.money.Money.format(after) == "EUR 1.10"
+}
+
+test "usage rollup aggregates duplicates once over a window" {
+    let plan: weregild.usage.PricePlan<weregild.currency.EUR> = r4_graduated()
+    let ledger = weregild.usage.UsageLedger.new()
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, r4_event("u-1", "api_calls", "12.00", 100u64))?
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, r4_event("u-1", "api_calls", "12.00", 100u64))?
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, r4_event("u-2", "api_calls", "8.00", 200u64))?
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, r4_event("u-3", "api_calls", "5.00", 300u64))?
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, r4_event("u-4", "storage", "999.00", 150u64))?
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, r4_event("u-5", "api_calls", "7.00", 1000u64))?
+    let rated: weregild.usage.Rated<weregild.currency.EUR> = weregild.usage.UsageLedger.rollup(ledger, plan, 0u64, 1000u64, .HalfEven)?
+    assert rated.metric == "api_calls"
+    assert decimal.Decimal.to_str(rated.quantity) == "25.00"
+    assert rated.lines.len() == 3u64
+    assert weregild.money.Money.format(rated.lines[0u64]) == "EUR 1.00"
+    assert weregild.money.Money.format(rated.lines[1u64]) == "EUR 0.50"
+    assert weregild.money.Money.format(rated.lines[2u64]) == "EUR 0.10"
+    assert weregild.money.Money.format(rated.total) == "EUR 1.60"
+}
