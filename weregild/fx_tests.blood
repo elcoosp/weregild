@@ -1,0 +1,155 @@
+namespace weregild
+
+// G5 — FX reference-rate conversion and glotte locale formatting gate tests.
+// Every expectation is an exact decimal string; no binary float.
+
+priv fn fx_eur(minor: i64) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn fx_usd(minor: i64) -> weregild.money.Money<weregild.currency.USD> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.USD {}) ?? weregild.money.Money.zero(move weregild.currency.USD {})
+}
+
+priv fn fx_gbp(minor: i64) -> weregild.money.Money<weregild.currency.GBP> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.GBP {}) ?? weregild.money.Money.zero(move weregild.currency.GBP {})
+}
+
+test "fx table covers ecb currencies and date" {
+    let table = weregild.fx.FxTable.reference()
+    assert weregild.fx.FxTable.date(table) == weregild.fx.REFERENCE_DATE
+    for code in ["USD", "GBP", "CHF", "JPY", "SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "RON", "BGN", "EUR", "KWD"] {
+        assert table.lookup(code) is .Some(_)
+    }
+    let .Some(eur_rate) = table.lookup("EUR") else { assert false; return }
+    let one = decimal.Decimal.parse("1") ?? decimal.Decimal.ZERO
+    assert decimal.Decimal.exact_eq(eur_rate.per_eur, one)
+    assert eur_rate.code == "EUR"
+}
+
+test "fx unknown currency returns none" {
+    let table = weregild.fx.FxTable.reference()
+    assert table.lookup("XXX") is .None
+    assert table.lookup("usd") is .None
+    assert table.lookup("") is .None
+}
+
+test "fx eur to usd gbp chf jpy golden" {
+    let table = weregild.fx.FxTable.reference()
+    let base = fx_eur(10000i64)
+    let to_usd = weregild.fx.eur_to(base, table, move weregild.currency.USD {}, .HalfEven) ?? fx_usd(0)
+    assert weregild.money.Money.format(to_usd) == "USD 108.23"
+    let to_gbp = weregild.fx.eur_to(base, table, move weregild.currency.GBP {}, .HalfEven) ?? fx_gbp(0)
+    assert weregild.money.Money.format(to_gbp) == "GBP 84.12"
+    let to_chf = weregild.fx.eur_to(base, table, move weregild.currency.CHF {}, .HalfEven) ?? weregild.money.Money.zero(move weregild.currency.CHF {})
+    assert weregild.money.Money.format(to_chf) == "CHF 93.85"
+    let to_jpy = weregild.fx.eur_to(base, table, move weregild.currency.JPY {}, .HalfEven) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+    assert weregild.money.Money.format(to_jpy) == "JPY 16050"
+    let to_sek = weregild.fx.eur_to(base, table, move weregild.currency.SEK {}, .HalfEven) ?? weregild.money.Money.zero(move weregild.currency.SEK {})
+    assert weregild.money.Money.format(to_sek) == "SEK 1148.20"
+    let to_huf = weregild.fx.eur_to(base, table, move weregild.currency.HUF {}, .HalfEven) ?? weregild.money.Money.zero(move weregild.currency.HUF {})
+    assert weregild.money.Money.format(to_huf) == "HUF 40015.00"
+    let to_bgn = weregild.fx.eur_to(base, table, move weregild.currency.BGN {}, .HalfEven) ?? weregild.money.Money.zero(move weregild.currency.BGN {})
+    assert weregild.money.Money.format(to_bgn) == "BGN 195.58"
+}
+
+test "fx jpy rounds to zero decimals and kwd to three" {
+    let table = weregild.fx.FxTable.reference()
+    let to_kwd = weregild.fx.eur_to(fx_eur(10000i64), table, move weregild.currency.KWD {}, .HalfEven) ?? weregild.money.Money.zero(move weregild.currency.KWD {})
+    assert weregild.money.Money.format(to_kwd) == "KWD 33.100"
+    let to_jpy = weregild.fx.to_target(fx_usd(10000i64), table, move weregild.currency.JPY {}, .HalfEven) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+    assert weregild.money.Money.format(to_jpy) == "JPY 14830"
+    let to_kwd2 = weregild.fx.to_target(fx_usd(10000i64), table, move weregild.currency.KWD {}, .HalfEven) ?? weregild.money.Money.zero(move weregild.currency.KWD {})
+    assert weregild.money.Money.format(to_kwd2) == "KWD 30.583"
+    let to_eur = weregild.fx.to_eur(fx_usd(10000i64), table, .HalfEven) ?? fx_eur(0)
+    assert weregild.money.Money.format(to_eur) == "EUR 92.40"
+}
+
+test "fx eur identity is exact" {
+    let table = weregild.fx.FxTable.reference()
+    let original = fx_eur(12345i64)
+    let same = weregild.fx.to_target(original, table, move weregild.currency.EUR {}, .HalfEven) ?? fx_eur(0)
+    assert weregild.money.Money.exact_eq(same, original)
+    let same2 = weregild.fx.eur_to(original, table, move weregild.currency.EUR {}, .HalfEven) ?? fx_eur(0)
+    assert weregild.money.Money.exact_eq(same2, original)
+}
+
+test "fx cross rate consistency" {
+    let table = weregild.fx.FxTable.reference()
+    let direct = weregild.fx.eur_to(fx_eur(10000i64), table, move weregild.currency.GBP {}, .HalfEven) ?? fx_gbp(0)
+    assert weregild.money.Money.format(direct) == "GBP 84.12"
+    let via_usd = weregild.fx.eur_to(fx_eur(10000i64), table, move weregild.currency.USD {}, .HalfEven) ?? fx_usd(0)
+    let via_gbp = weregild.fx.to_target(via_usd, table, move weregild.currency.GBP {}, .HalfEven) ?? fx_gbp(0)
+    let delta = weregild.money.Money.abs(weregild.money.Money.sub(via_gbp, direct) ?? fx_gbp(0))
+    assert weregild.money.Money.le(delta, fx_gbp(1i64))
+    assert weregild.money.Money.format(via_gbp) == "GBP 84.12"
+}
+
+test "fx inverse round trip within one minor unit" {
+    let table = weregild.fx.FxTable.reference()
+    let start = fx_eur(12345i64)
+    let as_usd = weregild.fx.eur_to(start, table, move weregild.currency.USD {}, .HalfEven) ?? fx_usd(0)
+    assert weregild.money.Money.format(as_usd) == "USD 133.61"
+    let back = weregild.fx.to_eur(as_usd, table, .HalfEven) ?? fx_eur(0)
+    let delta = weregild.money.Money.abs(weregild.money.Money.sub(back, start) ?? fx_eur(0))
+    assert weregild.money.Money.le(delta, fx_eur(1i64))
+    assert weregild.money.Money.format(back) == "EUR 123.45"
+    let .Some(usd_rate) = table.lookup("USD") else { assert false; return }
+    let inverse = weregild.fx.FxRate.eur_per_unit(usd_rate) ?? decimal.Decimal.ZERO
+    assert inverse.is_positive()
+}
+
+test "fx unknown marker currency fails malformed" {
+    let table = weregild.fx.FxTable.reference()
+    let aud = weregild.money.Money.from_minor(100i64, move weregild.currency.AUD {}) ?? weregild.money.Money.zero(move weregild.currency.AUD {})
+    try {
+        let _ = weregild.fx.to_target(aud, table, move weregild.currency.USD {}, .HalfEven)?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    try {
+        let _ = weregild.fx.to_target(fx_usd(100i64), table, move weregild.currency.CAD {}, .HalfEven)?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+}
+
+test "format en currency style" {
+    let euro = fx_eur(123456i64)
+    assert weregild.format.format_money(euro, "en") == "EUR1,234.56"
+    assert weregild.format.format_money(fx_usd(123456i64), "en") == "USD1,234.56"
+    assert weregild.format.format_money(weregild.money.Money.from_minor(1234i64, move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {}), "en") == "JPY1,234"
+    assert weregild.format.format_money(weregild.money.Money.from_minor(1234i64, move weregild.currency.KWD {}) ?? weregild.money.Money.zero(move weregild.currency.KWD {}), "en") == "KWD1.234"
+    assert weregild.format.format_money(fx_usd(-123456i64), "en") == "-USD1,234.56"
+}
+
+test "format fr currency style" {
+    let euro = fx_eur(123456i64)
+    assert weregild.format.format_money(euro, "fr") == "1\u{202f}234,56\u{a0}EUR"
+    assert weregild.format.format_money(fx_usd(123456i64), "fr") == "1\u{202f}234,56\u{a0}USD"
+    assert weregild.format.format_money(fx_eur(0i64), "fr") == "0,00\u{a0}EUR"
+}
+
+test "format ru and ja currency style" {
+    assert weregild.format.format_money(fx_eur(123456i64), "ru") == "1\u{a0}234,56\u{a0}EUR"
+    assert weregild.format.format_money(weregild.money.Money.from_minor(1234i64, move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {}), "ja") == "JPY1,234"
+}
+
+test "format unknown locale falls back to money format" {
+    let m = fx_usd(123456i64)
+    assert weregild.format.format_money(m, "e") == "USD 1234.56"
+    assert weregild.format.format_money(m, "") == "USD 1234.56"
+    assert weregild.format.format_money(m, "not a locale!") == "USD 1234.56"
+    assert weregild.format.format_money_fallback(m) == "USD 1234.56"
+    assert weregild.format.format_money(m, "en") == "USD1,234.56"
+}
+
+test "format zero and negative amounts" {
+    assert weregild.format.format_money(fx_eur(0i64), "en") == "EUR0.00"
+    assert weregild.format.format_money(fx_eur(-5i64), "en") == "-EUR0.05"
+    assert weregild.format.format_money_fallback(fx_eur(-5i64)) == "EUR -0.05"
+}

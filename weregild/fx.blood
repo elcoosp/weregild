@@ -1,0 +1,131 @@
+namespace weregild.fx
+
+/// ECB-style reference rates against EUR as compile-time decimal literal strings.
+/// Each value is how many units of the currency one euro buys; parsed to
+/// `decimal.Decimal` at lookup time so no binary float ever enters the computation.
+const RATE_COUNT: u64 = 14u64
+
+const FX_CODES: [str; 14] = [
+    "EUR",
+    "USD",
+    "GBP",
+    "CHF",
+    "JPY",
+    "SEK",
+    "NOK",
+    "DKK",
+    "PLN",
+    "CZK",
+    "HUF",
+    "RON",
+    "BGN",
+    "KWD",
+]
+
+const FX_PER_EUR: [str; 14] = [
+    "1",
+    "1.0823",
+    "0.8412",
+    "0.9385",
+    "160.50",
+    "11.4820",
+    "11.7650",
+    "7.4580",
+    "4.2980",
+    "25.200",
+    "400.15",
+    "4.9720",
+    "1.9558",
+    "0.3310",
+]
+
+/// Reference date of the bundled ECB-style rate table.
+pub const REFERENCE_DATE: str = "2026-12-24"
+
+/// One currency's rate against EUR: `per_eur` is the amount of `code` per 1 EUR.
+pub struct FxRate {
+    pub code: str,
+    pub per_eur: decimal.Decimal,
+}
+
+/// A dated reference-rate table. The rates are fixed at compile time; the date
+/// travels with the value so callers can record which snapshot they used.
+pub struct FxTable {
+    date: str,
+}
+
+/// The bundled ECB-style table.
+pub fn FxTable.reference() -> FxTable {
+    FxTable { date: REFERENCE_DATE }
+}
+
+/// A table labelled with a caller-supplied date (same bundled rates).
+pub fn FxTable.from_date(date: str) -> FxTable {
+    FxTable { date: date.clone() }
+}
+
+/// Date label of this rate table.
+pub fn FxTable.date(table: FxTable) -> str {
+    table.date.clone()
+}
+
+/// Looks up a currency by ISO 4217 code (case-sensitive). Unknown codes return `None`.
+pub fn FxTable.lookup(table: FxTable, code: str) -> Option<FxRate> {
+    let _ = table
+    let i: u64 = 0u64
+    while i < RATE_COUNT {
+        if FX_CODES[i] == code {
+            let per_eur: decimal.Decimal = decimal.Decimal.parse(FX_PER_EUR[i]) ?? decimal.Decimal.ZERO
+            return .Some(FxRate { code: FX_CODES[i].clone(), per_eur })
+        }
+        i += 1u64
+    }
+    .None
+}
+
+/// Reciprocal rate: how many euro one unit of this currency buys.
+pub fn FxRate.eur_per_unit(rate: FxRate) -> decimal.Decimal fails { std.DivByZero, std.Overflow } {
+    decimal.Decimal.ONE.div_with(rate.per_eur, .HalfEven)?
+}
+
+/// Converts `amount` from its own currency `C1` into `target` currency `C2` through the
+/// EUR cross rate, rounding exactly once into the target's minor units:
+/// `amount / from.per_eur * to.per_eur`.
+/// An unknown source or target currency fails `std.Malformed`.
+pub fn to_target<
+    C1: weregild.currency.Currency + std.Copy,
+    C2: weregild.currency.Currency + std.Copy,
+>(
+    amount: weregild.money.Money<C1>,
+    table: FxTable,
+    move target: C2,
+    rounding: decimal.Rounding,
+) -> weregild.money.Money<C2> fails { decimal.InvalidScale, std.DivByZero, std.Overflow, std.Malformed } {
+    let src_code: str = weregild.money.Money.currency_code(amount)
+    let dst_code: str = target.code()
+    let .Some(from) = table.lookup(src_code) else { fail std.Malformed { at: 0u64 } }
+    let .Some(to) = table.lookup(dst_code) else { fail std.Malformed { at: 0u64 } }
+    let mu: u8 = target.minor_units()
+    let numerator: decimal.Decimal = decimal.Decimal.checked_mul(weregild.money.Money.amount(amount), to.per_eur)?
+    let converted: decimal.Decimal = decimal.Decimal.div_rounded(numerator, from.per_eur, mu, rounding)?
+    weregild.money.Money.from_decimal(converted, move target, rounding)?
+}
+
+/// Converts any table currency into euro.
+pub fn to_eur<C1: weregild.currency.Currency + std.Copy>(
+    amount: weregild.money.Money<C1>,
+    table: FxTable,
+    rounding: decimal.Rounding,
+) -> weregild.money.Money<weregild.currency.EUR> fails { decimal.InvalidScale, std.DivByZero, std.Overflow, std.Malformed } {
+    to_target(amount, table, move weregild.currency.EUR {}, rounding)?
+}
+
+/// Converts a euro amount into target currency `C`.
+pub fn eur_to<C: weregild.currency.Currency + std.Copy>(
+    eur: weregild.money.Money<weregild.currency.EUR>,
+    table: FxTable,
+    move target: C,
+    rounding: decimal.Rounding,
+) -> weregild.money.Money<C> fails { decimal.InvalidScale, std.DivByZero, std.Overflow, std.Malformed } {
+    to_target(eur, table, move target, rounding)?
+}

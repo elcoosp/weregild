@@ -1,0 +1,32 @@
+namespace weregild.format
+
+/// Formats `m` in the currency style of `locale_tag` through glotte: locale grouping,
+/// decimal separator, and currency code placement, with exactly the currency's minor-unit
+/// fraction digits. An unparseable locale tag falls back to `format_money_fallback`.
+pub fn format_money<C: weregild.currency.Currency + std.Copy>(
+    m: weregild.money.Money<C>,
+    locale_tag: str,
+) -> str {
+    let loc: glotte.locale.Locale = glotte.locale.parse(locale_tag) catch {
+        glotte.locale.Error.Malformed => return format_money_fallback(m),
+        glotte.locale.Error.TooLong => return format_money_fallback(m),
+        glotte.locale.Error.UnsupportedCalendar => return format_money_fallback(m),
+    }
+    let mu: u8 = weregild.money.Money.minor_units(m)
+    let code: str = weregild.money.Money.currency_code(m)
+    let cap: u8 = if mu == 3u8 { 4u8 } else { mu }
+    let base: glotte.num.NumberOptions = glotte.num.NumberOptions {
+        style: .Currency,
+        min_fraction: mu,
+        max_fraction: cap,
+    }
+    let opts: glotte.num.NumberOptions = glotte.num.with_currency(base, code)
+    glotte.num.format_str(weregild.money.Money.amount(m), loc, opts)
+}
+
+/// Locale-free canonical format (`"EUR 12.34"`), used when a locale tag is unknown.
+pub fn format_money_fallback<C: weregild.currency.Currency + std.Copy>(
+    m: weregild.money.Money<C>,
+) -> str {
+    weregild.money.Money.format(m)
+}
