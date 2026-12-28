@@ -5,8 +5,8 @@ Toolchain: `export PATH="$HOME/.blood/bin:$PATH"` (Blood 0.0.25); z3 at `/opt/ho
 
 ## Where we are
 
-- HEAD: the commit that adds this file, immediately after `a7184d5` (wave 26, perf pass).
-  `git log --oneline -1` gives the exact hash. Working tree is clean; branch `main`.
+- HEAD: `31d759c` (wave 27, perf pass). Remote `origin` = `https://github.com/elcoosp/weregild`
+  (PRIVATE, created 2026-12-28 under Louis's repo standard; `main` pushed). Working tree clean.
 - Waves 1–26 are committed locally. 10 workspace members: `weregild`, `weregild.model`,
   `weregild.bench`, `weregild.gates`, `weregild.pdf`, `weregild.cli`, `weregild.billing`,
   `weregild.store`, `weregild.fuzz`, `examples`.
