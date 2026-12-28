@@ -115,3 +115,34 @@ test "money sum and comparisons" {
     assert weregild.money.Money.exact_eq(weregild.money.Money.min(a, b), a)
     assert weregild.money.Money.exact_eq(weregild.money.Money.max(a, b), b)
 }
+
+test "money write appends the canonical text and agrees with format" {
+    // INV-id: WER-18, WER-08
+    let m = weregild.money.Money.parse("1234567.89", move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+    let out = std.bytes.Bytes.new()
+    out.push_str("total=")
+    weregild.money.Money.write(m, mut out)
+    out.push_byte(';')
+    assert (out.to_str() ?? "") == "total=EUR 1234567.89;"
+    let neg = weregild.money.Money.from_minor(-5i64, move weregild.currency.EUR {}) ?? m
+    let out2 = std.bytes.Bytes.new()
+    weregild.money.Money.write(neg, mut out2)
+    assert (out2.to_str() ?? "") == weregild.money.Money.format(neg)
+    let jpy = weregild.money.Money.from_minor(1500i64, move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+    let out3 = std.bytes.Bytes.new()
+    weregild.money.Money.write(jpy, mut out3)
+    assert (out3.to_str() ?? "") == "JPY 1500"
+    let kwd = weregild.money.Money.from_minor(1234i64, move weregild.currency.KWD {}) ?? weregild.money.Money.zero(move weregild.currency.KWD {})
+    let out4 = std.bytes.Bytes.new()
+    weregild.money.Money.write(kwd, mut out4)
+    assert (out4.to_str() ?? "") == "KWD 1.234"
+    // every minor value in a wide grid: write text is format text
+    let i: i64 = -200i64
+    while i <= 200i64 {
+        let x = weregild.money.Money.from_minor(i, move weregild.currency.EUR {}) ?? m
+        let b = std.bytes.Bytes.new()
+        weregild.money.Money.write(x, mut b)
+        assert (b.to_str() ?? "") == weregild.money.Money.format(x)
+        i += 1i64
+    }
+}

@@ -45,3 +45,57 @@ pub fn bench_money_format(mut b: std.perf.Bencher) -> u64 {
     }
     last
 }
+
+pub fn bench_money_parse(mut b: std.perf.Bencher) -> u64 {
+    let last: u64 = 0u64
+    while b.step() {
+        let m = weregild.money.Money.parse("1234.56", move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+        last = (weregild.money.Money.minor(m) ?? 0i64).to_u64()
+    }
+    last
+}
+
+pub fn bench_money_write(mut b: std.perf.Bencher) -> u64 {
+    let m = weregild.money.Money.parse("1234567.89", move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+    let out = std.bytes.Bytes.new()
+    let last: u64 = 0u64
+    while b.step() {
+        out.clear()
+        weregild.money.Money.write(m, mut out)
+        last = out.len()
+    }
+    last
+}
+
+// 1000-amount chain sum: each addition depends on the previous one, so the loop cannot be
+// hoisted or constant-folded. The reported time is per whole pass; divide by 1000 for one add.
+pub fn bench_money_chain_sum_1000(mut b: std.perf.Bencher) -> u64 {
+    let xs = Vec.with_capacity<weregild.money.Money<weregild.currency.EUR>>(1000u64)
+    let seed = weregild.money.Money.parse("1234.56", move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+    let step = weregild.money.Money.parse("0.01", move weregild.currency.EUR {}) ?? seed
+    let i: u64 = 0u64
+    while i < 1000u64 {
+        xs.push(aregild_fill(seed, step, i))
+        i += 1u64
+    }
+    let last: u64 = 0u64
+    while b.step() {
+        let acc = weregild.money.Money.zero(move weregild.currency.EUR {})
+        for k in 0u64..1000u64 {
+            acc = weregild.money.Money.add(acc, xs[k]) ?? acc
+        }
+        last = (weregild.money.Money.minor(acc) ?? 0i64).to_u64()
+    }
+    last
+}
+
+// Deterministic i-th amount in the chain: seed plus i steps of one cent.
+pub fn aregild_fill(seed: weregild.money.Money<weregild.currency.EUR>, step: weregild.money.Money<weregild.currency.EUR>, i: u64) -> weregild.money.Money<weregild.currency.EUR> {
+    let acc = seed
+    let k: u64 = 0u64
+    while k < i {
+        acc = weregild.money.Money.add(acc, step) ?? acc
+        k += 1u64
+    }
+    acc
+}

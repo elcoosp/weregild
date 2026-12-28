@@ -175,3 +175,20 @@ hold.
   counts; `CLAIMS.md` adds the WER-28 row and current counts (28 invariants, 678 tests,
   162/162 API, 54 trap sites, 25 SMT files / 188 checks); `proof/TIER_AUDIT.md` and
   `proof/API_COVERAGE.md` refreshed.
+
+### Wave 22 (competitor brief)
+
+- **Competitor benchmark (blood-money, GAIAP)**: read both competitor code bases and
+  measured the money layer side by side (`docs/COMPETITORS.md`). `blood-money` (17,666
+  src lines, Blood 0.0.25) builds locally; its `num.blood` fast paths were benched from a
+  scratch copy under `~/.capy/work/wg-competitors/bm-bench` (never in this repo). GAIAP is
+  a Rattle/AnTT proof standard plus a Python oracle, not a Blood 0.0.25 program, so it is
+  compared at the specification and assurance level only. Three benches added to
+  `weregild.bench`: `bench_money_parse`, `bench_money_write`, `bench_money_chain_sum_1000`.
+- **Canonical money writer into a byte buffer**: `Money.write(m, out)` appends the canonical
+  text (`"EUR 12.34"`) to a `std.bytes.Bytes` for callers that build a report line or a PDF
+  stream in place (the shape comes from blood-money's `Num.write(a, mut out, places, point,
+  group)`). Test `money write appends the canonical text and agrees with format` (WER-18,
+  WER-08); API coverage 163/163. A stack-buffer `Money.format` and a `wrap` scale fast path
+  were tried and reverted: in a same-run A/B the format difference (245 vs 279 ns median)
+  was inside this machine's noise, and the stack version added 10 trap-audit sites.

@@ -241,3 +241,11 @@ pub fn Money.format<C: weregild.currency.Currency + std.Copy>(m: Money<C>) -> st
     let body: str = decimal.Decimal.to_str(m.amount)
     "${m.cur.code()} $body"
 }
+
+/// Appends the canonical text form (`"EUR 12.34"`) to `out` so callers building a PDF or a
+/// report line do not have to concatenate strings for every amount.
+pub fn Money.write<C: weregild.currency.Currency + std.Copy>(m: Money<C>, mut out: std.bytes.Bytes) {
+    out.push_str(m.cur.code())
+    out.push_byte(' ')
+    out.push_str(decimal.Decimal.to_str(m.amount))
+}

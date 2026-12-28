@@ -167,6 +167,7 @@ covering the scale invariant and the algebraic identities (`factor 0/1/-1`, `qua
 | `pub fn Money.symbol<C>(m: Money<C>) -> str` | Conventional symbol of the currency. |
 | `pub fn Money.minor<C>(m: Money<C>) -> i64 fails { std.Overflow }` | The amount as a signed count of minor units (cents); fails `std.Overflow` when it does not fit in `i64`. |
 | `pub fn Money.format<C>(m: Money<C>) -> str` | Canonical text form used in ledgers and PDFs: `"EUR 12.34"`. |
+| `pub fn Money.write<C>(m: Money<C>, mut out: std.bytes.Bytes)` | Appends the canonical text form (`"EUR 12.34"`) to `out`; the appended bytes equal `Money.format(m)`. |
 
 ### Arithmetic and aggregation
 

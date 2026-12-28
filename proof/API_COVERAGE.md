@@ -2,10 +2,10 @@
 
 Doctrine: every public API must have at least one invariant from `inv.toml`.
 Scope: the public functions of package `weregild` (13 library modules with `pub fn`,
-162 `pub fn` declarations). `weregild/currency.blood` exports zero-sized marker types and
+163 `pub fn` declarations). `weregild/currency.blood` exports zero-sized marker types and
 the `Currency` trait (no `pub fn`); facade constant `weregild.VERSION` is not a function.
 
-WAVE 21 refresh: the table now maps all 162 public functions, including the 13 added since
+WAVE 21 refresh: the table now maps all 163 public functions, including `Money.write` (allocation-free canonical writer added in the competitor-brief wave) and the 13 added since
 the WAVE 16 snapshot (`InvoiceBook.rebind`, `JournalRecord.*`, `InvoiceBook.journal`,
 `InvoiceBook.from_parts`, `encode_book`, `decode_book`, and the four `weregild.anchor`
 functions `anchor_from_log`, `Anchor.verify`, `Anchor.matches`, `Anchor.inspect`). The
@@ -17,7 +17,7 @@ for the anchor soundness statement (see the cross-check below).
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 blood --db /tmp/wg-D3-db run weregild.gates.main -- --api-coverage weregild
-# API coverage gate: OK (162/162 public functions mapped, 162 entries, 0 uncovered, 0 stale)
+# API coverage gate: OK (163/163 public functions mapped, 163 entries, 0 uncovered, 0 stale)
 ```
 
 The gate is implemented in `weregild.gates/api_coverage.blood` and selected by
@@ -36,6 +36,7 @@ INV-id.
 | Before the gate (no API-coverage gate or mapping) | 149 | 0 verified | 149 unmapped |
 | WAVE 16 refresh (`--api-coverage weregild`) | 158 | 158 | 0 |
 | WAVE 21 current tree (`--api-coverage weregild`) | 162 | 162 | 0 |
+| competitor-brief wave (`--api-coverage weregild`) | 163 | 163 | 0 |
 
 `Uncovered` table (symbols genuinely without an invariant): **empty (0 rows)**. Every public
 function is served by at least one existing invariant, so no new INV-id is proposed for the
@@ -43,7 +44,7 @@ API table; accessors inherit the invariant of the representation they expose (e.
 `Money.amount` -> WER-18 scale; `AuditLog.entry` -> WER-05 chain; anchor functions ->
 WER-05/WER-28; key/outcome accessors -> WER-02 idempotency).
 
-## Full mapping (162 symbols)
+## Full mapping (163 symbols)
 
 ### weregild.money (31)
 
@@ -80,6 +81,7 @@ WER-05/WER-28; key/outcome accessors -> WER-02 idempotency).
 | `Money.is_positive` | WER-18 |
 | `Money.exact_eq` | WER-18 |
 | `Money.format` | WER-21 |
+| `Money.write` | WER-18,WER-21 |
 
 ### weregild.vat (13)
 
@@ -286,7 +288,7 @@ WER-05/WER-28; key/outcome accessors -> WER-02 idempotency).
 
 ```text
 blood --db /tmp/wg-D3-db run weregild.gates.main -- --api-coverage weregild
-  -> API coverage gate: OK (162/162 public functions mapped, 162 entries, 0 uncovered, 0 stale)
+  -> API coverage gate: OK (163/163 public functions mapped, 163 entries, 0 uncovered, 0 stale)
 blood --db /tmp/wg-D3-db run weregild.gates.main -- weregild
   -> G0 no-float: OK (54 files scanned)
 blood --db /tmp/wg-D3-db run weregild.gates.main -- --inv-map \
