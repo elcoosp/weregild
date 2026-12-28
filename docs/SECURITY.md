@@ -763,3 +763,42 @@ Reviewed boundary and tests:
 Residual: the writer is not a sanitiser — callers emitting amount text into a PDF or a
 CSV must still escape for that medium (the PDF path does, `escape_pdf_text`), and
 `Money.parse` remains strict about grouping separators (`docs/LIMITS.md` §16).
+
+## Wave 25 security review (wire-decode trust boundary)
+
+Scope: the public decoders of `weregild.wire` (`decode_money`, `decode_line_item`,
+`decode_totals`, `decode_invoice`, `decode_book`, `decode_usage_event`,
+`decode_audit_entry`) fed attacker-controlled JSON up to the 4 MiB cap.
+
+### Finding (fixed)
+
+- **`decode_book` accepted `"seq": 18446744073709551615` and the next
+  `InvoiceBook.next_number` trapped with `integer_overflow`** (`weregild/invoice.blood:427`).
+  A decoder that returns a value which later traps on legal use is a denial-of-service path
+  through the trust boundary; the wrap of the `seq += 1` counter is also a numbering reset.
+  Fix: `InvoiceBook.from_parts` now refuses a counter at `u64::MAX` with `std.Malformed`
+  (the wire decoder and the store loader both go through it), so every accepted book can
+  advance at least once. Regression test: `wire adversarial book seq at u64 max is refused
+  as Malformed` (WER-22) also pins that `u64::MAX - 1` decodes and yields the exact next
+  number `INV-18446744073709551615`.
+
+### Re-verified without change
+
+- Size cap: inputs over `MAX_DECODE_BYTES` (4 MiB) fail `std.Malformed` before
+  `std.json.decode`; an in-cap payload still decodes (existing tests).
+- `deny_unknown_fields` on every JSON struct; wrong JSON types are rejected, never coerced.
+- `vat_bps` is range-checked against `u32::MAX` before `to_u32`; decimals use
+  `parse_exact` (no silent rounding); currency mismatch and unknown statuses fail
+  `WireError`.
+- Usage events: `at` is only ever compared (`>= from && < to`), never used in arithmetic,
+  so a `u64::MAX` timestamp cannot overflow a window. Audit entries: `seq` is compared, not
+  incremented, inside verification.
+- 100k-element arrays and deep nesting fail a declared error without trapping.
+
+### Residual (unchanged, documented)
+
+Wire JSON is syntactic: no signature, no schema version, `encode_*` is uncapped, and
+`decode_totals`/`decode_invoice` do not re-derive business invariants (an edited payload
+with `total != subtotal + tax` decodes). Verify totals, idempotency keys and numbering
+after decoding, and authenticate the transport (`docs/SECURITY.md` residual table,
+`docs/LIMITS.md` §12).

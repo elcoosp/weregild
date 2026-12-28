@@ -303,3 +303,35 @@ on the shared Mac mini at load average 70–90 (user CPU 19s); the JSON evidence
 `/tmp/wg-W24-evidence.json` (not committed — the saved campaign of record remains
 `proof/coag_campaign.json`). This is a re-confirmation run after the wave-22 `Money.write`
 addition, not a new campaign of record.
+
+## 7. Wave 25 wider soak (two fresh seeds, 16,384 execs per target)
+
+Command (binary rebuilt from the wave-24 tree; fresh work directory and evidence file per
+seed):
+
+```sh
+blood --db /tmp/wg-w25-db build weregild.fuzz.main -o /tmp/wg-W25-fuzz
+rm -rf /tmp/wg-W25-soak-20261231 /tmp/wg-W25-soak-20261232
+/tmp/wg-W25-fuzz 20261231 16384 2 /tmp/wg-W25-soak-20261231 /tmp/wg-W25-evidence-20261231.json
+/tmp/wg-W25-fuzz 20261232 16384 2 /tmp/wg-W25-soak-20261232 /tmp/wg-W25-evidence-20261232.json
+```
+
+Totals: two seeds, 147,456 execs per seed, **294,912 execs, 0 failures, 0 rejected, 0
+replayed, 0 drifts, no witness token**; corpus built fresh per seed (256 per target except
+213 for `wer-15-money-wire` and 29 for `wer-16-pdf`). Wall clock 2m44s (seed 20261231) and
+3m20s (seed 20261232) on the shared Mac mini (user CPU 24s each).
+
+| Target | execs/seed | failures | novel edges 1231 / 1232 | exec/s 1231 / 1232 |
+|---|---:|---:|---|---|
+| `wer-08-parse` | 16384 | 0 | 1952 / 3494 | 4,588 / 9,850 |
+| `wer-06-add-sub` | 16384 | 0 | 8049 / 5695 | 2,977 / 2,111 |
+| `wer-07-allocate` | 16384 | 0 | 1072 / 1177 | 2,561 / 2,881 |
+| `wer-11-tax` | 16384 | 0 | 7729 / 5067 | 2,163 / 2,318 |
+| `wer-15-wire` | 16384 | 0 | 12750 / 14975 | 40,625 / 45,877 |
+| `wer-01-invoice-totals` | 16384 | 0 | 12400 / 12531 | 247,532 / 32,589 |
+| `wer-15-money-wire` | 16384 | 0 | 17552 / 17147 | 41,323 / 279,588 |
+| `wer-15-wire-decode` | 16384 | 0 | 6346 / 5089 | 66,030 / 335,765 |
+| `wer-16-pdf` | 16384 | 0 | 59 / 59 | 24,721 / 22,750 |
+
+The evidence JSON files live in `/tmp` and are not committed; the saved campaign of record
+remains `proof/coag_campaign.json`.

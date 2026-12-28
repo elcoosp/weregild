@@ -429,6 +429,28 @@ test "wire adversarial 100k-element arrays fail a declared error without trappin
     assert wadv_invoice_rejects(huge_array)
 }
 
+// Wave 25 wire-decode security pass: a book whose counter sits at u64::MAX would trap in
+// `next_number` (integer overflow) once decoded. `InvoiceBook.from_parts` now refuses that
+// counter with std.Malformed, so the decoder never hands a caller a book that can trap.
+test "wire adversarial book seq at u64 max is refused as Malformed" {
+    // INV-id: WER-22
+    let inv: str = "{\"number\":\"INV-1\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[]}"
+    let json: str = "{\"current\":${inv},\"seq\":18446744073709551615,\"journal\":[]}"
+    try {
+        let _ = weregild.wire.decode_book(json, move weregild.currency.EUR {})?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    // the largest accepted counter still advances by one, exactly, with no overflow
+    let inv2: str = "{\"number\":\"INV-1\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[]}"
+    let ok_json: str = "{\"current\":${inv2},\"seq\":18446744073709551614,\"journal\":[]}"
+    let book = weregild.wire.decode_book(ok_json, move weregild.currency.EUR {}) ?? weregild.invoice.InvoiceBook.new(weregild.invoice.Invoice.new("INV-0", move weregild.currency.EUR {}))
+    let nxt: str = weregild.invoice.InvoiceBook.next_number(mut book, "INV")
+    assert nxt == "INV-18446744073709551615"
+}
+
 test "wire adversarial deep nesting is rejected without trapping" {
     // INV-id: WER-15, WER-17
     let deep: str = "${wadv_repeat("[", 20000u64)}${wadv_repeat("]", 20000u64)}"

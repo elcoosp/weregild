@@ -399,6 +399,12 @@ pub fn InvoiceBook.journal<C: weregild.currency.Currency + std.Copy>(book: Invoi
 /// non-negativity is a type invariant; any key text, including unicode and empty text,
 /// is preserved exactly as recorded by `InvoiceBook.apply` (WER-02).
 pub fn InvoiceBook.from_parts<C: weregild.currency.Currency + std.Copy>(move current: Invoice<C>, seq: u64, journal: Vec<JournalRecord<C>>) -> InvoiceBook<C> fails { std.Malformed } {
+    // A counter at u64::MAX cannot advance: `next_number` would overflow. Refuse it here so a
+    // decoded (wire/store) book can never reach that state, and every accepted counter has
+    // room for at least one more number.
+    if seq == std.u64.MAX {
+        fail std.Malformed { at: 0u64 }
+    }
     let n: u64 = journal.len()
     let i: u64 = 0u64
     while i < n {

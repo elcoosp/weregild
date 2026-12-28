@@ -222,3 +222,16 @@ hold.
 - **Arbitrary-n allocation proof attempt**: an n = 8 largest-remainder SMT encoding was
   generated and z3 5.5.0 did not decide it within 240 s; the gap stays documented in
   `docs/LIMITS.md` §16 instead of being papered over.
+
+### Wave 25 (wire-decode security pass + wider fuzz soak)
+
+- **Security finding (fixed)**: `decode_book` accepted `"seq": 18446744073709551615` and the
+  next `InvoiceBook.next_number` trapped with `integer_overflow` (`weregild/invoice.blood:427`)
+  — a wire-to-trap denial-of-service path and a numbering reset. `InvoiceBook.from_parts`
+  now refuses a counter at `u64::MAX` with `std.Malformed`; regression test `wire adversarial
+  book seq at u64 max is refused as Malformed` (WER-22) also pins that `u64::MAX - 1` decodes
+  and yields `INV-18446744073709551615`. `docs/SECURITY.md` gains the Wave 25 review.
+- **Wider fuzz soak**: two fresh seeds (20261231, 20261232) x 16,384 execs per target x 9
+  targets = 294,912 execs, 0 failures, 0 rejected, 0 replayed, 0 drifts, no witness token
+  (`docs/FUZZING.md` §7).
+- `proof/INV_MAP.md` regenerated (683 tests, 0 missing).
