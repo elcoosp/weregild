@@ -275,3 +275,14 @@ The first release of weregild, the billing and invoicing library for the Blood l
 - Gate after upgrade: check ok, lint 0, 683/683 tests, G0 OK (54 files), INV-id 683/0,
   API 163/163, trap 54/54, SMT 25 files / 188 checks unsat; CLI and quickstart example
   produce the same output as on 0.0.25.
+
+### Wave 29 (store security pass + quiet-host benchmark blocked)
+
+- **Store loader audit** (`docs/SECURITY.md` Wave 29): declared counts are range-checked
+  before allocation; new adversarial test `store book adversarial seq at u64 max fails
+  Malformed` (WER-22, WER-26) pins the store-level refusal and the `u64::MAX - 1` load.
+- **Quiet-host benchmark rerun is blocked**: at 21:55 the 1-minute load average was 28.8
+  (10 cores), above the crew's `load < 8` rule, so no wall-clock claim was published.
+  Rerun when quiet: `uptime && blood bench weregild.bench --samples 8 --warmup-ms 50
+  --min-ms 50 --compare bench/baseline.json` and `bash bench/competitor/compare.sh 3`.
+  Instruction-count deltas (load-independent) stay the working perf numbers.

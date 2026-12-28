@@ -802,3 +802,17 @@ Wire JSON is syntactic: no signature, no schema version, `encode_*` is uncapped,
 with `total != subtotal + tax` decodes). Verify totals, idempotency keys and numbering
 after decoding, and authenticate the transport (`docs/SECURITY.md` residual table,
 `docs/LIMITS.md` §12).
+
+## Wave 29 review (store loaders)
+
+Audited `weregild.store` parsers against crafted files (`load_invoice`, `load_book`,
+`load_events`, `load_audit`, `load_anchor`):
+- every declared count (`LINES`, `JOURNAL`, `COUNT`) is checked against `rows.len()` (or
+  `remaining / 2` for the audit section) **before** `Vec.with_capacity`, so a claimed count
+  cannot force a large allocation; document (16 MiB), line (128 KiB) and field (64 KiB) caps
+  apply before splitting; the anchor file caps at 512 bytes.
+- `parse_events_section` checks `count > rows.len()` and the exact row count before
+  allocating; the audit section bounds `2 * count` by the remaining rows.
+- `load_book` now refuses `SEQ = u64::MAX` (through `InvoiceBook.from_parts`, wave 25):
+  regression test `store book adversarial seq at u64 max fails Malformed` (WER-22, WER-26)
+  also pins that `u64::MAX - 1` loads with the same sequence.

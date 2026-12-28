@@ -219,3 +219,29 @@ test "store book adversarial oversized book is refused on save and target is kep
     }
     }
 }
+
+// Wave 29: the book counter a store file declares cannot be u64::MAX — from_parts refuses
+// it, so a crafted file can never hand a caller a book whose next_number would trap.
+test "store book adversarial seq at u64 max fails Malformed" {
+    // INV-id: WER-22, WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-book-adv-seqmax")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let good_path = "${dir}/good.wg"
+        weregild.store.save_book(good_path, bsa_book())?
+        let good: str = bsa_read(good_path)
+        assert good.contains("SEQ\t0")
+        let bad_path = "${dir}/seqmax.wg"
+        bsa_write(bad_path, good.replace("SEQ\t0", "SEQ\t18446744073709551615"))
+        assert bsa_load_rejects(bad_path)
+        let ok_path = "${dir}/seqok.wg"
+        bsa_write(ok_path, good.replace("SEQ\t0", "SEQ\t18446744073709551614"))
+        let loaded = weregild.store.load_book(ok_path, move weregild.currency.EUR {})?
+        assert weregild.invoice.InvoiceBook.sequence(loaded) == 18446744073709551614u64
+    } catch {
+        _ => assert false
+    }
+    }
+}
