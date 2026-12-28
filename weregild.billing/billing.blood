@@ -135,7 +135,15 @@ priv fn invoice_doc_with<C: weregild.currency.Currency + std.Copy>(
     while i < n {
         let line: weregild.invoice.LineItem<C> = invoice.lines[i]
         let net: weregild.money.Money<C> = weregild.invoice.LineItem.net(line)?
-        lines.push("${line.description} ${decimal.Decimal.to_str(line.quantity)} x ${weregild.money.Money.format(line.unit_price)} = ${weregild.money.Money.format(net)}")
+        let row = std.bytes.Bytes.new()
+        row.push_str(line.description)
+        row.push_byte(' ')
+        row.push_str(decimal.Decimal.to_str(line.quantity))
+        row.push_str(" x ")
+        weregild.money.Money.write(line.unit_price, mut row)
+        row.push_str(" = ")
+        weregild.money.Money.write(net, mut row)
+        lines.push(row.to_str() ?? "")
         i += 1u64
     }
     weregild.pdf.InvoiceDoc {

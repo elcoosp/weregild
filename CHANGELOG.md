@@ -253,3 +253,10 @@ hold.
   bytes straight into the content-stream buffer instead of `escape_pdf_text` allocating a
   temporary `Bytes` + `str` per text operator. `bench_pdf_render_invoice_60`: 173,045 ->
   114,958 instructions/iter (-34%), allocations 179 -> 39.
+
+### Wave 27 (perf pass, continued)
+
+- **Billing PDF rows built in one buffer**: `billing.invoice_doc_with` composed each row text
+  with `Money.write` into one `Bytes` instead of a four-part string template.
+  `bench_billing_run_50`: 368,674 -> 349,807 instructions/iter (-5%), allocations 392 -> 321
+  (-18%); `bench_billing_run`: 51,299 -> 49,998 insts, 75 -> 58 allocations.

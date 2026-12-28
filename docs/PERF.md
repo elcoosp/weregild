@@ -518,3 +518,7 @@ same machine, before -> after.
 
 A `wrap()` scale fast path in `Money.add` was measured at 109,134 -> 108,487 insts (-0.6%)
 on `bench_money_chain_sum_1000` and was reverted as not worth the extra branch.
+
+Wave 27: `billing.invoice_doc_with` builds each PDF row in one `Bytes` with `Money.write`
+instead of a string template — `bench_billing_run_50` 368,674 -> 349,807 insts (-5%),
+allocs 392 -> 321; `bench_billing_run` 51,299 -> 49,998 insts, 75 -> 58 allocs.
