@@ -1,0 +1,351 @@
+namespace weregild.store
+
+// Wave 18 lane A2 — second fresh-eyes audit of weregild.store/store.blood: escaping of
+// literal backslash-t/n/r sequences, raw invalid escapes, section parsing corners, the
+// 64 KiB field bound, empty-log prefix append and combined invoice+audit save.
+// Every test cites its INV-id (WER-26, WER-05, WER-17).
+
+priv fn a2s_eur(text: str) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn a2s_dec(text: str) -> decimal.Decimal {
+    decimal.Decimal.parse(text) ?? decimal.Decimal.ZERO
+}
+
+priv fn a2s_repeat_byte(ch: str, count: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    while i < count {
+        out.push_str(ch)
+        i += 1u64
+    }
+    out.to_str() ?? ""
+}
+
+priv fn a2s_read(path: str) -> str needs { std.sys.Fs } {
+    std.sys.Fs.read_text(path) ?? ""
+}
+
+priv fn a2s_write(path: str, text: str) needs { std.sys.Fs } {
+    let _ = std.sys.Fs.write_atomic(path, std.bytes.of_str(text)) catch {
+        _ => assert false
+    }
+}
+
+priv fn a2s_invoice_malformed(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        let _ = weregild.store.load_invoice(path, move weregild.currency.EUR {})?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+        std.sys.IoError { .. } => false
+    }
+}
+
+priv fn a2s_events_malformed(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        let _ = weregild.store.load_events(path)?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+        std.sys.IoError { .. } => false
+    }
+}
+
+priv fn a2s_audit_malformed(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        let _ = weregild.store.load_audit(path)?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+        weregild.store.StoreError.Tampered => false,
+        std.sys.IoError { .. } => false
+    }
+}
+
+priv fn a2s_log(payloads: [str]) -> weregild.AuditLog {
+    let log = weregild.AuditLog.new()
+    for p in payloads {
+        let _ = log.append(p)
+    }
+    log
+}
+
+test "audit2 store escaping round trips literal backslash sequences in every field" {
+    // INV-id: WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-a2-escape")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let tricky: [str; 9] = [
+            "lit\\n",
+            "lit\\t",
+            "lit\\r",
+            "lit\\\\",
+            "trail\\",
+            "mix\\n\\t\r\n\\",
+            "café 日本語 \\n tab\there",
+            "\\t\\n\\r\\\\",
+            "plain",
+        ]
+        let idx: u64 = 0u64
+        for number in tricky {
+            let path = "${dir}/inv-${idx}.wg"
+            let inv = weregild.invoice.Invoice.new(number, move weregild.currency.EUR {})
+            let line = weregild.invoice.LineItem.new(number, a2s_dec("1.5"), a2s_eur("12.34"), 2000u32)
+            let with_line: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(line) ?? inv.clone()
+            weregild.store.save_invoice(path, with_line)?
+            let back = weregild.store.load_invoice(path, move weregild.currency.EUR {})?
+            assert back.number == number
+            assert back.lines.len() == 1u64
+            assert back.lines[0u64].description == number
+            let ev_path = "${dir}/ev-${idx}.wg"
+            let events: Vec<weregild.usage.UsageEvent> = Vec.new<weregild.usage.UsageEvent>()
+            events.push(weregild.usage.UsageEvent { id: number.clone(), metric: number.clone(), quantity: a2s_dec("2.5"), at: 42u64 })
+            weregild.store.save_events(ev_path, events)?
+            let ev_back: Vec<weregild.usage.UsageEvent> = weregild.store.load_events(ev_path)?
+            assert ev_back.len() == 1u64
+            assert ev_back[0u64].id == number
+            assert ev_back[0u64].metric == number
+            let aud_path = "${dir}/aud-${idx}.wg"
+            let log = weregild.AuditLog.new()
+            let _ = log.append(number)
+            weregild.store.save_audit(aud_path, log)?
+            let payloads = weregild.store.load_audit_payloads(aud_path)?
+            assert payloads.len() == 1u64
+            assert payloads[0u64] == number
+            idx += 1u64
+        }
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "audit2 store raw unknown escapes and truncated escapes fail Malformed" {
+    // INV-id: WER-26, WER-17
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-a2-badesc")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let bad_escapes: [str; 5] = ["bad\\q", "bad\\x", "bad\\0", "bad\\", "bad\\u0041"]
+        let i: u64 = 0u64
+        for esc in bad_escapes {
+            let inv_path = "${dir}/inv-${i}.wg"
+            a2s_write(inv_path, "WEREGILD-STORE\t1\n@invoice\nCUR\tEUR\nNUMBER\t${esc}\nSTATUS\tDraft\nLINES\t0\n")
+            assert a2s_invoice_malformed(inv_path)
+            let ev_path = "${dir}/ev-${i}.wg"
+            a2s_write(ev_path, "WEREGILD-STORE\t1\n@events\nCOUNT\t1\nEVENT\t${esc}\tm\t1\t1\n")
+            assert a2s_events_malformed(ev_path)
+            let aud_path = "${dir}/aud-${i}.wg"
+            a2s_write(aud_path, "WEREGILD-STORE\t1\n@audit\nCOUNT\t1\nENTRY\t0\t00\t00\t00\nPAYLOAD\t${esc}\n")
+            assert a2s_audit_malformed(aud_path)
+            i += 1u64
+        }
+        let good_path = "${dir}/good.wg"
+        a2s_write(good_path, "WEREGILD-STORE\t1\n@invoice\nCUR\tEUR\nNUMBER\tok\\t\\n\\r\\\\\nSTATUS\tDraft\nLINES\t0\n")
+        let good = weregild.store.load_invoice(good_path, move weregild.currency.EUR {})?
+        assert good.number == "ok\t\n\r\\"
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "audit2 store append_audit handles an empty log and rejects non-extending logs" {
+    // INV-id: WER-05, WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-a2-append")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/audit.wg"
+        let empty = weregild.AuditLog.new()
+        weregild.store.append_audit(path, empty)?
+        assert (weregild.store.load_audit(path)?).len() == 0u64
+        assert (weregild.store.load_audit_payloads(path)?).len() == 0u64
+        assert weregild.store.verify_audit_file(path)?
+        let one = weregild.AuditLog.new()
+        let _ = one.append("alpha")
+        weregild.store.append_audit(path, one)?
+        assert (weregild.store.load_audit(path)?).len() == 1u64
+        weregild.store.append_audit(path, one)?
+        assert (weregild.store.load_audit(path)?).len() == 1u64
+        let two = one.clone()
+        let _ = two.append("beta")
+        weregild.store.append_audit(path, two)?
+        let payloads = weregild.store.load_audit_payloads(path)?
+        assert payloads.len() == 2u64
+        assert payloads[0u64] == "alpha"
+        assert payloads[1u64] == "beta"
+        assert weregild.store.verify_audit_file(path)?
+        let before: str = a2s_read(path)
+        try {
+            weregild.store.append_audit(path, one)?
+            assert false
+        } catch {
+            std.Malformed { .. } => assert true,
+            _ => assert false,
+        }
+        let divergent = weregild.AuditLog.new()
+        let _ = divergent.append("evil")
+        let _ = divergent.append("beta")
+        try {
+            weregild.store.append_audit(path, divergent)?
+            assert false
+        } catch {
+            std.Malformed { .. } => assert true,
+            _ => assert false,
+        }
+        assert a2s_read(path) == before
+        let tampered_path = "${dir}/tampered.wg"
+        let tampered: str = before.replace("alpha", "ALPHA")
+        a2s_write(tampered_path, tampered)
+        try {
+            weregild.store.append_audit(tampered_path, two)?
+            assert false
+        } catch {
+            weregild.store.StoreError.Tampered => assert true,
+            _ => assert false,
+        }
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "audit2 store section order is flexible and structural junk is rejected" {
+    // INV-id: WER-26, WER-17
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-a2-sections")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let inv_path = "${dir}/inv.wg"
+        let inv = weregild.invoice.Invoice.new("INV-SECT", move weregild.currency.EUR {})
+        weregild.store.save_invoice(inv_path, inv)?
+        let aud_path = "${dir}/aud.wg"
+        let log = a2s_log(["entry one"])
+        weregild.store.save_audit(aud_path, log)?
+        let inv_text: str = a2s_read(inv_path)
+        let aud_text: str = a2s_read(aud_path)
+        let inv_body: str = inv_text[17..inv_text.len()]
+        let aud_body: str = aud_text[17..aud_text.len()]
+        let swapped = "${dir}/swapped.wg"
+        a2s_write(swapped, "WEREGILD-STORE\t1\n${aud_body}${inv_body}")
+        let loaded_inv = weregild.store.load_invoice(swapped, move weregild.currency.EUR {})?
+        assert loaded_inv.number == "INV-SECT"
+        assert (weregild.store.load_audit_payloads(swapped)?).len() == 1u64
+
+        let dup = "${dir}/dup.wg"
+        a2s_write(dup, "WEREGILD-STORE\t1\n${inv_body}${inv_body}")
+        assert a2s_invoice_malformed(dup)
+        let unknown = "${dir}/unknown.wg"
+        a2s_write(unknown, "WEREGILD-STORE\t1\n@bogus\nCUR\tEUR\n")
+        assert a2s_invoice_malformed(unknown)
+        let orphan = "${dir}/orphan.wg"
+        a2s_write(orphan, "WEREGILD-STORE\t1\nCUR\tEUR\n")
+        assert a2s_invoice_malformed(orphan)
+        let extra_row = "${dir}/extra.wg"
+        a2s_write(extra_row, "WEREGILD-STORE\t1\n@invoice\nCUR\tEUR\nNUMBER\tX\nSTATUS\tDraft\nLINES\t0\nLINE\tD\t1\t1.00\t0\n")
+        assert a2s_invoice_malformed(extra_row)
+        let huge_count = "${dir}/huge.wg"
+        a2s_write(huge_count, "WEREGILD-STORE\t1\n@invoice\nCUR\tEUR\nNUMBER\tX\nSTATUS\tDraft\nLINES\t18446744073709551615\n")
+        assert a2s_invoice_malformed(huge_count)
+        let empty_file = "${dir}/empty.wg"
+        a2s_write(empty_file, "")
+        assert a2s_invoice_malformed(empty_file)
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "audit2 store 64 KiB field bound accepts the boundary and refuses one byte more" {
+    // INV-id: WER-26, WER-17
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-a2-bound")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let at_cap: str = a2s_repeat_byte("A", 65536u64)
+        let inv = weregild.invoice.Invoice.new(at_cap.clone(), move weregild.currency.EUR {})
+        let ok_path = "${dir}/atcap.wg"
+        weregild.store.save_invoice(ok_path, inv)?
+        let back = weregild.store.load_invoice(ok_path, move weregild.currency.EUR {})?
+        assert back.number.len() == 65536u64
+        assert back.number == at_cap
+        let over: str = a2s_repeat_byte("A", 65537u64)
+        let over_inv = weregild.invoice.Invoice.new(over.clone(), move weregild.currency.EUR {})
+        let over_path = "${dir}/over.wg"
+        let refused: bool = try {
+            weregild.store.save_invoice(over_path, over_inv)?
+            false
+        } catch {
+            std.Malformed { .. } => true,
+            std.sys.IoError { .. } => false,
+        }
+        assert refused
+        let esc_cap: str = a2s_repeat_byte("\\", 32768u64)
+        let esc_inv = weregild.invoice.Invoice.new(esc_cap.clone(), move weregild.currency.EUR {})
+        let esc_path = "${dir}/esccap.wg"
+        weregild.store.save_invoice(esc_path, esc_inv)?
+        let esc_back = weregild.store.load_invoice(esc_path, move weregild.currency.EUR {})?
+        assert esc_back.number.len() == 32768u64
+        assert esc_back.number == esc_cap
+        let esc_over: str = a2s_repeat_byte("\\", 32769u64)
+        let esc_over_inv = weregild.invoice.Invoice.new(esc_over.clone(), move weregild.currency.EUR {})
+        let esc_over_refused: bool = try {
+            weregild.store.save_invoice("${dir}/escover.wg", esc_over_inv)?
+            false
+        } catch {
+            std.Malformed { .. } => true,
+            std.sys.IoError { .. } => false,
+        }
+        assert esc_over_refused
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "audit2 store save_invoice_with_audit loads both sections and detects payload tampering" {
+    // INV-id: WER-05, WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-a2-both")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/both.wg"
+        let inv = weregild.invoice.Invoice.new("INV-BOTH", move weregild.currency.EUR {})
+        let log = a2s_log(["created", "issued"])
+        weregild.store.save_invoice_with_audit(path, inv, log.entries(), log.payloads())?
+        let back_inv = weregild.store.load_invoice(path, move weregild.currency.EUR {})?
+        assert back_inv.number == "INV-BOTH"
+        let back_payloads = weregild.store.load_audit_payloads(path)?
+        assert back_payloads.len() == 2u64
+        assert back_payloads[1u64] == "issued"
+        assert weregild.store.verify_audit_file(path)?
+        let original: str = a2s_read(path)
+        let tampered_path = "${dir}/both-tampered.wg"
+        a2s_write(tampered_path, original.replace("issued", "ISSUED"))
+        assert !(weregild.store.verify_audit_file(tampered_path)?)
+        let tampered_load: bool = try {
+            let _ = weregild.store.load_audit(tampered_path)?
+            false
+        } catch {
+            weregild.store.StoreError.Tampered => true,
+            std.Malformed { .. } => false,
+            std.sys.IoError { .. } => false,
+        }
+        assert tampered_load
+        let still_inv = weregild.store.load_invoice(tampered_path, move weregild.currency.EUR {})?
+        assert still_inv.number == "INV-BOTH"
+    } catch {
+        _ => assert false
+    }
+    }
+}

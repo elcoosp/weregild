@@ -1,0 +1,322 @@
+namespace weregild
+
+// Wave 18 lane A2 — second fresh-eyes audit of weregild/wire.blood (decode validation,
+// numeric ranges, hex) and weregild/format.blood (locale tags, fallback, negative zero,
+// extreme amounts). Every test cites its INV-id (WER-15, WER-21, WER-17).
+
+priv fn a2_repeat(chunk: str, count: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    while i < count {
+        out.push_str(chunk)
+        i += 1u64
+    }
+    out.to_str() ?? ""
+}
+
+priv fn a2_eur_minor(minor: i64) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn a2_jpy_minor(minor: i64) -> weregild.money.Money<weregild.currency.JPY> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+}
+
+priv fn a2_kwd_minor(minor: i64) -> weregild.money.Money<weregild.currency.KWD> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.KWD {}) ?? weregild.money.Money.zero(move weregild.currency.KWD {})
+}
+
+priv fn a2_eur_money_json(amount: str) -> str {
+    "{\"currency\":\"EUR\",\"amount\":\"${amount}\"}"
+}
+
+priv fn a2_eur_decode(amount: str) -> weregild.money.Money<weregild.currency.EUR> fails { std.json.Bad, weregild.wire.WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact } {
+    weregild.wire.decode_money(a2_eur_money_json(amount), move weregild.currency.EUR {})?
+}
+
+priv fn a2_eur_decodes(amount: str) -> bool {
+    try {
+        let _ = a2_eur_decode(amount)?
+        true
+    } catch {
+        std.json.Bad { .. } => false,
+        weregild.wire.WireError.CurrencyMismatch { .. } => false,
+        weregild.wire.WireError.InvalidStatus { .. } => false,
+        std.Malformed { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        decimal.Inexact { .. } => false,
+    }
+}
+
+priv fn a2_line_decodes(json_text: str) -> bool {
+    try {
+        let _ = weregild.wire.decode_line_item(json_text, move weregild.currency.EUR {})?
+        true
+    } catch {
+        std.json.Bad { .. } => false,
+        weregild.wire.WireError.CurrencyMismatch { .. } => false,
+        weregild.wire.WireError.InvalidStatus { .. } => false,
+        std.Malformed { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        decimal.Inexact { .. } => false,
+    }
+}
+
+test "audit2 wire decode money accepts exact non-canonical decimals and re-encodes canonically" {
+    // INV-id: WER-15
+    assert a2_eur_decodes("+1.00")
+    assert a2_eur_decodes("001.00")
+    assert a2_eur_decodes("1e2")
+    assert a2_eur_decodes("1E2")
+    assert a2_eur_decodes("1.")
+    assert a2_eur_decodes(".5")
+    assert a2_eur_decodes("0")
+    assert a2_eur_decodes("-0.00")
+    assert a2_eur_decodes("-0")
+    assert a2_eur_decodes("1.0")
+    assert a2_eur_decodes("1.000")
+    let plus: weregild.money.Money<weregild.currency.EUR> = a2_eur_decode("+1.00") ?? a2_eur_minor(0i64)
+    assert weregild.money.Money.format(plus) == "EUR 1.00"
+    assert weregild.wire.encode_money(plus) == "{\"currency\":\"EUR\",\"amount\":\"1.00\"}"
+    let lead: weregild.money.Money<weregild.currency.EUR> = a2_eur_decode("001.00") ?? a2_eur_minor(0i64)
+    assert weregild.money.Money.format(lead) == "EUR 1.00"
+    let sci: weregild.money.Money<weregild.currency.EUR> = a2_eur_decode("1e2") ?? a2_eur_minor(0i64)
+    assert weregild.money.Money.format(sci) == "EUR 100.00"
+    assert weregild.wire.encode_money(sci) == "{\"currency\":\"EUR\",\"amount\":\"100.00\"}"
+    let dot: weregild.money.Money<weregild.currency.EUR> = a2_eur_decode("1.") ?? a2_eur_minor(0i64)
+    assert weregild.money.Money.format(dot) == "EUR 1.00"
+    let half: weregild.money.Money<weregild.currency.EUR> = a2_eur_decode(".5") ?? a2_eur_minor(0i64)
+    assert weregild.money.Money.format(half) == "EUR 0.50"
+    let neg_zero: weregild.money.Money<weregild.currency.EUR> = a2_eur_decode("-0.00") ?? a2_eur_minor(1i64)
+    assert weregild.money.Money.is_zero(neg_zero)
+    assert !weregild.money.Money.is_negative(neg_zero)
+    assert weregild.wire.encode_money(neg_zero) == "{\"currency\":\"EUR\",\"amount\":\"0.00\"}"
+    let trailing: weregild.money.Money<weregild.currency.EUR> = a2_eur_decode("1.000") ?? a2_eur_minor(0i64)
+    assert weregild.money.Money.format(trailing) == "EUR 1.00"
+}
+
+test "audit2 wire decode money rejects inexact and hostile numeric strings without trapping" {
+    // INV-id: WER-15, WER-17
+    let bad: [str; 22] = [
+        "1.001", "0.001", "-0.001", "1.2345", "0x10", "1_0", " 1.00", "1.00 ",
+        "NaN", "nan", "inf", "Inf", "Infinity", "-Infinity", "1e999999999",
+        "1e-999999999", "1,00", "", " ", "--1.00", "+-1.00", "1..0",
+    ]
+    for text in bad {
+        assert !a2_eur_decodes(text)
+    }
+    let jpy_json_one: str = "{\"currency\":\"JPY\",\"amount\":\"1.5\"}"
+    let jpy_rejected: bool = try {
+        let _ = weregild.wire.decode_money(jpy_json_one, move weregild.currency.JPY {})?
+        false
+    } catch {
+        decimal.Inexact { .. } => true,
+        std.json.Bad { .. } => false,
+        weregild.wire.WireError.CurrencyMismatch { .. } => false,
+        weregild.wire.WireError.InvalidStatus { .. } => false,
+        std.Malformed { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+    }
+    assert jpy_rejected
+    let jpy_zero_frac: str = "{\"currency\":\"JPY\",\"amount\":\"1.0\"}"
+    let jpy_ok = weregild.wire.decode_money(jpy_zero_frac, move weregild.currency.JPY {}) ?? a2_jpy_minor(99i64)
+    assert weregild.money.Money.format(jpy_ok) == "JPY 1"
+    let kwd_json: str = "{\"currency\":\"KWD\",\"amount\":\"1.2345\"}"
+    let kwd_rejected: bool = try {
+        let _ = weregild.wire.decode_money(kwd_json, move weregild.currency.KWD {})?
+        false
+    } catch {
+        decimal.Inexact { .. } => true,
+        std.json.Bad { .. } => false,
+        weregild.wire.WireError.CurrencyMismatch { .. } => false,
+        weregild.wire.WireError.InvalidStatus { .. } => false,
+        std.Malformed { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+    }
+    assert kwd_rejected
+    let kwd_ok = weregild.wire.decode_money("{\"currency\":\"KWD\",\"amount\":\"1.234\"}", move weregild.currency.KWD {}) ?? a2_kwd_minor(0i64)
+    assert weregild.money.Money.format(kwd_ok) == "KWD 1.234"
+}
+
+test "audit2 wire money round trips extreme minor values across scales" {
+    // INV-id: WER-15, WER-09
+    let e_min = a2_eur_minor(std.i64.MIN)
+    let e_max = a2_eur_minor(std.i64.MAX)
+    let j_min = a2_jpy_minor(std.i64.MIN)
+    let j_max = a2_jpy_minor(std.i64.MAX)
+    let k_min = a2_kwd_minor(std.i64.MIN)
+    let k_max = a2_kwd_minor(std.i64.MAX)
+    let e_min_back = weregild.wire.decode_money(weregild.wire.encode_money(e_min), move weregild.currency.EUR {}) ?? a2_eur_minor(0i64)
+    let e_max_back = weregild.wire.decode_money(weregild.wire.encode_money(e_max), move weregild.currency.EUR {}) ?? a2_eur_minor(0i64)
+    let j_min_back = weregild.wire.decode_money(weregild.wire.encode_money(j_min), move weregild.currency.JPY {}) ?? a2_jpy_minor(0i64)
+    let j_max_back = weregild.wire.decode_money(weregild.wire.encode_money(j_max), move weregild.currency.JPY {}) ?? a2_jpy_minor(0i64)
+    let k_min_back = weregild.wire.decode_money(weregild.wire.encode_money(k_min), move weregild.currency.KWD {}) ?? a2_kwd_minor(0i64)
+    let k_max_back = weregild.wire.decode_money(weregild.wire.encode_money(k_max), move weregild.currency.KWD {}) ?? a2_kwd_minor(0i64)
+    assert weregild.money.Money.exact_eq(e_min_back, e_min)
+    assert weregild.money.Money.exact_eq(e_max_back, e_max)
+    assert weregild.money.Money.exact_eq(j_min_back, j_min)
+    assert weregild.money.Money.exact_eq(j_max_back, j_max)
+    assert weregild.money.Money.exact_eq(k_min_back, k_min)
+    assert weregild.money.Money.exact_eq(k_max_back, k_max)
+    assert weregild.wire.encode_money(e_min) == "{\"currency\":\"EUR\",\"amount\":\"-92233720368547758.08\"}"
+    assert weregild.wire.encode_money(j_max) == "{\"currency\":\"JPY\",\"amount\":\"9223372036854775807\"}"
+    assert weregild.wire.encode_money(k_min) == "{\"currency\":\"KWD\",\"amount\":\"-9223372036854775.808\"}"
+}
+
+test "audit2 wire line item vat_bps boundary narrows only after range check" {
+    // INV-id: WER-15, WER-17
+    let max_line: str = "{\"description\":\"x\",\"quantity\":\"1\",\"unit_price\":{\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":4294967295}"
+    let over_line: str = "{\"description\":\"x\",\"quantity\":\"1\",\"unit_price\":{\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":4294967296}"
+    let neg_line: str = "{\"description\":\"x\",\"quantity\":\"1\",\"unit_price\":{\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":-1}"
+    let zero_line: str = "{\"description\":\"x\",\"quantity\":\"1\",\"unit_price\":{\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":0}"
+    let hi = weregild.wire.decode_line_item(max_line, move weregild.currency.EUR {}) ?? weregild.invoice.LineItem.new("", decimal.Decimal.ONE, a2_eur_minor(0i64), 0u32)
+    assert hi.vat_bps == 4294967295u32
+    let lo = weregild.wire.decode_line_item(zero_line, move weregild.currency.EUR {}) ?? weregild.invoice.LineItem.new("", decimal.Decimal.ONE, a2_eur_minor(1i64), 1u32)
+    assert lo.vat_bps == 0u32
+    let over_rejected: bool = try {
+        let _ = weregild.wire.decode_line_item(over_line, move weregild.currency.EUR {})?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+        std.json.Bad { .. } => false,
+        weregild.wire.WireError.CurrencyMismatch { .. } => false,
+        weregild.wire.WireError.InvalidStatus { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        decimal.Inexact { .. } => false,
+    }
+    assert over_rejected
+    assert !a2_line_decodes(neg_line)
+    let huge_bps: str = "{\"description\":\"x\",\"quantity\":\"1\",\"unit_price\":{\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":99999999999999999999999999999999}"
+    assert !a2_line_decodes(huge_bps)
+}
+
+test "audit2 wire audit entry round trips a real digest and rejects bad hex" {
+    // INV-id: WER-15
+    let log = weregild.AuditLog.new()
+    let _ = log.append("payload one")
+    let _ = log.append("payload two")
+    let entry: weregild.AuditEntry = log.entry(1u64) ?? weregild.AuditEntry { seq: 0u64, prev: merkle.Digest.zero(), hash: merkle.Digest.zero(), payload_hash: merkle.Digest.zero() }
+    let json_text: str = weregild.wire.encode_audit_entry(entry)
+    let back: weregild.AuditEntry = weregild.wire.decode_audit_entry(json_text) ?? weregild.AuditEntry { seq: 99u64, prev: merkle.Digest.zero(), hash: merkle.Digest.zero(), payload_hash: merkle.Digest.zero() }
+    assert back.seq == entry.seq
+    assert back.prev.to_hex() == entry.prev.to_hex()
+    assert back.hash.to_hex() == entry.hash.to_hex()
+    assert back.payload_hash.to_hex() == entry.payload_hash.to_hex()
+    let bad_hex: [str; 5] = [
+        "{\"seq\":0,\"prev\":\"00\",\"hash\":\"00\",\"payload_hash\":\"00\"}",
+        "{\"seq\":0,\"prev\":\"zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\",\"hash\":\"00\",\"payload_hash\":\"00\"}",
+        "{\"seq\":0,\"prev\":\"\",\"hash\":\"\",\"payload_hash\":\"\"}",
+        "{\"seq\":-1,\"prev\":\"00\",\"hash\":\"00\",\"payload_hash\":\"00\"}",
+        "{\"seq\":0,\"prev\":\"00\",\"hash\":\"00\"}",
+    ]
+    for bad in bad_hex {
+        let rejected: bool = try {
+            let _ = weregild.wire.decode_audit_entry(bad)?
+            false
+        } catch {
+            std.json.Bad { .. } => true,
+            std.Malformed { .. } => true,
+            merkle.Error.EmptyTree { .. } => true,
+            merkle.Error.IndexOutOfRange { .. } => true,
+            merkle.Error.InvalidProofLength { .. } => true,
+            merkle.Error.AlgorithmMismatch { .. } => true,
+            merkle.Error.TreeSizeMismatch { .. } => true,
+            merkle.Error.LeafIndexMismatch { .. } => true,
+            merkle.Error.RootMismatch { .. } => true,
+            merkle.Error.InvalidDigestLength { .. } => true,
+            merkle.Error.InvalidHex { .. } => true,
+            merkle.Error.MalformedEncoding { .. } => true,
+        }
+        assert rejected
+    }
+}
+
+test "audit2 wire invoice round trip preserves an empty line list and escapes text" {
+    // INV-id: WER-15
+    let inv = weregild.invoice.Invoice.new("INV-\"q\"\\\n\t日本", move weregild.currency.EUR {})
+    let json_text: str = weregild.wire.encode_invoice(inv)
+    let back = weregild.wire.decode_invoice(json_text, move weregild.currency.EUR {}) ?? inv.clone()
+    assert back.number == inv.number
+    assert back.lines.len() == 0u64
+    assert back.status == weregild.invoice.InvoiceStatus.Draft
+    assert weregild.wire.encode_invoice(back) == json_text
+    let wrong_currency: bool = try {
+        let _ = weregild.wire.decode_invoice(json_text, move weregild.currency.USD {})?
+        false
+    } catch {
+        weregild.wire.WireError.CurrencyMismatch { .. } => true,
+        std.json.Bad { .. } => false,
+        weregild.wire.WireError.InvalidStatus { .. } => false,
+        std.Malformed { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        decimal.Inexact { .. } => false,
+    }
+    assert wrong_currency
+    let bad_status: str = "{\"number\":\"X\",\"status\":\"draft\",\"currency\":\"EUR\",\"lines\":[]}"
+    let bad_rejected: bool = try {
+        let _ = weregild.wire.decode_invoice(bad_status, move weregild.currency.EUR {})?
+        false
+    } catch {
+        weregild.wire.WireError.InvalidStatus { .. } => true,
+        std.json.Bad { .. } => false,
+        weregild.wire.WireError.CurrencyMismatch { .. } => false,
+        std.Malformed { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        decimal.Inexact { .. } => false,
+    }
+    assert bad_rejected
+}
+
+test "audit2 format fallback matches Money.format for malformed tags on every scale" {
+    // INV-id: WER-21
+    let eur = a2_eur_minor(123456i64)
+    let jpy = a2_jpy_minor(1234i64)
+    let kwd = a2_kwd_minor(-1234i64)
+    let long_tag: str = a2_repeat("z", 300u64)
+    let tags: [str; 10] = [
+        "", "  ", "!!", long_tag, "en_US", "en--US", "123", "not a locale!",
+        "de_DE", "a\tb",
+    ]
+    for tag in tags {
+        assert weregild.format.format_money(eur, tag) == weregild.money.Money.format(eur)
+        assert weregild.format.format_money(jpy, tag) == weregild.money.Money.format(jpy)
+        assert weregild.format.format_money(kwd, tag) == weregild.money.Money.format(kwd)
+        assert weregild.format.format_money(eur, tag) == weregild.format.format_money_fallback(eur)
+    }
+}
+
+test "audit2 format negative zero and extreme amounts never render a minus trap" {
+    // INV-id: WER-21, WER-09
+    let locales: [str; 15] = ["en", "fr", "ar", "ja", "ru", "de", "es", "it", "pt", "zh", "ko", "hi", "pl", "tr", "id"]
+    let zero = a2_eur_minor(0i64)
+    let neg_zero = weregild.money.Money.neg(zero)
+    let parsed_neg_zero = weregild.money.Money.parse("-0.00", move weregild.currency.EUR {}) ?? a2_eur_minor(1i64)
+    for loc in locales {
+        let neg_text: str = weregild.format.format_money(neg_zero, loc)
+        assert neg_text.len() > 0u64
+        assert !neg_text.contains("-")
+        let parsed_text: str = weregild.format.format_money(parsed_neg_zero, loc)
+        assert parsed_text.len() > 0u64
+        assert !parsed_text.contains("-")
+        let min_text: str = weregild.format.format_money(a2_eur_minor(std.i64.MIN), loc)
+        assert min_text.len() > 0u64
+        assert min_text.contains("-")
+        let max_text: str = weregild.format.format_money(a2_eur_minor(std.i64.MAX), loc)
+        assert max_text.len() > 0u64
+        assert !max_text.contains("-")
+        let jpy_min_text: str = weregild.format.format_money(a2_jpy_minor(std.i64.MIN), loc)
+        assert jpy_min_text.len() > 0u64
+        let kwd_max_text: str = weregild.format.format_money(a2_kwd_minor(std.i64.MAX), loc)
+        assert kwd_max_text.len() > 0u64
+    }
+    assert weregild.format.format_money(a2_eur_minor(std.i64.MAX), "en") == "EUR92,233,720,368,547,758.07"
+    assert weregild.format.format_money(a2_eur_minor(std.i64.MIN), "en") == "-EUR92,233,720,368,547,758.08"
+    assert weregild.format.format_money(a2_kwd_minor(std.i64.MAX), "en") == "KWD9,223,372,036,854,775.807"
+}

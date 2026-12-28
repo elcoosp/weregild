@@ -66,7 +66,7 @@ hold.
   Python-decimal oracle fixture (`fixtures/goldens.json`, 52,116 entries,
   `docs/ORACLE.md`, `proof/oracle_diff.json`), paper lemmas (`docs/LEMMAS.md`,
   `proof/lemmas/`), trap audit (`docs/TRAP_AUDIT.md`), invariant-to-test map
-  (`proof/INV_MAP.md`, 601 tests), API coverage (`proof/API_COVERAGE.md`, 149/149),
+  (`proof/INV_MAP.md`, 645 tests), API coverage (`proof/API_COVERAGE.md`, 158/158),
   and tier audit (`proof/TIER_AUDIT.md`).
 - **Security hardening (Wave 13)**: wire decoders reject inputs over
   `weregild.wire.MAX_DECODE_BYTES` (4 MiB) with `std.Malformed`;
@@ -91,3 +91,16 @@ hold.
   multi-tenant isolation.
 - **Bench ledger currency**: fresh W17 clean run of `weregild.bench` (36 benchmarks;
   `bench/baseline.json` refreshed, `--compare` exit 0) appended to `bench/ledger.jsonl`.
+
+### Wave 18
+
+- **Persistence benchmarks**: new `weregild.bench/bench_persist.blood` with
+  `bench_wire_encode_book`, `bench_wire_decode_book`, `bench_store_save_book` and
+  `bench_store_load_book` over the new `wire.encode_book`/`decode_book` and
+  `store.save_book`/`load_book` APIs (3-entry invoice journal; deterministic
+  last-iteration return values). W18 baseline refreshed to 40 rows (`--samples 8`,
+  `--compare` exit 0), appended to `bench/ledger.jsonl`, and four budgets added to
+  `slo.toml` at `ceil(3 x median)` without lowering existing budgets.
+- **Docs honesty**: `docs/PERF.md` records the W18 baseline and budgets; `docs/LIMITS.md`
+  coag figure refreshed to nine targets / 36,864 executions and journal persistence is
+  documented as available via store/wire rather than a missing capability.

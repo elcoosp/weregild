@@ -1,0 +1,117 @@
+namespace weregild.bench
+
+// Book persistence benchmarks (W18): wire encode/decode and store save/load of a
+// 3-entry invoice book journal (three applied issue keys, each recorded on its own
+// draft via `InvoiceBook.rebind`). Every benchmark returns the last timed iteration's
+// result, never an accumulator, so the bench checksum is iteration-independent.
+// INV-id: WER-02, WER-15, WER-26
+
+priv fn bp_eur(text: str) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn bp_dec(text: str) -> decimal.Decimal {
+    decimal.Decimal.parse(text) ?? decimal.Decimal.ZERO
+}
+
+priv fn bp_draft() -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("INV-PERSIST-001", move weregild.currency.EUR {})
+    let item = weregild.invoice.LineItem.new("Journal entry", bp_dec("1.5"), bp_eur("19.99"), 2000u32)
+    inv.add_line(item) ?? inv
+}
+
+priv fn bp_apply(mut book: weregild.invoice.InvoiceBook<weregild.currency.EUR>, key_text: str) -> bool {
+    try {
+        let _ = book.apply(weregild.invoice.IdempotencyKey.from(key_text), weregild.invoice.InvoiceCommand.Issue)?
+        true
+    } catch {
+        weregild.invoice.InvoiceError.InvalidTransition { .. } => false,
+        weregild.invoice.InvoiceError.NotIssued => false,
+        weregild.invoice.InvoiceError.AlreadyPaid => false,
+        weregild.invoice.InvoiceError.EmptyInvoice => false,
+        weregild.invoice.InvoiceError.MissingNumber => false,
+    }
+}
+
+priv fn bp_book() -> weregild.invoice.InvoiceBook<weregild.currency.EUR> {
+    let book = weregild.invoice.InvoiceBook.new(bp_draft())
+    let _ = bp_apply(mut book, "journal-1")
+    let book = book.rebind(bp_draft())
+    let _ = bp_apply(mut book, "journal-2")
+    let book = book.rebind(bp_draft())
+    let _ = bp_apply(mut book, "journal-3")
+    book
+}
+
+pub fn bench_wire_encode_book(mut b: std.perf.Bencher) -> u64 {
+    let book = bp_book()
+    let last: u64 = 0u64
+    while b.step() {
+        let json = weregild.wire.encode_book(book)
+        last = json.len()
+    }
+    last
+}
+
+pub fn bench_wire_decode_book(mut b: std.perf.Bencher) -> u64 {
+    let json = weregild.wire.encode_book(bp_book())
+    let last: u64 = 0u64
+    while b.step() {
+        let n: u64 = try {
+            let decoded = weregild.wire.decode_book(json, move weregild.currency.EUR {})?
+            decoded.applied_count()
+        } catch {
+            std.json.Bad { .. } => 0u64,
+            weregild.wire.WireError.CurrencyMismatch { .. } => 0u64,
+            weregild.wire.WireError.InvalidStatus { .. } => 0u64,
+            std.Malformed { .. } => 0u64,
+            std.Overflow { .. } => 0u64,
+            decimal.InvalidScale { .. } => 0u64,
+            decimal.Inexact { .. } => 0u64,
+        }
+        last = n
+    }
+    last
+}
+
+pub fn bench_store_save_book(mut b: std.perf.Bencher) -> u64 {
+    provide { std.sys.MemFs } {
+        let path: str = "/bench-book.wg"
+        let book = bp_book()
+        let last: u64 = 0u64
+        while b.step() {
+            let ok: u64 = try {
+                weregild.store.save_book(path, book)?
+                1u64
+            } catch {
+                std.sys.IoError { .. } => 0u64,
+                std.Malformed { .. } => 0u64,
+            }
+            last = ok
+        }
+        last
+    }
+}
+
+pub fn bench_store_load_book(mut b: std.perf.Bencher) -> u64 {
+    provide { std.sys.MemFs } {
+        let path: str = "/bench-book.wg"
+        let book = bp_book()
+        let _ = weregild.store.save_book(path, book) catch {
+            std.sys.IoError { .. } => assert false,
+            std.Malformed { .. } => assert false,
+        }
+        let last: u64 = 0u64
+        while b.step() {
+            let n: u64 = try {
+                let loaded = weregild.store.load_book(path, move weregild.currency.EUR {})?
+                loaded.applied_count()
+            } catch {
+                std.sys.IoError { .. } => 0u64,
+                std.Malformed { .. } => 0u64,
+            }
+            last = n
+        }
+        last
+    }
+}

@@ -310,7 +310,7 @@ See "Dependency trust".
   output path are caller-supplied CLI arguments.
 - `weregild.gates` is a read-only scanner edge (`caps: [.Fs, .Env, .Stdio, .Process]`). The
   G0 no-float scanner, the INV-id gate, the API-coverage gate and the WER-17 trap-audit
-  gate (`--trap-audit`, 51 sites, 51 allowlisted in `proof/trap_allowlist.txt`) are
+  gate (`--trap-audit`, 53 sites, 53 allowlisted in `proof/trap_allowlist.txt`) are
   token-level lexers (no regex) that skip comments and string literals; they never execute
   scanned source and never write files. The INV-id gate scans test declarations, preceding standalone comments and
   the first body comment block, and rejects near-miss tokens such as `WER-1x` or embedded
@@ -411,12 +411,12 @@ Observed at the WAVE 14 snapshot (test count includes all nine workspace members
   edge suite, the W12/W13 wire and store adversarial suites, the oracle differential and
   the budget suites included);
 - `weregild.gates.main -- weregild`: `G0 no-float: OK (45 files scanned)`;
-- `weregild.gates.main -- --api-coverage weregild`: `API coverage gate: OK (149/149 public
+- `weregild.gates.main -- --api-coverage weregild`: `API coverage gate: OK (158/158 public
   functions mapped, 148 entries, 0 uncovered, 0 stale)`;
-- `weregild.gates.main -- --inv-map ...`: `INV-id gate: OK (601 tests scanned)` with
+- `weregild.gates.main -- --inv-map ...`: `INV-id gate: OK (645 tests scanned)` with
   `missing INV-id: 0`; `proof/INV_MAP.md` is the last checked-in map snapshot (regenerate
   it with `--inv-map --map`);
-- `weregild.gates.main -- --trap-audit`: `trap audit gate: OK (51 sites, 51 allowlisted,
+- `weregild.gates.main -- --trap-audit`: `trap audit gate: OK (53 sites, 53 allowlisted,
   0 unreviewed, 0 stale)`;
 - `sh proof/smt/run.sh`: `files=24 checks=178 failed=0`, every obligation `unsat` under Z3
   `5.5.0 - 64 bit`.
@@ -542,7 +542,7 @@ blood --db /tmp/wg-V1-db run weregild.gates.main -- --api-coverage weregild
 
 Observed: `check` ok; `lint` `0 lint findings`; lane tests pass (incl. 12 wire adversarial,
 34 store tests); INV-id gate `OK` on `weregild` (and on `weregild.store`/`weregild.cli`);
-G0 no-float `OK (45 files scanned)`; API coverage `OK (149/149 public functions mapped, 0
+G0 no-float `OK (45 files scanned)`; API coverage `OK (158/158 public functions mapped, 0
 uncovered, 0 stale)`.
 
 ## Wave 17 security review
@@ -620,4 +620,4 @@ blood --db /tmp/wg-Z2-db run weregild.gates.main -- --inv-map \
 
 Observed: `check` ok; `lint` `0 lint findings`; tests `weregild.pdf` 46 passed,
 `weregild` 388 passed, `weregild.billing` 39 passed, `weregild.store` 40 passed, 0 failed;
-INV-id gate `OK (601 tests scanned)`. All 183 new assertions pass with 0 failures.
+INV-id gate `OK (645 tests scanned)`. All 183 new assertions pass with 0 failures.

@@ -14,9 +14,9 @@ isolated store `--db /tmp/wg-W3-db`:
 | Command | Measured output | Exit |
 |---|---|---:|
 | `blood --db /tmp/wg-W3-db run weregild.gates.main -- weregild` | `G0 no-float: OK (45 files scanned)` | 0 |
-| `blood --db /tmp/wg-W3-db run weregild.gates.main -- --inv-map weregild weregild.model weregild.pdf weregild.cli weregild.billing weregild.store weregild.fuzz weregild.bench weregild.gates` | `INV-id gate: OK (601 tests scanned)` | 0 |
-| `blood --db /tmp/wg-W3-db run weregild.gates.main -- --trap-audit` | `trap audit gate: OK (51 sites, 51 allowlisted, 0 unreviewed, 0 stale)` | 0 |
-| `blood --db /tmp/wg-W3-db run weregild.gates.main -- --api-coverage weregild` | `API coverage gate: OK (149/149 public functions mapped, 148 entries, 0 uncovered, 0 stale)` | 0 |
+| `blood --db /tmp/wg-W3-db run weregild.gates.main -- --inv-map weregild weregild.model weregild.pdf weregild.cli weregild.billing weregild.store weregild.fuzz weregild.bench weregild.gates` | `INV-id gate: OK (645 tests scanned)` | 0 |
+| `blood --db /tmp/wg-W3-db run weregild.gates.main -- --trap-audit` | `trap audit gate: OK (53 sites, 53 allowlisted, 0 unreviewed, 0 stale)` | 0 |
+| `blood --db /tmp/wg-W3-db run weregild.gates.main -- --api-coverage weregild` | `API coverage gate: OK (158/158 public functions mapped, 148 entries, 0 uncovered, 0 stale)` | 0 |
 | `sh proof/smt/run.sh` | `files=24 checks=178 failed=0`, every obligation `unsat` | 0 |
 | `blood --db /tmp/wg-W3-db test weregild/oracle_tests.blood` | `ok listed=0 picked=11 executed=11 passed=11 failed=0 skipped=0 refused=0` | 0 |
 

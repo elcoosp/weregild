@@ -112,6 +112,26 @@ priv fn fx_from_eur(
     }
 }
 
+priv fn same_currency_text(amount: str, code: str) -> str {
+    match code {
+        "EUR" => weregild.money.Money.format(weregild.money.Money.parse<weregild.currency.EUR>(amount, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})),
+        "USD" => weregild.money.Money.format(weregild.money.Money.parse<weregild.currency.USD>(amount, move weregild.currency.USD {}) ?? weregild.money.Money.zero(move weregild.currency.USD {})),
+        "GBP" => weregild.money.Money.format(weregild.money.Money.parse<weregild.currency.GBP>(amount, move weregild.currency.GBP {}) ?? weregild.money.Money.zero(move weregild.currency.GBP {})),
+        "CHF" => weregild.money.Money.format(weregild.money.Money.parse<weregild.currency.CHF>(amount, move weregild.currency.CHF {}) ?? weregild.money.Money.zero(move weregild.currency.CHF {})),
+        "JPY" => weregild.money.Money.format(weregild.money.Money.parse<weregild.currency.JPY>(amount, move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {})),
+        "SEK" => weregild.money.Money.format(weregild.money.Money.parse<weregild.currency.SEK>(amount, move weregild.currency.SEK {}) ?? weregild.money.Money.zero(move weregild.currency.SEK {})),
+        "NOK" => weregild.money.Money.format(weregild.money.Money.parse<weregild.currency.NOK>(amount, move weregild.currency.NOK {}) ?? weregild.money.Money.zero(move weregild.currency.NOK {})),
+        "DKK" => weregild.money.Money.format(weregild.money.Money.parse<weregild.currency.DKK>(amount, move weregild.currency.DKK {}) ?? weregild.money.Money.zero(move weregild.currency.DKK {})),
+        "PLN" => weregild.money.Money.format(weregild.money.Money.parse<weregild.currency.PLN>(amount, move weregild.currency.PLN {}) ?? weregild.money.Money.zero(move weregild.currency.PLN {})),
+        "CZK" => weregild.money.Money.format(weregild.money.Money.parse<weregild.currency.CZK>(amount, move weregild.currency.CZK {}) ?? weregild.money.Money.zero(move weregild.currency.CZK {})),
+        "HUF" => weregild.money.Money.format(weregild.money.Money.parse<weregild.currency.HUF>(amount, move weregild.currency.HUF {}) ?? weregild.money.Money.zero(move weregild.currency.HUF {})),
+        "RON" => weregild.money.Money.format(weregild.money.Money.parse<weregild.currency.RON>(amount, move weregild.currency.RON {}) ?? weregild.money.Money.zero(move weregild.currency.RON {})),
+        "BGN" => weregild.money.Money.format(weregild.money.Money.parse<weregild.currency.BGN>(amount, move weregild.currency.BGN {}) ?? weregild.money.Money.zero(move weregild.currency.BGN {})),
+        "KWD" => weregild.money.Money.format(weregild.money.Money.parse<weregild.currency.KWD>(amount, move weregild.currency.KWD {}) ?? weregild.money.Money.zero(move weregild.currency.KWD {})),
+        _ => amount.clone(),
+    }
+}
+
 priv fn parse_country(code: str) -> Option<weregild.vat.EuCountry> {
     match code {
         "AT" => .Some(.AT), "BE" => .Some(.BE), "BG" => .Some(.BG), "CY" => .Some(.CY),
@@ -289,7 +309,8 @@ priv fn dispatch(cmd: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails {
                     return 1u8
                 },
             }
-            let msg = "fx: ${echo_arg(amount)} ${from} -> ${out}\n"
+            let result_text: str = if from == to { same_currency_text(amount, from) } else { out }
+            let msg = "fx: ${echo_arg(amount)} ${from} -> ${result_text}\n"
             std.sys.Stdio.write_out(msg)?
             0u8
         },

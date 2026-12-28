@@ -376,3 +376,39 @@ reference; `slo.toml` budgets are unchanged (never lowered).
 | `bench_wire_encode_invoice` | 5904.99 | 108544.84 | 37921.4 | 2 | 5569 |
 | `bench_wire_encode_invoice_1000` | 202722.65 | 2151673.17 | 1796143.6 | 2 | 224750 |
 | `bench_wire_encode_invoice_200` | 83627.52 | 400372.48 | 361220.6 | 2 | 45017 |
+
+## W18 baseline refresh and book-persistence budgets (40 benchmarks)
+
+A fresh clean run on 2026-12-28 (Mac mini arm64, Blood 0.0.25, `--samples 8 --warmup-ms 50
+--min-ms 50 --save bench/baseline.json`) rewrote `bench/baseline.json` with 40 rows: the 36
+existing rows plus four persistence benchmarks added in
+`weregild.bench/bench_persist.blood` (`bench_wire_encode_book`, `bench_wire_decode_book`,
+`bench_store_save_book`, `bench_store_load_book`). The follow-up
+`--compare bench/baseline.json` exited 0 (transient `wall_suspect` rows cleared after three
+passes, no `CHECKSUM_MISMATCH`); the run is appended as the W18 line in
+`bench/ledger.jsonl`. The documented `--save` invocation appended the new JSON document to a
+non-empty `bench/baseline.json`; the file was normalised back to the single fresh 40-row
+document before the compare run.
+
+The four benchmarks exercise the book persistence API (`wire.encode_book`/`decode_book`,
+`store.save_book`/`load_book`) over a 3-entry invoice journal built with three applied
+issue keys (`InvoiceBook.apply` + `InvoiceBook.rebind`). Each returns the last timed
+iteration's result (encoded JSON length, decoded applied-entry count, save status or
+loaded applied-entry count).
+
+| Benchmark | median ns/iter | p95 ns/iter | insts/iter | allocs/iter | heap bytes/iter |
+|---|---:|---:|---:|---:|---:|
+| `bench_wire_encode_book` | 770.98 | 776.73 | 19386.9 | 17 | 2797 |
+| `bench_wire_decode_book` | 1024.97 | 1025.87 | 20332.7 | 29 | 4904 |
+| `bench_store_save_book` | 28094.71 | 33911.68 | 113036.2 | 86 | 8920 |
+| `bench_store_load_book` | 847.53 | 850.12 | 19538.4 | 29 | 5928 |
+
+W18 budgets are `ceil(3 x measured median)` from the W18 baseline run; no existing budget
+was lowered.
+
+| Budget key | Budget (ns) | W18 baseline median (ns) | Verdict |
+|---|---:|---:|---|
+| `budget_ns_wire_encode_book` | 2313 | 770.98 | pass |
+| `budget_ns_wire_decode_book` | 3075 | 1024.97 | pass |
+| `budget_ns_store_save_book` | 84285 | 28094.71 | pass |
+| `budget_ns_store_load_book` | 2543 | 847.53 | pass |

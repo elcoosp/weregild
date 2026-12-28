@@ -94,3 +94,14 @@ budget_ns_invoice_totals_1000 = 173525
 budget_ns_wire_encode_invoice_1000 = 998813
 # median 947342.93 ns: wire.decode_invoice of a 1000-line EUR invoice (weregild.wire)
 budget_ns_wire_decode_invoice_1000 = 2842029
+# W18 budgets (nanoseconds per op, arm64 Mac mini): ceil(3 x measured median) from the
+# W18 lane-A3 baseline run with --samples 8 --warmup-ms 50 --min-ms 50. Existing budgets
+# above are unchanged (never lowered).
+# median 770.98 ns: wire.encode_book of a 3-entry invoice journal (weregild.wire)
+budget_ns_wire_encode_book = 2313
+# median 1024.97 ns: wire.decode_book of a 3-entry invoice journal (weregild.wire)
+budget_ns_wire_decode_book = 3075
+# median 28094.71 ns: store.save_book of a 3-entry invoice journal over MemFs (weregild.store)
+budget_ns_store_save_book = 84285
+# median 847.53 ns: store.load_book of a 3-entry invoice journal over MemFs (weregild.store)
+budget_ns_store_load_book = 2543

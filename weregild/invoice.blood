@@ -312,9 +312,40 @@ pub fn Outcome.is_replayed<C: weregild.currency.Currency + std.Copy>(o: Outcome<
     o is .Replayed { .. }
 }
 
+/// A read-only view of one idempotency journal entry: the applied key text and the
+/// invoice that was recorded for it (WER-02).
+pub struct JournalRecord<C: weregild.currency.Currency + std.Copy> {
+    key: IdempotencyKey
+    invoice: Invoice<C>
+}
+
+/// Builds a journal record from the key text and the recorded invoice.
+pub fn JournalRecord.new<C: weregild.currency.Currency + std.Copy>(key_text: str, move invoice: Invoice<C>) -> JournalRecord<C> {
+    JournalRecord { key: IdempotencyKey.from(key_text), invoice }
+}
+
+/// The recorded key text (a copy).
+pub fn JournalRecord.key_text<C: weregild.currency.Currency + std.Copy>(rec: JournalRecord<C>) -> str {
+    rec.key.value()
+}
+
+/// The recorded key (a copy).
+pub fn JournalRecord.key<C: weregild.currency.Currency + std.Copy>(rec: JournalRecord<C>) -> IdempotencyKey {
+    rec.key.clone()
+}
+
+/// The recorded invoice (a copy).
+pub fn JournalRecord.invoice<C: weregild.currency.Currency + std.Copy>(rec: JournalRecord<C>) -> Invoice<C> {
+    rec.invoice.clone()
+}
+
+/// The status of the recorded invoice.
+pub fn JournalRecord.status<C: weregild.currency.Currency + std.Copy>(rec: JournalRecord<C>) -> InvoiceStatus {
+    rec.invoice.status
+}
+
 priv struct JournalEntry<C: weregild.currency.Currency + std.Copy> {
     key: IdempotencyKey
-    command: InvoiceCommand
     invoice: Invoice<C>
 }
 
@@ -350,6 +381,44 @@ pub fn InvoiceBook.sequence<C: weregild.currency.Currency + std.Copy>(book: Invo
 /// How many distinct keys the book has applied.
 pub fn InvoiceBook.applied_count<C: weregild.currency.Currency + std.Copy>(book: InvoiceBook<C>) -> u64 {
     book.journal.len()
+}
+
+/// The recorded journal entries in application order, each as key text plus the
+/// recorded invoice (WER-02). Used to persist and rebuild a book.
+pub fn InvoiceBook.journal<C: weregild.currency.Currency + std.Copy>(book: InvoiceBook<C>) -> Vec<JournalRecord<C>> {
+    let out: Vec<JournalRecord<C>> = Vec.with_capacity(book.journal.len())
+    for entry in book.journal {
+        out.push(JournalRecord { key: entry.key.clone(), invoice: entry.invoice.clone() })
+    }
+    out
+}
+
+/// Rebuilds a book from persisted parts: the current invoice, the number sequence
+/// counter and the journal entries. Every journal key must be distinct (a key is
+/// recorded at most once); a duplicate key fails `std.Malformed`. `seq` is a `u64`, so
+/// non-negativity is a type invariant; any key text, including unicode and empty text,
+/// is preserved exactly as recorded by `InvoiceBook.apply` (WER-02).
+pub fn InvoiceBook.from_parts<C: weregild.currency.Currency + std.Copy>(move current: Invoice<C>, seq: u64, journal: Vec<JournalRecord<C>>) -> InvoiceBook<C> fails { std.Malformed } {
+    let n: u64 = journal.len()
+    let i: u64 = 0u64
+    while i < n {
+        let ki: str = journal[i].clone().key_text()
+        let j: u64 = i + 1u64
+        while j < n {
+            let kj: str = journal[j].clone().key_text()
+            if ki == kj {
+                fail std.Malformed { at: 0u64 }
+            }
+            j += 1u64
+        }
+        i += 1u64
+    }
+    let entries: Vec<JournalEntry<C>> = Vec.with_capacity(n)
+    for rec in journal {
+        let owned: JournalRecord<C> = rec.clone()
+        entries.push(JournalEntry { key: owned.clone().key(), invoice: owned.invoice() })
+    }
+    InvoiceBook { seq, current, journal: entries }
 }
 
 /// Next sequential number in the form `PREFIX-000001`, `PREFIX-000002`, ...; the counter
@@ -391,7 +460,7 @@ pub fn InvoiceBook.apply<C: weregild.currency.Currency + std.Copy>(mut book: Inv
         InvoiceCommand.Void => book.current.void()?
     }
     book.current = next.clone()
-    book.journal.push(JournalEntry { key: key.clone(), command, invoice: next.clone() })
+    book.journal.push(JournalEntry { key: key.clone(), invoice: next.clone() })
     Outcome.Applied { invoice: next, key: key.clone() }
 }
 

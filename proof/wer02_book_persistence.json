@@ -1,0 +1,27 @@
+{
+  "inv": "WER-02",
+  "tier": "T2",
+  "method": "deterministic persistence round-trip tests: InvoiceBook encoded through the wire codec and written through the atomic store adapter, reloaded into a fresh book, then replayed and extended; covers empty and 3-period books, restart replay equality, numbering continuation, unicode key fidelity, wrong-currency rejection, and tampered-file rejection",
+  "domain": "9 deterministic tests (4 wire, 5 store) over EUR and JPY books: 0-entry and 3-entry journals (Issue/Void/Issue with sequence 3), keys {key-1,key-2,key-3,key-4} and a unicode key with tab/newline/backslash; tamper cases: bad status, bad SEQ, wrong JOURNAL count, duplicate ENTRY key, missing CURRENT marker, trailing JSON, truncated JSON, wrong currency",
+  "checks": 128,
+  "failures": 0,
+  "test_files": [
+    "weregild/wire_book_tests.blood",
+    "weregild.store/store_book_tests.blood"
+  ],
+  "generated": "2026-12-28",
+  "also_cites": ["WER-15", "WER-26"],
+  "assertions": [
+    "encode_book/decode_book round-trip of an empty and a 3-entry book preserves sequence, current invoice, journal keys and recorded invoice statuses, with a byte-identical re-encoding",
+    "after save_book + load_book into a fresh book, a recorded key replays with the same recorded invoice and mutates neither the journal nor the sequence",
+    "after reload, a fresh key applies and next_number continues the persisted sequence (INV-000004)",
+    "a unicode key with tab, newline and backslash round-trips through wire and store exactly and still replays",
+    "decode_book rejects a wrong currency with WireError.CurrencyMismatch, an unknown status with WireError.InvalidStatus and duplicate journal keys with std.Malformed",
+    "load_book rejects tampered files (bad status, bad SEQ, wrong JOURNAL count, duplicate ENTRY key, missing CURRENT marker) with std.Malformed and a wrong currency with std.Malformed",
+    "save_book writes atomically through std.sys.Fs.write_atomic and enforces MAX_DOC_BYTES"
+  ],
+  "assumptions": [
+    "persistence preserves the in-memory journal semantics; load_book re-verifies structure and unique keys but cannot authenticate the file (no MAC/signature)",
+    "the sequence counter is a u64, so non-negativity is a type invariant; from_parts validates unique journal keys"
+  ]
+}

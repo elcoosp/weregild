@@ -1,0 +1,221 @@
+namespace weregild.billing
+
+// Wave 18 lane A2 — second fresh-eyes audit of weregild.billing/billing.blood: destination
+// VAT rate for every EU-27 member state, zero-tax treatments, period semantics (start ==
+// end and reversed), invoice_doc line mapping, pagination through the PDF renderer and
+// the documented name+period derived-key identity.
+// Every test cites its INV-id (WER-11, WER-19, WER-02, WER-16).
+
+priv fn a2b_eur(text: str) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn a2b_dec(text: str) -> decimal.Decimal {
+    decimal.Decimal.parse(text) ?? decimal.Decimal.ZERO
+}
+
+priv fn a2b_line(description: str, quantity: str, unit_price: str, vat_bps: u32) -> weregild.invoice.LineItem<weregild.currency.EUR> {
+    weregild.invoice.LineItem.new(description, a2b_dec(quantity), a2b_eur(unit_price), vat_bps)
+}
+
+priv fn a2b_customer(name: str, country: weregild.vat.EuCountry, treatment: weregild.vat.VatTreatment) -> weregild.billing.BillingCustomer {
+    weregild.billing.BillingCustomer { name: name.clone(), vat_country: country, treatment }
+}
+
+priv fn a2b_period(start_day: i64, end_day: i64) -> weregild.billing.BillingPeriod {
+    weregild.billing.BillingPeriod { start_day, end_day }
+}
+
+priv fn a2b_book() -> weregild.invoice.InvoiceBook<weregild.currency.EUR> {
+    weregild.invoice.InvoiceBook.new(weregild.invoice.Invoice.new("", move weregild.currency.EUR {}))
+}
+
+priv fn a2b_key(text: str) -> weregild.invoice.IdempotencyKey {
+    weregild.invoice.IdempotencyKey.from(text)
+}
+
+priv fn a2b_fallback() -> weregild.billing.BillingOutcome<weregild.currency.EUR> {
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("FALLBACK", move weregild.currency.EUR {})
+    weregild.billing.BillingOutcome {
+        outcome: weregild.invoice.Outcome.Replayed { invoice: inv, key: a2b_key("fallback") },
+        totals: weregild.invoice.Totals { subtotal: a2b_eur("0.00"), tax: a2b_eur("0.00"), total: a2b_eur("0.00") },
+        audit: weregild.AuditLog.new(),
+        pdf: Vec.new<u8>()
+    }
+}
+
+priv fn a2b_req(
+    number: str,
+    customer: weregild.billing.BillingCustomer,
+    sub: Option<weregild.invoice.LineItem<weregild.currency.EUR>>,
+    usage: Vec<weregild.invoice.LineItem<weregild.currency.EUR>>,
+    period: weregild.billing.BillingPeriod
+) -> weregild.billing.BillingRequest<weregild.currency.EUR> {
+    let cust: weregild.billing.BillingCustomer = weregild.billing.BillingCustomer {
+        name: customer.name.clone(),
+        vat_country: customer.vat_country,
+        treatment: customer.treatment
+    }
+    weregild.billing.BillingRequest {
+        number: number.clone(),
+        customer: cust,
+        subscription_line: sub.clone(),
+        usage_lines: usage.clone(),
+        period
+    }
+}
+
+priv fn a2b_empty_usage() -> Vec<weregild.invoice.LineItem<weregild.currency.EUR>> {
+    Vec.new<weregild.invoice.LineItem<weregild.currency.EUR>>()
+}
+
+test "audit2 billing intra-EU B2C destination rate matches every EU-27 standard rate" {
+    // INV-id: WER-11, WER-19
+    let idx: u64 = 0u64
+    for row in weregild.vat.EU27 {
+        assert row.standard_bps > 0u32
+        assert weregild.vat.oss_rule_for(row.country, .Standard) is .Some
+        let customer = a2b_customer("Destination Co", row.country, .IntraEuB2C)
+        let req = a2b_req(
+            "INV-DEST-${idx}",
+            customer,
+            .Some(a2b_line("Service", "1", "100.00", 1234u32)),
+            a2b_empty_usage(),
+            a2b_period(19723i64, 19753i64)
+        )
+        let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = a2b_book()
+        let out = weregild.billing.run(mut book, req, a2b_key("a2-dest-${row.code}")) ?? a2b_fallback()
+        let expected_tax = weregild.tax.tax_on(a2b_eur("100.00"), weregild.vat.VatRate.from_bps(row.standard_bps), .HalfEven) ?? a2b_eur("0.00")
+        assert weregild.money.Money.exact_eq(out.totals.tax, expected_tax)
+        assert out.outcome.invoice().lines[0u64].vat_bps == row.standard_bps
+        idx += 1u64
+    }
+    assert idx == 27u64
+}
+
+test "audit2 billing zero-tax treatments zero every line in every tested country" {
+    // INV-id: WER-11, WER-19
+    let treatments: [weregild.vat.VatTreatment; 3] = [.IntraEuB2BReverseCharge, .ExportZeroRated, .Exempt]
+    let countries: [weregild.vat.EuCountry; 4] = [.DE, .FR, .HU, .DK]
+    let t: u64 = 0u64
+    for treatment in treatments {
+        let c: u64 = 0u64
+        for country in countries {
+            let customer = a2b_customer("Zero Co", country, treatment)
+            let usage: Vec<weregild.invoice.LineItem<weregild.currency.EUR>> = Vec.new<weregild.invoice.LineItem<weregild.currency.EUR>>()
+            usage.push(a2b_line("High rate line", "2", "50.00", 2700u32))
+            usage.push(a2b_line("Low rate line", "1", "10.00", 0u32))
+            let req = a2b_req("INV-ZERO-${t}-${c}", customer, .None, usage, a2b_period(1i64, 31i64))
+            let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = a2b_book()
+            let out = weregild.billing.run(mut book, req, a2b_key("a2-zero-${t}-${c}")) ?? a2b_fallback()
+            assert weregild.money.Money.is_zero(out.totals.tax)
+            assert weregild.money.Money.exact_eq(out.totals.total, out.totals.subtotal)
+            assert weregild.money.Money.format(out.totals.total) == "EUR 110.00"
+            assert out.outcome.invoice().lines[0u64].vat_bps == 0u32
+            assert out.outcome.invoice().lines[1u64].vat_bps == 0u32
+            c += 1u64
+        }
+        t += 1u64
+    }
+}
+
+test "audit2 billing zero-length and reversed periods derive deterministic keys and replay" {
+    // INV-id: WER-19, WER-02
+    let customer = a2b_customer("Acme Zero", .FR, .DomesticTaxable)
+    let zero_period = a2b_period(19723i64, 19723i64)
+    let k_zero: weregild.invoice.IdempotencyKey = weregild.billing.derive_key(customer, zero_period)
+    assert weregild.invoice.IdempotencyKey.value(k_zero) == "billing:Acme Zero:19723:19723"
+    let reversed = a2b_period(19753i64, 19723i64)
+    let k_rev: weregild.invoice.IdempotencyKey = weregild.billing.derive_key(customer, reversed)
+    assert weregild.invoice.IdempotencyKey.value(k_rev) == "billing:Acme Zero:19753:19723"
+    assert !weregild.invoice.IdempotencyKey.matches(k_zero, k_rev)
+    let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = a2b_book()
+    let req1 = a2b_req("INV-PERIOD-ZERO", customer, .Some(a2b_line("Plan", "1", "100.00", 2000u32)), a2b_empty_usage(), zero_period)
+    let first = weregild.billing.run(mut book, req1, weregild.invoice.IdempotencyKey.from("")) ?? a2b_fallback()
+    assert first.outcome.is_applied()
+    let req2 = a2b_req("INV-PERIOD-ZERO", customer, .Some(a2b_line("Plan", "1", "100.00", 2000u32)), a2b_empty_usage(), zero_period)
+    let replay = weregild.billing.run(mut book, req2, weregild.invoice.IdempotencyKey.from("")) ?? a2b_fallback()
+    assert replay.outcome.is_replayed()
+    assert replay.pdf == first.pdf
+    assert weregild.money.Money.format(replay.totals.total) == "EUR 120.00"
+    assert book.applied_count() == 1u64
+    let req3 = a2b_req("INV-PERIOD-REV", customer, .Some(a2b_line("Plan", "1", "100.00", 2000u32)), a2b_empty_usage(), reversed)
+    let third = weregild.billing.run(mut book, req3, weregild.invoice.IdempotencyKey.from("")) ?? a2b_fallback()
+    assert third.outcome.is_applied()
+    assert weregild.money.Money.format(third.totals.total) == "EUR 120.00"
+    assert book.applied_count() == 2u64
+}
+
+test "audit2 billing invoice_doc maps each line and exact formatted totals" {
+    // INV-id: WER-19, WER-16
+    let customer = a2b_customer("Acme SA", .FR, .DomesticTaxable)
+    let usage: Vec<weregild.invoice.LineItem<weregild.currency.EUR>> = Vec.new<weregild.invoice.LineItem<weregild.currency.EUR>>()
+    usage.push(a2b_line("Gadget", "0.5", "10.00", 2000u32))
+    let req = a2b_req("INV-DOC-001", customer, .Some(a2b_line("Widget", "2", "1.50", 2000u32)), usage, a2b_period(1i64, 31i64))
+    let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = a2b_book()
+    let out = weregild.billing.run(mut book, req, a2b_key("a2-doc")) ?? a2b_fallback()
+    let invoice = out.outcome.invoice()
+    let doc: weregild.pdf.InvoiceDoc = weregild.billing.invoice_doc(invoice, "Weregild Seller Ltd", "INV-DOC-001") ?? weregild.pdf.InvoiceDoc {
+        number: "FALLBACK", seller: "", buyer: "", currency: "", lines: Vec.new<str>(),
+        subtotal: "", tax: "", total: ""
+    }
+    assert doc.number == "INV-DOC-001"
+    assert doc.currency == "EUR"
+    assert doc.lines.len() == 2u64
+    assert doc.lines[0u64] == "Widget 2 x EUR 1.50 = EUR 3.00"
+    assert doc.lines[1u64] == "Gadget 0.5 x EUR 10.00 = EUR 5.00"
+    assert doc.subtotal == "EUR 8.00"
+    assert doc.tax == "EUR 1.60"
+    assert doc.total == "EUR 9.60"
+    assert weregild.money.Money.format(out.totals.subtotal) == "EUR 8.00"
+    assert weregild.money.Money.format(out.totals.tax) == "EUR 1.60"
+    assert weregild.money.Money.format(out.totals.total) == "EUR 9.60"
+}
+
+test "audit2 billing 33 usage lines paginate to two pages with exact totals" {
+    // INV-id: WER-19, WER-16
+    let customer = a2b_customer("Acme Many", .FR, .DomesticTaxable)
+    let usage: Vec<weregild.invoice.LineItem<weregild.currency.EUR>> = Vec.with_capacity(33u64)
+    let i: u64 = 0u64
+    while i < 33u64 {
+        let out = std.bytes.Bytes.new()
+        out.push_str("Line ")
+        out.push_u64(i)
+        usage.push(a2b_line(out.to_str() ?? "line", "1", "1.00", 2000u32))
+        i += 1u64
+    }
+    let req = a2b_req("INV-MANY-001", customer, .None, usage, a2b_period(1i64, 31i64))
+    let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = a2b_book()
+    let out = weregild.billing.run(mut book, req, a2b_key("a2-many")) ?? a2b_fallback()
+    assert weregild.money.Money.format(out.totals.subtotal) == "EUR 33.00"
+    assert weregild.money.Money.format(out.totals.tax) == "EUR 6.60"
+    assert weregild.money.Money.format(out.totals.total) == "EUR 39.60"
+    assert weregild.money.Money.minor_units(out.totals.total) == 2u8
+    let raw: str = weregild.pdf.bytes_to_str(out.pdf.view_of()) ?? ""
+    assert raw.starts_with("%PDF-1.7")
+    assert raw.ends_with("%%EOF")
+    assert raw.contains("Page 1 of 2")
+    assert raw.contains("Page 2 of 2")
+    assert raw.contains("Buyer: INV-MANY-001")
+    assert out.audit.verify()
+    assert out.audit.len() == 2u64
+}
+
+test "audit2 billing derived key identity is name and period only as documented" {
+    // INV-id: WER-19, WER-02
+    let fr_customer = a2b_customer("Same Name", .FR, .DomesticTaxable)
+    let de_customer = a2b_customer("Same Name", .DE, .IntraEuB2BReverseCharge)
+    let period = a2b_period(19723i64, 19753i64)
+    let k1: weregild.invoice.IdempotencyKey = weregild.billing.derive_key(fr_customer, period)
+    let k2: weregild.invoice.IdempotencyKey = weregild.billing.derive_key(de_customer, period)
+    assert weregild.invoice.IdempotencyKey.matches(k1, k2)
+    let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = a2b_book()
+    let req1 = a2b_req("INV-SAME-1", fr_customer, .Some(a2b_line("Plan", "1", "100.00", 2000u32)), a2b_empty_usage(), period)
+    let first = weregild.billing.run(mut book, req1, weregild.invoice.IdempotencyKey.from("")) ?? a2b_fallback()
+    let req2 = a2b_req("INV-SAME-2", de_customer, .Some(a2b_line("Plan", "1", "100.00", 2000u32)), a2b_empty_usage(), period)
+    let second = weregild.billing.run(mut book, req2, weregild.invoice.IdempotencyKey.from("")) ?? a2b_fallback()
+    assert first.outcome.is_applied()
+    assert second.outcome.is_replayed()
+    assert second.outcome.invoice().number == "INV-SAME-1"
+    assert second.pdf == first.pdf
+}

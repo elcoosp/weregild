@@ -43,10 +43,10 @@ blood --db "$DB" run weregild.gates.main -- --inv-map \
   weregild weregild.model weregild.pdf weregild.cli weregild.billing \
   weregild.store weregild.fuzz weregild.bench weregild.gates
 
-# 6. Trap-site gate: every trap site is allowlisted (expect: 51 sites, 51 allowlisted)
+# 6. Trap-site gate: every trap site is allowlisted (expect: 53 sites, 53 allowlisted)
 blood --db "$DB" run weregild.gates.main -- --trap-audit
 
-# 7. API-coverage gate: every public function is mapped to an INV-id (149/149)
+# 7. API-coverage gate: every public function is mapped to an INV-id (158/158)
 blood --db "$DB" run weregild.gates.main -- --api-coverage weregild
 
 # 8. Machine-checked SMT proofs (expect: files=24 checks=178 failed=0)
@@ -72,9 +72,9 @@ rm -rf /tmp/wg-fuzz-work /tmp/wg-fuzz-evidence.json
 /tmp/wg-fuzz 20261228 4096 2 /tmp/wg-fuzz-work /tmp/wg-fuzz-evidence.json
 ```
 
-Expected evidence for the current snapshot (WAVE 14, 601 tests): 9 members checked, 535
+Expected evidence for the current snapshot (WAVE 14, 645 tests): 9 members checked, 535
 tests passed, G0 `OK` over the library tree (45 files scanned), INV-id gate `0 missing`,
-trap-audit gate `51 sites, 51 allowlisted, 0 unreviewed, 0 stale`, API coverage `149/149
+trap-audit gate `53 sites, 53 allowlisted, 0 unreviewed, 0 stale`, API coverage `158/158
 mapped, 0 uncovered, 0 stale`, SMT `files=24 checks=178 failed=0` over
 `proof/smt/*.smt2`, benchmark checksums matching with every `slo.toml` budget met, CLI
 smoke commands exit 0 (aorte usage failures exit 2), and the coag campaign reports
@@ -91,7 +91,7 @@ A release is ready only when all of the following hold:
    T2 1 (`WER-17`), T3 19, T4 1 (`WER-21`). No tier is above its declared target.
 2. **No open trap caveats.** `docs/TRAP_AUDIT.md` reports 83 classified sites, 0 open
    caveats, 0 `assert` sites and 0 native `/` sites in library source (`WER-17`); the
-   automated trap-site gate reports 51 sites, 51 allowlisted, 0 unreviewed, 0 stale.
+   automated trap-site gate reports 53 sites, 53 allowlisted, 0 unreviewed, 0 stale.
 3. **Artifact hashes are current.** Every `artifact_hash` in `inv.toml` must match the
    bytes of its `proof/` artifact. Verified for 19/19 hashed artifacts at this snapshot:
    `sha256sum proof/...` matches `inv.toml`.

@@ -1,0 +1,268 @@
+namespace weregild.pdf
+
+// Wave 18 lane A2 — second fresh-eyes audit of weregild.pdf/write.blood and layout.blood:
+// xref/offset structure via pkg/pdf, clipping boundaries (ASCII and UTF-8 scalars), integer
+// text width, exact ROWS_PER_PAGE pagination boundaries and text_page y clamping.
+// Every test cites its INV-id (WER-16, WER-17).
+
+priv fn p2_repeat(chunk: str, count: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    while i < count {
+        out.push_str(chunk)
+        i += 1u64
+    }
+    out.to_str() ?? ""
+}
+
+priv fn p2_extract(bytes: [u8]) -> str fails { pdf.Error } {
+    let doc = pdf.parse_doc(bytes)?
+    let pages = pdf.collect_pages(bytes, mut doc)?
+    let out = std.bytes.Bytes.new()
+    pdf.extract_all_text(bytes, mut doc, pages.view_of(), mut out)?
+    out.to_str() ?? ""
+}
+
+priv fn p2_count(haystack: str, needle: str) -> u64 {
+    let n: u64 = 0u64
+    let step: u64 = needle.len()
+    if step == 0u64 || haystack.len() < step {
+        return 0u64
+    }
+    let i: u64 = 0u64
+    while i + step <= haystack.len() {
+        if haystack[i..i + step] == needle {
+            n += 1u64
+            i += step
+        } else {
+            i += 1u64
+        }
+    }
+    n
+}
+
+priv fn p2_codepoints(text: str) -> u64 {
+    let n: u64 = 0u64
+    for _ in text.chars() {
+        n += 1u64
+    }
+    n
+}
+
+priv fn p2_valid_utf8(text: str) -> bool {
+    try {
+        let _ = weregild.pdf.bytes_to_str(std.bytes.of_str(text))?
+        true
+    } catch {
+        std.Malformed { .. } => false,
+    }
+}
+
+priv fn p2_lines(rows: u64) -> Vec<str> {
+    let lines: Vec<str> = Vec.with_capacity(rows)
+    let i: u64 = 0u64
+    while i < rows {
+        let out = std.bytes.Bytes.new()
+        out.push_str("Row ")
+        out.push_u64(i)
+        out.push_str(" services")
+        lines.push(out.to_str() ?? "")
+        i += 1u64
+    }
+    lines
+}
+
+priv fn p2_doc(lines: Vec<str>) -> weregild.pdf.InvoiceDoc {
+    weregild.pdf.InvoiceDoc {
+        number: "INV-A2-1000",
+        seller: "Acme Ltd",
+        buyer: "Globex SA",
+        currency: "EUR",
+        lines: lines.clone(),
+        subtotal: "1000.00",
+        tax: "200.00",
+        total: "1200.00",
+    }
+}
+
+test "audit2 pdf clip_text boundaries and utf8 scalar cut never split a character" {
+    // INV-id: WER-16
+    assert clip_text("", 10u64) == ""
+    assert clip_text("abc", 10u64) == "abc"
+    assert clip_text("abcd", 0u64) == ""
+    assert clip_text("abcd", 1u64) == "a"
+    assert clip_text("abcd", 2u64) == "ab"
+    assert clip_text("abcd", 3u64) == "abc"
+    assert clip_text("abcd", 4u64) == "abcd"
+    assert clip_text("abcde", 4u64) == "a..."
+    assert clip_text("abcdef", 5u64) == "ab..."
+    assert clip_text("abcdef", 6u64) == "abcdef"
+    assert clip_text("日本語テスト", 5u64) == "日本..."
+    assert clip_text("éééé", 4u64) == "éééé"
+    assert clip_text("éééé", 3u64) == "ééé"
+    assert clip_text("日本語テスト", 0u64) == ""
+    let mixed = "日本語ééABCDEFG"
+    let budget: u64 = 0u64
+    while budget <= 20u64 {
+        let clipped: str = clip_text(mixed, budget)
+        assert p2_codepoints(clipped) <= budget
+        assert p2_valid_utf8(clipped)
+        budget += 1u64
+    }
+}
+
+test "audit2 pdf text_width integer rule and clipped columns stay inside margins" {
+    // INV-id: WER-16
+    assert text_width("", 10u64) == 0u64
+    assert text_width("A", 10u64) == 7u64
+    assert text_width("AB", 10u64) == 14u64
+    assert text_width("ABCDEFGHIJ", 12u64) == 84u64
+    assert text_width("abc", 0u64) == 0u64
+    assert text_width("日本", 10u64) == 42u64
+    let desc_clipped: str = clip_text(p2_repeat("D", 100u64), 31u64)
+    let qty_clipped: str = clip_text(p2_repeat("9", 100u64), 7u64)
+    let unit_clipped: str = clip_text(p2_repeat("8", 100u64), 14u64)
+    let amount_clipped: str = clip_text(p2_repeat("7", 100u64), 17u64)
+    assert text_width(desc_clipped, 10u64) <= 320u64 - 50u64
+    assert text_width(qty_clipped, 10u64) <= 420u64 - 320u64
+    assert text_width(unit_clipped, 10u64) <= 545u64 - 420u64
+    assert text_width(amount_clipped, 10u64) <= 545u64 - 420u64
+    assert 545u64 - text_width(amount_clipped, 10u64) >= 420u64
+}
+
+test "audit2 pdf row capacity boundaries paginate in layout and pkg/pdf" {
+    // INV-id: WER-16
+    let domain: [u64; 10] = [0u64, 1u64, 30u64, 31u64, 32u64, 33u64, 63u64, 64u64, 65u64, 66u64]
+    for rows in domain {
+        let expected: u64 = if rows == 0u64 { 1u64 } else { (rows + 31u64) / 32u64 }
+        assert page_count_for_rows(rows) == expected
+        let doc = p2_doc(p2_lines(rows))
+        let contents: Vec<str> = layout_invoice(doc)
+        assert contents.len() == expected
+        let bytes = weregild.pdf.render_invoice(p2_doc(p2_lines(rows)))
+        let raw: str = weregild.pdf.bytes_to_str(bytes.view_of()) ?? ""
+        assert raw.starts_with("%PDF-1.7")
+        assert raw.ends_with("%%EOF")
+        let parsed = pdf.parse_doc(bytes.view_of())?
+        let summary = pdf.check_doc(bytes.view_of(), mut parsed)?
+        assert summary.pages == expected
+        let text: str = p2_extract(bytes.view_of())?
+        assert p2_count(text, "Subtotal: 1000.00") == 1u64
+        assert p2_count(text, "Tax: 200.00") == 1u64
+        assert p2_count(text, "Total: 1200.00") == 1u64
+        assert text.contains("Page 1 of ${expected}")
+        assert text.contains("Page ${expected} of ${expected}")
+        if rows > 0u64 {
+            assert text.contains("Row 0 services")
+            let last = rows - 1u64
+            assert p2_count(text, "Row ${last} services") >= 1u64
+        }
+    }
+}
+
+test "audit2 pdf structured items clip every column and escape control bytes" {
+    // INV-id: WER-16, WER-17
+    let items: Vec<weregild.pdf.InvoiceLine> = Vec.new<weregild.pdf.InvoiceLine>()
+    items.push(weregild.pdf.InvoiceLine {
+        description: "日本語テスト日本語テスト日本語テスト日本語テスト日本語テスト日本語テスト日本語テスト日本語テスト\\n(evil) ",
+        qty: "12345678901234567890",
+        unit_price: "98765432109876543210",
+        amount: "11111111111111111111111111111",
+    })
+    let doc: weregild.pdf.InvoiceDoc = weregild.pdf.InvoiceDoc {
+        number: "INV-ITEMS-A2",
+        seller: "Seller",
+        buyer: "Buyer",
+        currency: "EUR",
+        lines: Vec.new<str>(),
+        subtotal: "0.00",
+        tax: "0.00",
+        total: "0.00",
+        items,
+    }
+    let bytes = weregild.pdf.render_invoice(doc)
+    let raw: str = weregild.pdf.bytes_to_str(bytes.view_of()) ?? ""
+    assert raw.starts_with("%PDF-1.7")
+    assert raw.ends_with("%%EOF")
+    let parsed = pdf.parse_doc(bytes.view_of())?
+    let summary = pdf.check_doc(bytes.view_of(), mut parsed)?
+    assert summary.pages == 1u64
+    let text: str = p2_extract(bytes.view_of())?
+    assert text.contains("日本")
+    assert text.contains("1234...")
+    assert text.contains("...")
+}
+
+test "audit2 pdf text_page clamps y and stays a valid single page" {
+    // INV-id: WER-16, WER-17
+    let lines: Vec<str> = Vec.new<str>()
+    let i: u64 = 0u64
+    while i < 90u64 {
+        let out = std.bytes.Bytes.new()
+        out.push_str("line ")
+        out.push_u64(i)
+        out.push_str(" (paren) \\ slash\tand 日本")
+        lines.push(out.to_str() ?? "")
+        i += 1u64
+    }
+    let bytes = weregild.pdf.text_page(lines.view_of())
+    let raw: str = weregild.pdf.bytes_to_str(bytes.view_of()) ?? ""
+    assert raw.starts_with("%PDF-1.7")
+    assert raw.ends_with("%%EOF")
+    let parsed = pdf.parse_doc(bytes.view_of())?
+    let summary = pdf.check_doc(bytes.view_of(), mut parsed)?
+    assert summary.pages == 1u64
+    let text: str = p2_extract(bytes.view_of())?
+    assert text.contains("line 0 (paren) \\ slash")
+    assert text.contains("line 89 (paren) \\ slash")
+    let empty: Vec<str> = Vec.new<str>()
+    let empty_bytes = weregild.pdf.text_page(empty.view_of())
+    let empty_parsed = pdf.parse_doc(empty_bytes.view_of())?
+    let empty_summary = pdf.check_doc(empty_bytes.view_of(), mut empty_parsed)?
+    assert empty_summary.pages == 1u64
+}
+
+test "audit2 pdf long header fields clip inside the page" {
+    // INV-id: WER-16
+    let long: str = p2_repeat("Q", 500u64)
+    let doc: weregild.pdf.InvoiceDoc = weregild.pdf.InvoiceDoc {
+        number: long.clone(),
+        seller: long.clone(),
+        buyer: long.clone(),
+        currency: long.clone(),
+        lines: Vec.new<str>(),
+        subtotal: "0.00",
+        tax: "0.00",
+        total: "0.00",
+        date: long.clone(),
+        footer: long.clone(),
+    }
+    let bytes = weregild.pdf.render_invoice(doc)
+    let raw: str = weregild.pdf.bytes_to_str(bytes.view_of()) ?? ""
+    assert raw.ends_with("%%EOF")
+    assert raw.len() < 20000u64
+    let parsed = pdf.parse_doc(bytes.view_of())?
+    let summary = pdf.check_doc(bytes.view_of(), mut parsed)?
+    assert summary.pages == 1u64
+    let text: str = p2_extract(bytes.view_of())?
+    let clipped_field: str = clip_text(long, 70u64)
+    assert text.contains("Seller: ${clipped_field}")
+    assert text.contains("Buyer: ${clipped_field}")
+    let clipped_num: str = clip_text(long, 50u64)
+    assert text.contains("Invoice: ${clipped_num}")
+}
+
+test "audit2 pdf escape_pdf_text escapes delimiters and preserves utf8" {
+    // INV-id: WER-16
+    let raw_in = "(a)\\b\nc\rd\te"
+    let escaped: str = weregild.pdf.escape_pdf_text(raw_in)
+    assert escaped == "\\(a\\)\\\\b\\nc\\rd\\te"
+    assert p2_valid_utf8(weregild.pdf.escape_pdf_text("café 日本語"))
+    let line_arr: [str; 1] = [raw_in]
+    let bytes = weregild.pdf.text_page(line_arr)
+    let parsed = pdf.parse_doc(bytes.view_of())?
+    let summary = pdf.check_doc(bytes.view_of(), mut parsed)?
+    assert summary.pages == 1u64
+    let text: str = p2_extract(bytes.view_of())?
+    assert text.contains("(a)\\b")
+}

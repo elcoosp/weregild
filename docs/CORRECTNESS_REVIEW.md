@@ -195,3 +195,137 @@ Wave 16 (Y1):
 - `docs/CORRECTNESS_REVIEW.md`: F-1, F-4, F-5 statuses and Wave 16 numbers
 
 No commits or pushes were made.
+
+# Wave 18 (Lane A2) — second fresh-eyes audit: wire, format, billing, store, PDF, CLI
+
+Date: 2026-12-28. Scope: the modules not covered by the Wave 15 arithmetic audit:
+`weregild/wire.blood`, `weregild/format.blood`, `weregild.billing/billing.blood`,
+`weregild.store/store.blood`, `weregild.pdf/write.blood` + `layout.blood`, and
+`weregild.cli/main.blood`. Toolchain: Blood 0.0.25, isolated store `/tmp/wg-A2-db`.
+No regex and no binary float in any new source.
+
+New artifacts (all deterministic; every test cites its INV-id):
+
+- `weregild/audit2_tests.blood` — wire decode validation and format edge cases
+- `weregild.pdf/audit2_pdf_tests.blood` — clipping, width, pagination boundaries, xref via pkg/pdf
+- `weregild.store/audit2_store_tests.blood` — escaping, section parsing, caps, prefix-append
+- `weregild.billing/audit2_billing_tests.blood` — destination rates, periods, invoice_doc, pagination
+- `weregild.cli/audit2_cli_tests.blood` — CLI helper tables, echo sanitisation, FX identity
+
+## Findings
+
+| ID | Area | Severity | Status | Summary |
+|---|---|---|---|---|
+| A2-1 | `weregild.cli` `.Fx` | Medium | Fixed (lane A2, `weregild.cli/main.blood`) | Same-currency conversions for non-EUR currencies were routed through EUR with two roundings, so `fx 1 JPY JPY` printed `JPY 2` and `fx 0.07 USD USD` drifted. Fixed: when `from == to`, the CLI now formats the parsed source amount directly (`same_currency_text`), matching the `weregild.fx.to_target` identity contract (WER-14). |
+| A2-2 | `weregild.store` save builders | Medium | Reported to coordinator (A1 owns `store.blood`) | The save side does not enforce `MAX_LINE_BYTES` or `MAX_DOC_BYTES`. An event whose id and metric are each at the allowed 64 KiB field bound produces a 131,083-byte `EVENT` line (> `MAX_LINE_BYTES` 131,072); `save_events` succeeds and writes the file, but `load_events` rejects it with `std.Malformed`. Builders also do not reject documents over 16 MiB. This contradicts the header/LIMITS claim that "anything this adapter writes can be loaded back". Exact fix below. |
+| A2-3 | `weregild.wire` `decode_money` | Low | Observation / caveat | Decoding accepts exact non-canonical decimal text: `+1.00`, `001.00`, `1e2`, `1E2`, `1.`, `.5`, `-0`, `1.000`. Every accepted value is exact and re-encodes canonically (`decode(encode(x)) = x` still holds); `-0.00` decodes to positive zero. Sub-minor digits, `NaN`/`Infinity`, `1e999999999`, `0x10`, separators and whitespace are still refused. Callers requiring canonical wire bytes should compare the re-encoded form. |
+| A2-4 | `weregild.billing` `derive_key` | Low | Documented caveat (no change) | The empty-key derivation is `billing:<name>:<start_day>:<end_day>` only. Two customers with the same name and period but different country or VAT treatment share a key and the second run replays the first invoice (test pins this). Already recorded as a residual risk in `docs/SECURITY.md`; callers with non-unique names must pass explicit keys. |
+| A2-5 | `weregild.billing` `BillingPeriod` | Info | Accepted behaviour | No `start_day <= end_day` validation: a zero-length (`5..5`) or reversed (`7..5`) period runs normally; both bounds are part of the derived key and replay deterministically. No invariant requires rejecting these. |
+| A2-6 | `weregild.pdf` header layout | Low | Observation / caveat | A long invoice number (clipped to 50 chars inside `Invoice: …`, right-aligned at x=535, size 11) can start around x=81 pt, overlapping the `INVOICE` title (x=60..~148 pt, size 18). Purely visual overlap; the document stays valid, deterministic and escaped. |
+| A2-7 | `weregild.pdf` `clip_text` comment | Info | Observation | For `max_chars <= 3` the function returns the first `max_chars` scalars without `...`; the header comment describes only the `max_chars - 3` + `...` rule. The behavioural contract ("at most `max_chars` code points") holds. |
+
+### A2-1 detail — CLI same-currency FX drift (FIXED, lane A2)
+
+`weregild.cli` parsed the amount in the source currency, converted it to EUR
+(`fx_to_eur`), then converted EUR to the target (`fx_from_eur`). When `from == to` and
+`from != "EUR"`, the two roundings can change the value, even though
+`weregild.fx.to_target` guarantees exact identity for same-currency conversion (WER-14).
+Measured over minor units `0..99999` through the two-hop path: USD drifts on 7,604 values
+(first at 0.07), JPY on 37,695 (first at 1 JPY -> 2 JPY), KWD on 69,788 (first at 0.001).
+The fix adds `same_currency_text(amount, code)`, used when `from == to`, which re-formats
+the already-validated amount in its own currency. Tests in
+`weregild.cli/audit2_cli_tests.blood` cover 0..4,999 minor units for USD, JPY and KWD and
+also pin the old two-hop mismatch so the regression cannot return.
+
+### A2-2 detail — store builders can emit unloadable documents (REPORTED, fix for A1)
+
+Reproduction (in `weregild.store/audit2_store_tests.blood` style): build one
+`UsageEvent { id: "a" * 65536, metric: "a" * 65536, quantity: 1, at: 1 }` and call
+`save_events`. Each field passes `fit_field` (65536 escaped bytes <= `MAX_FIELD_BYTES`),
+so the save succeeds; the `EVENT` line is 6 + 65536 + 1 + 65536 + 1 + 1 + 1 + 1 = 131,083
+bytes, which exceeds `MAX_LINE_BYTES` (131,072), so `load_events` returns
+`std.Malformed`. The builders also never compare the assembled document against
+`MAX_DOC_BYTES` (16 MiB), so a large event list or audit log can be saved and then
+rejected on load.
+
+Exact fix for `weregild.store/store.blood` (do not apply from this lane):
+
+```blood
+priv fn push_checked_line(mut out: str, line: str) -> () fails { std.Malformed } {
+    if line.len() > MAX_LINE_BYTES {
+        fail std.Malformed { at: 0u64 }
+    }
+    out.push(line)
+    out.push("\n")
+}
+```
+
+- route every builder line (`push_line` inside `build_invoice_section`,
+  `build_events_section`, `build_audit_section`) through `push_checked_line`;
+- after assembling `header() + section` in `save_invoice`, `save_events`, `save_audit`,
+  `append_audit` and `save_invoice_with_audit`, fail `std.Malformed` when
+  `text.len() > MAX_DOC_BYTES`;
+- add a test asserting `save_events` with id and metric both at 65,536 bytes fails
+  `std.Malformed` and leaves the target untouched.
+
+## Checked items (no defect found)
+
+- `weregild/wire.blood`: field types and `deny_unknown_fields` across all six codecs;
+  currency mismatch and invalid status; `vat_bps` narrowing boundary (2^32-1 accepted,
+  2^32, negative and >u64 digits refused); sub-minor digits refused for EUR (0.001), JPY
+  (1.5) and KWD (1.2345); `1.000` and `1.0` accepted exactly; extreme exponents, NaN and
+  Inf refused without a trap; i64::MIN/MAX round-trips for EUR/JPY/KWD; escaped text
+  round-trips; audit entry digest round-trip and bad-short/long/non-hex digest refusal;
+  4 MiB cap and hostile deeply nested payloads (existing adversarial suite) still pass.
+- `weregild/format.blood`: fallback equals `Money.format` for 10 malformed tags across
+  EUR, JPY and KWD; negative zero renders without `-` in all 15 bundled locales (including
+  the parsed `-0.00` form); i64::MIN/MAX render without a trap and with exact digits.
+- `weregild.billing/billing.blood`: `IntraEuB2C` destination tax equals the destination
+  member state's standard rate for all 27 EU rows and overrides the line rate; reverse
+  charge, export and exemption zero every line in four countries; zero-length and reversed
+  periods derive stable keys and replay byte-identically; `invoice_doc` maps two lines and
+  formatted totals exactly; a 33-line run paginates to `Page 1 of 2` / `Page 2 of 2`
+  with exact conservation; empty-key replay renders the recorded buyer from the number.
+- `weregild.store/store.blood`: escaping round-trips literal `\n`, `\t`, `\r`, `\\`,
+  trailing `\`, mixed control bytes and UTF-8 in invoice numbers, line descriptions, event
+  ids/metrics and audit payloads; raw `\q`, `\x`, `\0`, trailing `\` and `\u0041` fail
+  `Malformed`; section order is flexible while duplicate/unknown sections, orphan rows,
+  extra rows and huge `LINES` counts fail; the 64 KiB field bound is exact (65,536 accepted,
+  65,537 refused) and a run of 32,768 backslashes (65,536 escaped) round-trips; empty-log
+  `append_audit` on a fresh path works, repeated same-log append is a no-op, shorter and
+  divergent logs are refused without touching the file, and a tampered prefix fails
+  `StoreError.Tampered`; `save_invoice_with_audit` loads both sections and detects
+  payload tampering.
+- `weregild.pdf/write.blood` + `layout.blood`: `clip_text` boundaries at 0..4 and UTF-8
+  scalar cuts for CJK/accents (valid UTF-8, never above budget); `text_width` integer
+  arithmetic and clipped column widths stay inside the margins; row boundaries
+  0,1,30,31,32,33,63,64,65,66 paginate to `page_count_for_rows` and validate through
+  `pkg/pdf` with totals emitted once and page numbers `Page N of N`; structured `items`
+  clip/escape each column; 90-line `text_page` clamps y and stays one valid page; long
+  header fields clip and parse; `escape_pdf_text` escapes `\`, parentheses, newline, CR
+  and tab and preserves UTF-8. (Header overlap for very long numbers is A2-6.)
+- `weregild.cli/main.blood`: 27 EU country codes and 6 categories accept only exact
+  spellings; 14 currency codes case-sensitive; `echo_arg` replaces control bytes and DEL,
+  keeps UTF-8, caps at 64 chars plus `...`; malformed amounts (empty, comma, 3 decimals in
+  EUR, overflow exponent, unknown currency) fail declared errors.
+
+## Checks and measured numbers (Wave 18, lane A2)
+
+- `blood --db /tmp/wg-A2-db check weregild weregild.pdf weregild.store weregild.billing weregild.cli`: `ok: check`.
+- `blood --db /tmp/wg-A2-db lint weregild weregild.pdf weregild.store weregild.billing weregild.cli`: `ok: 0 lint findings`.
+- `blood --db /tmp/wg-A2-db test` on the five new files: 33 picked, 33 passed, 0 failed, 0 refused.
+- `blood --db /tmp/wg-A2-db test` (full workspace): 643 picked/passed, 0 failed, 0 refused.
+- INV-id gate (`weregild.gates.main -- --inv-map` over all nine roots): `OK (643 tests scanned)`.
+
+## Files changed (Wave 18, lane A2)
+
+- `weregild/audit2_tests.blood` (new)
+- `weregild.pdf/audit2_pdf_tests.blood` (new)
+- `weregild.store/audit2_store_tests.blood` (new)
+- `weregild.billing/audit2_billing_tests.blood` (new)
+- `weregild.cli/audit2_cli_tests.blood` (new)
+- `weregild.cli/main.blood` (same-currency FX identity fix, A2-1)
+- `docs/CORRECTNESS_REVIEW.md` (this Wave 18 section)
+
+No commits or pushes were made. `store.blood`, `wire.blood` and `invoice.blood` were not
+touched (owned by A1 this wave); A2-2 is handed to the coordinator with the patch above.

@@ -1,0 +1,165 @@
+namespace weregild.cli
+
+// Wave 18 lane A2 — fresh-eyes audit of the CLI argument parsing and FX edge paths.
+// Every test cites its INV-id (WER-14, WER-16, WER-17). No regex, no binary float.
+
+priv fn a2_cli_eur_text(minor: i64) -> str {
+    let m = weregild.money.Money.from_minor(minor, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+    decimal.Decimal.to_str(weregild.money.Money.amount(m))
+}
+
+priv fn a2_cli_usd_text(minor: i64) -> str {
+    let m = weregild.money.Money.from_minor(minor, move weregild.currency.USD {}) ?? weregild.money.Money.zero(move weregild.currency.USD {})
+    decimal.Decimal.to_str(weregild.money.Money.amount(m))
+}
+
+priv fn a2_cli_jpy_text(minor: i64) -> str {
+    let m = weregild.money.Money.from_minor(minor, move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+    decimal.Decimal.to_str(weregild.money.Money.amount(m))
+}
+
+priv fn a2_cli_kwd_text(minor: i64) -> str {
+    let m = weregild.money.Money.from_minor(minor, move weregild.currency.KWD {}) ?? weregild.money.Money.zero(move weregild.currency.KWD {})
+    decimal.Decimal.to_str(weregild.money.Money.amount(m))
+}
+
+priv fn a2_cli_repeat(chunk: str, count: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    while i < count {
+        out.push_str(chunk)
+        i += 1u64
+    }
+    out.to_str() ?? ""
+}
+
+test "audit2 cli same-currency fx is exact identity not a EUR round trip" {
+    // INV-id: WER-14
+    assert same_currency_text("0.07", "USD") == "USD 0.07"
+    assert same_currency_text("1", "JPY") == "JPY 1"
+    assert same_currency_text("1.001", "KWD") == "KWD 1.001"
+    assert same_currency_text("12.34", "EUR") == "EUR 12.34"
+    assert same_currency_text("0.00", "USD") == "USD 0.00"
+    let i: i64 = 0i64
+    while i < 5000i64 {
+        let u: str = a2_cli_usd_text(i)
+        assert same_currency_text(u, "USD") == "USD ${u}"
+        let j: str = a2_cli_jpy_text(i)
+        assert same_currency_text(j, "JPY") == "JPY ${j}"
+        let k: str = a2_cli_kwd_text(i)
+        assert same_currency_text(k, "KWD") == "KWD ${k}"
+        i += 1i64
+    }
+}
+
+test "audit2 cli EUR round trip mismatches are corrected by same-currency identity" {
+    // INV-id: WER-14
+    let table = weregild.fx.FxTable.reference()
+    let m = weregild.money.Money.from_minor(1i64, move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+    let eur = weregild.fx.to_eur(m, table, .HalfEven) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+    let via_eur = weregild.fx.eur_to(eur, table, move weregild.currency.JPY {}, .HalfEven) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+    assert !weregild.money.Money.exact_eq(via_eur, m)
+    assert same_currency_text("1", "JPY") == "JPY 1"
+    let u = weregild.money.Money.from_minor(7i64, move weregild.currency.USD {}) ?? weregild.money.Money.zero(move weregild.currency.USD {})
+    let u_eur = weregild.fx.to_eur(u, table, .HalfEven) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+    let u_back = weregild.fx.eur_to(u_eur, table, move weregild.currency.USD {}, .HalfEven) ?? weregild.money.Money.zero(move weregild.currency.USD {})
+    assert !weregild.money.Money.exact_eq(u_back, u)
+    assert same_currency_text("0.07", "USD") == "USD 0.07"
+}
+
+test "audit2 cli country and category tables accept only the fixed sets" {
+    // INV-id: WER-17
+    let codes: [str; 27] = [
+        "AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "EL", "ES", "FI", "FR",
+        "HR", "HU", "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PL", "PT", "RO",
+        "SE", "SI", "SK",
+    ]
+    for code in codes {
+        assert parse_country(code) is .Some
+    }
+    let bad_codes: [str; 9] = ["", "fr", "FR ", " FR", "UK", "GB", "EU", "D", "FRR"]
+    for code in bad_codes {
+        assert parse_country(code) is .None
+    }
+    assert parse_category("standard") is .Some
+    assert parse_category("reduced") is .Some
+    assert parse_category("super_reduced") is .Some
+    assert parse_category("parking") is .Some
+    assert parse_category("zero") is .Some
+    assert parse_category("exempt") is .Some
+    let bad_cats: [str; 8] = ["", "Standard", "STANDARD", "reduced ", "superreduced", "super-reduced", "special", "standard\n"]
+    for cat in bad_cats {
+        assert parse_category(cat) is .None
+    }
+}
+
+test "audit2 cli known currency table is exact and case-sensitive" {
+    // INV-id: WER-17
+    let valid: [str; 14] = ["EUR", "USD", "GBP", "CHF", "JPY", "SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "RON", "BGN", "KWD"]
+    for code in valid {
+        assert known_currency(code)
+    }
+    let invalid: [str; 8] = ["", "eur", "Usd", "XXX", "AUD", "CAD", "EUR ", "E"]
+    for code in invalid {
+        assert !known_currency(code)
+    }
+}
+
+test "audit2 cli echo_arg sanitises control characters and caps at 64 chars" {
+    // INV-id: WER-17
+    assert echo_arg("") == ""
+    assert echo_arg("plain") == "plain"
+    assert echo_arg("a\tb\nc\rd") == "a?b?c?d"
+    assert echo_arg("esc\u{1b}[31mred") == "esc?[31mred"
+    assert echo_arg("del\u{7f}char") == "del?char"
+    assert echo_arg("café 日本") == "café 日本"
+    let at64: str = a2_cli_repeat("a", 64u64)
+    let at65: str = a2_cli_repeat("a", 65u64)
+    assert echo_arg(at64) == at64
+    assert echo_arg(at65) == "${at64}..."
+    assert echo_arg(a2_cli_repeat("b", 500u64)).len() == 67u64
+    let ctrl: str = echo_arg("x\n${a2_cli_repeat("y", 100u64)}")
+    assert !ctrl.contains("\n")
+}
+
+test "audit2 cli fx parsing of malformed amounts fails declared errors" {
+    // INV-id: WER-14, WER-17
+    let table = weregild.fx.FxTable.reference()
+    let bad: [str; 10] = ["", "abc", "1,00", "1.234", "--1.00", "1e999999999", " 1.00", "1.00 ", "0x10", "1_0"]
+    for text in bad {
+        let rejected: bool = try {
+            let _ = fx_to_eur(text, "EUR", table)?
+            false
+        } catch {
+            std.Malformed { .. } => true,
+            std.Overflow { .. } => true,
+            decimal.InvalidScale { .. } => true,
+            decimal.Inexact { .. } => true,
+            std.DivByZero { .. } => true,
+        }
+        assert rejected
+    }
+    let jpy_bad: bool = try {
+        let _ = fx_to_eur("1.5", "JPY", table)?
+        false
+    } catch {
+        decimal.Inexact { .. } => true,
+        std.Malformed { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        std.DivByZero { .. } => false,
+    }
+    assert jpy_bad
+    let aud_bad: bool = try {
+        let _ = fx_to_eur("1.00", "AUD", table)?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        decimal.Inexact { .. } => false,
+        std.DivByZero { .. } => false,
+    }
+    assert aud_bad
+    assert a2_cli_eur_text(0i64) == "0.00"
+}

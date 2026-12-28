@@ -1,0 +1,74 @@
+namespace weregild.store
+
+// Wave 18 fix for audit finding A2-2: every save validates the rendered document against
+// the loader bounds (MAX_DOC_BYTES per document, MAX_LINE_BYTES per line), so a file that
+// the loader would refuse is refused on save and leaves the target untouched.
+// INV-id: WER-26, WER-17.
+
+priv fn sbb_repeat(ch: str, count: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    while i < count {
+        out.push_str(ch)
+        i += 1u64
+    }
+    out.to_str() ?? ""
+}
+
+priv fn sbb_write_sentinel(path: str) needs { std.sys.Fs } {
+    let _ = std.sys.Fs.write_atomic(path, std.bytes.of_str("sentinel")) catch {
+        _ => assert false
+    }
+}
+
+priv fn sbb_read(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text(path)?
+}
+
+test "store save refuses an event line over the loader line cap and keeps the target" {
+    // INV-id: WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let tmp = std.r#test.TempDir.with_prefix("wg-sb-events")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path: str = "${std.r#test.TempDir.path(tmp)}/events.wg"
+        sbb_write_sentinel(path)
+        let big: str = sbb_repeat("a", 65536u64)
+        let events: Vec<weregild.usage.UsageEvent> = Vec.new<weregild.usage.UsageEvent>()
+        events.push(weregild.usage.UsageEvent { id: big.clone(), metric: big.clone(), quantity: decimal.Decimal.ONE, at: 1u64 })
+        try {
+            weregild.store.save_events(path, events)?
+            assert false
+        } catch {
+            std.Malformed { .. } => assert true
+            _ => assert false
+        }
+        assert sbb_read(path)? == "sentinel"
+    }
+}
+
+test "store save refuses an oversized document and keeps the target" {
+    // INV-id: WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let tmp = std.r#test.TempDir.with_prefix("wg-sb-doc")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path: str = "${std.r#test.TempDir.path(tmp)}/audit.wg"
+        sbb_write_sentinel(path)
+        // One payload of 130,000 bytes per entry is under the line cap once escaped, so the
+        // document cap (16 MiB) is what must refuse after ~130 entries.
+        let log = weregild.AuditLog.new()
+        let i: u64 = 0u64
+        while i < 130u64 {
+            let _ = log.append(sbb_repeat("b", 130000u64))
+            i += 1u64
+        }
+        assert log.len() == 130u64
+        try {
+            weregild.store.save_audit(path, log)?
+            assert false
+        } catch {
+            std.Malformed { .. } => assert true
+            _ => assert false
+        }
+        assert sbb_read(path)? == "sentinel"
+    }
+}

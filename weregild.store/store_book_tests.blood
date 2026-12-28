@@ -1,0 +1,259 @@
+namespace weregild.store
+
+// WAVE 18 lane A1 — invoice book persistence through the store adapter: round trips,
+// restart replay semantics, numbering continuation, unicode keys, tampered files and
+// wrong-currency rejection. Cites WER-02, WER-15 and WER-26.
+
+priv fn sb_dec(text: str) -> decimal.Decimal {
+    decimal.Decimal.parse(text) ?? decimal.Decimal.ZERO
+}
+
+priv fn sb_eur(text: str) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn sb_jpy(text: str) -> weregild.money.Money<weregild.currency.JPY> {
+    weregild.money.Money.parse(text, move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+}
+
+priv fn sb_draft(number: str) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    let inv = weregild.invoice.Invoice.new(number, move weregild.currency.EUR {})
+    let line = weregild.invoice.LineItem.new("Pro plan", sb_dec("1"), sb_eur("100.00"), 2000u32)
+    inv.add_line(line) ?? inv.clone()
+}
+
+priv fn sb_book(number: str) -> weregild.invoice.InvoiceBook<weregild.currency.EUR> {
+    weregild.invoice.InvoiceBook.new(sb_draft(number))
+}
+
+priv fn sb_reject() -> weregild.invoice.Outcome<weregild.currency.EUR> {
+    let inv = weregild.invoice.Invoice.new("REJECT", move weregild.currency.EUR {})
+    weregild.invoice.Outcome.Replayed { invoice: inv, key: weregild.invoice.IdempotencyKey.from("reject") }
+}
+
+// Three applied periods: key-1 Issue on invoice 1, key-2 Void on invoice 2,
+// key-3 Issue on invoice 3; sequence counter at 3 and current Issued.
+priv fn sb_periods() -> weregild.invoice.InvoiceBook<weregild.currency.EUR> {
+    let book = sb_book("INV-000001")
+    let first: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply(weregild.invoice.IdempotencyKey.from("key-1"), weregild.invoice.InvoiceCommand.Issue) ?? sb_reject()
+    assert first.is_applied()
+    let n1: str = book.next_number("INV")
+    assert n1 == "INV-000001"
+    let book2 = weregild.invoice.InvoiceBook.rebind(book, sb_draft("INV-000002"))
+    let second: weregild.invoice.Outcome<weregild.currency.EUR> = book2.apply(weregild.invoice.IdempotencyKey.from("key-2"), weregild.invoice.InvoiceCommand.Void) ?? sb_reject()
+    assert second.is_applied()
+    let n2: str = book2.next_number("INV")
+    assert n2 == "INV-000002"
+    let book3 = weregild.invoice.InvoiceBook.rebind(book2, sb_draft("INV-000003"))
+    let third: weregild.invoice.Outcome<weregild.currency.EUR> = book3.apply(weregild.invoice.IdempotencyKey.from("key-3"), weregild.invoice.InvoiceCommand.Issue) ?? sb_reject()
+    assert third.is_applied()
+    let n3: str = book3.next_number("INV")
+    assert n3 == "INV-000003"
+    book3
+}
+
+priv fn sb_read(path: str) -> str needs { std.sys.Fs } {
+    std.sys.Fs.read_text(path) ?? ""
+}
+
+priv fn sb_write(path: str, text: str) needs { std.sys.Fs } {
+    let _ = std.sys.Fs.write_atomic(path, std.bytes.of_str(text)) catch {
+        _ => assert false
+    }
+}
+
+priv fn sb_load_rejects(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        let _ = weregild.store.load_book(path, move weregild.currency.EUR {})?
+        false
+    } catch {
+        std.sys.IoError { .. } => false,
+        std.Malformed { .. } => true,
+    }
+}
+
+test "
+store book round trip empty book" {
+    // INV-id: WER-02, WER-15, WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-book-empty")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/book.wg"
+        let book = sb_book("INV-BOOK-EMPTY")
+        weregild.store.save_book(path, book)?
+        let back: weregild.invoice.InvoiceBook<weregild.currency.EUR> = weregild.store.load_book(path, move weregild.currency.EUR {})?
+        assert back.sequence() == 0u64
+        assert back.applied_count() == 0u64
+        assert back.current().number == "INV-BOOK-EMPTY"
+        assert back.current().status == weregild.invoice.InvoiceStatus.Draft
+        assert back.current().line_count() == 1u64
+        let records: Vec<weregild.invoice.JournalRecord<weregild.currency.EUR>> = back.journal()
+        assert records.len() == 0u64
+        let next: str = back.next_number("INV")
+        assert next == "INV-000001"
+        assert back.sequence() == 1u64
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "
+store book restart replays recorded keys and continues numbering" {
+    // INV-id: WER-02, WER-15, WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-book-restart")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/book.wg"
+        let book = sb_periods()
+        weregild.store.save_book(path, book)?
+        let back: weregild.invoice.InvoiceBook<weregild.currency.EUR> = weregild.store.load_book(path, move weregild.currency.EUR {})?
+        assert back.sequence() == 3u64
+        assert back.applied_count() == 3u64
+        assert back.current().number == "INV-000003"
+        assert back.current().status == weregild.invoice.InvoiceStatus.Issued
+        let records: Vec<weregild.invoice.JournalRecord<weregild.currency.EUR>> = back.journal()
+        assert records.len() == 3u64
+        assert records[0].key_text() == "key-1"
+        assert records[1].key_text() == "key-2"
+        assert records[2].key_text() == "key-3"
+        let replay: weregild.invoice.Outcome<weregild.currency.EUR> = back.apply(weregild.invoice.IdempotencyKey.from("key-1"), weregild.invoice.InvoiceCommand.Pay) ?? sb_reject()
+        assert replay.is_replayed()
+        assert replay.invoice().number == "INV-000001"
+        assert replay.invoice().status == weregild.invoice.InvoiceStatus.Issued
+        assert back.applied_count() == 3u64
+        assert back.sequence() == 3u64
+        let fresh: weregild.invoice.Outcome<weregild.currency.EUR> = back.apply(weregild.invoice.IdempotencyKey.from("key-4"), weregild.invoice.InvoiceCommand.Pay) ?? sb_reject()
+        assert fresh.is_applied()
+        assert fresh.invoice().status == weregild.invoice.InvoiceStatus.Paid
+        assert back.applied_count() == 4u64
+        let next: str = back.next_number("INV")
+        assert next == "INV-000004"
+        assert back.sequence() == 4u64
+        weregild.store.save_book(path, back)?
+        let after: weregild.invoice.InvoiceBook<weregild.currency.EUR> = weregild.store.load_book(path, move weregild.currency.EUR {})?
+        assert after.sequence() == 4u64
+        assert after.applied_count() == 4u64
+        assert after.current().status == weregild.invoice.InvoiceStatus.Paid
+        let replay4: weregild.invoice.Outcome<weregild.currency.EUR> = after.apply(weregild.invoice.IdempotencyKey.from("key-4"), weregild.invoice.InvoiceCommand.Void) ?? sb_reject()
+        assert replay4.is_replayed()
+        assert replay4.invoice().status == weregild.invoice.InvoiceStatus.Paid
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "
+store book unicode key round trips exactly" {
+    // INV-id: WER-02, WER-15, WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-book-unicode")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/book.wg"
+        let book = sb_book("INV-UNI-1")
+        let key: str = "clé-é\tligne\nretour\\fin"
+        let first: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply(weregild.invoice.IdempotencyKey.from(key), weregild.invoice.InvoiceCommand.Issue) ?? sb_reject()
+        assert first.is_applied()
+        weregild.store.save_book(path, book)?
+        let back: weregild.invoice.InvoiceBook<weregild.currency.EUR> = weregild.store.load_book(path, move weregild.currency.EUR {})?
+        let records: Vec<weregild.invoice.JournalRecord<weregild.currency.EUR>> = back.journal()
+        assert records.len() == 1u64
+        assert records[0].key_text() == key
+        let replay: weregild.invoice.Outcome<weregild.currency.EUR> = back.apply(weregild.invoice.IdempotencyKey.from(key), weregild.invoice.InvoiceCommand.Pay) ?? sb_reject()
+        assert replay.is_replayed()
+        assert replay.invoice().status == weregild.invoice.InvoiceStatus.Issued
+        assert replay.key().value() == key
+        assert back.current().status == weregild.invoice.InvoiceStatus.Issued
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "
+store book rejects tampered files" {
+    // INV-id: WER-02, WER-15, WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-book-tamper")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/book.wg"
+        weregild.store.save_book(path, sb_periods())?
+        let good: str = sb_read(path)
+        let bad_status: str = good.replace("STATUS\tIssued", "STATUS\tBogus")
+        assert bad_status != good
+        sb_write(path, bad_status)
+        assert sb_load_rejects(path)
+        let bad_seq: str = good.replace("SEQ\t3", "SEQ\tx")
+        assert bad_seq != good
+        sb_write(path, bad_seq)
+        assert sb_load_rejects(path)
+        let bad_count: str = good.replace("JOURNAL\t3", "JOURNAL\t9")
+        assert bad_count != good
+        sb_write(path, bad_count)
+        assert sb_load_rejects(path)
+        let dup_key: str = good.replace("ENTRY\tkey-2", "ENTRY\tkey-1")
+        assert dup_key != good
+        sb_write(path, dup_key)
+        assert sb_load_rejects(path)
+        let truncated: str = good.replace("CURRENT", "CURRENTX")
+        assert truncated != good
+        sb_write(path, truncated)
+        assert sb_load_rejects(path)
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "
+store book rejects wrong currency and round trips JPY" {
+    // INV-id: WER-02, WER-15, WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-book-currency")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let eur_path = "${dir}/book-eur.wg"
+        weregild.store.save_book(eur_path, sb_periods())?
+        let wrong: bool = try {
+            let _ = weregild.store.load_book(eur_path, move weregild.currency.JPY {})?
+            false
+        } catch {
+            std.sys.IoError { .. } => false,
+            std.Malformed { .. } => true,
+        }
+        assert wrong
+        let jpy_path = "${dir}/book-jpy.wg"
+        let inv = weregild.invoice.Invoice.new("INV-JPY-BOOK", move weregild.currency.JPY {})
+        let line = weregild.invoice.LineItem.new("Unit", sb_dec("3"), sb_jpy("450"), 1000u32)
+        let draft: weregild.invoice.Invoice<weregild.currency.JPY> = inv.add_line(line) ?? inv.clone()
+        let book = weregild.invoice.InvoiceBook.new(draft.clone())
+        let issued: weregild.invoice.Outcome<weregild.currency.JPY> = book.apply(weregild.invoice.IdempotencyKey.from("jpy-1"), weregild.invoice.InvoiceCommand.Issue) ?? weregild.invoice.Outcome.Replayed { invoice: draft.clone(), key: weregild.invoice.IdempotencyKey.from("reject") }
+        assert issued.is_applied()
+        let num: str = book.next_number("INV")
+        assert num == "INV-000001"
+        weregild.store.save_book(jpy_path, book)?
+        let back: weregild.invoice.InvoiceBook<weregild.currency.JPY> = weregild.store.load_book(jpy_path, move weregild.currency.JPY {})?
+        assert back.sequence() == 1u64
+        assert back.applied_count() == 1u64
+        assert back.current().number == "INV-JPY-BOOK"
+        assert back.current().status == weregild.invoice.InvoiceStatus.Issued
+        let records: Vec<weregild.invoice.JournalRecord<weregild.currency.JPY>> = back.journal()
+        assert records.len() == 1u64
+        assert records[0].key_text() == "jpy-1"
+        let replay: weregild.invoice.Outcome<weregild.currency.JPY> = back.apply(weregild.invoice.IdempotencyKey.from("jpy-1"), weregild.invoice.InvoiceCommand.Pay) ?? weregild.invoice.Outcome.Replayed { invoice: draft.clone(), key: weregild.invoice.IdempotencyKey.from("reject") }
+        assert replay.is_replayed()
+    } catch {
+        _ => assert false
+    }
+    }
+}

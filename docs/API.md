@@ -4,7 +4,7 @@ Source-derived reference for weregild `0.1.0` on Blood `0.0.25`. Everything list
 `pub` in the workspace; private helpers are omitted. Signatures, `fails` sets and `needs`
 sets are copied from the source at the WAVE 14 snapshot (refreshed for the W9 API-coverage
 gate surface and the WAVE 13 wire/store/CLI hardening); `ensures` contracts are summarised
-(see [CONTRACTS.md](CONTRACTS.md) for the full clauses). The 149 public functions of
+(see [CONTRACTS.md](CONTRACTS.md) for the full clauses). The 158 public functions of
 package `weregild` are mapped to INV-ids in `proof/API_COVERAGE.md`.
 
 Conventions used below:
@@ -1034,7 +1034,7 @@ blood run weregild.gates.main -- --inv-map --map \
 blood run weregild.gates.main -- --api-coverage weregild
 # API coverage gate: OK (148/148 public functions mapped, 148 entries, 0 uncovered, 0 stale)
 blood run weregild.gates.main -- --trap-audit
-# trap audit gate: OK (51 sites, 51 allowlisted, 0 unreviewed, 0 stale)
+# trap audit gate: OK (53 sites, 53 allowlisted, 0 unreviewed, 0 stale)
 ```
 
 ---

@@ -9,6 +9,7 @@ namespace weregild.wire
 //   line item:   {"description":"...","quantity":"2.5","unit_price":<money>,"vat_bps":2000}
 //   totals:      {"currency":"EUR","subtotal":"12.34","tax":"2.47","total":"14.81"}
 //   invoice:     {"number":"INV-000001","status":"Draft","currency":"EUR","lines":[...]}
+//   book:        {"current":<invoice>,"seq":0,"journal":[{"key":"...","invoice":<invoice>}]}
 //   usage event: {"id":"...","metric":"...","quantity":"3.50","at":1700000000}
 //   audit entry: {"seq":0,"prev":"<64 hex>","hash":"<64 hex>","payload_hash":"<64 hex>"}
 //
@@ -68,6 +69,21 @@ priv struct InvoiceJson {
     status: str
     currency: str
     lines: Vec<LineItemJson>
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct JournalRecordJson {
+    key: str
+    invoice: InvoiceJson
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct BookJson {
+    current: InvoiceJson
+    seq: u64
+    journal: Vec<JournalRecordJson>
 }
 
 @derive(std.Json)
@@ -240,20 +256,37 @@ priv fn status_from_text(text: str) -> weregild.invoice.InvoiceStatus fails { Wi
     fail WireError.InvalidStatus
 }
 
-/// Encodes an invoice as
-/// `{"number":"INV-000001","status":"Issued","currency":"EUR","lines":[...]}`.
-pub fn encode_invoice<C: weregild.currency.Currency + std.Copy>(inv: weregild.invoice.Invoice<C>) -> str
-    ensures { r => r.starts_with("{") && r.ends_with("}") } {
+priv fn invoice_json<C: weregild.currency.Currency + std.Copy>(inv: weregild.invoice.Invoice<C>) -> InvoiceJson {
     let lines: Vec<LineItemJson> = Vec.with_capacity<LineItemJson>(inv.lines.len())
     for item in inv.lines {
         lines.push(line_item_json(item))
     }
-    let body = InvoiceJson {
+    InvoiceJson {
         number: inv.number.clone(),
         status: status_text(inv.status),
         currency: inv.cur.code(),
         lines,
     }
+}
+
+priv fn invoice_from_json<C: weregild.currency.Currency + std.Copy>(move parsed: InvoiceJson, move cur: C) -> weregild.invoice.Invoice<C> fails { WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact } {
+    if !(parsed.currency == cur.code()) {
+        fail WireError.CurrencyMismatch
+    }
+    let status: weregild.invoice.InvoiceStatus = status_from_text(parsed.status)?
+    let lines: Vec<weregild.invoice.LineItem<C>> = Vec.with_capacity<weregild.invoice.LineItem<C>>(parsed.lines.len())
+    for jl in parsed.lines {
+        let c: C = cur
+        lines.push(line_item_from_json(jl, move c)?)
+    }
+    weregild.invoice.Invoice { number: parsed.number, status, lines, cur }
+}
+
+/// Encodes an invoice as
+/// `{"number":"INV-000001","status":"Issued","currency":"EUR","lines":[...]}`.
+pub fn encode_invoice<C: weregild.currency.Currency + std.Copy>(inv: weregild.invoice.Invoice<C>) -> str
+    ensures { r => r.starts_with("{") && r.ends_with("}") } {
+    let body: InvoiceJson = invoice_json(inv)
     std.json.encode(body)
 }
 
@@ -265,16 +298,49 @@ pub fn decode_invoice<C: weregild.currency.Currency + std.Copy>(json: str, move 
         fail std.Malformed { at: 0u64 }
     }
     let parsed: InvoiceJson = std.json.decode<InvoiceJson>(json)?
-    if !(parsed.currency == cur.code()) {
-        fail WireError.CurrencyMismatch
+    invoice_from_json(move parsed, move cur)?
+}
+
+/// Encodes an invoice book as
+/// `{"current":<invoice>,"seq":<u64>,"journal":[{"key":"...","invoice":<invoice>},...]}`.
+/// The current invoice and every recorded journal invoice use the same shape as
+/// `encode_invoice`; journal entries appear in application order.
+pub fn encode_book<C: weregild.currency.Currency + std.Copy>(book: weregild.invoice.InvoiceBook<C>) -> str
+    ensures { r => r.starts_with("{") && r.ends_with("}") } {
+    let records: Vec<weregild.invoice.JournalRecord<C>> = book.journal()
+    let journal: Vec<JournalRecordJson> = Vec.with_capacity<JournalRecordJson>(records.len())
+    for rec in records {
+        let key_text: str = rec.clone().key_text()
+        let recorded: weregild.invoice.Invoice<C> = rec.invoice()
+        journal.push(JournalRecordJson { key: key_text, invoice: invoice_json(recorded) })
     }
-    let status: weregild.invoice.InvoiceStatus = status_from_text(parsed.status)?
-    let lines: Vec<weregild.invoice.LineItem<C>> = Vec.with_capacity<weregild.invoice.LineItem<C>>(parsed.lines.len())
-    for jl in parsed.lines {
-        let c: C = cur
-        lines.push(line_item_from_json(jl, move c)?)
+    let body = BookJson {
+        current: invoice_json(book.current()),
+        seq: book.sequence(),
+        journal,
     }
-    weregild.invoice.Invoice { number: parsed.number, status, lines, cur }
+    std.json.encode(body)
+}
+
+/// Decodes an invoice book into `C`, rebuilding the sequence counter and the
+/// idempotency journal. Every invoice's `currency` must equal `cur.code()`; a status
+/// outside Draft|Issued|Paid|Void fails `WireError.InvalidStatus`; duplicate journal
+/// keys fail `std.Malformed`.
+pub fn decode_book<C: weregild.currency.Currency + std.Copy>(json: str, move cur: C) -> weregild.invoice.InvoiceBook<C> fails { std.json.Bad, WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact } {
+    if !decode_size_ok(json) {
+        fail std.Malformed { at: 0u64 }
+    }
+    let parsed: BookJson = std.json.decode<BookJson>(json)?
+    let c0: C = cur
+    let current: weregild.invoice.Invoice<C> = invoice_from_json(move parsed.current, move c0)?
+    let journal: Vec<weregild.invoice.JournalRecord<C>> = Vec.with_capacity(parsed.journal.len())
+    for j in parsed.journal {
+        let owned: JournalRecordJson = j.clone()
+        let c1: C = cur
+        let inv: weregild.invoice.Invoice<C> = invoice_from_json(move owned.invoice, move c1)?
+        journal.push(weregild.invoice.JournalRecord.new(owned.key, move inv))
+    }
+    weregild.invoice.InvoiceBook.from_parts(move current, parsed.seq, journal)?
 }
 
 /// Encodes a usage event as

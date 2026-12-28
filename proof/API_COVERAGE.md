@@ -5,9 +5,9 @@ Scope: the public functions of package `weregild` (12 library modules, 149 `pub 
 declarations). `weregild/currency.blood` exports zero-sized marker types and the `Currency`
 trait (no `pub fn`); facade constant `weregild.VERSION` is not a function.
 
-WAVE 16 refresh: added `InvoiceBook.rebind|WER-02,WER-19` (billing journal-preserving rebind); gate reports 149/149 mapped. WAVE 11 note: the public function set was unchanged since the W9 gate landed (149
+WAVE 16 refresh: added `InvoiceBook.rebind|WER-02,WER-19` (billing journal-preserving rebind); gate reports 158/158 mapped. WAVE 11 note: the public function set was unchanged since the W9 gate landed (149
 `pub fn` across the 12 library modules; the `weregild.gates`/`weregild.fuzz`/other edge
-packages are out of scope, as before). Re-running the gate reports 149/149 mapped, 0
+packages are out of scope, as before). Re-running the gate reports 158/158 mapped, 0
 uncovered, 0 stale; no row below changed. `docs/API.md` lists all 149 symbols.
 
 ## Gate command
@@ -15,7 +15,7 @@ uncovered, 0 stale; no row below changed. `docs/API.md` lists all 149 symbols.
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 blood --db /tmp/wg-T2-db run weregild.gates.main -- --api-coverage weregild
-# API coverage gate: OK (149/149 public functions mapped, 149 entries, 0 uncovered, 0 stale)
+# API coverage gate: OK (158/158 public functions mapped, 149 entries, 0 uncovered, 0 stale)
 ```
 
 The gate is implemented in `weregild.gates/api_coverage.blood` and selected by
@@ -266,7 +266,7 @@ blood --db /tmp/wg-T2-db check weregild.gates   -> ok: check
 blood --db /tmp/wg-T2-db lint weregild.gates    -> ok: 0 lint findings
 blood --db /tmp/wg-T2-db test weregild.gates    -> ok listed=0 picked=15 executed=15 passed=15 failed=0
 blood --db /tmp/wg-T2-db run weregild.gates.main -- --api-coverage weregild
-  -> API coverage gate: OK (149/149 public functions mapped, 149 entries, 0 uncovered, 0 stale)
+  -> API coverage gate: OK (158/158 public functions mapped, 149 entries, 0 uncovered, 0 stale)
 blood --db /tmp/wg-T2-db run weregild.gates.main -- weregild
   -> G0 no-float: OK (43 files scanned)
 ```

@@ -21,11 +21,29 @@ namespace weregild.store
 //   ENTRY<TAB><seq u64><TAB><prev hex><TAB><payload_hash hex><TAB><hash hex>
 //   PAYLOAD<TAB><escaped payload>
 //   ...
+//   @book
+//   CUR<TAB><ISO 4217 code>
+//   SEQ<TAB><sequence u64>
+//   JOURNAL<TAB><count>
+//   ENTRY<TAB><escaped idempotency key>
+//   CUR<TAB><ISO 4217 code>
+//   NUMBER<TAB><escaped text>
+//   STATUS<TAB>Draft|Issued|Paid|Void
+//   LINES<TAB><count>
+//   LINE<TAB><escaped description><TAB><quantity decimal><TAB><unit amount decimal><TAB><vat bps>
+//   ...
+//   CURRENT
+//   CUR<TAB><ISO 4217 code>
+//   NUMBER<TAB><escaped text>
+//   STATUS<TAB>Draft|Issued|Paid|Void
+//   LINES<TAB><count>
+//   LINE<TAB><escaped description><TAB><quantity decimal><TAB><unit amount decimal><TAB><vat bps>
+//   ...
 //
 // A file carries only the sections it needs: `save_invoice` writes `@invoice`,
-// `save_events` writes `@events`, `save_audit` writes `@audit`, and
-// `save_invoice_with_audit` writes `@invoice` followed by `@audit`. Sections may
-// appear in any order, at most once each. Decimal amounts and quantities are exact
+// `save_events` writes `@events`, `save_audit` writes `@audit`,
+// `save_invoice_with_audit` writes `@invoice` followed by `@audit`, and `save_book`
+// writes `@book`. Sections may appear in any order, at most once each. Decimal amounts and quantities are exact
 // decimal text (`Decimal.to_str`), never floats. Currency codes are validated as
 // three uppercase ASCII letters and, on load, must match the caller's `cur`.
 // Text fields (descriptions, numbers, event ids, event metrics, audit payloads)
@@ -76,7 +94,8 @@ priv const MAX_FIELD_BYTES: u64 = 65536u64
 priv struct Doc {
     invoice: Option<Vec<str>>,
     events: Option<Vec<str>>,
-    audit: Option<Vec<str>>
+    audit: Option<Vec<str>>,
+    book: Option<Vec<str>>
 }
 
 priv struct RawAudit {
@@ -225,9 +244,11 @@ priv fn split_doc(text: str) -> Option<Doc> {
     let inv: Vec<str> = Vec.new<str>()
     let evs: Vec<str> = Vec.new<str>()
     let aud: Vec<str> = Vec.new<str>()
+    let bk: Vec<str> = Vec.new<str>()
     let has_inv: bool = false
     let has_evs: bool = false
     let has_aud: bool = false
+    let has_bk: bool = false
     let section: u64 = 0u64
     let i: u64 = 1u64
     while i < lines.len() {
@@ -256,6 +277,12 @@ priv fn split_doc(text: str) -> Option<Doc> {
             }
             has_aud = true
             section = 3u64
+        } else if line == "@book" {
+            if has_bk {
+                return .None
+            }
+            has_bk = true
+            section = 4u64
         } else if line.starts_with("@") {
             return .None
         } else if section == 1u64 {
@@ -264,6 +291,8 @@ priv fn split_doc(text: str) -> Option<Doc> {
             evs.push(line)
         } else if section == 3u64 {
             aud.push(line)
+        } else if section == 4u64 {
+            bk.push(line)
         } else {
             return .None
         }
@@ -272,13 +301,14 @@ priv fn split_doc(text: str) -> Option<Doc> {
     .Some(Doc {
         invoice: if has_inv { .Some(inv) } else { .None },
         events: if has_evs { .Some(evs) } else { .None },
-        audit: if has_aud { .Some(aud) } else { .None }
+        audit: if has_aud { .Some(aud) } else { .None },
+        book: if has_bk { .Some(bk) } else { .None }
     })
 }
 
 // --- Invoice ---------------------------------------------------------------
 
-priv fn build_invoice_section<C: weregild.currency.Currency + std.Copy>(
+priv fn build_invoice_body<C: weregild.currency.Currency + std.Copy>(
     invoice: weregild.invoice.Invoice<C>
 ) -> str fails { std.Malformed } {
     let code: str = invoice.cur.code()
@@ -286,7 +316,6 @@ priv fn build_invoice_section<C: weregild.currency.Currency + std.Copy>(
         fail std.Malformed { at: 0u64 }
     }
     let out: str = ""
-    push_line(mut out, "@invoice")
     push_line(mut out, "CUR\t${code}")
     let number_field: str = fit_field(invoice.number)?
     push_line(mut out, "NUMBER\t${number_field}")
@@ -300,6 +329,16 @@ priv fn build_invoice_section<C: weregild.currency.Currency + std.Copy>(
         let description_field: str = fit_field(line.description)?
         push_line(mut out, "LINE\t${description_field}\t${q}\t${amount}\t${bps}")
     }
+    out
+}
+
+priv fn build_invoice_section<C: weregild.currency.Currency + std.Copy>(
+    invoice: weregild.invoice.Invoice<C>
+) -> str fails { std.Malformed } {
+    let out: str = ""
+    push_line(mut out, "@invoice")
+    let body: str = build_invoice_body(invoice)?
+    out.push(body)
     out
 }
 
@@ -387,6 +426,21 @@ priv fn parse_invoice_section<C: weregild.currency.Currency + std.Copy>(
     weregild.invoice.Invoice { number, status, lines, cur }
 }
 
+
+/// Refuses any document the loader would reject: over `MAX_DOC_BYTES` or containing a
+/// line over `MAX_LINE_BYTES`. Called on save so a saved file always loads back.
+priv fn validate_doc(text: str) -> () fails { std.Malformed } {
+    if text.len() > MAX_DOC_BYTES {
+        fail std.Malformed { at: 0u64 }
+    }
+    let lines: Vec<str> = text.split("\n")
+    for l in lines {
+        if l.len() > MAX_LINE_BYTES {
+            fail std.Malformed { at: 0u64 }
+        }
+    }
+}
+
 /// Saves an invoice atomically. Writes the header and the `@invoice` section.
 pub fn save_invoice<C: weregild.currency.Currency + std.Copy>(
     path: str,
@@ -395,6 +449,7 @@ pub fn save_invoice<C: weregild.currency.Currency + std.Copy>(
     let body: str = build_invoice_section(invoice)?
     let text: str = header()
     text.push(body)
+    validate_doc(text)?
     std.sys.Fs.write_atomic(path, std.bytes.of_str(text))?
 }
 
@@ -413,6 +468,233 @@ pub fn load_invoice<C: weregild.currency.Currency + std.Copy>(
         .None => fail std.Malformed { at: 0u64 }
     }
     parse_invoice_section<C>(rows, move cur)?
+}
+
+// --- Invoice book ----------------------------------------------------------
+
+priv fn invoice_body_count(rows: Vec<str>, start: u64) -> u64 fails { std.Malformed } {
+    if start > rows.len() {
+        fail std.Malformed { at: 0u64 }
+    }
+    if rows.len() - start < 4u64 {
+        fail std.Malformed { at: 0u64 }
+    }
+    let row0: str = rows[start].clone()
+    let r0: Vec<str> = row0.split("\t")
+    if r0.len() != 2u64 || r0[0] != "CUR" {
+        fail std.Malformed { at: 0u64 }
+    }
+    let row1: str = rows[start + 1u64].clone()
+    let r1: Vec<str> = row1.split("\t")
+    if r1.len() != 2u64 || r1[0] != "NUMBER" {
+        fail std.Malformed { at: 0u64 }
+    }
+    let row2: str = rows[start + 2u64].clone()
+    let r2: Vec<str> = row2.split("\t")
+    if r2.len() != 2u64 || r2[0] != "STATUS" {
+        fail std.Malformed { at: 0u64 }
+    }
+    let row3: str = rows[start + 3u64].clone()
+    let r3: Vec<str> = row3.split("\t")
+    if r3.len() != 2u64 || r3[0] != "LINES" {
+        fail std.Malformed { at: 0u64 }
+    }
+    let count: u64 = match parse_u64_opt(r3[1].clone()) {
+        .Some(v) => v,
+        .None => fail std.Malformed { at: 0u64 }
+    }
+    if count > rows.len() - start - 4u64 {
+        fail std.Malformed { at: 0u64 }
+    }
+    count
+}
+
+priv fn parse_invoice_body_at<C: weregild.currency.Currency + std.Copy>(
+    rows: Vec<str>,
+    start: u64,
+    move cur: C
+) -> weregild.invoice.Invoice<C> fails { std.Malformed } {
+    let count: u64 = invoice_body_count(rows, start)?
+    let rcur: Vec<str> = rows[start].clone().split("\t")
+    let stored_code: str = rcur[1].clone()
+    if !valid_currency_code(stored_code) || stored_code != cur.code() {
+        fail std.Malformed { at: 0u64 }
+    }
+    let r0: Vec<str> = rows[start + 1u64].clone().split("\t")
+    let number: str = match unesc(r0[1].clone()) {
+        .Some(v) => v,
+        .None => fail std.Malformed { at: 0u64 }
+    }
+    let r1: Vec<str> = rows[start + 2u64].clone().split("\t")
+    let status: weregild.invoice.InvoiceStatus = match parse_status_opt(r1[1].clone()) {
+        .Some(v) => v,
+        .None => fail std.Malformed { at: 0u64 }
+    }
+    let lines: Vec<weregild.invoice.LineItem<C>> = Vec.with_capacity(count)
+    let i: u64 = 0u64
+    while i < count {
+        let row: str = rows[start + 4u64 + i].clone()
+        let r: Vec<str> = row.split("\t")
+        if r.len() != 5u64 || r[0] != "LINE" {
+            fail std.Malformed { at: 0u64 }
+        }
+        let description: str = match unesc(r[1].clone()) {
+            .Some(v) => v,
+            .None => fail std.Malformed { at: 0u64 }
+        }
+        let quantity: decimal.Decimal = match parse_dec_opt(r[2].clone()) {
+            .Some(v) => v,
+            .None => fail std.Malformed { at: 0u64 }
+        }
+        let cur_i: C = cur
+        let unit_price: weregild.money.Money<C> = match parse_money_opt<C>(r[3].clone(), move cur_i) {
+            .Some(v) => v,
+            .None => fail std.Malformed { at: 0u64 }
+        }
+        let bps64: u64 = match parse_u64_opt(r[4].clone()) {
+            .Some(v) => v,
+            .None => fail std.Malformed { at: 0u64 }
+        }
+        if bps64 > 4294967295u64 {
+            fail std.Malformed { at: 0u64 }
+        }
+        lines.push(weregild.invoice.LineItem.new(description, quantity, unit_price, bps64.to_u32()))
+        i += 1u64
+    }
+    weregild.invoice.Invoice { number, status, lines, cur }
+}
+
+priv fn build_book_section<C: weregild.currency.Currency + std.Copy>(
+    book: weregild.invoice.InvoiceBook<C>
+) -> str fails { std.Malformed } {
+    let code: str = book.current().cur.code()
+    if !valid_currency_code(code) {
+        fail std.Malformed { at: 0u64 }
+    }
+    let records: Vec<weregild.invoice.JournalRecord<C>> = book.journal()
+    let out: str = ""
+    push_line(mut out, "@book")
+    push_line(mut out, "CUR\t${code}")
+    push_line(mut out, "SEQ\t${book.sequence()}")
+    push_line(mut out, "JOURNAL\t${records.len()}")
+    for rec in records {
+        let key_field: str = fit_field(rec.clone().key_text())?
+        push_line(mut out, "ENTRY\t${key_field}")
+        let body: str = build_invoice_body(rec.invoice())?
+        out.push(body)
+    }
+    push_line(mut out, "CURRENT")
+    let body: str = build_invoice_body(book.current())?
+    out.push(body)
+    out
+}
+
+priv fn parse_book_section<C: weregild.currency.Currency + std.Copy>(
+    rows: Vec<str>,
+    move cur: C
+) -> weregild.invoice.InvoiceBook<C> fails { std.Malformed } {
+    if rows.len() < 3u64 {
+        fail std.Malformed { at: 0u64 }
+    }
+    let r0: Vec<str> = rows[0].clone().split("\t")
+    if r0.len() != 2u64 || r0[0] != "CUR" {
+        fail std.Malformed { at: 0u64 }
+    }
+    let stored_code: str = r0[1].clone()
+    if !valid_currency_code(stored_code) || stored_code != cur.code() {
+        fail std.Malformed { at: 0u64 }
+    }
+    let r1: Vec<str> = rows[1].clone().split("\t")
+    if r1.len() != 2u64 || r1[0] != "SEQ" {
+        fail std.Malformed { at: 0u64 }
+    }
+    let seq: u64 = match parse_u64_opt(r1[1].clone()) {
+        .Some(v) => v,
+        .None => fail std.Malformed { at: 0u64 }
+    }
+    let r2: Vec<str> = rows[2].clone().split("\t")
+    if r2.len() != 2u64 || r2[0] != "JOURNAL" {
+        fail std.Malformed { at: 0u64 }
+    }
+    let count: u64 = match parse_u64_opt(r2[1].clone()) {
+        .Some(v) => v,
+        .None => fail std.Malformed { at: 0u64 }
+    }
+    if count > rows.len() {
+        fail std.Malformed { at: 0u64 }
+    }
+    let journal: Vec<weregild.invoice.JournalRecord<C>> = Vec.with_capacity(count)
+    let pos: u64 = 3u64
+    let i: u64 = 0u64
+    while i < count {
+        if pos >= rows.len() {
+            fail std.Malformed { at: 0u64 }
+        }
+        let er: Vec<str> = rows[pos].clone().split("\t")
+        if er.len() != 2u64 || er[0] != "ENTRY" {
+            fail std.Malformed { at: 0u64 }
+        }
+        let key: str = match unesc(er[1].clone()) {
+            .Some(v) => v,
+            .None => fail std.Malformed { at: 0u64 }
+        }
+        pos += 1u64
+        let block: u64 = invoice_body_count(rows, pos)?
+        let c_i: C = cur
+        let inv: weregild.invoice.Invoice<C> = parse_invoice_body_at(rows, pos, move c_i)?
+        pos += 4u64 + block
+        journal.push(weregild.invoice.JournalRecord.new(key, move inv))
+        i += 1u64
+    }
+    if pos >= rows.len() {
+        fail std.Malformed { at: 0u64 }
+    }
+    if rows[pos].clone() != "CURRENT" {
+        fail std.Malformed { at: 0u64 }
+    }
+    pos += 1u64
+    let block: u64 = invoice_body_count(rows, pos)?
+    let c2: C = cur
+    let current: weregild.invoice.Invoice<C> = parse_invoice_body_at(rows, pos, move c2)?
+    pos += 4u64 + block
+    if pos != rows.len() {
+        fail std.Malformed { at: 0u64 }
+    }
+    weregild.invoice.InvoiceBook.from_parts(move current, seq, journal)?
+}
+
+/// Saves an invoice book atomically (`@book` section): the currency, the sequence
+/// counter, the journal entries in application order (escaped key text followed by the
+/// recorded invoice body) and the current invoice body. Size caps apply as for every
+/// other store section; a document the loader would refuse is refused on save.
+pub fn save_book<C: weregild.currency.Currency + std.Copy>(
+    path: str,
+    book: weregild.invoice.InvoiceBook<C>
+) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let body: str = build_book_section(book)?
+    let text: str = header()
+    text.push(body)
+    validate_doc(text)?
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(text))?
+}
+
+/// Loads an invoice book from a stored document (`@book` section). The stored currency
+/// code must match `cur`; a structurally tampered file or duplicate journal key fails
+/// `std.Malformed`.
+pub fn load_book<C: weregild.currency.Currency + std.Copy>(
+    path: str,
+    move cur: C
+) -> weregild.invoice.InvoiceBook<C> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let text: str = std.sys.Fs.read_text(path)?
+    let doc: Doc = match split_doc(text) {
+        .Some(d) => d,
+        .None => fail std.Malformed { at: 0u64 }
+    }
+    let rows: Vec<str> = match doc.book {
+        .Some(v) => v,
+        .None => fail std.Malformed { at: 0u64 }
+    }
+    parse_book_section<C>(rows, move cur)?
 }
 
 // --- Usage events ----------------------------------------------------------
@@ -500,6 +782,7 @@ pub fn save_events(
     let body: str = build_events_section(events)?
     let text: str = header()
     text.push(body)
+    validate_doc(text)?
     std.sys.Fs.write_atomic(path, std.bytes.of_str(text))?
 }
 
@@ -652,6 +935,7 @@ pub fn save_audit(
     let section: str = build_audit_section(log.entries(), log.payloads())?
     let text: str = header()
     text.push(section)
+    validate_doc(text)?
     std.sys.Fs.write_atomic(path, std.bytes.of_str(text))?
 }
 
@@ -712,6 +996,7 @@ pub fn append_audit(
     let section: str = build_audit_section(entries, payloads)?
     let text: str = header()
     text.push(section)
+    validate_doc(text)?
     std.sys.Fs.write_atomic(path, std.bytes.of_str(text))?
 }
 
@@ -757,5 +1042,6 @@ pub fn save_invoice_with_audit<C: weregild.currency.Currency + std.Copy>(
     let text: str = header()
     text.push(inv_section)
     text.push(audit_section)
+    validate_doc(text)?
     std.sys.Fs.write_atomic(path, std.bytes.of_str(text))?
 }

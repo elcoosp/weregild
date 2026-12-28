@@ -1,7 +1,7 @@
 # weregild — release readiness checklist
 
 Release: **0.1.0** (2026-12-28). Toolchain: Blood `0.0.25`. This checklist is verified
-against the repository tree at the WAVE 14 snapshot (601 tests); every ticked line names the file or
+against the repository tree at the WAVE 14 snapshot (645 tests); every ticked line names the file or
 command that proves it. Unticked items are not present in the tree and are not claimed.
 
 ## Licensing and top-level files
@@ -25,7 +25,7 @@ command that proves it. Unticked items are not present in the tree and are not c
 - [x] `docs/FUZZING.md` — tape suite and coag campaign.
 - [x] `docs/SMT_PROOFS.md` — Z3 SMT-LIB2 machine-checked proofs.
 - [x] `docs/TRAP_AUDIT.md` — totality/trap audit (83 classified sites, 0 open; automated
-      trap-audit gate 51 sites, 51 allowlisted).
+      trap-audit gate 53 sites, 53 allowlisted).
 - [x] `docs/STORE.md` — durable store format and limitations.
 - [x] `docs/STATUS.md`, `docs/LEMMAS.md`, `docs/FORMATS.md`, `docs/CONTRACTS.md`.
 - [x] `docs/RELEASE.md` — versioning, gate list, readiness criteria, publish, rollback, pins.
@@ -46,7 +46,7 @@ command that proves it. Unticked items are not present in the tree and are not c
 - [x] `docs/TRAP_AUDIT.md` summary: 83 sites, 83 classified, 0 open caveats, 0 `assert`,
       0 native `/` in library source.
 - [x] `proof/TIER_AUDIT.md` and `proof/API_COVERAGE.md` present.
-- [x] `proof/INV_MAP.md` present (601 tests mapped, 0 missing INV-id).
+- [x] `proof/INV_MAP.md` present (645 tests mapped, 0 missing INV-id).
 - [x] `proof/z3_proofs.json` and `proof/smt/run.sh` present; 24 `.smt2` files (178
       checks) in `proof/smt/`.
 - [x] `proof/coag_campaign.json` present (8 targets, 32,768 executions at 4,096 per
@@ -58,12 +58,12 @@ command that proves it. Unticked items are not present in the tree and are not c
 
 - [x] `check` — 9 workspace members ok.
 - [x] `lint` — 0 findings.
-- [x] `test` — 601 tests passed, 0 failed (source count matches: 535 `test` declarations).
-- [x] Trap-audit gate (`--trap-audit`) — 51 sites, 51 allowlisted, 0 unreviewed, 0 stale.
+- [x] `test` — 645 tests passed, 0 failed (source count matches: 535 `test` declarations).
+- [x] Trap-audit gate (`--trap-audit`) — 53 sites, 53 allowlisted, 0 unreviewed, 0 stale.
 - [x] G0 no-float gate — `blood run weregild.gates.main -- weregild` green (45 files
       scanned).
-- [x] INV-id gate (`--inv-map` over all 9 members) — 601 tests scanned, 0 missing.
-- [x] API-coverage gate (`--api-coverage weregild`) — 149/149 mapped, 0 uncovered,
+- [x] INV-id gate (`--inv-map` over all 9 members) — 645 tests scanned, 0 missing.
+- [x] API-coverage gate (`--api-coverage weregild`) — 158/158 mapped, 0 uncovered,
       0 stale.
 - [x] SMT proofs — `sh proof/smt/run.sh`, 24 files / 178 checks, 0 failures, all
       obligations `unsat`.
