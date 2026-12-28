@@ -1,0 +1,289 @@
+namespace weregild.pdf
+
+// W17 security lane Z2 — PDF write-path injection. Hostile caller text is fed into every
+// InvoiceDoc field and line; the emitted document must stay a single well-formed PDF 1.7
+// whose extracted text round-trips the input, whose object/page counts equal a benign
+// baseline, and whose content stream never gains a top-level object, xref line or
+// premature %%EOF. All tests cite WER-16 (with WER-17 for totality).
+
+priv fn pinj_extract(bytes: [u8]) -> str fails { pdf.Error } {
+    let doc = pdf.parse_doc(bytes)?
+    let pages = pdf.collect_pages(bytes, mut doc)?
+    let out = std.bytes.Bytes.new()
+    pdf.extract_all_text(bytes, mut doc, pages.view_of(), mut out)?
+    out.to_str() ?? ""
+}
+
+priv fn pinj_obj_lines(raw: str) -> u64 {
+    let n: u64 = 0u64
+    for line in raw.split("\n") {
+        if line.ends_with(" 0 obj") {
+            n += 1u64
+        }
+    }
+    n
+}
+
+priv fn pinj_exact_lines(raw: str, want: str) -> u64 {
+    let n: u64 = 0u64
+    for line in raw.split("\n") {
+        if line == want {
+            n += 1u64
+        }
+    }
+    n
+}
+
+priv fn pinj_prefix_lines(raw: str, want: str) -> u64 {
+    let n: u64 = 0u64
+    for line in raw.split("\n") {
+        if line.starts_with(want) {
+            n += 1u64
+        }
+    }
+    n
+}
+
+priv fn pinj_ctrl() -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("a")
+    out.push_byte(1u8)
+    out.push_str("b")
+    out.push_byte(7u8)
+    out.push_str("c")
+    out.push_byte(127u8)
+    out.push_str("d")
+    out.to_str() ?? "fallback"
+}
+
+priv fn pinj_doc(
+    number: str,
+    seller: str,
+    buyer: str,
+    currency: str,
+    lines: Vec<str>,
+    subtotal: str,
+    tax: str,
+    total: str,
+    date: str,
+    footer: str
+) -> weregild.pdf.InvoiceDoc {
+    weregild.pdf.InvoiceDoc {
+        number: number.clone(),
+        seller: seller.clone(),
+        buyer: buyer.clone(),
+        currency: currency.clone(),
+        lines: lines.clone(),
+        subtotal: subtotal.clone(),
+        tax: tax.clone(),
+        total: total.clone(),
+        date: date.clone(),
+        footer: footer.clone(),
+    }
+}
+
+priv fn pinj_baseline() -> weregild.pdf.InvoiceDoc {
+    let lines: Vec<str> = Vec.new<str>()
+    lines.push("Consulting 120.00")
+    lines.push("Support 24.00")
+    pinj_doc(
+        "INV-BASE",
+        "Acme Ltd",
+        "Globex SA",
+        "EUR",
+        lines,
+        "144.00",
+        "28.80",
+        "172.80",
+        "2026-12-28",
+        "Thank you",
+    )
+}
+
+test "pdf injection breakout operators stay inside literal strings" {
+    // INV-id: WER-16, WER-17
+    let lines: Vec<str> = Vec.new<str>()
+    lines.push(") Tj ET 2 0 obj")
+    lines.push("(x) \\ ) Tj ET")
+    let doc: weregild.pdf.InvoiceDoc = pinj_doc(
+        ") Tj ET",
+        "(x) \\ ) Tj ET",
+        "1 0 obj endobj",
+        "%PDF-1.7 xref",
+        lines,
+        ") Tj (",
+        ") Tj (",
+        ") Tj (",
+        "startxref",
+        "stream endstream xref",
+    )
+    let bytes = weregild.pdf.render_invoice(doc)
+    let raw: str = weregild.pdf.bytes_to_str(bytes.view_of()) ?? ""
+    assert raw.starts_with("%PDF-1.7")
+    assert raw.ends_with("%%EOF")
+    let parsed = pdf.parse_doc(bytes.view_of())?
+    let summary = pdf.check_doc(bytes.view_of(), mut parsed)?
+    assert summary.pages == 1u64
+    assert pinj_obj_lines(raw) == 5u64
+    assert pinj_exact_lines(raw, "xref") == 1u64
+    assert pinj_prefix_lines(raw, "startxref") == 1u64
+    let text = pinj_extract(bytes.view_of())?
+    assert text.contains(") Tj ET")
+    assert text.contains("(x) \\ ) Tj ET")
+    assert text.contains("1 0 obj endobj")
+    assert text.contains("%PDF-1.7 xref")
+    assert text.contains(") Tj ET 2 0 obj")
+    assert text.contains("stream endstream xref")
+}
+
+test "pdf injection fake xref section inside a line stays one text operator" {
+    // INV-id: WER-16
+    let lines: Vec<str> = Vec.new<str>()
+    lines.push("xref\n0 1\n0000000000 65535 f ")
+    lines.push("obj endobj stream xref")
+    let doc: weregild.pdf.InvoiceDoc = pinj_doc(
+        "INV-XREF",
+        "Acme Ltd",
+        "Globex SA",
+        "EUR",
+        lines,
+        "10.00",
+        "2.00",
+        "12.00",
+        "startxref\n0\n%%EOF",
+        "%%EOF",
+    )
+    let bytes = weregild.pdf.render_invoice(doc)
+    let raw: str = weregild.pdf.bytes_to_str(bytes.view_of()) ?? ""
+    assert raw.starts_with("%PDF-1.7")
+    assert raw.ends_with("%%EOF")
+    let parsed = pdf.parse_doc(bytes.view_of())?
+    let summary = pdf.check_doc(bytes.view_of(), mut parsed)?
+    assert summary.pages == 1u64
+    assert pinj_obj_lines(raw) == 5u64
+    assert pinj_exact_lines(raw, "xref") == 1u64
+    assert pinj_prefix_lines(raw, "startxref") == 1u64
+    assert pinj_exact_lines(raw, "%%EOF") == 1u64
+    let text = pinj_extract(bytes.view_of())?
+    assert text.contains("xref\n0 1\n0000000000 65535 f ")
+    assert text.contains("obj endobj stream xref")
+    assert text.contains("startxref\n0\n%%EOF")
+    assert text.contains("%%EOF")
+}
+
+test "pdf injection raw newline and control bytes round trip" {
+    // INV-id: WER-16, WER-17
+    let ctrl: str = pinj_ctrl()
+    let lines: Vec<str> = Vec.new<str>()
+    lines.push("line\nbreak\rcr\ttab")
+    lines.push(ctrl.clone())
+    let doc: weregild.pdf.InvoiceDoc = pinj_doc(
+        "INV-\nC\rT\tL",
+        "Seller\n(CR)",
+        "Buyer\\path",
+        "EUR",
+        lines,
+        "1.00",
+        "0.20",
+        "1.20",
+        "date\twith\rctl",
+        "footer\n%%EOF",
+    )
+    let bytes = weregild.pdf.render_invoice(doc)
+    let raw: str = weregild.pdf.bytes_to_str(bytes.view_of()) ?? ""
+    assert raw.starts_with("%PDF-1.7")
+    assert raw.ends_with("%%EOF")
+    let parsed = pdf.parse_doc(bytes.view_of())?
+    let summary = pdf.check_doc(bytes.view_of(), mut parsed)?
+    assert summary.pages == 1u64
+    let text = pinj_extract(bytes.view_of())?
+    assert text.contains("line\nbreak\rcr\ttab")
+    assert text.contains(ctrl)
+    assert text.contains("Seller\n(CR)")
+    assert text.contains("Buyer\\path")
+    assert text.contains("date\twith\rctl")
+    assert text.contains("footer\n%%EOF")
+}
+
+test "pdf injection structured item columns round trip and stay parseable" {
+    // INV-id: WER-16
+    let items: Vec<weregild.pdf.InvoiceLine> = Vec.new<weregild.pdf.InvoiceLine>()
+    items.push(weregild.pdf.InvoiceLine {
+        description: ") Tj ET (\\",
+        qty: "1\n2",
+        unit_price: "10.00",
+        amount: "obj",
+    })
+    let doc: weregild.pdf.InvoiceDoc = weregild.pdf.InvoiceDoc {
+        number: "INV-ITEM-INJ",
+        seller: "Acme Ltd",
+        buyer: "Globex SA",
+        currency: "EUR",
+        lines: Vec.new<str>(),
+        subtotal: "10.00",
+        tax: "2.00",
+        total: "12.00",
+        items,
+    }
+    let bytes = weregild.pdf.render_invoice(doc)
+    let raw: str = weregild.pdf.bytes_to_str(bytes.view_of()) ?? ""
+    assert raw.starts_with("%PDF-1.7")
+    assert raw.ends_with("%%EOF")
+    let parsed = pdf.parse_doc(bytes.view_of())?
+    let summary = pdf.check_doc(bytes.view_of(), mut parsed)?
+    assert summary.pages == 1u64
+    assert pinj_obj_lines(raw) == 5u64
+    assert pinj_exact_lines(raw, "xref") == 1u64
+    let text = pinj_extract(bytes.view_of())?
+    assert text.contains(") Tj ET (\\")
+    assert text.contains("1\n2")
+    assert text.contains("obj")
+}
+
+test "pdf injection object and page counts equal benign baseline" {
+    // INV-id: WER-16
+    let baseline = weregild.pdf.render_invoice(pinj_baseline())
+    let base_raw: str = weregild.pdf.bytes_to_str(baseline.view_of()) ?? ""
+    let base_parsed = pdf.parse_doc(baseline.view_of())?
+    let base_summary = pdf.check_doc(baseline.view_of(), mut base_parsed)?
+    let lines: Vec<str> = Vec.new<str>()
+    lines.push(") Tj ET")
+    lines.push("endobj")
+    let hostile_doc: weregild.pdf.InvoiceDoc = pinj_doc(
+        ") Tj ET 1 0 obj",
+        "Acme\\Ltd) Tj",
+        "Globex (SA)",
+        "EUR",
+        lines,
+        "144.00",
+        "28.80",
+        "172.80",
+        "2026-12-28",
+        "%%EOF",
+    )
+    let hostile = weregild.pdf.render_invoice(hostile_doc)
+    let hostile_raw: str = weregild.pdf.bytes_to_str(hostile.view_of()) ?? ""
+    let hostile_parsed = pdf.parse_doc(hostile.view_of())?
+    let hostile_summary = pdf.check_doc(hostile.view_of(), mut hostile_parsed)?
+    assert hostile_summary.pages == base_summary.pages
+    assert pinj_obj_lines(hostile_raw) == pinj_obj_lines(base_raw)
+    assert pinj_exact_lines(hostile_raw, "xref") == pinj_exact_lines(base_raw, "xref")
+    assert pinj_prefix_lines(hostile_raw, "startxref") == pinj_prefix_lines(base_raw, "startxref")
+    assert hostile_raw.ends_with("%%EOF")
+}
+
+test "pdf injection escape_pdf_text is total on hostile input" {
+    // INV-id: WER-17
+    let escaped: str = weregild.pdf.escape_pdf_text(") Tj ET (\\ \n\r\t")
+    assert escaped == "\\) Tj ET \\(\\\\ \\n\\r\\t"
+    let empty: str = weregild.pdf.escape_pdf_text("")
+    assert empty.is_empty()
+    let bytes = weregild.pdf.text_page([") Tj ET", "1 0 obj"])
+    let raw: str = weregild.pdf.bytes_to_str(bytes.view_of()) ?? ""
+    assert raw.starts_with("%PDF-1.7")
+    assert raw.ends_with("%%EOF")
+    assert pinj_obj_lines(raw) == 5u64
+    let parsed = pdf.parse_doc(bytes.view_of())?
+    let summary = pdf.check_doc(bytes.view_of(), mut parsed)?
+    assert summary.pages == 1u64
+}

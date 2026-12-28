@@ -1,0 +1,13 @@
+{
+  "inv": ["WER-06", "WER-09", "WER-18"],
+  "tier": "T2",
+  "method": "adversarial decimal-extreme validation around pkg/decimal, Money and tax: max-scale-28 from_decimal rounding under HalfEven/HalfAwayFromZero/TowardZero, 96-bit mantissa parse boundary and overflow, i64 minor-unit extremes, 96-bit Money add/mul/div/scale_by/sum overflow as declared std.Overflow, allocate weight-sum overflow and huge-weight exactness, exact-half rounding of very large amounts checked against decimal.Decimal.mul_rounded, and tax_on/tax_from_gross/breakdown near-max overflow",
+  "domain": "EUR/JPY/KWD Money; 28-decimal input strings near half-cent ties; Decimal.MAX/MIN (2^96-1) at scale 2; i64.MIN/MAX minor units; divisor 10^-28; weights [u64.MAX, 1], [u64.MAX, u64.MAX], [u64.MAX], [u64.MAX-1, 1]; bps 2700 and 12500",
+  "checks": 75,
+  "static_assertions": 92,
+  "failures": 0,
+  "test_files": [
+    "weregild/decimal_extreme_tests.blood"
+  ],
+  "generated": "2026-12-28"
+}

@@ -114,7 +114,7 @@ blood --db /tmp/wg-N5-db run weregild.gates.main -- weregild
 ## 2. Coag campaign edge (`weregild.fuzz`)
 
 `weregild.fuzz` implements `coag.campaign.Target` over weregild invariants (the package is
-pinned in `workspace.blood` / `package.lock`). Eight targets are defined:
+pinned in `workspace.blood` / `package.lock`). Nine targets are defined:
 
 | Target | Name | INV | Property |
 |---|---|---|---|
@@ -125,55 +125,62 @@ pinned in `workspace.blood` / `package.lock`). Eight targets are defined:
 | `WireRoundTripTarget` | `wer-15-wire` | WER-15 | Decoding an encoded invoice and re-encoding it produces the identical canonical JSON. |
 | `InvoiceTotalsTarget` | `wer-01-invoice-totals` | WER-01 / WER-19 | For 0–4 drawn lines in EUR/JPY/KWD: `totals.subtotal == sum(line net)`, `totals.tax == sum(line tax)`, `totals.total == sum(line gross)`, `line gross == net + tax`, and `totals.total == subtotal + tax`. |
 | `MoneyWireTarget` | `wer-15-money-wire` | WER-15 | Money and invoice encode/decode round-trips with arbitrary tape strings for descriptions and invoice number: accepted money re-encodes identically, arbitrary JSON text either fails cleanly or decodes and re-encodes stably, and decoded invoices re-encode identically with equal totals. |
+| `WireDecodeTarget` | `wer-15-wire-decode` | WER-15 / WER-17 | Arbitrary tape-built strings (mixed ASCII digits, quotes, braces, brackets, colons, backslashes, control bytes, unicode-ish bytes, plus small JSON skeletons) are passed to `decode_money`, `decode_usage_event` or `decode_invoice` by tape choice. A declared failure passes; an `Ok` result must satisfy the public postconditions: money currency and minor-unit scale match the marker, usage event id/metric are non-empty and quantity positive, invoice currency and every unit-price scale match, and re-encoding round-trips exactly. Internal invariant violations fail with `wire_decode_money`, `wire_decode_usage` or `wire_decode_invoice`. |
 | `PdfTarget` | `wer-16-pdf` | WER-16 | A rendered invoice starts with `%PDF-1.7`, ends with `%%EOF`, contains `xref`, is byte-deterministic, and reports `Page 1 of <expected_pages>`. |
+
+A `StoreParseTarget` is intentionally not defined: every `weregild.store` loader
+(`load_invoice`, `load_events`, `load_audit`, ...) needs `std.sys.Fs`, while a coag
+`Target.run` has no filesystem capability, so arbitrary-bytes store parsing is covered by
+the deterministic store suites instead.
 
 Each target draws its input from `std.Tape`, reports edge buckets from the input shape, and
 calls `coag.campaign.Coverage.fail` with a `verify.FailureId` in suite `weregild.fuzz`
 when an invariant is violated; otherwise it returns `Coverage.hit(edges)`.
 
-`main` runs all eight targets with one campaign per target and prints the summary JSON.
+`main` runs all nine targets with one campaign per target and prints the summary JSON.
 Arguments are `seed execs_per_target workers work_dir out_json`; defaults are
 `20261228 512 2 /tmp/wg-fuzz-work /tmp/wg-fuzz-evidence.json`. Use a fresh work directory
 for a clean corpus store (the ledger is appended under `work_dir/ledger.jsonl`).
 
-Exact command used for the saved deeper campaign (lane V2, fresh work directory):
+Exact command used for the saved deeper campaign (lane Z3, fresh work directory):
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
-blood --db /tmp/wg-V2-db check weregild.fuzz
-blood --db /tmp/wg-V2-db lint weregild.fuzz
-blood --db /tmp/wg-V2-db test weregild.fuzz
-blood --db /tmp/wg-V2-db build weregild.fuzz.main -o /tmp/wg-V2-fuzz
+blood --db /tmp/wg-Z3-db check weregild.fuzz
+blood --db /tmp/wg-Z3-db lint weregild.fuzz
+blood --db /tmp/wg-Z3-db test weregild.fuzz
+blood --db /tmp/wg-Z3-db build weregild.fuzz.main -o /tmp/wg-Z3-fuzz
 
-rm -rf /tmp/wg-V2-fuzz-work /tmp/wg-V2-evidence.json
-/tmp/wg-V2-fuzz 20261228 4096 2 /tmp/wg-V2-fuzz-work /tmp/wg-V2-evidence.json
-cp /tmp/wg-V2-evidence.json proof/coag_campaign.json
+rm -rf /tmp/wg-Z3-fuzz-work /tmp/wg-Z3-evidence.json
+/tmp/wg-Z3-fuzz 20261228 4096 2 /tmp/wg-Z3-fuzz-work /tmp/wg-Z3-evidence.json
+cp /tmp/wg-Z3-evidence.json proof/coag_campaign.json
 ```
 
 ### Latest saved campaign numbers (from `proof/coag_campaign.json`)
 
-Seed `20261228`, 4096 execs per target, 2 workers, eight targets / 32,768 execs total;
-corpus + ledger in `/tmp/wg-V2-fuzz-work` (fresh directory, `corpus_before = 0`):
+Seed `20261228`, 4096 execs per target, 2 workers, nine targets / 36,864 execs total;
+corpus + ledger in `/tmp/wg-Z3-fuzz-work` (fresh directory, `corpus_before = 0`):
 
 | Target | INV | execs | failures | edges | corpus | exec/s | verdict |
 |---|---|---:|---:|---:|---:|---:|---|
-| `wer-08-parse` | WER-08/WER-06 | 4096 | 0 | 2575 | 256 | 156,188 | Sampled |
-| `wer-06-add-sub` | WER-09/WER-06 | 4096 | 0 | 3092 | 256 | 2,473 | Sampled |
-| `wer-07-allocate` | WER-07 | 4096 | 0 | 672 | 256 | 3,410 | Sampled |
-| `wer-11-tax` | WER-11 | 4096 | 0 | 2181 | 256 | 2,210 | Sampled |
-| `wer-15-wire` | WER-15 | 4096 | 0 | 9738 | 256 | 162,566 | Sampled |
-| `wer-01-invoice-totals` | WER-01/WER-19 | 4096 | 0 | 6232 | 256 | 106,059 | Sampled |
-| `wer-15-money-wire` | WER-15 | 4096 | 0 | 8506 | 256 | 7,880 | Sampled |
-| `wer-16-pdf` | WER-16 | 4096 | 0 | 59 | 36 | 93,594 | Sampled |
+| `wer-08-parse` | WER-08/WER-06 | 4096 | 0 | 2575 | 256 | 155,908 | Sampled |
+| `wer-06-add-sub` | WER-09/WER-06 | 4096 | 0 | 3092 | 256 | 2,707 | Sampled |
+| `wer-07-allocate` | WER-07 | 4096 | 0 | 672 | 256 | 3,803 | Sampled |
+| `wer-11-tax` | WER-11 | 4096 | 0 | 2181 | 256 | 3,297 | Sampled |
+| `wer-15-wire` | WER-15 | 4096 | 0 | 9738 | 256 | 219,586 | Sampled |
+| `wer-01-invoice-totals` | WER-01/WER-19 | 4096 | 0 | 6232 | 256 | 25,869 | Sampled |
+| `wer-15-money-wire` | WER-15 | 4096 | 0 | 8506 | 256 | 151,943 | Sampled |
+| `wer-15-wire-decode` | WER-15/WER-17 | 4096 | 0 | 4074 | 256 | 81,704 | Sampled |
+| `wer-16-pdf` | WER-16 | 4096 | 0 | 59 | 36 | 83,642 | Sampled |
 
-Totals: 32,768 cases, 0 failures, 0 replayed witnesses, 0 drifts; no witness token
+Totals: 36,864 cases, 0 failures, 0 replayed witnesses, 0 drifts; no witness token
 (shrink/report not needed). Evidence is saved at `proof/coag_campaign.json`.
 
-`blood --db /tmp/wg-V2-db test weregild.fuzz` -> `ok listed=0 picked=8 executed=8
-passed=8 failed=0 skipped=0 refused=0` (eight deterministic target regression tests,
+`blood --db /tmp/wg-Z3-db test weregild.fuzz` -> `ok listed=0 picked=9 executed=9
+passed=9 failed=0 skipped=0 refused=0` (nine deterministic target regression tests,
 `weregild.fuzz/targets_tests.blood`, 16 fresh tape seeds each, citing
-WER-01/06/07/08/09/11/15/16/19; the two new tests also run each seed twice and compare
-closure edge counts for determinism). `check` -> ok; `lint` -> 0 findings.
+WER-01/06/07/08/09/11/15/16/17/19; the three latest tests also run each seed twice and
+compare closure edge counts for determinism). `check` -> ok; `lint` -> 0 findings.
 
 The previous saved campaign (seed `20261228`, 2048 execs per target, 2 workers / 12,288
 execs over the six original targets) is superseded by this run; it also had 0 failures.

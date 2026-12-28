@@ -1,0 +1,352 @@
+namespace weregild
+
+// Z4 - adversarial validation around decimal extremes: scale 28, 96-bit mantissa,
+// i64 bounds, allocation weight sums and tax overflow. Exact decimal strings only.
+
+priv fn z4_eur(minor: i64) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn z4_eur_zero() -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn z4_jpy_zero() -> weregild.money.Money<weregild.currency.JPY> {
+    weregild.money.Money.zero(move weregild.currency.JPY {})
+}
+
+priv fn z4_eur_dec(value: decimal.Decimal, rounding: decimal.Rounding) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.from_decimal(value, move weregild.currency.EUR {}, rounding) ?? z4_eur_zero()
+}
+
+priv fn z4_eur_from(text: str) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {}) ?? z4_eur_zero()
+}
+
+priv fn z4_dec(text: str) -> decimal.Decimal {
+    decimal.Decimal.parse(text) ?? decimal.Decimal.ZERO
+}
+
+priv fn z4_fmt_eur(m: weregild.money.Money<weregild.currency.EUR>) -> str {
+    weregild.money.Money.format(m)
+}
+
+priv fn z4_scale(m: weregild.money.Money<weregild.currency.EUR>) -> u8 {
+    let (_lo, _hi, _neg, sc): (u64, u32, bool, u8) = decimal.Decimal.to_parts(weregild.money.Money.amount(m))
+    sc
+}
+
+test "z4 max scale 28 from_decimal half-even rounds with Money storage scale" {
+    // INV-id: WER-06, WER-18
+    // 0.00501 is strictly above a half cent, so both nearest modes round up.
+    let d_above: decimal.Decimal = z4_dec("0.00501")
+    let m_above: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.from_decimal(d_above, move weregild.currency.EUR {}, .HalfEven) ?? z4_eur_zero()
+    assert z4_fmt_eur(m_above) == "EUR 0.01"
+    assert z4_scale(m_above) == 2u8
+    let m_above_away: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.from_decimal(d_above, move weregild.currency.EUR {}, .HalfAwayFromZero) ?? z4_eur_zero()
+    assert z4_fmt_eur(m_above_away) == "EUR 0.01"
+    assert z4_scale(m_above_away) == 2u8
+    // 0.00499 is strictly below a half cent.
+    let m_below: weregild.money.Money<weregild.currency.EUR> = z4_eur_dec(z4_dec("0.00499"), .HalfEven)
+    assert z4_fmt_eur(m_below) == "EUR 0.00"
+    assert z4_scale(m_below) == 2u8
+    // Exact half cent: 0.005 half-even keeps even 0.00, half-away goes to 0.01.
+    let m_tie: weregild.money.Money<weregild.currency.EUR> = z4_eur_dec(z4_dec("0.005"), .HalfEven)
+    assert z4_fmt_eur(m_tie) == "EUR 0.00"
+    let m_tie_away: weregild.money.Money<weregild.currency.EUR> = z4_eur_dec(z4_dec("0.005"), .HalfAwayFromZero)
+    assert z4_fmt_eur(m_tie_away) == "EUR 0.01"
+    // Exact half cent with odd preceding digit: 0.015 half-even goes to 0.02.
+    assert z4_fmt_eur(z4_eur_dec(z4_dec("0.015"), .HalfEven)) == "EUR 0.02"
+    assert z4_fmt_eur(z4_eur_dec(z4_dec("0.025"), .HalfEven)) == "EUR 0.02"
+    assert z4_fmt_eur(z4_eur_dec(z4_dec("0.015"), .TowardZero)) == "EUR 0.01"
+    // Negative exact half: magnitude follows the same tie rule.
+    assert z4_fmt_eur(z4_eur_dec(z4_dec("-0.005"), .HalfEven)) == "EUR 0.00"
+    assert z4_fmt_eur(z4_eur_dec(z4_dec("-0.005"), .HalfAwayFromZero)) == "EUR -0.01"
+    // 28-decimal (max scale) inputs.
+    let d_hi28: decimal.Decimal = z4_dec("0.0050000000000000000000000001")
+    assert decimal.Decimal.scale(d_hi28) == 28u8
+    assert z4_fmt_eur(z4_eur_dec(d_hi28, .HalfEven)) == "EUR 0.01"
+    let d_lo28: decimal.Decimal = z4_dec("0.0049999999999999999999999999")
+    assert decimal.Decimal.scale(d_lo28) == 28u8
+    assert z4_fmt_eur(z4_eur_dec(d_lo28, .HalfEven)) == "EUR 0.00"
+    let d_tie28: decimal.Decimal = z4_dec("0.0050000000000000000000000000")
+    assert decimal.Decimal.scale(d_tie28) == 28u8
+    assert z4_fmt_eur(z4_eur_dec(d_tie28, .HalfEven)) == "EUR 0.00"
+    assert z4_fmt_eur(z4_eur_dec(d_tie28, .HalfAwayFromZero)) == "EUR 0.01"
+    let d_rand28: decimal.Decimal = z4_dec("0.1234567890123456789012345678")
+    assert decimal.Decimal.scale(d_rand28) == 28u8
+    let m_rand28: weregild.money.Money<weregild.currency.EUR> = z4_eur_dec(d_rand28, .HalfEven)
+    assert z4_fmt_eur(m_rand28) == "EUR 0.12"
+    assert z4_scale(m_rand28) == 2u8
+    // Zero-decimal and three-decimal money keep their own scales on 28-decimal input.
+    let m_jpy: weregild.money.Money<weregild.currency.JPY> = weregild.money.Money.from_decimal(d_rand28, move weregild.currency.JPY {}, .HalfEven) ?? z4_jpy_zero()
+    assert weregild.money.Money.format(m_jpy) == "JPY 0"
+    let (_jl, _jh, _jn, jsc): (u64, u32, bool, u8) = decimal.Decimal.to_parts(weregild.money.Money.amount(m_jpy))
+    assert jsc == 0u8
+    let kwd_above: decimal.Decimal = z4_dec("1.2345000000000000000000000001")
+    assert decimal.Decimal.scale(kwd_above) == 28u8
+    let m_kwd: weregild.money.Money<weregild.currency.KWD> = weregild.money.Money.from_decimal(kwd_above, move weregild.currency.KWD {}, .HalfEven) ?? weregild.money.Money.zero(move weregild.currency.KWD {})
+    assert weregild.money.Money.format(m_kwd) == "KWD 1.235"
+    let (_kl, _kh, _kn, ksc): (u64, u32, bool, u8) = decimal.Decimal.to_parts(weregild.money.Money.amount(m_kwd))
+    assert ksc == 3u8
+    let kwd_tie: decimal.Decimal = z4_dec("1.2345000000000000000000000000")
+    assert decimal.Decimal.scale(kwd_tie) == 28u8
+    let m_kwd_tie: weregild.money.Money<weregild.currency.KWD> = weregild.money.Money.from_decimal(kwd_tie, move weregild.currency.KWD {}, .HalfEven) ?? weregild.money.Money.zero(move weregild.currency.KWD {})
+    assert weregild.money.Money.format(m_kwd_tie) == "KWD 1.234"
+    let m_kwd_tie_away: weregild.money.Money<weregild.currency.KWD> = weregild.money.Money.from_decimal(kwd_tie, move weregild.currency.KWD {}, .HalfAwayFromZero) ?? weregild.money.Money.zero(move weregild.currency.KWD {})
+    assert weregild.money.Money.format(m_kwd_tie_away) == "KWD 1.235"
+}
+
+test "z4 96-bit mantissa parse boundary and i64 minor bounds" {
+    // INV-id: WER-09, WER-18
+    let max_dec: decimal.Decimal = z4_dec("79228162514264337593543950335")
+    assert decimal.Decimal.exact_eq(max_dec, decimal.Decimal.MAX)
+    assert decimal.Decimal.mantissa_lo(max_dec) == std.u64.MAX
+    assert decimal.Decimal.mantissa_hi(max_dec) == std.u32.MAX
+    assert decimal.Decimal.scale(max_dec) == 0u8
+    assert decimal.Decimal.is_positive(max_dec)
+    let min_dec: decimal.Decimal = z4_dec("-79228162514264337593543950335")
+    assert decimal.Decimal.exact_eq(min_dec, decimal.Decimal.MIN)
+    // A 30-digit magnitude overflows the 96-bit mantissa.
+    try {
+        let _ = decimal.Decimal.parse("999999999999999999999999999999")?
+        assert false
+    } catch {
+        std.Overflow { .. } => assert true
+        _ => assert false
+    }
+    try {
+        let _ = decimal.Decimal.parse("792281625142643375935439503350")?
+        assert false
+    } catch {
+        std.Overflow { .. } => assert true
+        _ => assert false
+    }
+    // i64 minor extremes construct and round-trip exactly.
+    let mn: weregild.money.Money<weregild.currency.EUR> = z4_eur(std.i64.MIN)
+    assert z4_fmt_eur(mn) == "EUR -92233720368547758.08"
+    assert (weregild.money.Money.minor(mn) ?? 0i64) == std.i64.MIN
+    let mx: weregild.money.Money<weregild.currency.EUR> = z4_eur(std.i64.MAX)
+    assert z4_fmt_eur(mx) == "EUR 92233720368547758.07"
+    assert (weregild.money.Money.minor(mx) ?? 0i64) == std.i64.MAX
+    assert z4_scale(mn) == 2u8
+    assert z4_scale(mx) == 2u8
+    // The 96-bit decimal range exceeds i64 minor units: extreme i64 values still add exactly.
+    let mx_plus: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.add(mx, z4_eur(1i64)) ?? z4_eur_zero()
+    assert z4_fmt_eur(mx_plus) == "EUR 92233720368547758.08"
+    let mn_minus: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.add(mn, z4_eur(-1i64)) ?? z4_eur_zero()
+    assert z4_fmt_eur(mn_minus) == "EUR -92233720368547758.09"
+    assert z4_scale(mx_plus) == 2u8
+    assert z4_scale(mn_minus) == 2u8
+    // The i64 boundary itself is not a Money overflow boundary; minor() still refuses it.
+    try {
+        let _ = weregild.money.Money.minor(mx_plus)?
+        assert false
+    } catch {
+        std.Overflow { .. } => assert true
+    }
+    try {
+        let _ = weregild.money.Money.minor(mn_minus)?
+        assert false
+    } catch {
+        std.Overflow { .. } => assert true
+    }
+}
+
+test "z4 near-max Money add mul div scale_by and sum overflow without wrap" {
+    // INV-id: WER-09, WER-18
+    let max_dec: decimal.Decimal = decimal.Decimal.from_parts(std.u64.MAX, std.u32.MAX, false, 2u8) ?? decimal.Decimal.ZERO
+    let max_m: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.from_decimal(max_dec, move weregild.currency.EUR {}, .HalfEven) ?? z4_eur_zero()
+    let min_dec: decimal.Decimal = decimal.Decimal.from_parts(std.u64.MAX, std.u32.MAX, true, 2u8) ?? decimal.Decimal.ZERO
+    let min_m: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.from_decimal(min_dec, move weregild.currency.EUR {}, .HalfEven) ?? z4_eur_zero()
+    assert z4_scale(max_m) == 2u8
+    assert z4_scale(min_m) == 2u8
+    assert z4_fmt_eur(max_m) == "EUR 792281625142643375935439503.35"
+    assert z4_fmt_eur(min_m) == "EUR -792281625142643375935439503.35"
+    // Add overflow on both signs.
+    try {
+        let _ = weregild.money.Money.add(max_m, z4_eur(1i64))?
+        assert false
+    } catch {
+        std.Overflow { .. } => assert true
+        _ => assert false
+    }
+    try {
+        let _ = weregild.money.Money.add(min_m, z4_eur(-1i64))?
+        assert false
+    } catch {
+        std.Overflow { .. } => assert true
+        _ => assert false
+    }
+    // Multiply by 2 overflows rather than wrapping negative.
+    let two: decimal.Decimal = decimal.Decimal.from_i64(2i64)
+    try {
+        let _ = weregild.money.Money.mul(max_m, two, .HalfEven)?
+        assert false
+    } catch {
+        std.Overflow { .. } => assert true
+        _ => assert false
+    }
+    try {
+        let _ = weregild.money.Money.mul(min_m, two, .HalfEven)?
+        assert false
+    } catch {
+        std.Overflow { .. } => assert true
+        _ => assert false
+    }
+    // Divide by the smallest positive decimal (10^-28) overflows.
+    let tiny: decimal.Decimal = z4_dec("0.0000000000000000000000000001")
+    assert decimal.Decimal.scale(tiny) == 28u8
+    try {
+        let _ = weregild.money.Money.div(max_m, tiny, .HalfEven)?
+        assert false
+    } catch {
+        std.Overflow { .. } => assert true
+        _ => assert false
+    }
+    // scale_by i64.MIN: one cent fits exactly at the positive i64.MIN magnitude; near-max overflows.
+    let scaled_min: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.scale_by(z4_eur(1i64), std.i64.MIN) ?? z4_eur_zero()
+    assert z4_fmt_eur(scaled_min) == "EUR -92233720368547758.08"
+    assert z4_scale(scaled_min) == 2u8
+    try {
+        let _ = weregild.money.Money.scale_by(max_m, std.i64.MIN)?
+        assert false
+    } catch {
+        std.Overflow { .. } => assert true
+        _ => assert false
+    }
+    // Sum overflow over a Vec of large amounts.
+    let near: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.sub(max_m, z4_eur(1i64)) ?? max_m
+    let xs: Vec<weregild.money.Money<weregild.currency.EUR>> = Vec.new<weregild.money.Money<weregild.currency.EUR>>()
+    xs.push(near)
+    xs.push(z4_eur(1i64))
+    let s: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.sum(xs.view_of(), move weregild.currency.EUR {}) ?? z4_eur_zero()
+    assert weregild.money.Money.exact_eq(s, max_m)
+    let over: Vec<weregild.money.Money<weregild.currency.EUR>> = Vec.new<weregild.money.Money<weregild.currency.EUR>>()
+    over.push(max_m)
+    over.push(max_m)
+    try {
+        let _ = weregild.money.Money.sum(over.view_of(), move weregild.currency.EUR {})?
+        assert false
+    } catch {
+        std.Overflow { .. } => assert true
+        _ => assert false
+    }
+}
+
+test "z4 allocate with huge weight vectors fails declared or stays exact" {
+    // INV-id: WER-07, WER-09
+    let total: weregild.money.Money<weregild.currency.EUR> = z4_eur_from("100.00")
+    // Weights whose sum overflows u64 fail declared Overflow (no trap).
+    try {
+        let _ = weregild.money.Money.allocate(total, [std.u64.MAX, 1u64])?
+        assert false
+    } catch {
+        std.Overflow { .. } => assert true
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    try {
+        let _ = weregild.money.Money.allocate(total, [std.u64.MAX, std.u64.MAX])?
+        assert false
+    } catch {
+        std.Overflow { .. } => assert true
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    // A single max weight carries the entire amount.
+    let single: Vec<weregild.money.Money<weregild.currency.EUR>> = weregild.money.Money.allocate(total, [std.u64.MAX]) ?? Vec.new<weregild.money.Money<weregild.currency.EUR>>()
+    assert single.len() == 1u64
+    assert weregild.money.Money.exact_eq(single[0u64], total)
+    // Weights that sum exactly to u64.MAX remain penny-exact.
+    let near: Vec<weregild.money.Money<weregild.currency.EUR>> = weregild.money.Money.allocate(total, [std.u64.MAX - 1u64, 1u64]) ?? Vec.new<weregild.money.Money<weregild.currency.EUR>>()
+    assert near.len() == 2u64
+    let sum: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.sum(near.view_of(), move weregild.currency.EUR {}) ?? z4_eur_zero()
+    assert weregild.money.Money.exact_eq(sum, total)
+    // All-zero weights fail Malformed, not a trap.
+    try {
+        let _ = weregild.money.Money.allocate(total, [0u64, 0u64])?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+}
+
+test "z4 rounding at exact half for very large 96-bit amounts" {
+    // INV-id: WER-06
+    // 7922816251426433759354395033.5 has 29 significant digits and fits 96 bits at scale 1.
+    let big_half: decimal.Decimal = z4_dec("7922816251426433759354395033.5")
+    assert decimal.Decimal.scale(big_half) == 1u8
+    let jpy_even: weregild.money.Money<weregild.currency.JPY> = weregild.money.Money.from_decimal(big_half, move weregild.currency.JPY {}, .HalfEven) ?? z4_jpy_zero()
+    assert weregild.money.Money.format(jpy_even) == "JPY 7922816251426433759354395034"
+    let jpy_away: weregild.money.Money<weregild.currency.JPY> = weregild.money.Money.from_decimal(big_half, move weregild.currency.JPY {}, .HalfAwayFromZero) ?? z4_jpy_zero()
+    assert weregild.money.Money.format(jpy_away) == "JPY 7922816251426433759354395034"
+    // Even integer part above .5: half-even stays down, half-away goes up.
+    let big_half_even: decimal.Decimal = z4_dec("7922816251426433759354395032.5")
+    let jpy_even2: weregild.money.Money<weregild.currency.JPY> = weregild.money.Money.from_decimal(big_half_even, move weregild.currency.JPY {}, .HalfEven) ?? z4_jpy_zero()
+    assert weregild.money.Money.format(jpy_even2) == "JPY 7922816251426433759354395032"
+    let jpy_away2: weregild.money.Money<weregild.currency.JPY> = weregild.money.Money.from_decimal(big_half_even, move weregild.currency.JPY {}, .HalfAwayFromZero) ?? z4_jpy_zero()
+    assert weregild.money.Money.format(jpy_away2) == "JPY 7922816251426433759354395033"
+    // Large EUR amount with an odd minor-unit mantissa multiplied by 0.5 is an exact half cent.
+    let big_eur: weregild.money.Money<weregild.currency.EUR> = z4_eur_from("792281625142643375935439500.05")
+    assert z4_fmt_eur(big_eur) == "EUR 792281625142643375935439500.05"
+    let half: decimal.Decimal = z4_dec("0.5")
+    let expected_even: decimal.Decimal = decimal.Decimal.mul_rounded(weregild.money.Money.amount(big_eur), half, 2u8, .HalfEven) ?? decimal.Decimal.ZERO
+    let actual_even: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.mul(big_eur, half, .HalfEven) ?? z4_eur_zero()
+    assert weregild.money.Money.exact_eq(actual_even, z4_eur_dec(expected_even, .HalfEven))
+    assert z4_fmt_eur(actual_even) == "EUR 396140812571321687967719750.02"
+    let expected_away: decimal.Decimal = decimal.Decimal.mul_rounded(weregild.money.Money.amount(big_eur), half, 2u8, .HalfAwayFromZero) ?? decimal.Decimal.ZERO
+    let actual_away: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.mul(big_eur, half, .HalfAwayFromZero) ?? z4_eur_zero()
+    assert weregild.money.Money.exact_eq(actual_away, z4_eur_dec(expected_away, .HalfEven))
+    assert z4_fmt_eur(actual_away) == "EUR 396140812571321687967719750.03"
+    // The negative half follows the same magnitude rule.
+    let neg_big: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.neg(big_eur)
+    let neg_even: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.mul(neg_big, half, .HalfEven) ?? z4_eur_zero()
+    assert z4_fmt_eur(neg_even) == "EUR -396140812571321687967719750.02"
+    let neg_away: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.mul(neg_big, half, .HalfAwayFromZero) ?? z4_eur_zero()
+    assert z4_fmt_eur(neg_away) == "EUR -396140812571321687967719750.03"
+}
+
+test "z4 tax_on and tax_from_gross near-max overflow is declared" {
+    // INV-id: WER-09, WER-11
+    let max_dec: decimal.Decimal = decimal.Decimal.from_parts(std.u64.MAX, std.u32.MAX, false, 2u8) ?? decimal.Decimal.ZERO
+    let max_m: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.from_decimal(max_dec, move weregild.currency.EUR {}, .HalfEven) ?? z4_eur_zero()
+    let rate: weregild.vat.VatRate = weregild.vat.VatRate.from_bps(2700u32)
+    // tax_on on the max net fits below max (0.27 x max): matches Decimal directly.
+    let tax: weregild.money.Money<weregild.currency.EUR> = weregild.tax.tax_on(max_m, rate, .HalfEven) ?? z4_eur_zero()
+    let factor: decimal.Decimal = decimal.Decimal.from_u64_scale(2700u64, 4u8) ?? decimal.Decimal.ZERO
+    let expected_tax: decimal.Decimal = decimal.Decimal.mul_rounded(weregild.money.Money.amount(max_m), factor, 2u8, .HalfEven) ?? decimal.Decimal.ZERO
+    assert weregild.money.Money.exact_eq(tax, z4_eur_dec(expected_tax, .HalfEven))
+    assert z4_scale(tax) == 2u8
+    // breakdown gross = net + tax overflows on a near-max net.
+    try {
+        let _ = weregild.tax.breakdown(max_m, rate, .HalfEven)?
+        assert false
+    } catch {
+        std.Overflow { .. } => assert true
+        _ => assert false
+    }
+    // tax_from_gross multiplies the max gross by 2700 before dividing: declared Overflow.
+    try {
+        let _ = weregild.tax.tax_from_gross(max_m, rate, .HalfEven)?
+        assert false
+    } catch {
+        std.Overflow { .. } => assert true
+        _ => assert false
+    }
+    // A tax_on rate above 100% overflows the 96-bit mantissa on a near-max net.
+    let high: weregild.vat.VatRate = weregild.vat.VatRate.from_bps(12500u32)
+    try {
+        let _ = weregild.tax.tax_on(max_m, high, .HalfEven)?
+        assert false
+    } catch {
+        std.Overflow { .. } => assert true
+        _ => assert false
+    }
+    // A moderate net below the overflow boundary still computes exact tax.
+    let ok: weregild.money.Money<weregild.currency.EUR> = z4_eur_from("100.00")
+    let ok_tax: weregild.money.Money<weregild.currency.EUR> = weregild.tax.tax_on(ok, rate, .HalfEven) ?? z4_eur_zero()
+    assert z4_fmt_eur(ok_tax) == "EUR 27.00"
+    assert z4_scale(ok_tax) == 2u8
+}

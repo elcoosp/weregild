@@ -1,0 +1,176 @@
+namespace weregild
+
+// W17 security lane Z2 — idempotency attacks against the invoice book, the one-shot key
+// token and the usage ledger: replay storms, cross-book key reuse, key string exactness
+// (unicode, whitespace, empty) and malformed/unicode usage ids. Cites WER-02, WER-13,
+// WER-19 and WER-22.
+
+priv fn sid_eur(text: str) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn sid_dec(text: str) -> decimal.Decimal {
+    decimal.Decimal.parse(text) ?? decimal.Decimal.ZERO
+}
+
+priv fn sid_line(description: str, quantity: str, unit_price: str, vat_bps: u32) -> weregild.invoice.LineItem<weregild.currency.EUR> {
+    weregild.invoice.LineItem.new(description, sid_dec(quantity), sid_eur(unit_price), vat_bps)
+}
+
+priv fn sid_ready_book(number: str) -> weregild.invoice.InvoiceBook<weregild.currency.EUR> {
+    let draft: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new(number, move weregild.currency.EUR {})
+    let with_line: weregild.invoice.Invoice<weregild.currency.EUR> = draft.add_line(sid_line("Pro plan", "1", "100.00", 2000u32)) ?? draft.clone()
+    weregild.invoice.InvoiceBook.new(with_line)
+}
+
+priv fn sid_reject() -> weregild.invoice.Outcome<weregild.currency.EUR> {
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("REJECT", move weregild.currency.EUR {})
+    weregild.invoice.Outcome.Replayed { invoice: inv, key: weregild.invoice.IdempotencyKey.from("reject") }
+}
+
+priv fn sid_event(id: str, metric: str, qty: str, at: u64) -> weregild.usage.UsageEvent {
+    weregild.usage.UsageEvent { id: id.clone(), metric: metric.clone(), quantity: sid_dec(qty), at }
+}
+
+test "idempotency same key replayed five times leaves state numbering and journal unchanged" {
+    // INV-id: WER-02, WER-22
+    let book = sid_ready_book("INV-REPLAY-5")
+    let key = weregild.invoice.IdempotencyKey.from("replay-key-5")
+    let first: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply(key, weregild.invoice.InvoiceCommand.Issue) ?? sid_reject()
+    assert first.is_applied()
+    assert book.applied_count() == 1u64
+    assert book.sequence() == 0u64
+    let first_number: str = first.invoice().number
+    let first_status = first.invoice().status
+    let i: u64 = 0u64
+    while i < 5u64 {
+        let replay: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply(weregild.invoice.IdempotencyKey.from("replay-key-5"), weregild.invoice.InvoiceCommand.Pay) ?? sid_reject()
+        assert replay.is_replayed()
+        assert replay.invoice().number == first_number
+        assert replay.invoice().status == first_status
+        assert book.applied_count() == 1u64
+        assert book.sequence() == 0u64
+        assert book.current().status == weregild.invoice.InvoiceStatus.Issued
+        i += 1u64
+    }
+    assert book.next_number("SEC") == "SEC-000001"
+}
+
+test "idempotency same key text on two independent books applies once per book" {
+    // INV-id: WER-02, WER-19
+    let book_a = sid_ready_book("INV-BOOK-A")
+    let book_b = sid_ready_book("INV-BOOK-B")
+    let key = weregild.invoice.IdempotencyKey.from("shared-key-text")
+    let a1: weregild.invoice.Outcome<weregild.currency.EUR> = book_a.apply(key.clone(), weregild.invoice.InvoiceCommand.Issue) ?? sid_reject()
+    let b1: weregild.invoice.Outcome<weregild.currency.EUR> = book_b.apply(key.clone(), weregild.invoice.InvoiceCommand.Issue) ?? sid_reject()
+    assert a1.is_applied()
+    assert b1.is_applied()
+    assert book_a.applied_count() == 1u64
+    assert book_b.applied_count() == 1u64
+    let a2: weregild.invoice.Outcome<weregild.currency.EUR> = book_a.apply(weregild.invoice.IdempotencyKey.from("shared-key-text"), weregild.invoice.InvoiceCommand.Issue) ?? sid_reject()
+    let b2: weregild.invoice.Outcome<weregild.currency.EUR> = book_b.apply(weregild.invoice.IdempotencyKey.from("shared-key-text"), weregild.invoice.InvoiceCommand.Issue) ?? sid_reject()
+    assert a2.is_replayed()
+    assert b2.is_replayed()
+    assert a2.invoice().number == "INV-BOOK-A"
+    assert b2.invoice().number == "INV-BOOK-B"
+    assert book_a.applied_count() == 1u64
+    assert book_b.applied_count() == 1u64
+}
+
+test "idempotency key text is exact for unicode and whitespace and empty" {
+    // INV-id: WER-02
+    let book = sid_ready_book("INV-KEY-TEXT")
+    let unicode_first: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply(weregild.invoice.IdempotencyKey.from("clé-é"), weregild.invoice.InvoiceCommand.Issue) ?? sid_reject()
+    assert unicode_first.is_applied()
+    assert weregild.invoice.IdempotencyKey.value(weregild.invoice.IdempotencyKey.from("clé-é")) == "clé-é"
+    let unicode_replay: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply(weregild.invoice.IdempotencyKey.from("clé-é"), weregild.invoice.InvoiceCommand.Pay) ?? sid_reject()
+    assert unicode_replay.is_replayed()
+    assert unicode_replay.invoice().status == weregild.invoice.InvoiceStatus.Issued
+    assert book.applied_count() == 1u64
+    let whitespace: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply(weregild.invoice.IdempotencyKey.from("clé-é "), weregild.invoice.InvoiceCommand.Pay) ?? sid_reject()
+    assert whitespace.is_applied()
+    assert book.applied_count() == 2u64
+    assert book.current().status == weregild.invoice.InvoiceStatus.Paid
+    let old_replay: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply(weregild.invoice.IdempotencyKey.from("clé-é"), weregild.invoice.InvoiceCommand.Pay) ?? sid_reject()
+    assert old_replay.is_replayed()
+    assert old_replay.invoice().status == weregild.invoice.InvoiceStatus.Issued
+    let empty_key: weregild.invoice.IdempotencyKey = weregild.invoice.IdempotencyKey.from("")
+    assert empty_key.is_empty()
+    assert !weregild.invoice.IdempotencyKey.matches(empty_key, weregild.invoice.IdempotencyKey.from(" "))
+    let empty_book = sid_ready_book("INV-KEY-EMPTY")
+    let empty_first: weregild.invoice.Outcome<weregild.currency.EUR> = empty_book.apply(weregild.invoice.IdempotencyKey.from(""), weregild.invoice.InvoiceCommand.Issue) ?? sid_reject()
+    assert empty_first.is_applied()
+    assert empty_first.key().is_empty()
+    let empty_replay: weregild.invoice.Outcome<weregild.currency.EUR> = empty_book.apply(weregild.invoice.IdempotencyKey.from(""), weregild.invoice.InvoiceCommand.Pay) ?? sid_reject()
+    assert empty_replay.is_replayed()
+    assert empty_book.applied_count() == 1u64
+}
+
+test "idempotency one shot key consumption replays duplicate text without mutation" {
+    // INV-id: WER-02
+    let book = sid_ready_book("INV-ONESHOT-SEC")
+    let token = weregild.invoice.OneShotKey.from("sid-os-1")
+    let first: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply_once(move token, weregild.invoice.InvoiceCommand.Issue) ?? sid_reject()
+    assert first.is_applied()
+    assert book.applied_count() == 1u64
+    let duplicate_token = weregild.invoice.OneShotKey.from("sid-os-1")
+    let second: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply_once(move duplicate_token, weregild.invoice.InvoiceCommand.Pay) ?? sid_reject()
+    assert second.is_replayed()
+    assert second.invoice().status == weregild.invoice.InvoiceStatus.Issued
+    assert book.applied_count() == 1u64
+    assert book.current().status == weregild.invoice.InvoiceStatus.Issued
+    let failed_token = weregild.invoice.OneShotKey.from("sid-os-fail")
+    let refused: bool = try {
+        let _ = book.apply_once(move failed_token, weregild.invoice.InvoiceCommand.Issue)?
+        false
+    } catch {
+        weregild.invoice.InvoiceError.InvalidTransition { .. } => true,
+        weregild.invoice.InvoiceError.NotIssued => false,
+        weregild.invoice.InvoiceError.AlreadyPaid => false,
+        weregild.invoice.InvoiceError.EmptyInvoice => false,
+        weregild.invoice.InvoiceError.MissingNumber => false
+    }
+    assert refused
+    assert book.applied_count() == 1u64
+    let retry_token = weregild.invoice.OneShotKey.from("sid-os-fail")
+    let retried: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply_once(move retry_token, weregild.invoice.InvoiceCommand.Pay) ?? sid_reject()
+    assert retried.is_applied()
+    assert book.applied_count() == 2u64
+    assert book.current().status == weregild.invoice.InvoiceStatus.Paid
+}
+
+test "usage event unicode ids are exact and empty ids are refused" {
+    // INV-id: WER-13
+    let ledger = weregild.usage.UsageLedger.new()
+    let first: weregild.usage.Ingest = ledger.ingest(sid_event("é-1", "api_calls", "2", 10u64)) ?? weregild.usage.Ingest.Conflict
+    assert first is .Accepted
+    let dup: weregild.usage.Ingest = ledger.ingest(sid_event("é-1", "api_calls", "2.0", 10u64)) ?? weregild.usage.Ingest.Conflict
+    assert dup is .Duplicate
+    let conflict: weregild.usage.Ingest = ledger.ingest(sid_event("é-1", "api_calls", "3", 10u64)) ?? weregild.usage.Ingest.Conflict
+    assert conflict is .Conflict
+    let distinct: weregild.usage.Ingest = ledger.ingest(sid_event("e-1", "api_calls", "5", 11u64)) ?? weregild.usage.Ingest.Conflict
+    assert distinct is .Accepted
+    let spaced: weregild.usage.Ingest = ledger.ingest(sid_event("é-1 ", "api_calls", "7", 12u64)) ?? weregild.usage.Ingest.Conflict
+    assert spaced is .Accepted
+    assert ledger.len() == 3u64
+    assert decimal.Decimal.to_str(ledger.total("api_calls") ?? sid_dec("0")) == "14"
+    let empty_refused: bool = try {
+        let _ = ledger.ingest(sid_event("", "api_calls", "1", 1u64))?
+        false
+    } catch {
+        weregild.usage.UsageError.EmptyId => true,
+        weregild.usage.UsageError.EmptyMetric => false,
+        weregild.usage.UsageError.NonPositiveQuantity => false
+    }
+    assert empty_refused
+    let empty_metric: bool = try {
+        let _ = ledger.ingest(sid_event("id-x", "", "1", 1u64))?
+        false
+    } catch {
+        weregild.usage.UsageError.EmptyId => false,
+        weregild.usage.UsageError.EmptyMetric => true,
+        weregild.usage.UsageError.NonPositiveQuantity => false
+    }
+    assert empty_metric
+    assert ledger.len() == 3u64
+}

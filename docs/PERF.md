@@ -329,3 +329,50 @@ All nine new tests pass with zero heap allocations. `TypedInvoice.add_line`, `.i
 `weregild.invoice.Invoice.add_line` (`clone<Buf_LineItem_EUR>` at `invoice.blood:145` and
 `std.Vec.push` at `std/vec.blood:240`), which is the same 28-allocation setup visible in the
 invoice-totals profile goal.
+
+## W17 baseline refresh (36 benchmarks)
+
+A fresh clean run on 2026-12-28 (Mac mini arm64, Blood 0.0.25, `--samples 8 --warmup-ms 50
+--min-ms 50 --save bench/baseline.json`) rewrote `bench/baseline.json` with the 36 rows
+below, followed by `--compare bench/baseline.json` which exited 0. The run is appended as
+the W17 line in `bench/ledger.jsonl`. The W7/W9/W10 tables above remain as historical
+reference; `slo.toml` budgets are unchanged (never lowered).
+
+| Benchmark | median ns/iter | p95 ns/iter | insts/iter | allocs/iter | heap bytes/iter |
+|---|---:|---:|---:|---:|---:|
+| `bench_audit_append` | 3779.21 | 5709.70 | 7943.9 | 10 | 1040 |
+| `bench_audit_verify` | 9552.22 | 18127.36 | 15144.0 | 16 | 832 |
+| `bench_audit_verify_100` | 74923.95 | 202528.48 | 188384.1 | 200 | 10400 |
+| `bench_audit_verify_500` | 360863.61 | 1307074.87 | 940266.2 | 1000 | 52000 |
+| `bench_billing_run` | 10288.56 | 63324.20 | 60703.8 | 75 | 12704 |
+| `bench_billing_run_50` | 104575.03 | 321217.12 | 423342.3 | 392 | 183736 |
+| `bench_format_money_glotte` | 165.67 | 1674.76 | 2123.0 | 1 | 64 |
+| `bench_fx_convert` | 105.86 | 530.95 | 797.0 | 0 | 0 |
+| `bench_invoice_totals_1000` | 206619.79 | 313937.17 | 546234.7 | 0 | 0 |
+| `bench_invoice_totals_20` | 2958.17 | 10969.38 | 11277.9 | 0 | 0 |
+| `bench_money_add` | 4.10 | 121.34 | 139.0 | 0 | 0 |
+| `bench_money_allocate` | 103.84 | 828.35 | 873.9 | 3 | 208 |
+| `bench_money_format` | 101.55 | 577.07 | 562.6 | 0 | 0 |
+| `bench_money_mul` | 19.23 | 187.27 | 147.5 | 0 | 0 |
+| `bench_pdf_render_invoice` | 24747.04 | 27796.66 | 62403.2 | 77 | 15704 |
+| `bench_pdf_render_invoice_1` | 12800.40 | 20534.53 | 29345.5 | 39 | 8768 |
+| `bench_pdf_render_invoice_128` | 78573.81 | 351687.01 | 304628.6 | 356 | 96560 |
+| `bench_pdf_render_invoice_32` | 18877.79 | 59569.09 | 83920.8 | 102 | 22464 |
+| `bench_pdf_render_invoice_60` | 48016.01 | 142490.32 | 154331.1 | 179 | 46624 |
+| `bench_pdf_render_invoice_64` | 32883.12 | 212902.79 | 160807.7 | 187 | 47168 |
+| `bench_proration_change_plan` | 311.69 | 690.78 | 722.8 | 0 | 0 |
+| `bench_proration_prorate` | 121.98 | 434.88 | 305.8 | 0 | 0 |
+| `bench_store_load_events_200` | 448517.33 | 835297.20 | 818200.6 | 915 | 135509 |
+| `bench_store_load_invoice` | 13804.95 | 231239.18 | 101618.8 | 95 | 14424 |
+| `bench_store_save_events_200` | 81459.47 | 868626.95 | 517202.3 | 371 | 63674 |
+| `bench_store_save_invoice` | 428712.83 | 620901.83 | 119266.8 | 86 | 11768 |
+| `bench_tax_breakdown` | 417.96 | 783.45 | 400.9 | 0 | 0 |
+| `bench_tax_tax_on` | 60.43 | 230.10 | 159.8 | 0 | 0 |
+| `bench_usage_ingest` | 53.52 | 166.62 | 162.3 | 0 | 0 |
+| `bench_usage_rate` | 74.21 | 1925.26 | 905.0 | 1 | 72 |
+| `bench_wire_decode_invoice` | 10849.89 | 46136.08 | 25477.6 | 5 | 9256 |
+| `bench_wire_decode_invoice_1000` | 584397.30 | 1848019.86 | 1157568.6 | 10 | 278096 |
+| `bench_wire_decode_invoice_200` | 92034.67 | 382455.89 | 241666.8 | 8 | 67136 |
+| `bench_wire_encode_invoice` | 5904.99 | 108544.84 | 37921.4 | 2 | 5569 |
+| `bench_wire_encode_invoice_1000` | 202722.65 | 2151673.17 | 1796143.6 | 2 | 224750 |
+| `bench_wire_encode_invoice_200` | 83627.52 | 400372.48 | 361220.6 | 2 | 45017 |

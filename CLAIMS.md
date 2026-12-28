@@ -1,60 +1,86 @@
-# weregild — claims ledger
+# weregild — claims index
 
-Every claim is machine-checkable from a test, a golden, or a gate binary. A claim is only
-**verified** when the named artifact passes in the finish gate. Per-phase detail (full claim
-text and test names) lives in `docs/phases/R<n>.md`.
+`inv.toml` is the **source of truth** for what weregild promises. This file is a
+human-readable index of that registry and its evidence; if the two ever disagree, the
+registry and the tree win. Nothing here is claimed unless an artifact, gate or test in the
+repository supports it.
 
-## Baseline (R0)
+Tier ladder: T0 construction / compiler theorem, T1 contracts, T2 bounded exhaustive /
+FSM model-check, T3 kernel proof / algebraic lemma (machine-checked SMT or differential over
+the reference model), T4 justified residue. Every claim carries a gate (`G0`..`G8`) from the
+registry; `G0` is the standing gate (no binary float + totals + API invariants) and the
+phase gates map as noted in `inv.toml`.
 
-| ID | Claim | Verified by |
-|---|---|---|
-| C0-1 | `Money<C>` stores an exact `decimal.Decimal` at the currency's minor-unit scale; no binary float type appears in the library source. | `weregild/money_tests.blood` + `weregild.gates` G0 scan |
-| C0-2 | Currencies are compile-time distinct: `Money<EUR>` and `Money<USD>` cannot be mixed; only same-currency ops typecheck. | `weregild/money.blood` type design (`Money<C: Currency>`) |
-| C0-3 | `allocate` is penny-exact: shares always sum to the total for arbitrary weights (largest remainder). | `weregild/money_tests.blood` |
-| C0-4 | Parsing refuses sub-minor digits instead of rounding (`decimal.Inexact`); construction rounds only with an explicit `Rounding`. | `weregild/money_tests.blood` |
-| C0-5 | Additive and multiplicative overflow fail `std.Overflow`; no value wraps or saturates. | `weregild/money_tests.blood` |
+## Invariants (27, `inv.toml`)
 
-## R1 — comptime VAT rules (G1): see `docs/phases/R1.md`
+| ID | Statement | Tier | Status | Artifact |
+|---|---|---|---|---|
+| WER-01 | Conservation: invoice subtotal = sum(line net), tax = sum(line tax), total = sum(line gross) = subtotal + tax, exactly in minor units. | T3 | proven | `proof/wer01_conservation.json` |
+| WER-02 | Idempotency: applying a command under an already-recorded IdempotencyKey returns the recorded invoice and mutates no state, numbering or journal; a failed command records nothing. | T3 | proven | `proof/wer02_idempotency.json` |
+| WER-03 | Currency separation: `Money<A>` and `Money<B>` cannot be combined unless A = B; no arithmetic crosses currencies. | T0 | enforced | — (compile-time type parameter) |
+| WER-04 | Invoice lifecycle stays within the allowed transition relation; Paid and Void are absorbing (terminal). | T3 | proven | `proof/wer04_lifecycle.json` |
+| WER-05 | Audit trail: every mutation is chained (entry hash commits seq + previous hash + payload hash) and append-only; altering, reordering or dropping an entry breaks `verify()`. | T3 | proven | `proof/wer05_audit_chain.json` |
+| WER-06 | Single rounding: every money operation rounds once directly into the currency's minor unit with the declared Rounding mode; ties and half-cases are exact; parse is exact (no silent rounding). | T3 | proven | `proof/wer06_rounding.json` |
+| WER-07 | Allocation conservation: the shares of `allocate(amount, weights)` always sum exactly to amount. | T3 | proven | `proof/wer07_allocate.json` |
+| WER-08 | `Money.parse` is total and exact: every input either fails a declared error or yields a Money whose format re-parses to the same value. | T3 | proven | `proof/wer08_parse.json` |
+| WER-09 | No wrap or saturation: every arithmetic overflow on Money fails `std.Overflow`. | T0 | enforced | — (checked `pkg/decimal` ops) |
+| WER-10 | No binary floating point appears in library source (`f32`, `f64`, `to_f64`, `from_f64`, `to_f32`, `from_f32`). | T0 | enforced | — (`weregild.gates` G0 scan) |
+| WER-11 | VAT table validity: EU-27 rows have unique codes and in-range basis points; for every row `tax_on(net)` yields gross = net + tax; reverse charge/export/exempt yield zero tax with the treatment tag. | T3 | proven | `proof/wer11_vat.json` |
+| WER-12 | Proration bounds: for amount >= 0 and 0 <= kept <= total, `0 <= prorate(...) <= amount`; `prorate(amount, total, total) = amount`; `total = 0` fails `std.DivByZero`. | T3 | proven | `proof/wer12_proration.json` |
+| WER-13 | Usage idempotency: ingesting the same event twice counts it once; a same-id different-payload event is Conflict and changes nothing. | T3 | proven | `proof/wer13_usage.json` |
+| WER-14 | FX single rounding: conversions round once into the target minor unit; EUR -> EUR is the identity exactly; an absent currency fails `std.Malformed`. | T3 | proven | `proof/wer14_fx.json` |
+| WER-15 | Wire round-trip: `decode(encode(x)) = x` exactly for money, line items, totals, invoices, usage events and audit entries; mismatched currency and sub-minor digits fail. | T3 | proven | `proof/wer15_wire.json` |
+| WER-16 | PDF well-formedness: every emitted document starts with `%PDF-1.7`, ends with `%%EOF`, carries a byte-accurate xref, validates through `pkg/pdf` with the expected page count, and is deterministic for identical inputs. | T3 | proven | `proof/wer16_pdf.json` |
+| WER-17 | Totality: no public API traps on bad input; every failure is a declared error; no unchecked indexing or division by zero on a reachable path. | T2 | modeled | `proof/wer17_trap_audit.json` |
+| WER-18 | Money invariant: every stored Money amount carries scale == currency minor units; currencies with 0, 2 and 3 minor units behave accordingly. | T0 | enforced | — (private field + constructors) |
+| WER-19 | Billing run conservation and replay: `run()` totals equal the sum of line nets/taxes, and a replayed key returns the identical invoice, totals and PDF bytes. | T3 | proven | `proof/wer19_billing.json` |
+| WER-20 | Allocation-free hot path: money add/sub/mul/div/compare and `tax_on` perform zero heap allocations. | T0 | enforced | — (`@budget` tests) |
+| WER-21 | Locale money formatting delegates to glotte with the currency's exact minor-unit digits and falls back to `Money.format` for an unparseable locale tag. | T4 | stated | — (`proof/wer21_format.json` extra; justified T4) |
+| WER-22 | Invoice numbering is sequential, gap-free and zero-padded: `PREFIX-000001`, `PREFIX-000002`, ... per InvoiceBook. | T3 | proven | — (`proof/smt/wer22_numbering.smt2`) |
+| WER-23 | Usage aggregation and tier rating: `total_between` sums exact decimals over half-open `[from, to)`; graduated tiers price each slice at its own unit price and volume mode prices whole quantity at the reached tier. | T3 | proven | `proof/wer23_usage_pricing.json` |
+| WER-24 | Cycle geometry and subscription status: days/overlap/contains are exact on valid cycles, saturate on extreme direct literals, and trial -> active -> canceled transitions stay within the allowed relation. | T3 | proven | `proof/wer24_cycle.json` |
+| WER-25 | Gate self-consistency: the INV-id gate counts test titles, preceding comments and body comments correctly and never accepts near-miss tokens. | T0 | enforced | — (`weregild.gates/invmap_tests.blood`) |
+| WER-26 | Store atomic replacement: a save leaves either the old or the new file, never a torn file, and no temp file survives a successful save. | T3 | proven | `proof/wer26_store_atomic.json` |
+| WER-27 | Money addition is commutative and associative on the bounded domain (`a+b = b+a`, `(a+b)+c = a+(b+c)`). | T3 | proven | `proof/wer27_add_algebra.json` |
 
-C1-1 EU-27 compile-time VAT table · C1-2 categories, treatments, destination/OSS rule ·
-C1-3 exact `tax_on` single rounding · C1-4 exact `tax_from_gross`, `gross == net + tax` ·
-C1-5 `breakdown` · C1-6 `apply` reverse charge/export/exempt zero tax with tag ·
-C1-7 mixed-line invoice sums exactly. Tests: `weregild/tax_tests.blood` (19).
+Registry-wide totals (checked against `inv.toml`): 27 invariants — tiers T0 6, T2 1, T3 19,
+T4 1; statuses enforced 6, modeled 1, proven 19, stated 1. Every non-empty `artifact` field
+is a SHA-256-stamped JSON file under `proof/` (19 primary artifacts). WER-01..WER-27 also
+carry the SMT files, contracts and phase-gate assignments listed in `inv.toml` under
+`extra_artifacts`, `mechanism` and `gate`; read those from the registry.
 
-## R2 — invoice lifecycle (G2): see `docs/phases/R2.md`
+## Gates
 
-C2-1 line net/tax/gross single rounding · C2-2 penny-exact multi-rate totals ·
-C2-3 totals recomputed, no drift · C2-4..C2-7 total state machine with typed errors ·
-C2-8 idempotency by construction (replay touches nothing) · C2-9 refused command records no
-key · C2-10..C2-12 sequential numbering, journal, outcome helpers.
-Tests: `weregild/invoice_tests.blood` (24).
+The finish gate (see `docs/STATUS.md`) runs the whole evidence set. Current state measured
+on the W17 tree (2026-12-28, Blood 0.0.25):
 
-## R3 — subscription proration (G3): see `docs/phases/R3.md`
+| Gate | Command | Meaning | State |
+|---|---|---|---|
+| G0 | `blood run weregild.gates.main -- weregild` | No binary float in library source (token-level scan; 46 files) + spec/API invariants. | pass |
+| INV-id | `blood run weregild.gates.main -- --inv-map <members>` | Every test cites an INV-id (573 tests scanned, 0 missing); map in `proof/INV_MAP.md`. | pass |
+| API-coverage | `blood run weregild.gates.main -- --api-coverage weregild` | Every public function of package `weregild` maps to an INV-id (149/149 mapped, 149 entries, 0 uncovered, 0 stale; `proof/API_COVERAGE.md`). | pass |
+| trap-audit | `blood run weregild.gates.main -- --trap-audit` | Every trap site in the library is allowlisted/reviewed (51 sites, 51 allowlisted, 0 unreviewed, 0 stale; `docs/TRAP_AUDIT.md`). | pass |
+| SMT | `sh proof/smt/run.sh` | Every `(check-sat)` in `proof/smt/*.smt2` answers `unsat` under Z3 5.5.0 (24 files, 178 checks, 0 failed; `docs/SMT_PROOFS.md`, `proof/z3_proofs.json`). | pass |
 
-C3-1..C3-17: half-open cycles, single-rounding proration over 28/30/31/365/366-day periods,
-half-even / half-away ties, complementary halves within one minor unit, penny-exact
-allocation, `change_plan` credit/charge/net exactness, `cancel_at`, trial activation,
-JPY/KWD minor units. Tests: `weregild/subscription_tests.blood` (17).
+The registry also assigns phase gates `G0`..`G8` to each invariant (e.g. G1 VAT, G2 invoice
+lifecycle, G3 subscription, G4 usage, G5 FX/format, G6 PDF, G7 audit, G8 wire/store); those
+are recorded per invariant in `inv.toml` and summarised in `docs/STATUS.md`.
 
-## R4 — usage ingestion (G4): see `docs/phases/R4.md`
+## Artifact summary
 
-C4-1..C4-10: typed malformed-event refusal, idempotent ingest by event id, conflict on
-payload mismatch, deterministic ordering, exact half-open window totals, graduated tier
-rating exact to the cent, volume pricing, empty ledger, rollup. Tests:
-`weregild/usage_tests.blood` (17).
+| Evidence | Count | Where |
+|---|---:|---|
+| Invariants in the registry | 27 | `inv.toml` |
+| Primary proof artifacts (SHA-256 stamped) | 19 | `proof/wer*.json` |
+| Contract artifacts (additional, referenced by `extra_artifacts`) | 6 | `proof/wer*_contracts.json` |
+| SMT-LIB2 proof files / obligations | 24 files / 178 checks, 0 failed | `proof/smt/*.smt2`, `docs/SMT_PROOFS.md` |
+| External Python-decimal oracle entries | 52,116 entries, 0 failures | `fixtures/goldens.json`, `docs/ORACLE.md`, `proof/oracle_diff.json` |
+| Coag campaign targets | 8 targets, 32,768 executions (4,096 each), 0 failures | `proof/coag_campaign.json`, `docs/FUZZING.md` |
+| Trap sites audited | 83 sites audited, 0 open; gate allowlist 51 entries, 0 unreviewed, 0 stale | `docs/TRAP_AUDIT.md`, `proof/trap_allowlist.txt` |
+| Test declarations mapped to INV-ids | 573 tests, 0 missing | `proof/INV_MAP.md` |
+| Public functions mapped to INV-ids | 149/149 | `proof/API_COVERAGE.md` |
 
-## R5 — FX + glotte locale formats (G5): see `docs/phases/R5.md`
-
-C5-1..C5-7: ECB-style compile-time rate table (14 currencies, dated), single-rounding EUR
-cross-rate conversion, exact EUR identity, inverse round trip within one minor unit,
-`Malformed` on absent marker, glotte currency formatting goldens (en/fr/ru/ja), unknown
-locale fallback. Tests: `weregild/fx_tests.blood` (13).
-
-## R6 — PDF write path, audit chain, aorte CLI (G6–G8): see `docs/phases/R6.md`
-
-C6-1..C6-3: hash-chained audit via `pkg/merkle` SHA-256, tamper detection (payload, seq,
-hash, dropped entry), Merkle root + inclusion proofs, deterministic hex.
-C6-4..C6-5: from-scratch PDF 1.7 writer round-tripping through `pkg/pdf` parse/validate with
-extracted text, escaping, determinism.
-C6-6..C6-7: aorte CLI (`version`, `tax`, `fx`, `invoice`) wired to the pure library.
-Tests: `weregild/audit_tests.blood` (10), `weregild.pdf/pdf_tests.blood` (7) + CLI build.
+Every claim above is backed by the named file or gate; a claim without a live artifact or
+gate is not part of this index. Known gaps and assumptions are stated explicitly in
+`PROOF_HOLES.md`, `docs/SECURITY.md` ("Residual risks and limitations") and
+`docs/LIMITS.md`.

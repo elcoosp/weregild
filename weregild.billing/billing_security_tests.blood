@@ -1,0 +1,176 @@
+namespace weregild.billing
+
+// W17 security lane Z2 — billing idempotency attacks: derived-key collisions, replay
+// storms across periods (post W16 journal-preservation fix) and explicit keys reused on
+// independent books. Cites WER-19, WER-02 and WER-13.
+
+priv fn bsec_eur(text: str) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn bsec_dec(text: str) -> decimal.Decimal {
+    decimal.Decimal.parse(text) ?? decimal.Decimal.ZERO
+}
+
+priv fn bsec_line(description: str, quantity: str, unit_price: str, vat_bps: u32) -> weregild.invoice.LineItem<weregild.currency.EUR> {
+    weregild.invoice.LineItem.new(description, bsec_dec(quantity), bsec_eur(unit_price), vat_bps)
+}
+
+priv fn bsec_customer(name: str) -> weregild.billing.BillingCustomer {
+    weregild.billing.BillingCustomer {
+        name: name.clone(),
+        vat_country: .FR,
+        treatment: .DomesticTaxable,
+    }
+}
+
+priv fn bsec_period(start_day: i64, end_day: i64) -> weregild.billing.BillingPeriod {
+    weregild.billing.BillingPeriod { start_day, end_day }
+}
+
+priv fn bsec_book() -> weregild.invoice.InvoiceBook<weregild.currency.EUR> {
+    weregild.invoice.InvoiceBook.new(weregild.invoice.Invoice.new("", move weregild.currency.EUR {}))
+}
+
+priv fn bsec_key(text: str) -> weregild.invoice.IdempotencyKey {
+    weregild.invoice.IdempotencyKey.from(text)
+}
+
+priv fn bsec_req(
+    number: str,
+    customer: weregild.billing.BillingCustomer,
+    description: str,
+    unit_price: str,
+    period: weregild.billing.BillingPeriod
+) -> weregild.billing.BillingRequest<weregild.currency.EUR> {
+    let usage: Vec<weregild.invoice.LineItem<weregild.currency.EUR>> = Vec.new<weregild.invoice.LineItem<weregild.currency.EUR>>()
+    weregild.billing.BillingRequest {
+        number: number.clone(),
+        customer: weregild.billing.BillingCustomer {
+            name: customer.name.clone(),
+            vat_country: customer.vat_country,
+            treatment: customer.treatment,
+        },
+        subscription_line: .Some(bsec_line(description, "1", unit_price, 2000u32)),
+        usage_lines: usage,
+        period,
+    }
+}
+
+priv fn bsec_fallback() -> weregild.billing.BillingOutcome<weregild.currency.EUR> {
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("FALLBACK", move weregild.currency.EUR {})
+    weregild.billing.BillingOutcome {
+        outcome: weregild.invoice.Outcome.Replayed { invoice: inv, key: bsec_key("fallback") },
+        totals: weregild.invoice.Totals { subtotal: bsec_eur("0.00"), tax: bsec_eur("0.00"), total: bsec_eur("0.00") },
+        audit: weregild.AuditLog.new(),
+        pdf: Vec.new<u8>(),
+    }
+}
+
+test "billing derived key separates periods customers and delimiter text" {
+    // INV-id: WER-19, WER-02
+    let base: weregild.billing.BillingCustomer = bsec_customer("Acme SA")
+    let p1: weregild.billing.BillingPeriod = bsec_period(19723i64, 19753i64)
+    let p2: weregild.billing.BillingPeriod = bsec_period(19723i64, 19754i64)
+    let p3: weregild.billing.BillingPeriod = bsec_period(19754i64, 19784i64)
+    let k1a: weregild.invoice.IdempotencyKey = weregild.billing.derive_key(base, p1)
+    let k1b: weregild.invoice.IdempotencyKey = weregild.billing.derive_key(base, p1)
+    let k2: weregild.invoice.IdempotencyKey = weregild.billing.derive_key(base, p2)
+    let k3: weregild.invoice.IdempotencyKey = weregild.billing.derive_key(base, p3)
+    assert weregild.invoice.IdempotencyKey.matches(k1a, k1b)
+    assert !weregild.invoice.IdempotencyKey.matches(k1a, k2)
+    assert !weregild.invoice.IdempotencyKey.matches(k1a, k3)
+    assert !weregild.invoice.IdempotencyKey.matches(k2, k3)
+    let colon_a: weregild.invoice.IdempotencyKey = weregild.billing.derive_key(bsec_customer("a:1"), p1)
+    let colon_b: weregild.invoice.IdempotencyKey = weregild.billing.derive_key(bsec_customer("a"), bsec_period(1i64, 2i64))
+    assert !weregild.invoice.IdempotencyKey.matches(colon_a, colon_b)
+    let spaced: weregild.invoice.IdempotencyKey = weregild.billing.derive_key(bsec_customer("Acme SA "), p1)
+    let unicode: weregild.invoice.IdempotencyKey = weregild.billing.derive_key(bsec_customer("Acme Société"), p1)
+    assert !weregild.invoice.IdempotencyKey.matches(k1a, spaced)
+    assert !weregild.invoice.IdempotencyKey.matches(k1a, unicode)
+    assert !weregild.invoice.IdempotencyKey.matches(spaced, unicode)
+}
+
+test "billing replay across periods preserves journal and replays each period once" {
+    // INV-id: WER-19, WER-02
+    let customer: weregild.billing.BillingCustomer = bsec_customer("Acme SA")
+    let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = bsec_book()
+    let p1: weregild.billing.BillingPeriod = bsec_period(19723i64, 19753i64)
+    let p2: weregild.billing.BillingPeriod = bsec_period(19754i64, 19784i64)
+    let p3: weregild.billing.BillingPeriod = bsec_period(19785i64, 19815i64)
+    let r1: weregild.billing.BillingRequest<weregild.currency.EUR> = bsec_req("INV-P1", customer, "Plan P1", "100.00", p1)
+    let r2: weregild.billing.BillingRequest<weregild.currency.EUR> = bsec_req("INV-P2", customer, "Plan P2", "200.00", p2)
+    let r3: weregild.billing.BillingRequest<weregild.currency.EUR> = bsec_req("INV-P3", customer, "Plan P3", "300.00", p3)
+    let o1: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, r1, bsec_key("")) ?? bsec_fallback()
+    let o2: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, r2, bsec_key("")) ?? bsec_fallback()
+    let o3: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, r3, bsec_key("")) ?? bsec_fallback()
+    assert o1.outcome.is_applied()
+    assert o2.outcome.is_applied()
+    assert o3.outcome.is_applied()
+    assert book.applied_count() == 3u64
+    assert o1.outcome.invoice().number == "INV-P1"
+    assert o2.outcome.invoice().number == "INV-P2"
+    assert o3.outcome.invoice().number == "INV-P3"
+    let replay1: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, bsec_req("INV-X", customer, "Other", "999.00", p1), bsec_key("")) ?? bsec_fallback()
+    let replay2: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, bsec_req("INV-Y", customer, "Other", "999.00", p2), bsec_key("")) ?? bsec_fallback()
+    let replay3: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, bsec_req("INV-Z", customer, "Other", "999.00", p3), bsec_key("")) ?? bsec_fallback()
+    assert replay1.outcome.is_replayed()
+    assert replay2.outcome.is_replayed()
+    assert replay3.outcome.is_replayed()
+    assert replay1.outcome.invoice().number == "INV-P1"
+    assert replay2.outcome.invoice().number == "INV-P2"
+    assert replay3.outcome.invoice().number == "INV-P3"
+    assert weregild.money.Money.format(replay1.totals.total) == "EUR 120.00"
+    assert weregild.money.Money.format(replay2.totals.total) == "EUR 240.00"
+    assert weregild.money.Money.format(replay3.totals.total) == "EUR 360.00"
+    assert replay1.pdf == o1.pdf
+    assert replay2.pdf == o2.pdf
+    assert replay3.pdf == o3.pdf
+    assert book.applied_count() == 3u64
+}
+
+test "billing explicit key replayed five times with changing periods returns first invoice" {
+    // INV-id: WER-19, WER-02
+    let customer: weregild.billing.BillingCustomer = bsec_customer("Acme SA")
+    let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = bsec_book()
+    let first_req: weregild.billing.BillingRequest<weregild.currency.EUR> = bsec_req("INV-FIRST", customer, "First plan", "100.00", bsec_period(19723i64, 19753i64))
+    let first: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, first_req, bsec_key("storm-key")) ?? bsec_fallback()
+    assert first.outcome.is_applied()
+    assert book.applied_count() == 1u64
+    let i: u64 = 0u64
+    while i < 5u64 {
+        let period: weregild.billing.BillingPeriod = bsec_period(19754i64 + i.to_i64(), 19784i64 + i.to_i64())
+        let req: weregild.billing.BillingRequest<weregild.currency.EUR> = bsec_req("INV-OTHER", customer, "Other plan", "999.00", period)
+        let replay: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, req, bsec_key("storm-key")) ?? bsec_fallback()
+        assert replay.outcome.is_replayed()
+        assert replay.outcome.invoice().number == "INV-FIRST"
+        assert weregild.money.Money.format(replay.totals.total) == "EUR 120.00"
+        assert replay.pdf == first.pdf
+        assert book.applied_count() == 1u64
+        i += 1u64
+    }
+}
+
+test "billing same explicit key on two independent books applies once per book" {
+    // INV-id: WER-19, WER-02
+    let customer: weregild.billing.BillingCustomer = bsec_customer("Acme SA")
+    let book_a: weregild.invoice.InvoiceBook<weregild.currency.EUR> = bsec_book()
+    let book_b: weregild.invoice.InvoiceBook<weregild.currency.EUR> = bsec_book()
+    let period: weregild.billing.BillingPeriod = bsec_period(19723i64, 19753i64)
+    let a1: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book_a, bsec_req("INV-A", customer, "Plan A", "100.00", period), bsec_key("same")) ?? bsec_fallback()
+    let b1: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book_b, bsec_req("INV-B", customer, "Plan B", "200.00", period), bsec_key("same")) ?? bsec_fallback()
+    assert a1.outcome.is_applied()
+    assert b1.outcome.is_applied()
+    assert a1.outcome.invoice().number == "INV-A"
+    assert b1.outcome.invoice().number == "INV-B"
+    assert book_a.applied_count() == 1u64
+    assert book_b.applied_count() == 1u64
+    let a2: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book_a, bsec_req("INV-A2", customer, "Plan A", "100.00", period), bsec_key("same")) ?? bsec_fallback()
+    let b2: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book_b, bsec_req("INV-B2", customer, "Plan B", "200.00", period), bsec_key("same")) ?? bsec_fallback()
+    assert a2.outcome.is_replayed()
+    assert b2.outcome.is_replayed()
+    assert a2.outcome.invoice().number == "INV-A"
+    assert b2.outcome.invoice().number == "INV-B"
+    assert a2.pdf == a1.pdf
+    assert b2.pdf == b1.pdf
+}

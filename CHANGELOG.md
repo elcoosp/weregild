@@ -66,7 +66,7 @@ hold.
   Python-decimal oracle fixture (`fixtures/goldens.json`, 52,116 entries,
   `docs/ORACLE.md`, `proof/oracle_diff.json`), paper lemmas (`docs/LEMMAS.md`,
   `proof/lemmas/`), trap audit (`docs/TRAP_AUDIT.md`), invariant-to-test map
-  (`proof/INV_MAP.md`, 573 tests), API coverage (`proof/API_COVERAGE.md`, 149/149),
+  (`proof/INV_MAP.md`, 601 tests), API coverage (`proof/API_COVERAGE.md`, 149/149),
   and tier audit (`proof/TIER_AUDIT.md`).
 - **Security hardening (Wave 13)**: wire decoders reject inputs over
   `weregild.wire.MAX_DECODE_BYTES` (4 MiB) with `std.Malformed`;
@@ -77,3 +77,17 @@ hold.
 - **Release documentation**: `docs/RELEASE.md`, `docs/RELEASE_CHECKLIST.md`, and this
   changelog.
 - **License**: MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`).
+
+### Wave 17
+
+- **Claims index and honest limits**: `CLAIMS.md` rewritten as the authoritative index of
+  the 27 invariants in `inv.toml` (id, statement, tier, status, artifact), the five gates
+  (G0, INV-id, API-coverage, trap-audit, SMT) and the artifact counts (19 primary
+  artifacts, 24 SMT files / 178 checks, 52,116 oracle entries, 8 coag targets); new
+  `docs/LIMITS.md` records the T4 residue, dependency axioms, SMT model-to-kernel
+  refinement, missing `fsync`, in-memory-only model, missing signing keys, volume pricing
+  non-monotonicity, PDF Latin-1 font limits, static VAT/FX snapshots, no concurrency
+  control, locale coverage, 4 MiB wire cap, store size caps, stateless CLI and lack of
+  multi-tenant isolation.
+- **Bench ledger currency**: fresh W17 clean run of `weregild.bench` (36 benchmarks;
+  `bench/baseline.json` refreshed, `--compare` exit 0) appended to `bench/ledger.jsonl`.

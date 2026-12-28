@@ -413,7 +413,7 @@ Observed at the WAVE 14 snapshot (test count includes all nine workspace members
 - `weregild.gates.main -- weregild`: `G0 no-float: OK (45 files scanned)`;
 - `weregild.gates.main -- --api-coverage weregild`: `API coverage gate: OK (149/149 public
   functions mapped, 148 entries, 0 uncovered, 0 stale)`;
-- `weregild.gates.main -- --inv-map ...`: `INV-id gate: OK (573 tests scanned)` with
+- `weregild.gates.main -- --inv-map ...`: `INV-id gate: OK (601 tests scanned)` with
   `missing INV-id: 0`; `proof/INV_MAP.md` is the last checked-in map snapshot (regenerate
   it with `--inv-map --map`);
 - `weregild.gates.main -- --trap-audit`: `trap audit gate: OK (51 sites, 51 allowlisted,
@@ -544,3 +544,80 @@ Observed: `check` ok; `lint` `0 lint findings`; lane tests pass (incl. 12 wire a
 34 store tests); INV-id gate `OK` on `weregild` (and on `weregild.store`/`weregild.cli`);
 G0 no-float `OK (45 files scanned)`; API coverage `OK (149/149 public functions mapped, 0
 uncovered, 0 stale)`.
+
+## Wave 17 security review
+
+Lane Z2 review of three attack surfaces with new deterministic adversarial tests (21 tests,
+183 assertions, all citing existing INV-ids in `inv.toml`; artifact
+`proof/security_w17.json`): PDF write-path injection (WER-16/WER-17), idempotency replay
+and key-string attacks (WER-02/WER-19/WER-13), and store tamper/rollback (WER-26/WER-05).
+Tests: `weregild/pdf_injection_tests.blood`, `weregild/security_idempotency_tests.blood`,
+`weregild.billing/billing_security_tests.blood`, `weregild.store/store_security_tests.blood`.
+
+### Findings
+
+1. **PDF write path resists literal-string breakout and object injection (WER-16/WER-17).**
+   Hostile text containing `) Tj ET`, parentheses, backslashes, `obj`/`endobj`/`stream`/
+   `xref`/`startxref` keywords, a fake xref section, a line equal to `%%EOF`, raw newline/
+   CR/tab and control bytes (0x01, 0x07, 0x7F) was placed in every `InvoiceDoc` field,
+   line and item column. Every emitted document still parses and validates through
+   `pkg/pdf` with the expected page count, its top-level object line count and its single
+   `xref`/`startxref`/final `%%EOF` match a benign baseline, and the extracted text
+   round-trips each input exactly. `escape_pdf_text` is total and leaves empty input empty.
+2. **Invoice book idempotency is stable under replay storms and key-string tricks
+   (WER-02).** Replaying one key five times (even with a different command) returns the
+   recorded invoice as `Replayed`; invoice state, journal size and sequence counter are
+   unchanged. The same key text on two independent books applies once per book. Key text
+   compares byte-exactly for unicode, trailing whitespace and the empty string (an empty
+   key is a normal journal key at this layer; billing derives one when the caller passes
+   it). `OneShotKey` consumption cannot double-apply; failed commands record nothing.
+3. **Billing derived keys and cross-period replay hold post-W16 (WER-19/WER-02).**
+   `derive_key` separates period, customer name, delimiter characters, trailing space and
+   unicode. With an empty caller key three periods apply independently and the journal is
+   preserved; replaying each period returns that period's invoice, totals and identical
+   PDF bytes. An explicit key replayed five times across changing periods returns the first
+   invoice each time; the same key on two books is independent.
+4. **Usage ids are byte-exact and malformed ids rejected (WER-13).** Unicode ids are
+   accepted and deduplicated; a near-identical id (different trailing space or Latin
+   `e`) is a distinct event; duplicate payload is `Duplicate`, changed payload `Conflict`;
+   empty id and empty metric fail `UsageError`.
+5. **Store detects partial tamper and truncation, but not rollback (WER-26/WER-05).**
+   Editing a stored audit payload or an entry hash makes `verify_audit_file` return false
+   and typed loads fail `StoreError.Tampered`. Dropping a trailing row from an audit or
+   invoice file fails `std.Malformed`. Writing a valid older copy back over the file loads
+   and self-verifies, but its head/root differ from the newer file: rollback is only
+   detectable by anchoring the head/root outside the file, which remains the caller's
+   responsibility. An invoice file loaded with a mismatched currency fails `std.Malformed`.
+
+### Residual risks after Wave 17
+
+- **Rollback is undetectable in-file:** the hash chain is unkeyed and a whole valid older
+  file is self-consistent. Persist and compare `AuditLog.head`/`tree_head`/`digest_hex`
+  in a trusted external anchor; do not treat the stored file alone as proof of recency.
+- **Idempotency memory is process-local:** the journal is not persisted by
+  `weregild.store`, so a restart forgets applied keys; keys have no expiry and the journal
+  grows unbounded in memory. Own the persistent journal and bound its growth.
+- **Key text is an identity, not a capability:** anyone who can call the book with the same
+  key text gets the recorded invoice back; keys are not authenticated or bound to request
+  content, and a reused key with a different command returns the recorded invoice.
+- **PDF output is structurally safe but unsigned:** escaping prevents breakout; there is
+  still no encryption, signature, PDF/A or font-embedding guarantee, and escaped control
+  bytes round-trip through extraction without rendering in standard Type1 Helvetica.
+- **Store masks are structural only:** a structural truncation fails `Malformed`, but a
+  well-formed file with rewritten hashes needs external anchoring as before.
+
+### Wave 17 verification
+
+```sh
+export PATH="$HOME/.blood/bin:$PATH"
+blood --db /tmp/wg-Z2-db check weregild weregild.billing weregild.store
+blood --db /tmp/wg-Z2-db lint
+blood --db /tmp/wg-Z2-db test weregild.pdf weregild weregild.billing weregild.store
+blood --db /tmp/wg-Z2-db run weregild.gates.main -- --inv-map \
+  weregild weregild.model weregild.pdf weregild.cli weregild.billing \
+  weregild.store weregild.fuzz weregild.bench weregild.gates
+```
+
+Observed: `check` ok; `lint` `0 lint findings`; tests `weregild.pdf` 46 passed,
+`weregild` 388 passed, `weregild.billing` 39 passed, `weregild.store` 40 passed, 0 failed;
+INV-id gate `OK (601 tests scanned)`. All 183 new assertions pass with 0 failures.

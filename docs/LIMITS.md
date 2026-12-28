@@ -1,0 +1,197 @@
+# weregild — limitations
+
+Honest, complete list of what weregild does **not** guarantee, what it assumes, and where
+the integrator must own the rest. The promises themselves are in `inv.toml` (indexed in
+`CLAIMS.md`); the realised proof holes are in `PROOF_HOLES.md`; the threat model residual
+risks are in `docs/SECURITY.md`. This document gathers them in one place so they cannot be
+mistaken for library guarantees.
+
+Scope reminder: weregild is a billing and invoicing **library** plus a set of explicit edges
+(`weregild.pdf`, `weregild.billing`, `weregild.store`, `weregild.cli`, `weregild.gates`,
+`weregild.fuzz`). The pure library has `caps: []`, no I/O, no network, no authentication.
+It is not a payment service provider and not a database.
+
+## 1. T4 residue: external oracles and third-party data
+
+- **glotte locale data (WER-21, T4, status `stated`).** `weregild.format.format_money`
+  delegates currency formatting to `glotte` v0.4.0; the CLDR-derived number data is a
+  third-party conformance oracle, not something weregild proves. The registry records the
+  T4 justification: pin the version, golden-test its output, and keep the exact fallback
+  (`Money.format` for an unparseable locale tag). The rationale is in `inv.toml` under
+  `WER-21`.
+- **`pkg/pdf` validator (WER-16, H-03).** The PDF writer itself is from scratch;
+  `pkg/pdf` is used only in tests to parse, validate and extract text from the emitted
+  bytes. "Validates through `pkg/pdf`" therefore means "agrees with that validator"; the
+  validator's own correctness is a T4 assumption, not a proved fact.
+- **External Python-decimal differential oracle (52,116 entries, 0 failures).**
+  `fixtures/goldens.json` / `docs/ORACLE.md` compare the kernels against an independent
+  Python `decimal` + `Fraction` implementation on a bounded grid. It searches for
+  counterexamples; it does not prove any invariant and cannot see inputs outside its grid.
+- **Coag campaign (8 targets, 32,768 executions, 0 failures).** Seeded, bounded search
+  (`proof/coag_campaign.json`). Regression net, not proof.
+- **Paper lemmas (`docs/LEMMAS.md`).** Not machine-checked. The machine-checked subset is
+  the SMT set under `proof/smt/`.
+
+## 2. Dependency axioms
+
+Everything below rests on a dependency or toolchain assumption (see `PROOF_HOLES.md`):
+
+- **`pkg/decimal` exactness (H-01).** `decimal.Decimal` is assumed to be exact 96-bit
+  base-10 arithmetic with the documented rounding modes, and `caps: []`, no FFI, no
+  `unsafe`. It is referenced, not re-proved. The kernels are differentially checked against
+  `weregild.model` and the Python oracle, which mitigates but does not eliminate this
+  assumption. Scale is bounded at 28 (`InvalidScale` on over-wide values).
+- **SHA-256 collision resistance (H-02, H-06).** The audit chain and Merkle tree use
+  `pkg/merkle` (and, transitively, `std.crypto`, both pre-alpha and unaudited). The chain
+  logic is verified, the hash primitive is assumed.
+- **Toolchain pin (H-10).** Results are for Blood `0.0.25` and the exact `package.lock`
+  pins; the compiler and its std packages are assumed to behave as the checked artifacts.
+- **`aorte` (H-05), `std.json`, `std.sys.Fs`, `glotte` internals.** Edge dependencies are
+  used as documented; their internals are not audited.
+- **Scale/marker bound (H-07).** `Currency.minor_units() <= 28` and a `Currency` type is
+  trusted caller code; custom markers are not supported by the built-in goldens.
+
+## 3. SMT model-to-kernel refinement
+
+The SMT-LIB2 files (`proof/smt/*.smt2`, 24 files / 178 checks, all `unsat` under Z3
+`5.5.0 - 64 bit`) prove statements about **manual integer encodings** of the kernel logic
+(transition tables, journal rules, hash structure, rounding/allocation, wire shape), not
+about the Blood code itself. The model-to-kernel link is the T2 differential/FSM/exhaustive
+artifacts plus the `PROOF_HOLES.md` assumptions (H-01, H-02, H-06, H-07, H-10). Additional
+caveats stated in `docs/SMT_PROOFS.md`:
+
+- Proofs are over unbounded `Z`, not 64-bit bitvectors; overflow is handled by WER-09
+  (`std.Overflow`) rather than being modelled.
+- WER-11's `gross >= net` holds for `net >= 0, bps >= 0`.
+- WER-08 is integer-level only (no string theory).
+- WER-16 is the structural xref/prefix-sum core only; byte-level validation stays the
+  `pkg/pdf` oracle.
+- WER-22 format injectivity is bounded to `0..12`; the increasing/gap-free claims are
+  unbounded.
+- WER-24's saturating-literal behaviour is stated for the valid cycle domain.
+- WER-04 models the documented abstract guards, not real `Vec` length or `str` emptiness,
+  and does not model `InvoiceBook.apply`'s idempotency journal (that is WER-02).
+
+## 4. Store durability: no `fsync`
+
+`weregild.store` writes through `std.sys.Fs.write_atomic` (temp + rename). That gives
+**rename atomicity**: a reader sees either the old file or the new file, never a torn one,
+and no temp file survives a successful save (WER-26). It does **not** provide power-loss
+durability — there is no `fsync` — and it is not a multi-file transaction. A crash or power
+cut can lose a recently renamed file on some filesystems. There is also no lock between
+concurrent writers (last rename wins).
+
+## 5. In-memory only: no database or server
+
+`AuditLog`, `InvoiceBook` and `UsageLedger` live in process memory. `weregild.store`
+persists whole local files for invoices, events and audit sections; there is no database,
+no transaction, no query or streaming API, and no network service. Idempotency keys are
+remembered only inside the live `InvoiceBook` — the store does **not** persist journals, so
+a restart forgets them. The embedder owns recovery, journal persistence and any durable
+transactional boundary.
+
+## 6. No signing keys yet (`charnel` not published)
+
+The audit chain is an **unkeyed** SHA-256 hash chain over `pkg/merkle`. `charnel` (signing
+keys) is unpublished, so no signature, MAC or trusted timestamp is attached to entries or
+roots. Anyone who can rewrite the whole stored log can recompute a self-consistent chain.
+The chain is tamper-*evident* against partial edits only; anchor the head/root
+(`AuditLog.head`, `tree_head`, `digest_hex`) in a separate trusted store, and add
+signatures when `charnel` lands.
+
+## 7. Volume pricing is not monotonic in general
+
+With **volume** tier pricing, a larger quantity can cost **less** when the unit price drops
+at a tier boundary (e.g. cap 10 at 1.00, cap 20 at 0.01). The SMT monotonicity result for
+volume mode therefore assumes non-decreasing unit prices (`p1 <= p2`). Graduated pricing is
+monotone for all non-negative prices. Consumers relying on non-decreasing bills must enforce
+non-decreasing volume prices themselves.
+
+## 8. PDF output limits (built-in Type1 font)
+
+- The writer uses the built-in **Type1 Helvetica** font only; it renders Latin-1/WinAnsi
+  glyphs. Non-Latin text is written structurally and passes `pkg/pdf` round-trip but renders
+  as missing glyphs in viewers (H-08).
+- No encryption, no digital signature, no PDF/A.
+- No page overflow handling: very long lines or too many lines overlap/clip within the
+  fixed layout; keep descriptions short and ASCII-safe.
+- Escaping prevents literal-string breakout (`\`, `(`, `)`, newline, CR, tab), but PDFs are
+  not authenticated documents; authenticate via the audit trail or your service.
+
+## 9. Static VAT and FX snapshots (dated)
+
+- **VAT** is a compile-time December 2026 snapshot for the EU-27: one standard/reduced rate
+  per member state; second reduced rates and special schemes are not represented. A category
+  with no rate in a member state fails `weregild.vat.NoSuchRate` rather than charging 0%.
+- **FX** rates are compile-time decimal literals labelled `REFERENCE_DATE = "2026-12-24"`,
+  covering 14 currencies; `FxTable.from_date` can relabel the same rates with any date.
+- Treat both as of their snapshot date and refresh/legally review them before real billing.
+  Record the table date you actually used.
+
+## 10. No concurrency control
+
+Mutable values (`mut InvoiceBook`, `mut UsageLedger`, `mut AuditLog`) are not synchronised.
+Nothing prevents two processes (or threads) from using the same book or number series;
+the store has no cross-writer lock and last rename wins. Serialise access per
+book/log/ledger (single writer or your own locking) and allocate number series from one
+owner.
+
+## 11. Locale data: limited locales
+
+`format_money` delegates to glotte v0.4.0. Only the 15 locale rows bundled with glotte are
+golden-tested (`en`, `fr`, `ar`, `ja`, `ru`, `de`, `es`, `it`, `pt`, `zh`, `ko`, `hi`, `pl`,
+`tr`, `id`); other locales resolve to glotte's root row or fall back to `Money.format`.
+There is no locale customisation hook, no accounting parentheses and no locale currency
+display names; format uses ISO codes, not symbols. Formatting is not locale-aware for
+anything beyond currency (no plural rules, no date formatting). Custom currencies with
+`minor_units > 4` do not format correctly through the glotte fraction cap.
+
+## 12. Wire JSON: 4 MiB decode cap, unauthenticated, no schema version
+
+- Every public decoder rejects inputs larger than `weregild.wire.MAX_DECODE_BYTES`
+  (4 MiB = 4,194,304 bytes) with `std.Malformed`.
+- `encode_*` is **uncapped**: a caller can encode a document that `decode_*` will refuse.
+  Split or stream documents over 4 MiB at the application boundary.
+- Wire JSON is syntactic, not authenticated or encrypted; it carries no signature/MAC and
+  no schema version. An encoded document can be edited to any valid value of the same type.
+- The codecs validate currency, status, scale and types strictly (`deny_unknown_fields`,
+  sub-minor digits refused, no silent rounding), but business invariants (idempotency keys,
+  totals) must be checked after decoding.
+
+## 13. Store size caps
+
+The store format bounds a saved document at 16 MiB (`MAX_DOC_BYTES`), a line at 128 KiB
+(`MAX_LINE_BYTES`) and an escaped text field at 64 KiB (`MAX_FIELD_BYTES`); declared counts
+are range-checked before arithmetic. The builders refuse a document the loader would refuse.
+Caveat: `load_*` calls `read_text` and buffers the whole file **before** the 16 MiB check, so
+a multi-gigabyte file still allocates in memory — check file metadata at the embedding edge
+if files are untrusted. The store format is deterministic line-based UTF-8; decimals are
+exact decimal text.
+
+## 14. The CLI is stateless
+
+`weregild.cli` (`version`, `tax`, `fx`, `invoice`) is a one-shot local tool: each invocation
+reads its arguments and prints a result; nothing is persisted except the PDF written by
+`invoice --out PATH`. There is no configuration store, no session, no daemon, no request
+journal. Diagnostics sanitise echoed arguments (control characters become `?`, 64-char cap)
+and exit `1` on input errors; aorte usage/parse failures exit `2`; an unwritable `--out`
+path exits `1` with no diagnostic line. `--number` and `--total` are unvalidated free text
+written into the sample PDF (escaped). Run it as a trusted local tool with trusted
+arguments; prefer the library for automation.
+
+## 15. No multi-tenant isolation or authentication
+
+weregild has no caller authentication, authorisation, TLS, tenancy partitioning, quota or
+rate limiting. Usage ledgers scan linearly and ids/metrics are unbounded strings. Amounts,
+payloads and PDFs are not encrypted. Keep authentication, transport security, tenant
+separation, storage and key management in the embedding service; never expose the CLI or
+library directly to untrusted users. Card data/PCI, payment capture, tax advice, legal
+retention and secret handling are out of scope (`docs/SECURITY.md`).
+
+## Not claimed
+
+Anything not listed in `inv.toml` (and not evidenced by a gate or artifact in `CLAIMS.md`)
+is not a weregild guarantee. In particular: no production-grade cryptographic commitment
+(pre-alpha crypto dependency), no guarantee that `pkg/pdf`, `glotte`, `aorte` or the Blood
+std packages are internally correct, and no end-to-end verification beyond the stated
+tier/refinement assumptions.

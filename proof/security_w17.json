@@ -1,0 +1,57 @@
+{
+  "wave": "W17",
+  "lane": "Z2",
+  "title": "Security review tests: PDF injection, idempotency replay, store tamper/rollback",
+  "inv": ["WER-02", "WER-05", "WER-13", "WER-16", "WER-17", "WER-19", "WER-26"],
+  "method": "deterministic adversarial test fixtures over the pure kernels and the file store edge: hostile InvoiceDoc fields parsed back through pkg/pdf, replay storms and key-string exactness against InvoiceBook/UsageLedger/billing.run, and tampered/truncated/rolled-back stored files",
+  "domain": "21 new tests: 6 PDF injection, 5 invoice/usage idempotency, 4 billing idempotency, 6 store integrity",
+  "test_files": [
+    "weregild/pdf_injection_tests.blood",
+    "weregild/security_idempotency_tests.blood",
+    "weregild.billing/billing_security_tests.blood",
+    "weregild.store/store_security_tests.blood"
+  ],
+  "tests": 21,
+  "checks": 183,
+  "failures": 0,
+  "generated": "2026-12-28",
+  "checks_breakdown": {
+    "pdf_injection_tests": 51,
+    "security_idempotency_tests": 57,
+    "billing_security_tests": 47,
+    "store_security_tests": 28
+  },
+  "test_counts": {
+    "weregild.pdf": 46,
+    "weregild": 388,
+    "weregild.billing": 39,
+    "weregild.store": 40
+  },
+  "results": {
+    "weregild.pdf": "46 passed, 0 failed",
+    "weregild": "388 passed, 0 failed",
+    "weregild.billing": "39 passed, 0 failed",
+    "weregild.store": "40 passed, 0 failed",
+    "lint": "0 findings",
+    "INV-id gate": "OK (601 tests scanned, 21 new)"
+  },
+  "assertions": [
+    "hostile PDF text with literal-string breakout operators, parentheses, backslashes, keyword lines (obj/endobj/stream/xref/startxref/%%EOF), raw newline/CR/tab and control bytes parses through pkg/pdf, keeps the expected page count, and exists exactly once per input in the extracted text",
+    "injected PDF documents have the same top-level object line count and exactly one xref and one startxref line as a benign baseline document",
+    "a repeated idempotency key replayed five times returns Replayed with the recorded invoice and leaves invoice state, journal size and sequence counter unchanged",
+    "the same key text on two independent InvoiceBooks applies once per book; unicode, whitespace and empty key strings compare byte-exactly",
+    "OneShotKey consumption never double-applies: a fresh token with the same text replays, a failed command records nothing and the text stays reusable",
+    "usage event ids compare byte-exactly for unicode and adjacent keys; duplicate/conflict detection holds; empty id and empty metric fail UsageError",
+    "billing.derive_key separates period, customer name, delimiter text, whitespace and unicode; replay across periods preserves the journal and each period replays its own invoice and PDF bytes",
+    "a tampered stored audit payload or entry hash fails verified load with StoreError.Tampered and verify_audit_file returns false",
+    "truncated stored audit and invoice files fail std.Malformed",
+    "a rolled-back older audit or invoice copy loads and self-verifies but its head/root differ from the newer copy; anchoring the head/root is the caller's responsibility",
+    "loading a stored invoice with a mismatched currency fails std.Malformed"
+  ],
+  "residual_risks": [
+    "the audit chain is unkeyed and rollback of a valid older copy is undetectable without an externally anchored head/root",
+    "the idempotency journal lives only in the in-memory InvoiceBook; the store does not persist keys, so replay protection resets on restart",
+    "rendered PDFs are structurally escaped but carry no signature or encryption",
+    "escaped control bytes round-trip through pkg/pdf but standard Type1 Helvetica does not render them"
+  ]
+}

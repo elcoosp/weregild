@@ -1,0 +1,278 @@
+namespace weregild.store
+
+// W17 security lane Z2 — store tamper, truncation, rollback and currency-mismatch attacks.
+// Tampering an audit payload or entry hash must fail verified load (StoreError.Tampered)
+// and make verify_audit_file false; structurally truncated files fail Malformed; a rolled
+// back older copy loads but is self-consistent only — anchoring the head/root is the
+// caller's responsibility. Cites WER-26, WER-05.
+
+priv fn ssec_dec(text: str) -> decimal.Decimal {
+    decimal.Decimal.parse(text) ?? decimal.Decimal.ZERO
+}
+
+priv fn ssec_eur(text: str) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn ssec_inv(number: str) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    let inv = weregild.invoice.Invoice.new(number, move weregild.currency.EUR {})
+    let line = weregild.invoice.LineItem.new("Security line", ssec_dec("1.5"), ssec_eur("12.34"), 2000u32)
+    let with_line: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(line) ?? inv.clone()
+    with_line.issue() ?? with_line.clone()
+}
+
+priv fn ssec_log(count: u64) -> weregild.AuditLog {
+    let log = weregild.AuditLog.new()
+    let i: u64 = 0u64
+    while i < count {
+        let out = std.bytes.Bytes.new()
+        out.push_str("invoice INV-SEC entry ")
+        out.push_u64(i)
+        let payload: str = out.to_str() ?? "payload"
+        let _ = log.append(payload)
+        i += 1u64
+    }
+    log
+}
+
+priv fn ssec_read(path: str) -> str needs { std.sys.Fs } {
+    std.sys.Fs.read_text(path) ?? ""
+}
+
+priv fn ssec_write(path: str, text: str) needs { std.sys.Fs } {
+    let _ = std.sys.Fs.write_atomic(path, std.bytes.of_str(text)) catch {
+        _ => assert false
+    }
+}
+
+priv fn ssec_drop_last_line(text: str) -> str {
+    let trimmed: str = if text.ends_with("\n") { text[0..text.len() - 1u64].clone() } else { text.clone() }
+    let lines = trimmed.split("\n")
+    let n: u64 = lines.len()
+    let last: str = lines[n - 1u64].clone()
+    let cut: u64 = trimmed.len() - last.len()
+    trimmed[0..cut].clone()
+}
+
+priv fn ssec_head_hex(log: weregild.AuditLog) -> str {
+    match log.head() {
+        .Some(d) => d.to_hex(),
+        .None => ""
+    }
+}
+
+priv fn ssec_load_audit_status(path: str) -> str needs { std.sys.Fs } {
+    try {
+        let _ = weregild.store.load_audit(path)?
+        "ok"
+    } catch {
+        std.sys.IoError { .. } => "io",
+        std.Malformed { .. } => "malformed",
+        weregild.store.StoreError.Tampered => "tampered"
+    }
+}
+
+test "store security tampered audit payload fails verified load" {
+    // INV-id: WER-26, WER-05
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-sec-tamper")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/audit.wg"
+        let log = ssec_log(2u64)
+        weregild.store.save_audit(path, log)?
+        let original: str = ssec_read(path)
+        assert original.contains("invoice INV-SEC entry 0")
+        let tampered: str = original.replace("invoice INV-SEC entry 0", "invoice INV-EVIL entry 0")
+        assert tampered != original
+        let tampered_path = "${dir}/audit-tampered.wg"
+        ssec_write(tampered_path, tampered)
+        assert !(weregild.store.verify_audit_file(tampered_path)?)
+        assert ssec_load_audit_status(tampered_path) == "tampered"
+        let payload_status: bool = try {
+            let _ = weregild.store.load_audit_payloads(tampered_path)?
+            false
+        } catch {
+            weregild.store.StoreError.Tampered => true,
+            std.Malformed { .. } => false,
+            std.sys.IoError { .. } => false
+        }
+        assert payload_status
+        let checked_status: bool = try {
+            let _ = weregild.store.load_audit_checked(tampered_path)?
+            false
+        } catch {
+            weregild.store.StoreError.Tampered => true,
+            std.Malformed { .. } => false,
+            std.sys.IoError { .. } => false
+        }
+        assert checked_status
+        assert original.len() > 0u64
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store security tampered audit entry hash fails verified load" {
+    // INV-id: WER-26, WER-05
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-sec-hash")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/audit.wg"
+        let log = ssec_log(2u64)
+        weregild.store.save_audit(path, log)?
+        let original: str = ssec_read(path)
+        let entries = log.entries()
+        let last_entry = entries[1u64]
+        let hash_hex: str = last_entry.hash.to_hex()
+        assert hash_hex.len() == 64u64
+        let replacement: str = if hash_hex.ends_with("0") { "1" } else { "0" }
+        let mutated_hash: str = "${hash_hex[0..63u64].clone()}${replacement}"
+        assert mutated_hash != hash_hex
+        let tampered: str = original.replace(hash_hex, mutated_hash)
+        assert tampered != original
+        let hash_path = "${dir}/audit-hash.wg"
+        ssec_write(hash_path, tampered)
+        assert !(weregild.store.verify_audit_file(hash_path)?)
+        assert ssec_load_audit_status(hash_path) == "tampered"
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store security truncated audit and invoice files fail Malformed" {
+    // INV-id: WER-26, WER-05
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-sec-trunc")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let audit_path = "${dir}/audit.wg"
+        weregild.store.save_audit(audit_path, ssec_log(2u64))?
+        let audit_text: str = ssec_read(audit_path)
+        let cut_audit = "${dir}/audit-trunc.wg"
+        ssec_write(cut_audit, ssec_drop_last_line(audit_text))
+        assert ssec_load_audit_status(cut_audit) == "malformed"
+        let verify_malformed: bool = try {
+            let _ = weregild.store.verify_audit_file(cut_audit)?
+            false
+        } catch {
+            std.Malformed { .. } => true,
+            std.sys.IoError { .. } => false
+        }
+        assert verify_malformed
+        let invoice_path = "${dir}/invoice.wg"
+        weregild.store.save_invoice(invoice_path, ssec_inv("INV-TRUNC"))?
+        let invoice_text: str = ssec_read(invoice_path)
+        let cut_invoice = "${dir}/invoice-trunc.wg"
+        ssec_write(cut_invoice, ssec_drop_last_line(invoice_text))
+        let invoice_malformed: bool = try {
+            let _ = weregild.store.load_invoice(cut_invoice, move weregild.currency.EUR {})?
+            false
+        } catch {
+            std.Malformed { .. } => true,
+            std.sys.IoError { .. } => false
+        }
+        assert invoice_malformed
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store security rolled back old audit copy loads but head and root differ from newer" {
+    // INV-id: WER-26, WER-05
+    // A valid older file still loads and verifies: rollback is only detectable by comparing
+    // the loaded head/root against an anchor the caller stored outside the file.
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-sec-rollback")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let old_log = ssec_log(1u64)
+        let new_log = ssec_log(2u64)
+        let old_path = "${dir}/audit-old.wg"
+        let path = "${dir}/audit.wg"
+        weregild.store.save_audit(old_path, old_log)?
+        weregild.store.save_audit(path, new_log)?
+        let old_bytes: str = ssec_read(old_path)
+        let new_bytes: str = ssec_read(path)
+        assert old_bytes != new_bytes
+        ssec_write(path, old_bytes)
+        assert weregild.store.verify_audit_file(path)?
+        let loaded = weregild.store.load_audit(path)?
+        assert loaded.len() == 1u64
+        let loaded_head: str = loaded[0u64].hash.to_hex()
+        assert loaded_head == ssec_head_hex(old_log)
+        assert loaded_head != ssec_head_hex(new_log)
+        assert old_log.digest_hex() != new_log.digest_hex()
+        assert loaded_head.len() == 64u64
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store security rolled back old invoice copy loads with the older number" {
+    // INV-id: WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-sec-inv-rollback")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let old_path = "${dir}/invoice-old.wg"
+        let path = "${dir}/invoice.wg"
+        weregild.store.save_invoice(old_path, ssec_inv("INV-OLD-001"))?
+        weregild.store.save_invoice(path, ssec_inv("INV-NEW-002"))?
+        let old_bytes: str = ssec_read(old_path)
+        ssec_write(path, old_bytes)
+        let loaded = weregild.store.load_invoice(path, move weregild.currency.EUR {})?
+        assert loaded.number == "INV-OLD-001"
+        assert loaded.number != "INV-NEW-002"
+        assert loaded.status == weregild.invoice.InvoiceStatus.Issued
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store security invoice currency mismatch fails Malformed" {
+    // INV-id: WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-sec-currency")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/invoice.wg"
+        weregild.store.save_invoice(path, ssec_inv("INV-CUR"))?
+        let wrong_currency: bool = try {
+            let _ = weregild.store.load_invoice(path, move weregild.currency.USD {})?
+            false
+        } catch {
+            std.Malformed { .. } => true,
+            std.sys.IoError { .. } => false
+        }
+        assert wrong_currency
+        let original: str = ssec_read(path)
+        let swapped: str = original.replace("CUR\tEUR", "CUR\tUSD")
+        assert swapped != original
+        let swapped_path = "${dir}/invoice-swapped.wg"
+        ssec_write(swapped_path, swapped)
+        let swapped_malformed: bool = try {
+            let _ = weregild.store.load_invoice(swapped_path, move weregild.currency.EUR {})?
+            false
+        } catch {
+            std.Malformed { .. } => true,
+            std.sys.IoError { .. } => false
+        }
+        assert swapped_malformed
+    } catch {
+        _ => assert false
+    }
+    }
+}

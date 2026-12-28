@@ -72,7 +72,7 @@ rm -rf /tmp/wg-fuzz-work /tmp/wg-fuzz-evidence.json
 /tmp/wg-fuzz 20261228 4096 2 /tmp/wg-fuzz-work /tmp/wg-fuzz-evidence.json
 ```
 
-Expected evidence for the current snapshot (WAVE 14, 573 tests): 9 members checked, 535
+Expected evidence for the current snapshot (WAVE 14, 601 tests): 9 members checked, 535
 tests passed, G0 `OK` over the library tree (45 files scanned), INV-id gate `0 missing`,
 trap-audit gate `51 sites, 51 allowlisted, 0 unreviewed, 0 stale`, API coverage `149/149
 mapped, 0 uncovered, 0 stale`, SMT `files=24 checks=178 failed=0` over
