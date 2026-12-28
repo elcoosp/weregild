@@ -259,3 +259,19 @@ The first release of weregild, the billing and invoicing library for the Blood l
   with `Money.write` into one `Bytes` instead of a four-part string template.
   `bench_billing_run_50`: 368,674 -> 349,807 instructions/iter (-5%), allocations 392 -> 321
   (-18%); `bench_billing_run`: 51,299 -> 49,998 insts, 75 -> 58 allocations.
+
+### Wave 28 (Blood 0.0.26 upgrade)
+
+- **Toolchain bumped to Blood 0.0.26** (`workspace.blood`, `slo.toml`, `inv.toml`,
+  `.github/workflows/ci.yml`, `tools/ci.sh`, README badge/prerequisite/status; `blood pkg
+  update` refreshed the six std deps).
+- **Declared the deps 0.0.26 now enforces**: `weregild` test_deps `weregild.pdf` + `pdf`;
+  `weregild.billing` test_dep `pdf`; `weregild.store` dep `merkle`; `weregild.fuzz` deps
+  `coag.corpus` (caps .Fs) + `verify`.
+- **Dependency bumps**: coag `v0.1.0` -> `v0.1.1` (fixes the missing `verify` dep in
+  `coag.cov`), glotte `v0.4.0` -> `v0.5.0`; dropped the now-invalid
+  `Grant { via: ["coag.campaign", "coag.corpus"] }` from `workspace.blood`.
+- **ci.yml fix**: the coag campaign step asserted 8 targets, weregild.fuzz has 9.
+- Gate after upgrade: check ok, lint 0, 683/683 tests, G0 OK (54 files), INV-id 683/0,
+  API 163/163, trap 54/54, SMT 25 files / 188 checks unsat; CLI and quickstart example
+  produce the same output as on 0.0.25.

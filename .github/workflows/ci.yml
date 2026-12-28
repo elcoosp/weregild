@@ -22,9 +22,9 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Install Blood 0.0.25
+      - name: Install Blood 0.0.26
         run: |
-          curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.25
+          curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.26
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
       - name: Install z3
@@ -47,9 +47,9 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Install Blood 0.0.25
+      - name: Install Blood 0.0.26
         run: |
-          curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.25
+          curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.26
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
       - name: Install z3
@@ -82,7 +82,7 @@ jobs:
           total_execs = sum(t["execs"] for t in targets)
           total_failures = sum(t["failures"] for t in targets)
           print(f"targets={len(targets)} execs={total_execs} failures={total_failures}")
-          if len(targets) != 8 or total_failures != 0:
+          if len(targets) != 9 or total_failures != 0:
               sys.exit(1)
           PY
 

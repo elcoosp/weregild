@@ -7,7 +7,7 @@
 #   --with-cli    also run the adversarial CLI invocation table (tools/cli_adversarial.sh)
 #   --db DIR      isolated Blood store directory (default /tmp/wg-ci-db, or $WG_DB)
 #
-# Requires Blood 0.0.25 on PATH (or in $HOME/.blood/bin) and z3 for proof/smt/run.sh.
+# Requires Blood 0.0.26 on PATH (or in $HOME/.blood/bin) and z3 for proof/smt/run.sh.
 
 set -euo pipefail
 
