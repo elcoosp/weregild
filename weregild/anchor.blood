@@ -1,0 +1,77 @@
+namespace weregild
+
+// WER-05 external anchoring: an integrity anchor over an AuditLog's Merkle tree head,
+// keyed by a caller-held key. Storing the anchor outside the log lets a caller detect a
+// full rewrite or a rollback to an older prefix that leaves the log internally
+// self-consistent.
+//
+// The mac is a domain-separated keyed digest over
+//   "weregild-anchor-v1" || key bytes || head bytes || size LE bytes
+// computed through pkg/merkle's public SHA-256 hashing only. It is NOT HMAC
+// (charnel signing keys are unpublished, so the key is a caller-supplied secret).
+// This construction is an assumption tracked as T4 in PROOF_HOLES terms: security
+// rests on SHA-256 collision resistance and on key secrecy.
+
+/// External anchor for an audit log: the Merkle root over entry hashes, the entry count
+/// and a keyed digest binding both together.
+pub struct Anchor {
+    pub head: merkle.Digest,
+    pub size: u64,
+    pub mac: merkle.Digest,
+}
+
+priv const ANCHOR_DOMAIN: str = "weregild-anchor-v1"
+
+priv fn anchor_mac(head: merkle.Digest, size: u64, key: [u8]) -> merkle.Digest {
+    let buf = std.bytes.Bytes.new()
+    buf.push_str(ANCHOR_DOMAIN)
+    buf.push_bytes(key)
+    for i in 0..32u64 {
+        buf.push_byte(head.bytes[i])
+    }
+    buf.push_u64_le(size)
+    merkle.HashAlg.Sha256.hash_leaf(buf.view_of())
+}
+
+priv fn anchor_compute(log: weregild.AuditLog, key: [u8]) -> Option<Anchor> {
+    if key.len() == 0u64 {
+        return .None
+    }
+    if !log.verify() {
+        return .None
+    }
+    let size: u64 = log.len()
+    let head: merkle.Digest = match log.tree_head() {
+        .Some(th) => th.root,
+        .None => merkle.Digest.zero(),
+    }
+    .Some(Anchor { head, size, mac: anchor_mac(head, size, key) })
+}
+
+/// Builds an anchor for `log` under `key`. The empty log anchors to the zero digest and
+/// size 0. Fails `std.Malformed` when `key` is empty or the log does not verify.
+pub fn anchor_from_log(log: weregild.AuditLog, key: [u8]) -> Anchor fails { std.Malformed } {
+    match anchor_compute(log, key) {
+        .Some(a) => a,
+        .None => fail std.Malformed { at: 0u64 },
+    }
+}
+
+/// True when `anchor` matches the head, size and keyed mac recomputed from `log` under
+/// `key`. False for an empty key, an invalid log, a rewritten log, or a rolled-back log.
+pub fn Anchor.verify(anchor: Anchor, log: weregild.AuditLog, key: [u8]) -> bool {
+    match anchor_compute(log, key) {
+        .Some(fresh) => anchor.matches(fresh),
+        .None => false,
+    }
+}
+
+/// True when two anchors agree on head, size and mac.
+pub fn Anchor.matches(a: Anchor, b: Anchor) -> bool {
+    a.size == b.size && a.head == b.head && a.mac == b.mac
+}
+
+/// Lowercase hex of the anchored Merkle root and the anchored entry count.
+pub fn Anchor.inspect(anchor: Anchor) -> (str, u64) {
+    (anchor.head.to_hex(), anchor.size)
+}

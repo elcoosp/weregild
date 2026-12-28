@@ -45,3 +45,4 @@ weregild/money.blood:dec_add_eq:cast
 weregild/tax.blood:dec_add_eq:cast
 weregild/typed_invoice.blood:dec_add_eq:cast
 weregild/invoice.blood:InvoiceBook.from_parts:index
+weregild/anchor.blood:anchor_mac:index

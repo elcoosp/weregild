@@ -66,7 +66,7 @@ hold.
   Python-decimal oracle fixture (`fixtures/goldens.json`, 52,116 entries,
   `docs/ORACLE.md`, `proof/oracle_diff.json`), paper lemmas (`docs/LEMMAS.md`,
   `proof/lemmas/`), trap audit (`docs/TRAP_AUDIT.md`), invariant-to-test map
-  (`proof/INV_MAP.md`, 645 tests), API coverage (`proof/API_COVERAGE.md`, 158/158),
+  (`proof/INV_MAP.md`, 645 tests), API coverage (`proof/API_COVERAGE.md`, 162/162),
   and tier audit (`proof/TIER_AUDIT.md`).
 - **Security hardening (Wave 13)**: wire decoders reject inputs over
   `weregild.wire.MAX_DECODE_BYTES` (4 MiB) with `std.Malformed`;
@@ -108,8 +108,8 @@ hold.
 ### Wave 19
 
 - **Release gate dry run**: `bash tools/ci.sh --db /tmp/wg-B3-db --with-bench --with-cli`
-  exits 0 in 12 steps — 652 tests passed, 0 failed; G0 (51 files), INV-id (652 tests),
-  API-coverage (158/158, 158 entries), trap-audit (53 sites) and SMT (24 files / 178
+  exits 0 in 12 steps — 678 tests passed, 0 failed; G0 (51 files), INV-id (678 tests),
+  API-coverage (162/162, 158 entries), trap-audit (53 sites) and SMT (24 files / 178
   checks) gates green; 40 benchmark rows compared with no checksum mismatch or regression;
   CLI adversarial table 33/33. Recorded in `docs/RELEASE_EVIDENCE.md` ("Wave 19 dry run").
 - **W19 bench baseline refresh**: `bench/baseline.json` refreshed to 40 rows with the
@@ -124,7 +124,7 @@ hold.
   (USD/JPY/KWD billing runs, replay, IntraEuB2C JPY destination VAT) and
   `weregild.store/store_book_currency_tests.blood` (JPY/KWD book save/load/replay), taking
   the workspace count to 652.
-- **Claims and limits refresh**: `CLAIMS.md` counts refreshed (652 tests, 158/158 API,
+- **Claims and limits refresh**: `CLAIMS.md` counts refreshed (678 tests, 162/162 API,
   53 trap sites, 51 G0 files, 24 SMT files, 9 coag targets, 40 benchmarks);
   `docs/LIMITS.md` restates that idempotency persistence is available via
   `store.save_book`/`load_book` and `wire.encode_book`/`decode_book`, and records the

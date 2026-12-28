@@ -1,0 +1,186 @@
+namespace weregild
+
+// WER-05 — external keyed anchor over the audit tree head: rollback/rewrite detection.
+
+priv fn anc_key(text: str) -> Vec<u8> {
+    std.bytes.of_str(text)
+}
+
+priv fn anc_log(payloads: [str]) -> weregild.AuditLog {
+    let log = weregild.AuditLog.new()
+    for p in payloads {
+        let _ = log.append(p)
+    }
+    log
+}
+
+priv fn anc_three() -> weregild.AuditLog {
+    anc_log(["first", "second", "third"])
+}
+
+priv fn anc_zero_digest() -> merkle.Digest {
+    merkle.Digest.zero()
+}
+
+priv fn anc_make(log: weregild.AuditLog, key: [u8]) -> Anchor {
+    anchor_from_log(log, key) ?? Anchor { head: merkle.Digest.zero(), size: 0u64, mac: merkle.Digest.zero() }
+}
+
+test "anchor same log and key is deterministic and exposes root hex and size" {
+    // INV-id: WER-05
+    let log = anc_three()
+    let key = anc_key("anchor-key-1")
+    let a = anc_make(log, key.view_of())
+    let b = anc_make(log, key.view_of())
+    assert a.matches(b)
+    let (head_hex, size) = a.inspect()
+    assert size == 3u64
+    assert head_hex.len() == 64u64
+    assert head_hex == (log.root() ?? anc_zero_digest()).to_hex()
+    assert a.size == 3u64
+    assert a.head == (log.root() ?? anc_zero_digest())
+    assert a.mac != a.head
+}
+
+test "anchor different key changes mac and fails verify" {
+    // INV-id: WER-05
+    let log = anc_three()
+    let k1 = anc_key("anchor-key-1")
+    let k2 = anc_key("anchor-key-2")
+    let a = anc_make(log, k1.view_of())
+    let b = anc_make(log, k2.view_of())
+    assert !a.matches(b)
+    assert a.head == b.head
+    assert a.size == b.size
+    assert a.mac != b.mac
+    assert a.verify(log, k1.view_of())
+    assert !a.verify(log, k2.view_of())
+    assert b.verify(log, k2.view_of())
+}
+
+test "anchor old anchor fails after log is extended" {
+    // INV-id: WER-05
+    let log = anc_three()
+    let key = anc_key("anchor-key-1")
+    let old = anc_make(log, key.view_of())
+    let _ = log.append("fourth")
+    assert !old.verify(log, key.view_of())
+    let fresh = anc_make(log, key.view_of())
+    assert !old.matches(fresh)
+    let (_, size) = fresh.inspect()
+    assert size == 4u64
+    assert fresh.verify(log, key.view_of())
+}
+
+test "anchor fails on rolled back shorter prefix log" {
+    // INV-id: WER-05
+    let full = anc_three()
+    let key = anc_key("anchor-key-1")
+    let anchored = anc_make(full, key.view_of())
+    let short = anc_log(["first", "second"])
+    assert short.len() == 2u64
+    assert !anchored.verify(short, key.view_of())
+    let (_, full_size) = anchored.inspect()
+    assert full_size == 3u64
+    let short_anchor = anc_make(short, key.view_of())
+    let (_, n) = short_anchor.inspect()
+    assert n == 2u64
+    assert !short_anchor.matches(anchored)
+}
+
+test "anchor fails on rewritten log of the same length" {
+    // INV-id: WER-05
+    let original = anc_three()
+    let rewritten = anc_log(["first", "SECOND", "third"])
+    let key = anc_key("anchor-key-1")
+    let anchored = anc_make(original, key.view_of())
+    assert original.len() == rewritten.len()
+    assert !anchored.verify(rewritten, key.view_of())
+    let other = anc_make(rewritten, key.view_of())
+    assert anchored.head != other.head
+    assert anchored.mac != other.mac
+    assert anchored.size == other.size
+}
+
+test "anchor empty log anchors zero head and size zero and verifies only empty log" {
+    // INV-id: WER-05
+    let empty = weregild.AuditLog.new()
+    let some = anc_log(["x"])
+    let key = anc_key("anchor-key-1")
+    let a = anc_make(empty, key.view_of())
+    assert a.head == anc_zero_digest()
+    assert a.size == 0u64
+    let (hex, size) = a.inspect()
+    assert size == 0u64
+    assert hex == "0000000000000000000000000000000000000000000000000000000000000000"
+    assert a.verify(empty, key.view_of())
+    assert !a.verify(some, key.view_of())
+    let b = anc_make(some, key.view_of())
+    assert !b.verify(empty, key.view_of())
+}
+
+test "anchor refuses empty key with Malformed" {
+    // INV-id: WER-05
+    let log = anc_three()
+    let empty_key = std.bytes.Bytes.new()
+    let refused: bool = try {
+        let _ = anchor_from_log(log, empty_key.view_of())?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+    }
+    assert refused
+    let nonempty = anc_key("k")
+    let a = anc_make(log, nonempty.view_of())
+    assert !a.verify(log, empty_key.view_of())
+    let empty_log = weregild.AuditLog.new()
+    let refused_empty: bool = try {
+        let _ = anchor_from_log(empty_log, empty_key.view_of())?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+    }
+    assert refused_empty
+}
+
+test "anchor different keys produce distinct macs and constant matches on copies" {
+    // INV-id: WER-05
+    let log = anc_three()
+    let k1 = anc_key("alpha")
+    let k2 = anc_key("beta")
+    let a1 = anc_make(log, k1.view_of())
+    let a2 = anc_make(log, k2.view_of())
+    assert a1.mac != a2.mac
+    assert a1.matches(a1)
+    assert !a1.matches(a2)
+    let copy = Anchor { head: a1.head, size: a1.size, mac: a1.mac }
+    assert copy.matches(a1)
+    let other_size = Anchor { head: a1.head, size: a1.size + 1u64, mac: a1.mac }
+    assert !other_size.matches(a1)
+}
+
+test "anchor extended log with same payload prefix keeps old head distinct" {
+    // INV-id: WER-05
+    let log = anc_log(["alpha", "beta"])
+    let key = anc_key("anchor-key-1")
+    let a2 = anc_make(log, key.view_of())
+    let _ = log.append("gamma")
+    let a3 = anc_make(log, key.view_of())
+    assert a2.size == 2u64
+    assert a3.size == 3u64
+    assert a2.head != a3.head
+    assert !a2.verify(log, key.view_of())
+    assert a3.verify(log, key.view_of())
+}
+
+test "anchor mac changes when size or head changes under the same key" {
+    // INV-id: WER-05
+    let log_a = anc_log(["p1", "p2"])
+    let log_b = anc_log(["p1", "p2", "p3"])
+    let key = anc_key("same-key")
+    let a = anc_make(log_a, key.view_of())
+    let b = anc_make(log_b, key.view_of())
+    assert a.mac != b.mac
+    let forged = Anchor { head: a.head, size: a.size, mac: b.mac }
+    assert !forged.verify(log_a, key.view_of())
+}

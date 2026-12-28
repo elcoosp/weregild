@@ -412,3 +412,25 @@ was lowered.
 | `budget_ns_wire_decode_book` | 3075 | 1024.97 | pass |
 | `budget_ns_store_save_book` | 84285 | 28094.71 | pass |
 | `budget_ns_store_load_book` | 2543 | 847.53 | pass |
+
+## W20 stability re-check (three compare passes)
+
+Three consecutive `blood --db /tmp/wg-C2-db bench weregild.bench --samples 8 --warmup-ms 50
+--min-ms 50 --compare bench/baseline.json` runs on 2026-12-28 each exited 0 over all 40
+benchmarks. No `CHECKSUM_MISMATCH` and no `BENCH_REGRESSION` appeared in any pass. The
+transient `wall_suspect` rows (all reported with `insts held`) numbered 8 in pass 1, 7 in
+pass 2 and 3 in pass 3, and each pass cleared them after three internal passes. Baseline
+and `slo.toml` were not modified.
+
+Book-persistence compare medians (ns/iter) across the three passes:
+
+| Benchmark | pass 1 | pass 2 | pass 3 |
+|---|---:|---:|---:|
+| `bench_wire_encode_book` | 802.0 | 782.6 | 829.2 |
+| `bench_wire_decode_book` | 1800.3 | 1180.6 | 1014.1 |
+| `bench_store_save_book` | 39355 | 44898 | 47632 |
+| `bench_store_load_book` | 3463.5 | 10518 | 4909.6 |
+
+Instruction counts stayed flat on every row (book rows: encode 19388/19388/19387, decode
+20252/20215/20216, save 115943/115897/115918, load 75789/75537/75701 insts/iter), so the
+wall-clock spread is shared-machine contention rather than a regression.

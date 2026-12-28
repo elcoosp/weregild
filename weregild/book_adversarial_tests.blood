@@ -1,0 +1,303 @@
+namespace weregild
+
+// WAVE 20 lane C2 — invoice book adversarial tests (wire side): from_parts validation,
+// journal entries carrying multi-line invoices, unicode/whitespace keys, current-vs-journal
+// divergence replay behaviour, and decode_book tampering/size caps.
+// Cites WER-02, WER-15 and WER-26.
+
+priv fn ba_dec(text: str) -> decimal.Decimal {
+    decimal.Decimal.parse(text) ?? decimal.Decimal.ZERO
+}
+
+priv fn ba_eur(text: str) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn ba_inv(number: str) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    let inv = weregild.invoice.Invoice.new(number, move weregild.currency.EUR {})
+    let line = weregild.invoice.LineItem.new("Pro plan", ba_dec("1"), ba_eur("100.00"), 2000u32)
+    inv.add_line(line) ?? inv.clone()
+}
+
+priv fn ba_multiline(number: str) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    let inv = weregild.invoice.Invoice.new(number, move weregild.currency.EUR {})
+    let l1 = weregild.invoice.LineItem.new("Setup fee", ba_dec("1"), ba_eur("50.00"), 2000u32)
+    let inv1: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(l1) ?? inv.clone()
+    let l2 = weregild.invoice.LineItem.new("Seat", ba_dec("2.5"), ba_eur("12.34"), 1000u32)
+    let inv2: weregild.invoice.Invoice<weregild.currency.EUR> = inv1.add_line(l2) ?? inv1.clone()
+    let l3 = weregild.invoice.LineItem.new("Support\tligne", ba_dec("3"), ba_eur("7.89"), 0u32)
+    let inv3: weregild.invoice.Invoice<weregild.currency.EUR> = inv2.add_line(l3) ?? inv2.clone()
+    inv3.issue() ?? inv3.clone()
+}
+
+priv fn ba_reject() -> weregild.invoice.Outcome<weregild.currency.EUR> {
+    let inv = weregild.invoice.Invoice.new("REJECT", move weregild.currency.EUR {})
+    weregild.invoice.Outcome.Replayed { invoice: inv, key: weregild.invoice.IdempotencyKey.from("reject") }
+}
+
+priv fn ba_records() -> Vec<weregild.invoice.JournalRecord<weregild.currency.EUR>> {
+    Vec.new<weregild.invoice.JournalRecord<weregild.currency.EUR>>()
+}
+
+priv fn ba_repeat(ch: str, count: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    while i < count {
+        out.push_str(ch)
+        i += 1u64
+    }
+    out.to_str() ?? ""
+}
+
+priv fn ba_book_two_keys() -> weregild.invoice.InvoiceBook<weregild.currency.EUR> {
+    let book = weregild.invoice.InvoiceBook.new(ba_inv("INV-1"))
+    let first: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply(weregild.invoice.IdempotencyKey.from("k1"), weregild.invoice.InvoiceCommand.Issue) ?? ba_reject()
+    assert first.is_applied()
+    let n1: str = book.next_number("INV")
+    assert n1 == "INV-000001"
+    let book2 = weregild.invoice.InvoiceBook.rebind(book, ba_inv("INV-2"))
+    let second: weregild.invoice.Outcome<weregild.currency.EUR> = book2.apply(weregild.invoice.IdempotencyKey.from("k2"), weregild.invoice.InvoiceCommand.Void) ?? ba_reject()
+    assert second.is_applied()
+    let n2: str = book2.next_number("INV")
+    assert n2 == "INV-000002"
+    book2
+}
+
+priv fn ba_decode_malformed(text: str) -> bool {
+    try {
+        let _ = weregild.wire.decode_book(text, move weregild.currency.EUR {})?
+        false
+    } catch {
+        std.json.Bad { .. } => false,
+        weregild.wire.WireError.CurrencyMismatch { .. } => false,
+        weregild.wire.WireError.InvalidStatus { .. } => false,
+        std.Malformed { .. } => true,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        decimal.Inexact { .. } => false,
+    }
+}
+
+priv fn ba_decode_declared_error(text: str) -> bool {
+    try {
+        let _ = weregild.wire.decode_book(text, move weregild.currency.EUR {})?
+        false
+    } catch {
+        std.json.Bad { .. } => true,
+        weregild.wire.WireError.CurrencyMismatch { .. } => true,
+        weregild.wire.WireError.InvalidStatus { .. } => true,
+        std.Malformed { .. } => true,
+        std.Overflow { .. } => true,
+        decimal.InvalidScale { .. } => true,
+        decimal.Inexact { .. } => true,
+    }
+}
+
+test "book adversarial from_parts duplicate keys fail Malformed and empty journal with seq works" {
+    // INV-id: WER-02
+    let current = ba_inv("INV-CUR")
+    let r1 = ba_inv("INV-R1")
+    let r2 = ba_inv("INV-R2")
+    let dup: Vec<weregild.invoice.JournalRecord<weregild.currency.EUR>> = ba_records()
+    dup.push(weregild.invoice.JournalRecord.new("dup-key", move r1))
+    dup.push(weregild.invoice.JournalRecord.new("dup-key", move r2))
+    let dup_rejected: bool = try {
+        let _ = weregild.invoice.InvoiceBook.from_parts(current.clone(), 2u64, dup)?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+    }
+    assert dup_rejected
+
+    let empty: Vec<weregild.invoice.JournalRecord<weregild.currency.EUR>> = ba_records()
+    let book = weregild.invoice.InvoiceBook.from_parts(current.clone(), 7u64, empty) ?? weregild.invoice.InvoiceBook.new(current.clone())
+    assert book.sequence() == 7u64
+    assert book.applied_count() == 0u64
+    let records: Vec<weregild.invoice.JournalRecord<weregild.currency.EUR>> = book.journal()
+    assert records.len() == 0u64
+    assert book.current().number == "INV-CUR"
+    let next: str = book.next_number("INV")
+    assert next == "INV-000008"
+    assert book.sequence() == 8u64
+}
+
+test "book adversarial unicode and whitespace keys round trip through wire" {
+    // INV-id: WER-02, WER-15
+    let k0: str = ""
+    let k1: str = "  leading and trailing  "
+    let k2: str = "clé-\té\nfin\\ok"
+    let k3: str = "   "
+    let journal: Vec<weregild.invoice.JournalRecord<weregild.currency.EUR>> = ba_records()
+    journal.push(weregild.invoice.JournalRecord.new(k0.clone(), ba_inv("INV-K0")))
+    journal.push(weregild.invoice.JournalRecord.new(k1.clone(), ba_inv("INV-K1")))
+    journal.push(weregild.invoice.JournalRecord.new(k2.clone(), ba_inv("INV-K2")))
+    journal.push(weregild.invoice.JournalRecord.new(k3.clone(), ba_inv("INV-K3")))
+    let book = weregild.invoice.InvoiceBook.from_parts(ba_inv("INV-CUR"), 4u64, journal) ?? weregild.invoice.InvoiceBook.new(ba_inv("FALLBACK"))
+    let text: str = weregild.wire.encode_book(book)
+    let text2: str = weregild.wire.encode_book(book)
+    assert text == text2
+    let back: weregild.invoice.InvoiceBook<weregild.currency.EUR> = weregild.wire.decode_book(text.clone(), move weregild.currency.EUR {}) ?? weregild.invoice.InvoiceBook.new(ba_inv("FALLBACK"))
+    assert back.applied_count() == 4u64
+    assert back.sequence() == 4u64
+    let records: Vec<weregild.invoice.JournalRecord<weregild.currency.EUR>> = back.journal()
+    assert records[0u64].key_text() == k0
+    assert records[1u64].key_text() == k1
+    assert records[2u64].key_text() == k2
+    assert records[3u64].key_text() == k3
+    assert records[0u64].invoice().number == "INV-K0"
+    assert records[1u64].invoice().number == "INV-K1"
+    assert records[2u64].invoice().number == "INV-K2"
+    assert records[3u64].invoice().number == "INV-K3"
+    let replay: weregild.invoice.Outcome<weregild.currency.EUR> = back.apply(weregild.invoice.IdempotencyKey.from(k2), weregild.invoice.InvoiceCommand.Pay) ?? ba_reject()
+    assert replay.is_replayed()
+    assert replay.invoice().number == "INV-K2"
+    assert replay.key().value() == k2
+    assert back.applied_count() == 4u64
+    assert weregild.wire.encode_book(back) == text
+}
+
+test "book adversarial current differing from journal still replays journal entries" {
+    // INV-id: WER-02, WER-15
+    // Documented behaviour: replay returns the invoice recorded for the key, independent
+    // of whatever the current field holds; the current invoice is left untouched.
+    let recorded = ba_multiline("INV-REC")
+    let current = ba_inv("INV-CUR")
+    let journal: Vec<weregild.invoice.JournalRecord<weregild.currency.EUR>> = ba_records()
+    journal.push(weregild.invoice.JournalRecord.new("k-rec", move recorded))
+    let book = weregild.invoice.InvoiceBook.from_parts(current.clone(), 4u64, journal) ?? weregild.invoice.InvoiceBook.new(current.clone())
+    assert book.current().number == "INV-CUR"
+    assert book.current().status == weregild.invoice.InvoiceStatus.Draft
+    let text: str = weregild.wire.encode_book(book)
+    let back: weregild.invoice.InvoiceBook<weregild.currency.EUR> = weregild.wire.decode_book(text.clone(), move weregild.currency.EUR {}) ?? weregild.invoice.InvoiceBook.new(current.clone())
+    assert back.current().number == "INV-CUR"
+    let outcome: weregild.invoice.Outcome<weregild.currency.EUR> = back.apply(weregild.invoice.IdempotencyKey.from("k-rec"), weregild.invoice.InvoiceCommand.Pay) ?? ba_reject()
+    assert outcome.is_replayed()
+    assert outcome.invoice().number == "INV-REC"
+    assert outcome.invoice().status == weregild.invoice.InvoiceStatus.Issued
+    assert outcome.invoice().line_count() == 3u64
+    assert back.current().number == "INV-CUR"
+    assert back.current().status == weregild.invoice.InvoiceStatus.Draft
+    assert back.applied_count() == 1u64
+    assert back.sequence() == 4u64
+    assert weregild.wire.encode_book(back) == text
+}
+
+test "book adversarial journal entry invoice with lines survives wire round trip" {
+    // INV-id: WER-02, WER-15
+    let recorded = ba_multiline("INV-LINES-REC")
+    let journal: Vec<weregild.invoice.JournalRecord<weregild.currency.EUR>> = ba_records()
+    journal.push(weregild.invoice.JournalRecord.new("lines-key", move recorded))
+    let book = weregild.invoice.InvoiceBook.from_parts(ba_inv("INV-LINES-CUR"), 1u64, journal) ?? weregild.invoice.InvoiceBook.new(ba_inv("FALLBACK"))
+    let text: str = weregild.wire.encode_book(book)
+    let back: weregild.invoice.InvoiceBook<weregild.currency.EUR> = weregild.wire.decode_book(text.clone(), move weregild.currency.EUR {}) ?? weregild.invoice.InvoiceBook.new(ba_inv("FALLBACK"))
+    let records: Vec<weregild.invoice.JournalRecord<weregild.currency.EUR>> = back.journal()
+    assert records.len() == 1u64
+    assert records[0u64].key_text() == "lines-key"
+    assert records[0u64].status() == weregild.invoice.InvoiceStatus.Issued
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = records[0u64].invoice()
+    assert inv.number == "INV-LINES-REC"
+    assert inv.line_count() == 3u64
+    assert inv.lines[0u64].description == "Setup fee"
+    assert inv.lines[0u64].vat_bps == 2000u32
+    assert inv.lines[1u64].description == "Seat"
+    assert inv.lines[1u64].vat_bps == 1000u32
+    assert inv.lines[2u64].description == "Support\tligne"
+    assert inv.lines[2u64].vat_bps == 0u32
+    assert decimal.Decimal.to_str(inv.lines[1u64].quantity) == "2.5"
+    assert weregild.money.Money.format(inv.lines[1u64].unit_price) == "EUR 12.34"
+    assert back.current().number == "INV-LINES-CUR"
+    assert back.current().line_count() == 1u64
+    assert weregild.wire.encode_book(back) == text
+}
+
+test "book adversarial decode_book duplicate currency missing journal and oversize" {
+    // INV-id: WER-02, WER-15
+    let book = ba_book_two_keys()
+    let text: str = weregild.wire.encode_book(book)
+    assert weregild.wire.encode_book(book) == text
+
+    let dup_text: str = text.replace("\"key\":\"k2\"", "\"key\":\"k1\"")
+    assert dup_text != text
+    assert ba_decode_malformed(dup_text)
+
+    let wrong_currency: bool = try {
+        let _ = weregild.wire.decode_book(text.clone(), move weregild.currency.JPY {})?
+        false
+    } catch {
+        std.json.Bad { .. } => false,
+        weregild.wire.WireError.CurrencyMismatch { .. } => true,
+        weregild.wire.WireError.InvalidStatus { .. } => false,
+        std.Malformed { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        decimal.Inexact { .. } => false,
+    }
+    assert wrong_currency
+
+    let inv_json: str = weregild.wire.encode_invoice(ba_inv("INV-NO-JOURNAL"))
+    let missing_journal: str = "{\"current\":${inv_json},\"seq\":0}"
+    let missing_is_bad: bool = try {
+        let _ = weregild.wire.decode_book(missing_journal, move weregild.currency.EUR {})?
+        false
+    } catch {
+        std.json.Bad { .. } => true,
+        weregild.wire.WireError.CurrencyMismatch { .. } => false,
+        weregild.wire.WireError.InvalidStatus { .. } => false,
+        std.Malformed { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        decimal.Inexact { .. } => false,
+    }
+    assert missing_is_bad
+
+    let over: str = ba_repeat("A", 4194305u64)
+    assert ba_decode_malformed(over)
+
+    let big_valid: str = "${text}${ba_repeat(" ", 4194304u64)}"
+    assert big_valid.len() > 4194304u64
+    assert ba_decode_malformed(big_valid)
+
+    assert ba_decode_declared_error("")
+    assert ba_decode_declared_error("${text} trailing")
+    assert ba_decode_declared_error("{\"current\":null}")
+    assert ba_decode_declared_error("[]")
+}
+
+test "book adversarial decode_book tampered seq and status fail declared errors" {
+    // INV-id: WER-02, WER-15
+    let book = ba_book_two_keys()
+    let text: str = weregild.wire.encode_book(book)
+    assert text.len() > 0u64
+
+    let bad_status_text: str = text.replace("\"status\":\"Void\"", "\"status\":\"Bogus\"")
+    assert bad_status_text != text
+    let bad_status_is_invalid: bool = try {
+        let _ = weregild.wire.decode_book(bad_status_text, move weregild.currency.EUR {})?
+        false
+    } catch {
+        std.json.Bad { .. } => false,
+        weregild.wire.WireError.CurrencyMismatch { .. } => false,
+        weregild.wire.WireError.InvalidStatus { .. } => true,
+        std.Malformed { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        decimal.Inexact { .. } => false,
+    }
+    assert bad_status_is_invalid
+
+    let bad_seq_text: str = text.replace("\"seq\":2", "\"seq\":\"x\"")
+    assert bad_seq_text != text
+    assert ba_decode_declared_error(bad_seq_text)
+
+    let negative_seq: str = text.replace("\"seq\":2", "\"seq\":-1")
+    assert negative_seq != text
+    assert ba_decode_declared_error(negative_seq)
+
+    let huge_seq: str = text.replace("\"seq\":2", "\"seq\":99999999999999999999999999999999999999")
+    assert huge_seq != text
+    assert ba_decode_declared_error(huge_seq)
+
+    let bad_bps_text: str = text.replace("\"vat_bps\":2000", "\"vat_bps\":4294967296")
+    assert bad_bps_text != text
+    assert ba_decode_malformed(bad_bps_text)
+}

@@ -1,0 +1,221 @@
+namespace weregild.store
+
+// WAVE 20 lane C2 — store invoice-book adversarial tests: multi-line journal round trip,
+// byte-identical re-save, trailing garbage, truncation, wrong currency and size-cap refusal.
+// Cites WER-02, WER-15 and WER-26.
+
+priv fn bsa_dec(text: str) -> decimal.Decimal {
+    decimal.Decimal.parse(text) ?? decimal.Decimal.ZERO
+}
+
+priv fn bsa_eur(text: str) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn bsa_inv(number: str) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    let inv = weregild.invoice.Invoice.new(number, move weregild.currency.EUR {})
+    let line = weregild.invoice.LineItem.new("Pro plan", bsa_dec("1"), bsa_eur("100.00"), 2000u32)
+    inv.add_line(line) ?? inv.clone()
+}
+
+priv fn bsa_book() -> weregild.invoice.InvoiceBook<weregild.currency.EUR> {
+    weregild.invoice.InvoiceBook.new(bsa_inv("INV-BOOK-BASE"))
+}
+
+priv fn bsa_multiline(number: str) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    let inv = weregild.invoice.Invoice.new(number, move weregild.currency.EUR {})
+    let l1 = weregild.invoice.LineItem.new("Setup fee", bsa_dec("1"), bsa_eur("50.00"), 2000u32)
+    let inv1: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(l1) ?? inv.clone()
+    let l2 = weregild.invoice.LineItem.new("Seat", bsa_dec("2.5"), bsa_eur("12.34"), 1000u32)
+    let inv2: weregild.invoice.Invoice<weregild.currency.EUR> = inv1.add_line(l2) ?? inv1.clone()
+    let l3 = weregild.invoice.LineItem.new("Support\tligne", bsa_dec("3"), bsa_eur("7.89"), 0u32)
+    let inv3: weregild.invoice.Invoice<weregild.currency.EUR> = inv2.add_line(l3) ?? inv2.clone()
+    inv3.issue() ?? inv3.clone()
+}
+
+priv fn bsa_reject() -> weregild.invoice.Outcome<weregild.currency.EUR> {
+    let inv = weregild.invoice.Invoice.new("REJECT", move weregild.currency.EUR {})
+    weregild.invoice.Outcome.Replayed { invoice: inv, key: weregild.invoice.IdempotencyKey.from("reject") }
+}
+
+priv fn bsa_read(path: str) -> str needs { std.sys.Fs } {
+    std.sys.Fs.read_text(path) ?? ""
+}
+
+priv fn bsa_write(path: str, text: str) needs { std.sys.Fs } {
+    let _ = std.sys.Fs.write_atomic(path, std.bytes.of_str(text)) catch {
+        _ => assert false
+    }
+}
+
+priv fn bsa_load_rejects(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        let _ = weregild.store.load_book(path, move weregild.currency.EUR {})?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+        std.sys.IoError { .. } => false,
+    }
+}
+
+priv fn bsa_repeat(ch: str, count: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    while i < count {
+        out.push_str(ch)
+        i += 1u64
+    }
+    out.to_str() ?? ""
+}
+
+test "store book adversarial journal invoice with lines round trips and re-saves byte identical" {
+    // INV-id: WER-02, WER-15, WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-book-adv-lines")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/book.wg"
+        let journal: Vec<weregild.invoice.JournalRecord<weregild.currency.EUR>> = Vec.new<weregild.invoice.JournalRecord<weregild.currency.EUR>>()
+        journal.push(weregild.invoice.JournalRecord.new("  clé\tligne\n  ", bsa_multiline("INV-LINES-REC")))
+        let book = weregild.invoice.InvoiceBook.from_parts(bsa_inv("INV-LINES-CUR"), 1u64, journal) ?? weregild.invoice.InvoiceBook.new(bsa_inv("FALLBACK"))
+        weregild.store.save_book(path, book)?
+        let first_text: str = bsa_read(path)
+        assert first_text.len() > 0u64
+        let back: weregild.invoice.InvoiceBook<weregild.currency.EUR> = weregild.store.load_book(path, move weregild.currency.EUR {})?
+        assert back.sequence() == 1u64
+        assert back.applied_count() == 1u64
+        assert back.current().number == "INV-LINES-CUR"
+        assert back.current().line_count() == 1u64
+        let records: Vec<weregild.invoice.JournalRecord<weregild.currency.EUR>> = back.journal()
+        assert records.len() == 1u64
+        assert records[0u64].key_text() == "  clé\tligne\n  "
+        assert records[0u64].status() == weregild.invoice.InvoiceStatus.Issued
+        let inv: weregild.invoice.Invoice<weregild.currency.EUR> = records[0u64].invoice()
+        assert inv.number == "INV-LINES-REC"
+        assert inv.line_count() == 3u64
+        assert inv.lines[0u64].description == "Setup fee"
+        assert inv.lines[1u64].description == "Seat"
+        assert inv.lines[1u64].vat_bps == 1000u32
+        assert inv.lines[2u64].description == "Support\tligne"
+        assert decimal.Decimal.to_str(inv.lines[1u64].quantity) == "2.5"
+        weregild.store.save_book(path, back)?
+        let second_text: str = bsa_read(path)
+        assert second_text == first_text
+        let replay: weregild.invoice.Outcome<weregild.currency.EUR> = back.apply(weregild.invoice.IdempotencyKey.from("  clé\tligne\n  "), weregild.invoice.InvoiceCommand.Pay) ?? bsa_reject()
+        assert replay.is_replayed()
+        assert replay.invoice().number == "INV-LINES-REC"
+        assert back.current().number == "INV-LINES-CUR"
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store book adversarial trailing garbage and truncated files fail Malformed" {
+    // INV-id: WER-02, WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-book-adv-garbage")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let good_path = "${dir}/good.wg"
+        weregild.store.save_book(good_path, bsa_book())?
+        let good: str = bsa_read(good_path)
+        assert good.len() > 20u64
+
+        let trailing_line = "${dir}/trailing-line.wg"
+        bsa_write(trailing_line, "${good}GARBAGE\n")
+        assert bsa_load_rejects(trailing_line)
+
+        let trailing_bytes = "${dir}/trailing-bytes.wg"
+        bsa_write(trailing_bytes, "${good}xyz")
+        assert bsa_load_rejects(trailing_bytes)
+
+        let blank = "${dir}/blank.wg"
+        bsa_write(blank, "${good}\n")
+        assert bsa_load_rejects(blank)
+
+        let cut_len: u64 = good.len() - 10u64
+        let truncated = "${dir}/truncated.wg"
+        bsa_write(truncated, good[0..cut_len].clone())
+        assert bsa_load_rejects(truncated)
+
+        let half: u64 = good.len() / 2u64
+        let truncated_half = "${dir}/truncated-half.wg"
+        bsa_write(truncated_half, good[0..half].clone())
+        assert bsa_load_rejects(truncated_half)
+
+        let header_only = "${dir}/header-only.wg"
+        bsa_write(header_only, "WEREGILD-STORE\t1\n@book\n")
+        assert bsa_load_rejects(header_only)
+
+        let empty = "${dir}/empty.wg"
+        bsa_write(empty, "")
+        assert bsa_load_rejects(empty)
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store book adversarial wrong currency fails Malformed" {
+    // INV-id: WER-02, WER-15, WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-book-adv-currency")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/book.wg"
+        weregild.store.save_book(path, bsa_book())?
+        let wrong: bool = try {
+            let _ = weregild.store.load_book(path, move weregild.currency.JPY {})?
+            false
+        } catch {
+            std.Malformed { .. } => true,
+            std.sys.IoError { .. } => false,
+        }
+        assert wrong
+        let good: str = bsa_read(path)
+        let swapped: str = good.replace("CUR\tEUR", "CUR\tUSD")
+        assert swapped != good
+        let tampered = "${dir}/book-usd.wg"
+        bsa_write(tampered, swapped)
+        assert bsa_load_rejects(tampered)
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store book adversarial oversized book is refused on save and target is kept" {
+    // INV-id: WER-02, WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-book-adv-big")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/big.wg"
+        bsa_write(path, "sentinel")
+        let lines: Vec<weregild.invoice.LineItem<weregild.currency.EUR>> = Vec.with_capacity<weregild.invoice.LineItem<weregild.currency.EUR>>(300u64)
+        let i: u64 = 0u64
+        while i < 300u64 {
+            let l = weregild.invoice.LineItem.new(bsa_repeat("B", 65000u64), bsa_dec("1"), bsa_eur("1.00"), 0u32)
+            lines.push(l)
+            i += 1u64
+        }
+        let huge = weregild.invoice.Invoice { number: "INV-HUGE", status: weregild.invoice.InvoiceStatus.Draft, lines, cur: weregild.currency.EUR {} }
+        let book = weregild.invoice.InvoiceBook.new(huge)
+        try {
+            weregild.store.save_book(path, book)?
+            assert false
+        } catch {
+            std.Malformed { .. } => assert true,
+            _ => assert false,
+        }
+        assert bsa_read(path) == "sentinel"
+    } catch {
+        _ => assert false
+    }
+    }
+}

@@ -1,0 +1,194 @@
+namespace weregild.store
+
+// WER-05 — persistence of external audit anchors (`save_anchor` / `load_anchor`).
+
+priv fn sa_key(text: str) -> Vec<u8> {
+    std.bytes.of_str(text)
+}
+
+priv fn sa_log() -> weregild.AuditLog {
+    let log = weregild.AuditLog.new()
+    let _ = log.append("first")
+    let _ = log.append("second")
+    let _ = log.append("third")
+    log
+}
+
+priv fn sa_anchor(log: weregild.AuditLog, key: [u8]) -> weregild.Anchor {
+    weregild.anchor_from_log(log, key) ?? weregild.Anchor {
+        head: merkle.Digest.zero(),
+        size: 0u64,
+        mac: merkle.Digest.zero()
+    }
+}
+
+test "store anchor save and load round trips head size and mac" {
+    // INV-id: WER-05
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-anchor-rt")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/log.anchor"
+        let log = sa_log()
+        let key = sa_key("store-anchor-key")
+        let a = sa_anchor(log, key.view_of())
+        weregild.store.save_anchor(path, a)?
+        let back = weregild.store.load_anchor(path)?
+        assert weregild.Anchor.matches(back, a)
+        assert back.size == 3u64
+        let (hex, size) = back.inspect()
+        assert size == 3u64
+        assert hex.len() == 64u64
+        assert weregild.Anchor.verify(back, log, key.view_of())
+        assert !weregild.Anchor.verify(back, log, sa_key("wrong-key").view_of())
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store anchor empty log round trips and verifies only empty log" {
+    // INV-id: WER-05
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-anchor-empty")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/empty.anchor"
+        let empty = weregild.AuditLog.new()
+        let key = sa_key("empty-key")
+        let a = sa_anchor(empty, key.view_of())
+        weregild.store.save_anchor(path, a)?
+        let back = weregild.store.load_anchor(path)?
+        assert back.head == merkle.Digest.zero()
+        assert back.size == 0u64
+        assert weregild.Anchor.matches(back, a)
+        assert weregild.Anchor.verify(back, empty, key.view_of())
+        assert !weregild.Anchor.verify(back, sa_log(), key.view_of())
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store anchor non-hex mac is rejected as Malformed" {
+    // INV-id: WER-05
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-anchor-badmac")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/badmac.anchor"
+        let log = sa_log()
+        let key = sa_key("bad-mac-key")
+        let a = sa_anchor(log, key.view_of())
+        weregild.store.save_anchor(path, a)?
+        let text: str = std.sys.Fs.read_text(path)?
+        let mac_hex: str = a.mac.to_hex()
+        let flipped: str = "g${mac_hex[1u64..64u64]}"
+        let changed: str = text.replace(mac_hex, flipped)
+        assert changed != text
+        std.sys.Fs.write_atomic(path, std.bytes.of_str(changed))?
+        let rejected: bool = try {
+            let _ = weregild.store.load_anchor(path)?
+            false
+        } catch {
+            std.Malformed { .. } => true,
+            std.sys.IoError { .. } => false
+        }
+        assert rejected
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store anchor valid-hex tampered mac loads but fails verify" {
+    // INV-id: WER-05
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-anchor-flipmac")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/flipmac.anchor"
+        let log = sa_log()
+        let key = sa_key("flip-mac-key")
+        let a = sa_anchor(log, key.view_of())
+        weregild.store.save_anchor(path, a)?
+        let text: str = std.sys.Fs.read_text(path)?
+        let mac_hex: str = a.mac.to_hex()
+        let lead: str = if mac_hex[0u64..1u64] == "0" { "1" } else { "0" }
+        let flipped: str = "${lead}${mac_hex[1u64..64u64]}"
+        let changed: str = text.replace(mac_hex, flipped)
+        assert changed != text
+        std.sys.Fs.write_atomic(path, std.bytes.of_str(changed))?
+        let back = weregild.store.load_anchor(path)?
+        assert !weregild.Anchor.verify(back, log, key.view_of())
+        assert !weregild.Anchor.matches(back, a)
+        assert back.head == a.head
+        assert back.size == a.size
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store anchor short mac line is rejected as Malformed" {
+    // INV-id: WER-05
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-anchor-short")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/short.anchor"
+        let log = sa_log()
+        let key = sa_key("short-mac-key")
+        let a = sa_anchor(log, key.view_of())
+        let text: str = "WEREGILD-ANCHOR\t1\nHEAD\t${a.head.to_hex()}\nSIZE\t${a.size}\nMAC\tabc\n"
+        std.sys.Fs.write_atomic(path, std.bytes.of_str(text))?
+        let rejected: bool = try {
+            let _ = weregild.store.load_anchor(path)?
+            false
+        } catch {
+            std.Malformed { .. } => true,
+            std.sys.IoError { .. } => false
+        }
+        assert rejected
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store anchor wrong header and truncated file are rejected as Malformed" {
+    // INV-id: WER-05
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-anchor-hdr")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/hdr.anchor"
+        std.sys.Fs.write_atomic(path, std.bytes.of_str("WEREGILD-ANCHOR\t2\nHEAD\t00\nSIZE\t0\nMAC\t00\n"))?
+        let rejected: bool = try {
+            let _ = weregild.store.load_anchor(path)?
+            false
+        } catch {
+            std.Malformed { .. } => true,
+            std.sys.IoError { .. } => false
+        }
+        assert rejected
+        std.sys.Fs.write_atomic(path, std.bytes.of_str("WEREGILD-ANCHOR\t1\nHEAD\t00\n"))?
+        let rejected2: bool = try {
+            let _ = weregild.store.load_anchor(path)?
+            false
+        } catch {
+            std.Malformed { .. } => true,
+            std.sys.IoError { .. } => false
+        }
+        assert rejected2
+    } catch {
+        _ => assert false
+    }
+    }
+}

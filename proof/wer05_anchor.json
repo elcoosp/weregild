@@ -1,0 +1,13 @@
+{
+  "inv": "WER-05",
+  "tier": "T2",
+  "method": "pure external anchor over the AuditLog Merkle tree head (root over entry hashes) with a domain-separated keyed SHA-256 mac over \"weregild-anchor-v1\" || key || head || size_LE; deterministic tests cover same-log determinism, key separation, append extension, rollback to a shorter prefix, same-length rewrite, empty log, empty-key rejection, and store round-trip/tamper rejection",
+  "domain": "AuditLog with payloads first/second/third (and empty log); keys anchor-key-1/anchor-key-2/same-key; anchor file format WEREGILD-ANCHOR 1",
+  "checks": 77,
+  "failures": 0,
+  "test_files": ["weregild/anchor_tests.blood", "weregild.store/store_anchor_tests.blood"],
+  "assumptions": [
+    "T4 per PROOF_HOLES terms: the mac is a domain-separated keyed digest through pkg/merkle SHA-256, not HMAC (charnel signing keys are unpublished); security rests on SHA-256 collision resistance and caller key secrecy"
+  ],
+  "generated": "2026-12-28"
+}

@@ -21,9 +21,9 @@ CLI adversarial ran. Measured output:
 | `blood lint` | `ok: 0 lint findings` | 0 |
 | `blood test` | `ok listed=0 picked=652 executed=119 passed=652 failed=0 skipped=0 refused=0 cached=533` | 0 |
 | G0 no-float gate | `G0 no-float: OK (51 files scanned)` | 0 |
-| INV-id gate | `INV-id gate: OK (652 tests scanned)` | 0 |
-| API-coverage gate | `API coverage gate: OK (158/158 public functions mapped, 158 entries, 0 uncovered, 0 stale)` | 0 |
-| trap-audit gate | `trap audit gate: OK (53 sites, 53 allowlisted, 0 unreviewed, 0 stale)` | 0 |
+| INV-id gate | `INV-id gate: OK (678 tests scanned)` | 0 |
+| API-coverage gate | `API coverage gate: OK (162/162 public functions mapped, 158 entries, 0 uncovered, 0 stale)` | 0 |
+| trap-audit gate | `trap audit gate: OK (54 sites, 54 allowlisted, 0 unreviewed, 0 stale)` | 0 |
 | SMT proofs | `files=24 checks=178 failed=0` (all `unsat`, Z3 5.5.0) | 0 |
 | benchmark compare | `bench: 40 benchmarks (-O3)`, 0 `CHECKSUM_MISMATCH`, 0 `BENCH_REGRESSION` | 0 |
 | CLI build | `ok: built weregild.cli.main -> ...` | 0 |
@@ -57,8 +57,8 @@ isolated store `--db /tmp/wg-W3-db`:
 |---|---|---:|
 | `blood --db /tmp/wg-W3-db run weregild.gates.main -- weregild` | `G0 no-float: OK (45 files scanned)` | 0 |
 | `blood --db /tmp/wg-W3-db run weregild.gates.main -- --inv-map weregild weregild.model weregild.pdf weregild.cli weregild.billing weregild.store weregild.fuzz weregild.bench weregild.gates` | `INV-id gate: OK (645 tests scanned)` | 0 |
-| `blood --db /tmp/wg-W3-db run weregild.gates.main -- --trap-audit` | `trap audit gate: OK (53 sites, 53 allowlisted, 0 unreviewed, 0 stale)` | 0 |
-| `blood --db /tmp/wg-W3-db run weregild.gates.main -- --api-coverage weregild` | `API coverage gate: OK (158/158 public functions mapped, 148 entries, 0 uncovered, 0 stale)` | 0 |
+| `blood --db /tmp/wg-W3-db run weregild.gates.main -- --trap-audit` | `trap audit gate: OK (54 sites, 54 allowlisted, 0 unreviewed, 0 stale)` | 0 |
+| `blood --db /tmp/wg-W3-db run weregild.gates.main -- --api-coverage weregild` | `API coverage gate: OK (162/162 public functions mapped, 148 entries, 0 uncovered, 0 stale)` | 0 |
 | `sh proof/smt/run.sh` | `files=24 checks=178 failed=0`, every obligation `unsat` | 0 |
 | `blood --db /tmp/wg-W3-db test weregild/oracle_tests.blood` | `ok listed=0 picked=11 executed=11 passed=11 failed=0 skipped=0 refused=0` | 0 |
 

@@ -1,0 +1,29 @@
+{
+  "inv": "WER-02",
+  "tier": "T2",
+  "method": "deterministic adversarial tests over InvoiceBook wire and store persistence: from_parts validation, unicode/whitespace key fidelity, multi-line journal invoices, current-vs-journal replay behaviour, decode_book tampering and size caps, store tamper/truncation/currency rejection, oversized save refusal and byte-identical re-save",
+  "domain": "10 deterministic tests (6 wire, 4 store): duplicate/empty journal from_parts, keys {empty, padded whitespace, unicode with tab/newline/backslash, spaces only}, 3-line journal invoices, current differing from journal, duplicate wire keys, wrong currency, missing journal field, 4 MiB+ payloads, tampered seq/status/vat_bps, trailing garbage, truncated files, wrong-currency load, 300x65000-byte oversized book save",
+  "checks": 114,
+  "failures": 0,
+  "test_files": [
+    "weregild/book_adversarial_tests.blood",
+    "weregild.store/store_book_adversarial_tests.blood"
+  ],
+  "generated": "2026-12-28",
+  "also_cites": ["WER-15", "WER-26"],
+  "assertions": [
+    "InvoiceBook.from_parts rejects duplicate journal keys with std.Malformed and accepts an empty journal with seq > 0, continuing numbering from that counter",
+    "unicode, empty and whitespace-only journal keys round-trip exactly through encode_book/decode_book and replay their recorded invoices",
+    "a journal entry whose recorded invoice carries multiple lines survives wire and store round-trips with every line field intact",
+    "documented behaviour: a book whose current invoice differs from a journal entry still replays the recorded journal invoice and leaves current untouched",
+    "decode_book rejects duplicate journal keys and oversize payloads with std.Malformed, wrong currency with WireError.CurrencyMismatch, missing journal with std.json.Bad, and tampered status/seq with declared errors",
+    "encode_book is deterministic and decode_book(encode_book(x)) re-encodes byte-identically",
+    "load_book rejects trailing garbage, blank lines, truncated files, header-only files and wrong-currency files with std.Malformed",
+    "save_book refuses a document over the 16 MiB cap with std.Malformed and leaves the target file untouched",
+    "re-saving a loaded book is byte-identical to the original stored document"
+  ],
+  "assumptions": [
+    "persistence preserves the in-memory journal semantics; replay returns the journal-recorded invoice regardless of current and cannot authenticate the file (no MAC/signature)",
+    "the sequence counter is a u64, so non-negativity is a type invariant; from_parts validates unique journal keys"
+  ]
+}
