@@ -24,13 +24,13 @@ weregild/vat.blood:table_valid:index
 #
 # `??` fallbacks unreachable for built-in data or constants (PROOF_HOLES H-07).
 weregild/fx.blood:FxTable.lookup:fallback
-weregild/invoice.blood:LineItem.tax:fallback
+weregild/invoice.blood:line_tax_from_net:fallback
 weregild/money.blood:Money.zero:fallback
 weregild/tax.blood:tax_on:fallback
 weregild/vat.blood:VatRate.decimal:fallback
 #
 # Narrowing casts: widening conversions, or guarded by a preceding range check.
-weregild/invoice.blood:LineItem.tax:cast
+weregild/invoice.blood:line_tax_from_net:cast
 weregild/money.blood:Money.minor:cast
 weregild/tax.blood:tax_from_gross:cast
 weregild/tax.blood:tax_on:cast

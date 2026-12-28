@@ -103,19 +103,25 @@ pub fn LineItem.net<C: weregild.currency.Currency + std.Copy>(item: LineItem<C>)
     weregild.money.Money.mul(item.unit_price, item.quantity, .HalfEven)?
 }
 
+/// Tax on a line whose net is already computed: `net * vat_bps / 10000`, rounded once
+/// HalfEven into the minor unit. Callers that also need the net avoid multiplying twice.
+priv fn line_tax_from_net<C: weregild.currency.Currency + std.Copy>(item: LineItem<C>, net: weregild.money.Money<C>) -> weregild.money.Money<C> fails { decimal.InvalidScale, std.Overflow } {
+    let factor: decimal.Decimal = decimal.Decimal.from_i64_scale(item.vat_bps.to_i64(), 4u8) ?? decimal.Decimal.ZERO
+    weregild.money.Money.mul(net, factor, .HalfEven)?
+}
+
 /// Line tax: `net * vat_bps / 10000`, rounded once HalfEven into the minor unit.
 pub fn LineItem.tax<C: weregild.currency.Currency + std.Copy>(item: LineItem<C>) -> weregild.money.Money<C> fails { decimal.InvalidScale, std.Overflow }
     ensures { r => weregild.money.Money.minor_units(r) == weregild.money.Money.minor_units(item.unit_price) } {
     let net: weregild.money.Money<C> = LineItem.net(item)?
-    let factor: decimal.Decimal = decimal.Decimal.from_i64_scale(item.vat_bps.to_i64(), 4u8) ?? decimal.Decimal.ZERO
-    weregild.money.Money.mul(net, factor, .HalfEven)?
+    line_tax_from_net(item, net)?
 }
 
 /// Line gross: net plus tax.
 pub fn LineItem.gross<C: weregild.currency.Currency + std.Copy>(item: LineItem<C>) -> weregild.money.Money<C> fails { decimal.InvalidScale, std.Overflow }
     ensures { r => weregild.money.Money.minor_units(r) == weregild.money.Money.minor_units(item.unit_price) } {
     let net: weregild.money.Money<C> = LineItem.net(item)?
-    let tax: weregild.money.Money<C> = LineItem.tax(item)?
+    let tax: weregild.money.Money<C> = line_tax_from_net(item, net)?
     weregild.money.Money.add(net, tax)?
 }
 
@@ -203,7 +209,7 @@ pub fn Invoice.totals<C: weregild.currency.Currency + std.Copy>(inv: Invoice<C>)
     let tax_d: decimal.Decimal = decimal.Decimal.ZERO
     for line in inv.lines {
         let net: weregild.money.Money<C> = LineItem.net(line)?
-        let tax: weregild.money.Money<C> = LineItem.tax(line)?
+        let tax: weregild.money.Money<C> = line_tax_from_net(line, net)?
         subtotal_d = subtotal_d.checked_add(net.amount())?
         tax_d = tax_d.checked_add(tax.amount())?
     }

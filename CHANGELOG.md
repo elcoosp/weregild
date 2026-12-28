@@ -235,3 +235,21 @@ hold.
   targets = 294,912 execs, 0 failures, 0 rejected, 0 replayed, 0 drifts, no witness token
   (`docs/FUZZING.md` §7).
 - `proof/INV_MAP.md` regenerated (683 tests, 0 missing).
+
+### Wave 26 (performance pass)
+
+- **Invoice totals without a duplicated net**: `LineItem.tax` recomputed `LineItem.net`;
+  `Invoice.totals` now calls the private `line_tax_from_net(item, net)` with the net it
+  already has (2 multiplications per line instead of 3), and `LineItem.gross` does the same.
+  `bench_invoice_totals_1000`: 545,009 -> 326,448 instructions/iter (-40%).
+- **Billing run computes totals once**: `billing.invoice_doc` called `invoice.totals()` after
+  `billing.run` had already computed them; a private `invoice_doc_with(invoice, seller,
+  buyer, totals)` lets `run` pass its totals. `bench_billing_run_50`: 452,326 -> 368,674
+  instructions/iter (-18%).
+- **Audit chain walk reuses one sequence buffer**: `seq_digest_into(buf, seq)` with a single
+  `Bytes` per `verify_chain` (link_hash_seq), halving the allocations of a 500-entry
+  verify (1000 -> 501) and 935,835 -> 804,328 instructions/iter (-14%).
+- **PDF content stream escapes in place**: `push_escaped_text(out, text)` writes the escaped
+  bytes straight into the content-stream buffer instead of `escape_pdf_text` allocating a
+  temporary `Bytes` + `str` per text operator. `bench_pdf_render_invoice_60`: 173,045 ->
+  114,958 instructions/iter (-34%), allocations 179 -> 39.

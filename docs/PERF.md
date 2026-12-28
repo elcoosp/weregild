@@ -502,3 +502,19 @@ lowering an existing budget):
 | `budget_ns_money_parse` | 179 | 59.51 | pass |
 | `budget_ns_money_write` | 470 | 156.52 | pass |
 | `budget_ns_money_chain_sum_1000` | 62600 | 20866.48 | pass |
+
+## Wave 26 (performance pass, instruction counts)
+
+Instruction counts are load-independent (`bench/*.json` rows carry `insts`), so they were
+used to accept each change on the shared machine: every row below is the same benchmark,
+same machine, before -> after.
+
+| Benchmark | insts/iter before | insts/iter after | allocs before -> after | Change |
+|---|---:|---:|---|---|
+| `bench_invoice_totals_1000` | 545,009 | 326,448 (-40%) | 0 -> 0 | `line_tax_from_net(item, net)` in `Invoice.totals` / `LineItem.gross` (net no longer recomputed inside `LineItem.tax`) |
+| `bench_billing_run_50` | 452,326 | 368,674 (-18%) | — | `billing.run` passes its totals to a private `invoice_doc_with` instead of `invoice_doc` recomputing them |
+| `bench_audit_verify_500` | 935,835 | 804,328 (-14%) | 1000 -> 501 | one reusable 8-byte `Bytes` for `seq_digest_into` across the chain walk |
+| `bench_pdf_render_invoice_60` | 173,045 | 114,958 (-34%) | 179 -> 39 | `push_escaped_text` writes escapes into the content-stream buffer (no temporary `Bytes`/`str` per text operator) |
+
+A `wrap()` scale fast path in `Money.add` was measured at 109,134 -> 108,487 insts (-0.6%)
+on `bench_money_chain_sum_1000` and was reverted as not worth the extra branch.

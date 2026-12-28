@@ -118,6 +118,17 @@ pub fn invoice_doc<C: weregild.currency.Currency + std.Copy>(
     buyer: str
 ) -> weregild.pdf.InvoiceDoc fails { decimal.InvalidScale, std.Overflow } {
     let totals: weregild.invoice.Totals<C> = invoice.totals()?
+    invoice_doc_with(invoice, seller, buyer, totals)?
+}
+
+/// `invoice_doc` when the totals were already computed by the caller (`billing.run`),
+/// so one billing pass multiplies every line net/tax once instead of twice.
+priv fn invoice_doc_with<C: weregild.currency.Currency + std.Copy>(
+    invoice: weregild.invoice.Invoice<C>,
+    seller: str,
+    buyer: str,
+    totals: weregild.invoice.Totals<C>
+) -> weregild.pdf.InvoiceDoc fails { decimal.InvalidScale, std.Overflow } {
     let lines: Vec<str> = Vec.new<str>()
     let n: u64 = invoice.lines.len()
     let i: u64 = 0u64
@@ -218,7 +229,7 @@ pub fn run<C: weregild.currency.Currency + std.Copy>(
     let _ = audit.append("invoice ${invoice.number} created")
     let _ = audit.append("invoice ${invoice.number} issued ${weregild.money.Money.format(totals.total)}")
 
-    let doc: weregild.pdf.InvoiceDoc = invoice_doc(invoice, SELLER, recorded_buyer(invoice))?
+    let doc: weregild.pdf.InvoiceDoc = invoice_doc_with(invoice, SELLER, recorded_buyer(invoice), totals)?
     let pdf: Vec<u8> = weregild.pdf.render_invoice(doc)
 
     BillingOutcome { outcome, totals, audit, pdf }

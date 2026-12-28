@@ -110,7 +110,7 @@ part of the declared `fails` set.
 | 2 | `weregild/vat.blood:53` | VatRate.decimal: bps.to_u64() | widening: u32 -> u64 holds every value; no trap | — |
 | 3 | `weregild/tax.blood:90` | tax.tax_on: rate.bps.to_u64() | widening: u32 -> u64 holds every value; no trap | — |
 | 4 | `weregild/tax.blood:98` | tax.tax_from_gross: rate.bps.to_i64() | widening: u32 -> i64 holds every value; no trap | — |
-| 5 | `weregild/invoice.blood:45` | LineItem.tax: item.vat_bps.to_i64() | widening: u32 -> i64 holds every value; no trap | — |
+| 5 | `weregild/invoice.blood:45` | line_tax_from_net: item.vat_bps.to_i64() | widening: u32 -> i64 holds every value; no trap | — |
 | 6 | `weregild/wire.blood:109` | line_item_json: item.vat_bps.to_u64() | widening: u32 -> u64 holds every value; no trap | — |
 | 7 | `weregild/wire.blood:121` | line_item_from_json: jl.vat_bps.to_u32() | guarded: line 115 rejects vat_bps > 4294967295 as std.Malformed first | — |
 
@@ -121,7 +121,7 @@ part of the declared `fails` set.
 | 1 | `weregild/money.blood:85` | Money.zero: `?? Decimal.ZERO` fallback | unreachable for built-in markers (minor_units 0-3); custom Currency > 28 could fall back silently | PROOF_HOLES H-07; T2 all 27 markers tested; scale invariant checked by tests |
 | 2 | `weregild/vat.blood:53` | VatRate.decimal: `?? Decimal.ZERO` | unreachable: u32 bps at scale 2 fits decimal 96-bit range | value is computed from integer bps, no user string |
 | 3 | `weregild/tax.blood:90` | tax.tax_on: `?? Decimal.ZERO` | unreachable: u32 bps at scale 4 fits decimal 96-bit range | value is computed from integer bps, no user string |
-| 4 | `weregild/invoice.blood:45` | LineItem.tax: `?? Decimal.ZERO` | unreachable: u32 bps at scale 4 fits decimal 96-bit range | value is computed from integer bps, no user string |
+| 4 | `weregild/invoice.blood:45` | line_tax_from_net: `?? Decimal.ZERO` | unreachable: u32 bps at scale 4 fits decimal 96-bit range | value is computed from integer bps, no user string |
 | 5 | `weregild/fx.blood:78` | FxTable.lookup: `?? Decimal.ZERO` on constant table | unreachable: compile-time FX_PER_EUR literals all parse; a future typo would collapse to zero | table-driven tests validate every rate; constant literal table |
 
 ## Arithmetic that could trap

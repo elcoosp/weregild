@@ -24,15 +24,26 @@ pub fn AuditLog.new() -> AuditLog {
     AuditLog { entries: Vec.new<AuditEntry>(), payloads: Vec.new<str>() }
 }
 
-priv fn seq_digest(seq: u64) -> merkle.Digest {
-    let buf = std.bytes.Bytes.new()
+priv fn seq_digest_into(mut buf: std.bytes.Bytes, seq: u64) -> merkle.Digest {
+    buf.clear()
     buf.push_u64_le(seq)
     merkle.HashAlg.Sha256.hash_leaf(buf.view_of())
 }
 
-priv fn link_hash(prev: merkle.Digest, payload_hash: merkle.Digest, seq: u64) -> merkle.Digest {
+priv fn seq_digest(seq: u64) -> merkle.Digest {
+    let buf = std.bytes.Bytes.new()
+    seq_digest_into(mut buf, seq)
+}
+
+/// `link_hash` with the sequence digest already computed, so a chain walk can reuse one
+/// 8-byte scratch buffer instead of allocating per entry.
+priv fn link_hash_seq(prev: merkle.Digest, payload_hash: merkle.Digest, seq_d: merkle.Digest) -> merkle.Digest {
     let inner: merkle.Digest = merkle.HashAlg.Sha256.hash_node(prev, payload_hash)
-    merkle.HashAlg.Sha256.hash_node(inner, seq_digest(seq))
+    merkle.HashAlg.Sha256.hash_node(inner, seq_d)
+}
+
+priv fn link_hash(prev: merkle.Digest, payload_hash: merkle.Digest, seq: u64) -> merkle.Digest {
+    link_hash_seq(prev, payload_hash, seq_digest(seq))
 }
 
 /// Appends `payload` and returns the new chain entry. The entry hash commits to the
@@ -98,6 +109,7 @@ pub fn verify_chain(entries: [AuditEntry], payloads: [str]) -> bool {
         return false
     }
     let prev: merkle.Digest = merkle.Digest.zero()
+    let seq_buf = std.bytes.Bytes.new()
     for i in 0..n {
         let e: AuditEntry = entries[i]
         if e.seq != i {
@@ -111,7 +123,7 @@ pub fn verify_chain(entries: [AuditEntry], payloads: [str]) -> bool {
         if !(e.payload_hash == payload_hash) {
             return false
         }
-        let expected: merkle.Digest = link_hash(e.prev, e.payload_hash, e.seq)
+        let expected: merkle.Digest = link_hash_seq(e.prev, e.payload_hash, seq_digest_into(mut seq_buf, e.seq))
         if !(e.hash == expected) {
             return false
         }

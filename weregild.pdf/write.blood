@@ -32,6 +32,13 @@ pub struct InvoiceDoc {
 /// that do not substitute fonts (use an embedded Type0 font for production typesetting).
 pub fn escape_pdf_text(text: str) -> str {
     let out = std.bytes.Bytes.new()
+    push_escaped_text(mut out, text)
+    out.to_str() ?? ""
+}
+
+/// Appends `text` to `out` with the PDF literal-string escapes applied, without building an
+/// intermediate string (the content-stream writer emits one text operator per row).
+priv fn push_escaped_text(mut out: std.bytes.Bytes, text: str) {
     for i in 0..text.len() {
         let c: u8 = text.byte(i)
         if c == 92u8 || c == 40u8 || c == 41u8 {
@@ -50,7 +57,6 @@ pub fn escape_pdf_text(text: str) -> str {
             out.push_byte(c)
         }
     }
-    out.to_str() ?? ""
 }
 
 /// Decodes PDF bytes back to text when they are valid UTF-8.
@@ -67,7 +73,7 @@ priv fn push_text(mut out: std.bytes.Bytes, x: u64, y: u64, size: u64, text: str
     out.push_str(" ")
     out.push_u64(y)
     out.push_str(" Td (")
-    out.push_str(escape_pdf_text(text))
+    push_escaped_text(mut out, text)
     out.push_str(") Tj ET\n")
 }
 
