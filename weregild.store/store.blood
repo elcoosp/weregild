@@ -1,1 +1,4 @@
 namespace weregild.store
+
+/// Facade placeholder for the file persistence adapter.
+pub const weregild.store.VERSION: str = "0.1.0"

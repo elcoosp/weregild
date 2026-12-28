@@ -1,1 +1,4 @@
 namespace weregild.billing
+
+/// Facade placeholder for the billing run orchestrator.
+pub const weregild.billing.VERSION: str = "0.1.0"
