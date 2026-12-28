@@ -1,0 +1,227 @@
+namespace weregild
+
+// H5 — FX conversion and glotte locale formatting edge cases. Exact decimal strings only; no float.
+
+priv fn h5f_eur(minor: i64) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn h5f_usd(minor: i64) -> weregild.money.Money<weregild.currency.USD> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.USD {}) ?? weregild.money.Money.zero(move weregild.currency.USD {})
+}
+
+priv fn h5f_jpy(minor: i64) -> weregild.money.Money<weregild.currency.JPY> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+}
+
+priv fn h5f_kwd(minor: i64) -> weregild.money.Money<weregild.currency.KWD> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.KWD {}) ?? weregild.money.Money.zero(move weregild.currency.KWD {})
+}
+
+priv fn h5f_aud(minor: i64) -> weregild.money.Money<weregild.currency.AUD> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.AUD {}) ?? weregild.money.Money.zero(move weregild.currency.AUD {})
+}
+
+priv fn h5f_cny(minor: i64) -> weregild.money.Money<weregild.currency.CNY> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.CNY {}) ?? weregild.money.Money.zero(move weregild.currency.CNY {})
+}
+
+priv fn h5f_roundtrip<C: weregild.currency.Currency + std.Copy>(move target: C) -> bool {
+    let table = weregild.fx.FxTable.reference()
+    let start = h5f_eur(10000i64)
+    let out = weregild.fx.eur_to(start, table, move target, .HalfEven) catch {
+        decimal.InvalidScale { .. } => return false
+        std.DivByZero { .. } => return false
+        std.Overflow { .. } => return false
+        std.Malformed { .. } => return false
+    }
+    let back = weregild.fx.to_eur(out, table, .HalfEven) catch {
+        decimal.InvalidScale { .. } => return false
+        std.DivByZero { .. } => return false
+        std.Overflow { .. } => return false
+        std.Malformed { .. } => return false
+    }
+    let delta = weregild.money.Money.abs(weregild.money.Money.sub(back, start) catch {
+        decimal.InvalidScale { .. } => return false
+        std.Overflow { .. } => return false
+    })
+    weregild.money.Money.le(delta, h5f_eur(1i64))
+}
+
+test "h5 fx huge amounts convert without wrapping" {
+    let table = weregild.fx.FxTable.reference()
+    let near_max = h5f_eur(std.i64.MAX)
+    let to_usd = weregild.fx.eur_to(near_max, table, move weregild.currency.USD {}, .HalfEven) ?? h5f_usd(0i64)
+    assert weregild.money.Money.format(to_usd) == "USD 99824555554879238.56"
+    let to_jpy = weregild.fx.eur_to(near_max, table, move weregild.currency.JPY {}, .HalfEven) ?? h5f_jpy(0i64)
+    assert weregild.money.Money.format(to_jpy) == "JPY 14803512119151915170"
+    let billion = h5f_eur(100000000000i64)
+    let billion_usd = weregild.fx.eur_to(billion, table, move weregild.currency.USD {}, .HalfEven) ?? h5f_usd(0i64)
+    assert weregild.money.Money.format(billion_usd) == "USD 1082300000.00"
+    let billion_jpy = weregild.fx.eur_to(billion, table, move weregild.currency.JPY {}, .HalfEven) ?? h5f_jpy(0i64)
+    assert weregild.money.Money.format(billion_jpy) == "JPY 160500000000"
+}
+
+test "h5 fx overflowing conversion fails overflow" {
+    let table = weregild.fx.FxTable.reference()
+    let big = weregild.money.Money.parse("792281625142643375935439503.35", move weregild.currency.EUR {}) ?? h5f_eur(0i64)
+    try {
+        let _ = weregild.fx.eur_to(big, table, move weregild.currency.JPY {}, .HalfEven)?
+        assert false
+    } catch {
+        std.Overflow { .. } => assert true
+        _ => assert false
+    }
+}
+
+test "h5 fx zero amounts convert to zero" {
+    let table = weregild.fx.FxTable.reference()
+    let zero = h5f_eur(0i64)
+    let usd = weregild.fx.eur_to(zero, table, move weregild.currency.USD {}, .HalfEven) ?? h5f_usd(1i64)
+    assert weregild.money.Money.format(usd) == "USD 0.00"
+    let jpy = weregild.fx.eur_to(zero, table, move weregild.currency.JPY {}, .HalfEven) ?? h5f_jpy(1i64)
+    assert weregild.money.Money.format(jpy) == "JPY 0"
+    let kwd = weregild.fx.eur_to(zero, table, move weregild.currency.KWD {}, .HalfEven) ?? h5f_kwd(1i64)
+    assert weregild.money.Money.format(kwd) == "KWD 0.000"
+    let back = weregild.fx.to_eur(h5f_usd(0i64), table, .HalfEven) ?? h5f_eur(1i64)
+    assert weregild.money.Money.format(back) == "EUR 0.00"
+    let same = weregild.fx.to_target(h5f_usd(0i64), table, move weregild.currency.USD {}, .HalfEven) ?? h5f_usd(1i64)
+    assert weregild.money.Money.format(same) == "USD 0.00"
+}
+
+test "h5 fx negative amounts convert symmetrically" {
+    let table = weregild.fx.FxTable.reference()
+    let to_usd = weregild.fx.eur_to(h5f_eur(-10000i64), table, move weregild.currency.USD {}, .HalfEven) ?? h5f_usd(0i64)
+    assert weregild.money.Money.format(to_usd) == "USD -108.23"
+    let to_eur = weregild.fx.to_eur(h5f_usd(-10000i64), table, .HalfEven) ?? h5f_eur(0i64)
+    assert weregild.money.Money.format(to_eur) == "EUR -92.40"
+    let to_jpy = weregild.fx.to_target(h5f_usd(-10000i64), table, move weregild.currency.JPY {}, .HalfEven) ?? h5f_jpy(0i64)
+    assert weregild.money.Money.format(to_jpy) == "JPY -14830"
+    let to_kwd = weregild.fx.eur_to(h5f_eur(-10000i64), table, move weregild.currency.KWD {}, .HalfEven) ?? h5f_kwd(0i64)
+    assert weregild.money.Money.format(to_kwd) == "KWD -33.100"
+}
+
+test "h5 fx eur_to refuses absent target currency" {
+    let table = weregild.fx.FxTable.reference()
+    try {
+        let _ = weregild.fx.eur_to(h5f_eur(100i64), table, move weregild.currency.AUD {}, .HalfEven)?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    try {
+        let _ = weregild.fx.eur_to(h5f_eur(100i64), table, move weregild.currency.CAD {}, .HalfEven)?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+}
+
+test "h5 fx to_eur refuses absent source currency" {
+    let table = weregild.fx.FxTable.reference()
+    try {
+        let _ = weregild.fx.to_eur(h5f_aud(100i64), table, .HalfEven)?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    try {
+        let _ = weregild.fx.to_eur(h5f_cny(100i64), table, .HalfEven)?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+}
+
+test "h5 fx unknown codes return none and date labels round trip" {
+    let table = weregild.fx.FxTable.reference()
+    assert table.lookup("XXX") is .None
+    assert table.lookup("usd") is .None
+    assert table.lookup("USDT") is .None
+    assert table.lookup("US") is .None
+    assert table.lookup("") is .None
+    assert table.lookup("EUR ") is .None
+    for code in ["EUR", "USD", "GBP", "CHF", "JPY", "SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "RON", "BGN", "KWD"] {
+        assert table.lookup(code) is .Some(_)
+    }
+    let dated = weregild.fx.FxTable.from_date("2026-12-31")
+    assert weregild.fx.FxTable.date(dated) == "2026-12-31"
+    let .Some(eur_rate) = dated.lookup("EUR") else { assert false; return }
+    let one = decimal.Decimal.parse("1") ?? decimal.Decimal.ZERO
+    assert decimal.Decimal.exact_eq(eur_rate.per_eur, one)
+}
+
+test "h5 fx all fourteen currencies round trip within one minor unit" {
+    assert h5f_roundtrip(move weregild.currency.EUR {})
+    assert h5f_roundtrip(move weregild.currency.USD {})
+    assert h5f_roundtrip(move weregild.currency.GBP {})
+    assert h5f_roundtrip(move weregild.currency.CHF {})
+    assert h5f_roundtrip(move weregild.currency.JPY {})
+    assert h5f_roundtrip(move weregild.currency.SEK {})
+    assert h5f_roundtrip(move weregild.currency.NOK {})
+    assert h5f_roundtrip(move weregild.currency.DKK {})
+    assert h5f_roundtrip(move weregild.currency.PLN {})
+    assert h5f_roundtrip(move weregild.currency.CZK {})
+    assert h5f_roundtrip(move weregild.currency.HUF {})
+    assert h5f_roundtrip(move weregild.currency.RON {})
+    assert h5f_roundtrip(move weregild.currency.BGN {})
+    assert h5f_roundtrip(move weregild.currency.KWD {})
+}
+
+test "h5 fx JPY and KWD half rounding ties" {
+    let table = weregild.fx.FxTable.reference()
+    let one_eur = h5f_eur(100i64)
+    let jpy_even = weregild.fx.eur_to(one_eur, table, move weregild.currency.JPY {}, .HalfEven) ?? h5f_jpy(0i64)
+    assert weregild.money.Money.format(jpy_even) == "JPY 160"
+    let jpy_away = weregild.fx.eur_to(one_eur, table, move weregild.currency.JPY {}, .HalfAwayFromZero) ?? h5f_jpy(0i64)
+    assert weregild.money.Money.format(jpy_away) == "JPY 161"
+    let jpy_ceil = weregild.fx.eur_to(one_eur, table, move weregild.currency.JPY {}, .Ceiling) ?? h5f_jpy(0i64)
+    assert weregild.money.Money.format(jpy_ceil) == "JPY 161"
+    let jpy_floor = weregild.fx.eur_to(one_eur, table, move weregild.currency.JPY {}, .Floor) ?? h5f_jpy(0i64)
+    assert weregild.money.Money.format(jpy_floor) == "JPY 160"
+    let kwd_even = weregild.fx.eur_to(h5f_eur(150i64), table, move weregild.currency.KWD {}, .HalfEven) ?? h5f_kwd(0i64)
+    assert weregild.money.Money.format(kwd_even) == "KWD 0.496"
+    let kwd_away = weregild.fx.eur_to(h5f_eur(150i64), table, move weregild.currency.KWD {}, .HalfAwayFromZero) ?? h5f_kwd(0i64)
+    assert weregild.money.Money.format(kwd_away) == "KWD 0.497"
+}
+
+test "h5 format all supported locales positive" {
+    let euro = h5f_eur(123456i64)
+    assert weregild.format.format_money(euro, "en") == "EUR1,234.56"
+    assert weregild.format.format_money(euro, "fr") == "1\u{202f}234,56\u{a0}EUR"
+    assert weregild.format.format_money(euro, "ru") == "1\u{a0}234,56\u{a0}EUR"
+    assert weregild.format.format_money(euro, "ja") == "EUR1,234.56"
+    assert weregild.format.format_money(euro, "ar") == "\u{200f}١٬٢٣٤٫٥٦\u{a0}EUR"
+}
+
+test "h5 format all supported locales zero and negative" {
+    let zero = h5f_eur(0i64)
+    let negative = h5f_eur(-5i64)
+    assert weregild.format.format_money(zero, "en") == "EUR0.00"
+    assert weregild.format.format_money(negative, "en") == "-EUR0.05"
+    assert weregild.format.format_money(zero, "fr") == "0,00\u{a0}EUR"
+    assert weregild.format.format_money(negative, "fr") == "-0,05\u{a0}EUR"
+    assert weregild.format.format_money(zero, "ru") == "0,00\u{a0}EUR"
+    assert weregild.format.format_money(negative, "ru") == "-0,05\u{a0}EUR"
+    assert weregild.format.format_money(zero, "ja") == "EUR0.00"
+    assert weregild.format.format_money(negative, "ja") == "-EUR0.05"
+    assert weregild.format.format_money(zero, "ar") == "\u{200f}٠٫٠٠\u{a0}EUR"
+    assert weregild.format.format_money(negative, "ar") == "\u{61c}-\u{200f}٠٫٠٥\u{a0}EUR"
+}
+
+test "h5 format unknown tags fall back to canonical format" {
+    let m = h5f_usd(123456i64)
+    assert weregild.format.format_money(m, "e") == "USD 1234.56"
+    assert weregild.format.format_money(m, "") == "USD 1234.56"
+    assert weregild.format.format_money(m, "not a locale!") == "USD 1234.56"
+    assert weregild.format.format_money(m, "en_US") == "USD 1234.56"
+    assert weregild.format.format_money(m, "en--US") == "USD 1234.56"
+    assert weregild.format.format_money(m, "123") == "USD 1234.56"
+    assert weregild.format.format_money(m, "en-abcdefghij-abcdefghij-abcdefghij-abcdefghij-abcdefghij") == "USD 1234.56"
+    assert weregild.format.format_money_fallback(m) == "USD 1234.56"
+    assert weregild.format.format_money(h5f_usd(-123456i64), "e") == "USD -1234.56"
+}

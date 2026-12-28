@@ -1,0 +1,253 @@
+namespace weregild
+
+// H5 — usage edge cases and regression tests. Exact decimal strings only; no float.
+
+priv fn h5u_dec(text: str) -> decimal.Decimal {
+    decimal.Decimal.parse(text) ?? decimal.Decimal.ZERO
+}
+
+priv fn h5u_eur(text: str) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn h5u_event(id: str, metric: str, qty: str, at: u64) -> weregild.usage.UsageEvent {
+    weregild.usage.UsageEvent { id: id.clone(), metric: metric.clone(), quantity: h5u_dec(qty), at }
+}
+
+priv fn h5u_standard(mode: weregild.usage.TierMode) -> weregild.usage.PricePlan<weregild.currency.EUR> {
+    let tiers: Vec<weregild.usage.Tier<weregild.currency.EUR>> = Vec.new<weregild.usage.Tier<weregild.currency.EUR>>()
+    tiers.push(weregild.usage.Tier { up_to: .Some(h5u_dec("10")), unit_price: h5u_eur("0.10") })
+    tiers.push(weregild.usage.Tier { up_to: .Some(h5u_dec("20")), unit_price: h5u_eur("0.05") })
+    tiers.push(weregild.usage.Tier { up_to: .None, unit_price: h5u_eur("0.02") })
+    weregild.usage.PricePlan { metric: "api_calls", tiers, mode }
+}
+
+priv fn h5u_single(price: str, mode: weregild.usage.TierMode) -> weregild.usage.PricePlan<weregild.currency.EUR> {
+    let tiers: Vec<weregild.usage.Tier<weregild.currency.EUR>> = Vec.new<weregild.usage.Tier<weregild.currency.EUR>>()
+    tiers.push(weregild.usage.Tier { up_to: .None, unit_price: h5u_eur(price) })
+    weregild.usage.PricePlan { metric: "api_calls", tiers, mode }
+}
+
+priv fn h5u_empty(mode: weregild.usage.TierMode) -> weregild.usage.PricePlan<weregild.currency.EUR> {
+    let tiers: Vec<weregild.usage.Tier<weregild.currency.EUR>> = Vec.new<weregild.usage.Tier<weregild.currency.EUR>>()
+    weregild.usage.PricePlan { metric: "api_calls", tiers, mode }
+}
+
+test "h5 usage single unbounded tier rates in both modes" {
+    let graduated = h5u_single("0.10", .Graduated)
+    let glines: Vec<weregild.money.Money<weregild.currency.EUR>> = weregild.usage.rate(graduated, h5u_dec("7.5"), .HalfEven)?
+    assert glines.len() == 1u64
+    assert weregild.money.Money.format(glines[0u64]) == "EUR 0.75"
+    let volume = h5u_single("0.10", .Volume)
+    let vlines: Vec<weregild.money.Money<weregild.currency.EUR>> = weregild.usage.rate(volume, h5u_dec("7.5"), .HalfEven)?
+    assert vlines.len() == 1u64
+    assert weregild.money.Money.format(vlines[0u64]) == "EUR 0.75"
+}
+
+test "h5 usage quantity exactly at each tier boundary" {
+    let plan = h5u_standard(.Graduated)
+    let ten: Vec<weregild.money.Money<weregild.currency.EUR>> = weregild.usage.rate(plan, h5u_dec("10"), .HalfEven)?
+    assert ten.len() == 1u64
+    assert weregild.money.Money.format(ten[0u64]) == "EUR 1.00"
+    let twenty: Vec<weregild.money.Money<weregild.currency.EUR>> = weregild.usage.rate(plan, h5u_dec("20"), .HalfEven)?
+    assert twenty.len() == 2u64
+    assert weregild.money.Money.format(twenty[0u64]) == "EUR 1.00"
+    assert weregild.money.Money.format(twenty[1u64]) == "EUR 0.50"
+    let thirty: Vec<weregild.money.Money<weregild.currency.EUR>> = weregild.usage.rate(plan, h5u_dec("30"), .HalfEven)?
+    assert thirty.len() == 3u64
+    assert weregild.money.Money.format(thirty[0u64]) == "EUR 1.00"
+    assert weregild.money.Money.format(thirty[1u64]) == "EUR 0.50"
+    assert weregild.money.Money.format(thirty[2u64]) == "EUR 0.20"
+    let just_over: Vec<weregild.money.Money<weregild.currency.EUR>> = weregild.usage.rate(plan, h5u_dec("20.01"), .HalfEven)?
+    assert just_over.len() == 3u64
+    assert weregild.money.Money.format(just_over[2u64]) == "EUR 0.00"
+}
+
+test "h5 usage very large quantities stay exact" {
+    let plan = h5u_single("0.01", .Graduated)
+    let big: Vec<weregild.money.Money<weregild.currency.EUR>> = weregild.usage.rate(plan, h5u_dec("1234567890123"), .HalfEven)?
+    assert big.len() == 1u64
+    assert weregild.money.Money.format(big[0u64]) == "EUR 12345678901.23"
+    let billion: Vec<weregild.money.Money<weregild.currency.EUR>> = weregild.usage.rate(plan, h5u_dec("1000000000"), .HalfEven)?
+    assert billion.len() == 1u64
+    assert weregild.money.Money.format(billion[0u64]) == "EUR 10000000.00"
+}
+
+test "h5 usage decimal quantities with many digits round once" {
+    let plan = h5u_single("0.10", .Graduated)
+    let lines: Vec<weregild.money.Money<weregild.currency.EUR>> = weregild.usage.rate(plan, h5u_dec("1.234567890123456789"), .HalfEven)?
+    assert lines.len() == 1u64
+    assert weregild.money.Money.format(lines[0u64]) == "EUR 0.12"
+    let ledger = weregild.usage.UsageLedger.new()
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, h5u_event("dig-1", "api_calls", "0.123456789012345678", 1u64))?
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, h5u_event("dig-2", "api_calls", "0.876543210987654322", 2u64))?
+    let total: decimal.Decimal = weregild.usage.UsageLedger.total(ledger, "api_calls")?
+    assert decimal.Decimal.to_str(total) == "1.000000000000000000"
+}
+
+test "h5 usage duplicate identical payload versus conflict" {
+    let ledger = weregild.usage.UsageLedger.new()
+    let first: weregild.usage.Ingest = weregild.usage.UsageLedger.ingest(mut ledger, h5u_event("evt-1", "api_calls", "2.50", 100u64))?
+    assert first is .Accepted
+    let identical: weregild.usage.Ingest = weregild.usage.UsageLedger.ingest(mut ledger, h5u_event("evt-1", "api_calls", "2.50", 100u64))?
+    assert identical is .Duplicate
+    let same_value_other_scale: weregild.usage.Ingest = weregild.usage.UsageLedger.ingest(mut ledger, h5u_event("evt-1", "api_calls", "2.500", 100u64))?
+    assert same_value_other_scale is .Duplicate
+    let different_qty: weregild.usage.Ingest = weregild.usage.UsageLedger.ingest(mut ledger, h5u_event("evt-1", "api_calls", "2.51", 100u64))?
+    assert different_qty is .Conflict
+    let different_at: weregild.usage.Ingest = weregild.usage.UsageLedger.ingest(mut ledger, h5u_event("evt-1", "api_calls", "2.50", 101u64))?
+    assert different_at is .Conflict
+    let different_metric: weregild.usage.Ingest = weregild.usage.UsageLedger.ingest(mut ledger, h5u_event("evt-1", "storage", "2.50", 100u64))?
+    assert different_metric is .Conflict
+    assert weregild.usage.UsageLedger.len(ledger) == 1u64
+    let total: decimal.Decimal = weregild.usage.UsageLedger.total(ledger, "api_calls")?
+    assert decimal.Decimal.to_str(total) == "2.50"
+}
+
+test "h5 usage window includes from and excludes to" {
+    let ledger = weregild.usage.UsageLedger.new()
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, h5u_event("w-1", "api_calls", "1.00", 100u64))?
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, h5u_event("w-2", "api_calls", "2.00", 149u64))?
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, h5u_event("w-3", "api_calls", "4.00", 150u64))?
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, h5u_event("w-4", "api_calls", "8.00", 151u64))?
+    let inside: decimal.Decimal = weregild.usage.UsageLedger.total_between(ledger, "api_calls", 100u64, 150u64)?
+    assert decimal.Decimal.to_str(inside) == "3.00"
+    let second: decimal.Decimal = weregild.usage.UsageLedger.total_between(ledger, "api_calls", 150u64, 151u64)?
+    assert decimal.Decimal.to_str(second) == "4.00"
+    let before: decimal.Decimal = weregild.usage.UsageLedger.total_between(ledger, "api_calls", 0u64, 100u64)?
+    assert decimal.Decimal.is_zero(before)
+    let empty: decimal.Decimal = weregild.usage.UsageLedger.total_between(ledger, "api_calls", 100u64, 100u64)?
+    assert decimal.Decimal.is_zero(empty)
+    let reversed: decimal.Decimal = weregild.usage.UsageLedger.total_between(ledger, "api_calls", 150u64, 100u64)?
+    assert decimal.Decimal.is_zero(reversed)
+}
+
+test "h5 usage multiple metrics roll up independently" {
+    let ledger = weregild.usage.UsageLedger.new()
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, h5u_event("mt-1", "api_calls", "5.00", 10u64))?
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, h5u_event("mt-2", "storage", "100.50", 10u64))?
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, h5u_event("mt-3", "api_calls", "2.50", 20u64))?
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, h5u_event("mt-4", "requests", "1.25", 20u64))?
+    let api: decimal.Decimal = weregild.usage.UsageLedger.total(ledger, "api_calls")?
+    assert decimal.Decimal.to_str(api) == "7.50"
+    let storage: decimal.Decimal = weregild.usage.UsageLedger.total(ledger, "storage")?
+    assert decimal.Decimal.to_str(storage) == "100.50"
+    let requests: decimal.Decimal = weregild.usage.UsageLedger.total(ledger, "requests")?
+    assert decimal.Decimal.to_str(requests) == "1.25"
+    let missing: decimal.Decimal = weregild.usage.UsageLedger.total(ledger, "bandwidth")?
+    assert decimal.Decimal.is_zero(missing)
+    let plan = h5u_standard(.Graduated)
+    let rated: weregild.usage.Rated<weregild.currency.EUR> = weregild.usage.UsageLedger.rollup(ledger, plan, 0u64, 100u64, .HalfEven)?
+    assert decimal.Decimal.to_str(rated.quantity) == "7.50"
+    assert weregild.money.Money.format(rated.total) == "EUR 0.75"
+    assert rated.metric == "api_calls"
+}
+
+test "h5 usage five hundred events total stable" {
+    let ledger = weregild.usage.UsageLedger.new()
+    let i: u64 = 0u64
+    while i < 500u64 {
+        let id: str = "bulk-${i}"
+        let outcome: weregild.usage.Ingest = weregild.usage.UsageLedger.ingest(mut ledger, h5u_event(id, "api_calls", "1.25", 1000u64 + i))?
+        assert outcome is .Accepted
+        i += 1u64
+    }
+    assert weregild.usage.UsageLedger.len(ledger) == 500u64
+    let all: decimal.Decimal = weregild.usage.UsageLedger.total(ledger, "api_calls")?
+    assert decimal.Decimal.to_str(all) == "625.00"
+    let half: decimal.Decimal = weregild.usage.UsageLedger.total_between(ledger, "api_calls", 1000u64, 1250u64)?
+    assert decimal.Decimal.to_str(half) == "312.50"
+    let again: weregild.usage.Ingest = weregild.usage.UsageLedger.ingest(mut ledger, h5u_event("bulk-0", "api_calls", "1.25", 1000u64))?
+    assert again is .Duplicate
+    assert weregild.usage.UsageLedger.len(ledger) == 500u64
+}
+
+test "h5 usage graduated zero priced tier is free" {
+    let tiers: Vec<weregild.usage.Tier<weregild.currency.EUR>> = Vec.new<weregild.usage.Tier<weregild.currency.EUR>>()
+    tiers.push(weregild.usage.Tier { up_to: .Some(h5u_dec("10")), unit_price: h5u_eur("0.10") })
+    tiers.push(weregild.usage.Tier { up_to: .Some(h5u_dec("20")), unit_price: h5u_eur("0.00") })
+    tiers.push(weregild.usage.Tier { up_to: .None, unit_price: h5u_eur("0.05") })
+    let plan: weregild.usage.PricePlan<weregild.currency.EUR> = weregild.usage.PricePlan { metric: "api_calls", tiers, mode: .Graduated }
+    let lines: Vec<weregild.money.Money<weregild.currency.EUR>> = weregild.usage.rate(plan, h5u_dec("25"), .HalfEven)?
+    assert lines.len() == 3u64
+    assert weregild.money.Money.format(lines[0u64]) == "EUR 1.00"
+    assert weregild.money.Money.format(lines[1u64]) == "EUR 0.00"
+    assert weregild.money.Money.format(lines[2u64]) == "EUR 0.25"
+    let sum: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.sum(lines.view_of(), move weregild.currency.EUR {})?
+    assert weregild.money.Money.format(sum) == "EUR 1.25"
+}
+
+test "h5 usage volume mode with a single tier" {
+    let open = h5u_single("0.05", .Volume)
+    let open_lines: Vec<weregild.money.Money<weregild.currency.EUR>> = weregild.usage.rate(open, h5u_dec("20"), .HalfEven)?
+    assert open_lines.len() == 1u64
+    assert weregild.money.Money.format(open_lines[0u64]) == "EUR 1.00"
+    let tiers: Vec<weregild.usage.Tier<weregild.currency.EUR>> = Vec.new<weregild.usage.Tier<weregild.currency.EUR>>()
+    tiers.push(weregild.usage.Tier { up_to: .Some(h5u_dec("100")), unit_price: h5u_eur("0.05") })
+    let finite: weregild.usage.PricePlan<weregild.currency.EUR> = weregild.usage.PricePlan { metric: "api_calls", tiers, mode: .Volume }
+    let at_cap: Vec<weregild.money.Money<weregild.currency.EUR>> = weregild.usage.rate(finite, h5u_dec("100"), .HalfEven)?
+    assert at_cap.len() == 1u64
+    assert weregild.money.Money.format(at_cap[0u64]) == "EUR 5.00"
+    let beyond: Vec<weregild.money.Money<weregild.currency.EUR>> = weregild.usage.rate(finite, h5u_dec("200"), .HalfEven)?
+    assert beyond.len() == 1u64
+    assert weregild.money.Money.format(beyond[0u64]) == "EUR 10.00"
+}
+
+test "h5 usage rollup empty window is zero" {
+    let ledger = weregild.usage.UsageLedger.new()
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, h5u_event("rw-1", "api_calls", "5.00", 100u64))?
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, h5u_event("rw-2", "api_calls", "7.00", 200u64))?
+    let plan = h5u_standard(.Graduated)
+    let after: weregild.usage.Rated<weregild.currency.EUR> = weregild.usage.UsageLedger.rollup(ledger, plan, 300u64, 400u64, .HalfEven)?
+    assert decimal.Decimal.is_zero(after.quantity)
+    assert after.lines.len() == 0u64
+    assert weregild.money.Money.format(after.total) == "EUR 0.00"
+    let empty: weregild.usage.Rated<weregild.currency.EUR> = weregild.usage.UsageLedger.rollup(ledger, plan, 100u64, 100u64, .HalfEven)?
+    assert decimal.Decimal.is_zero(empty.quantity)
+    assert empty.lines.len() == 0u64
+    assert weregild.money.Money.format(empty.total) == "EUR 0.00"
+}
+
+test "h5 usage empty tier list is refused with malformed" {
+    let empty_plan = h5u_empty(.Graduated)
+    try {
+        let _ = weregild.usage.rate(empty_plan, h5u_dec("1"), .HalfEven)?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    let volume_plan = h5u_empty(.Volume)
+    try {
+        let _ = weregild.usage.rate(volume_plan, h5u_dec("1"), .HalfEven)?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    let ledger = weregild.usage.UsageLedger.new()
+    let charge_plan = h5u_empty(.Graduated)
+    try {
+        let _ = weregild.usage.charge_total(charge_plan, ledger, 1000u64, .HalfEven)?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    let rollup_plan = h5u_empty(.Graduated)
+    try {
+        let _ = weregild.usage.UsageLedger.rollup(ledger, rollup_plan, 0u64, 1000u64, .HalfEven)?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    let charge_lines_plan = h5u_empty(.Volume)
+    try {
+        let _ = weregild.usage.charge(charge_lines_plan, ledger, 1000u64, .HalfEven)?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+}

@@ -1,0 +1,77 @@
+namespace weregild.bench
+
+// Heap-budget regression tests for the pure library hot paths. Each wrapper carries
+// @budget(max_heap_allocs: 0), so any heap allocation inside the loop traps.
+
+@budget(max_heap_allocs: 0)
+priv fn budget_money_add() -> i64 {
+    let a = weregild.money.Money.from_minor(1234i64, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+    let c = weregild.money.Money.from_minor(1i64, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+    let acc: i64 = 0i64
+    let i: u64 = 0u64
+    while i < 1000u64 {
+        let s = weregild.money.Money.add(a, c) ?? a
+        acc += weregild.money.Money.minor(s) ?? 0i64
+        i += 1u64
+    }
+    acc
+}
+
+@budget(max_heap_allocs: 0)
+priv fn budget_money_mul() -> i64 {
+    let price = weregild.money.Money.from_minor(1999i64, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+    let qty = decimal.Decimal.from_u64_scale(3500u64, 3u8) ?? decimal.Decimal.ZERO
+    let acc: i64 = 0i64
+    let i: u64 = 0u64
+    while i < 1000u64 {
+        let t = weregild.money.Money.mul(price, qty, .HalfEven) ?? price
+        acc += weregild.money.Money.minor(t) ?? 0i64
+        i += 1u64
+    }
+    acc
+}
+
+@budget(max_heap_allocs: 0)
+priv fn budget_money_cmp() -> u64 {
+    let a = weregild.money.Money.from_minor(1234i64, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+    let c = weregild.money.Money.from_minor(1233i64, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+    let acc: u64 = 0u64
+    let i: u64 = 0u64
+    while i < 1000u64 {
+        if weregild.money.Money.cmp(a, c) is .Greater {
+            acc = acc.wrapping_add(1u64)
+        }
+        i += 1u64
+    }
+    acc
+}
+
+@budget(max_heap_allocs: 0)
+priv fn budget_tax_on() -> i64 {
+    let net = weregild.money.Money.from_minor(123456i64, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+    let rate = weregild.vat.VatRate.from_bps(2000u32)
+    let acc: i64 = 0i64
+    let i: u64 = 0u64
+    while i < 1000u64 {
+        let t = weregild.tax.tax_on(net, rate, .HalfEven) ?? net
+        acc += weregild.money.Money.minor(t) ?? 0i64
+        i += 1u64
+    }
+    acc
+}
+
+test "budget money add is allocation free" {
+    assert budget_money_add() == 1235000i64
+}
+
+test "budget money mul is allocation free" {
+    assert budget_money_mul() == 6996000i64
+}
+
+test "budget money compare is allocation free" {
+    assert budget_money_cmp() == 1000u64
+}
+
+test "budget tax_on is allocation free" {
+    assert budget_tax_on() == 24691000i64
+}

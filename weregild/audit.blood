@@ -160,8 +160,19 @@ pub fn AuditLog.proof(log: AuditLog, i: u64) -> Option<merkle.Proof> {
     }
     let hashes = leaf_hashes(log)
     let tree = merkle.Tree.from_leaf_hashes(merkle.HashAlg.Sha256, hashes.view_of())
-    let fallback = merkle.Proof.new(merkle.HashAlg.Sha256, 0u64, 0u64, Vec.new<merkle.Digest>())
-    .Some(tree.proof(i) ?? fallback)
+    let proof = tree.proof(i) catch {
+        merkle.Error.EmptyTree => return .None,
+        merkle.Error.RootMismatch => return .None,
+        merkle.Error.IndexOutOfRange { .. } => return .None,
+        merkle.Error.InvalidProofLength { .. } => return .None,
+        merkle.Error.AlgorithmMismatch { .. } => return .None,
+        merkle.Error.TreeSizeMismatch { .. } => return .None,
+        merkle.Error.LeafIndexMismatch { .. } => return .None,
+        merkle.Error.InvalidDigestLength { .. } => return .None,
+        merkle.Error.InvalidHex { .. } => return .None,
+        merkle.Error.MalformedEncoding { .. } => return .None,
+    }
+    .Some(proof)
 }
 
 /// Verifies that `proof` binds entry `i`'s hash to the committed `head`.

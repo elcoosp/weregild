@@ -35,7 +35,7 @@ pub fn Money.from_decimal<C: weregild.currency.Currency + std.Copy>(value: decim
 /// minor unit are refused (`decimal.Inexact`) rather than silently rounded.
 pub fn Money.parse<C: weregild.currency.Currency + std.Copy>(text: str, move cur: C) -> Money<C> fails { std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact } {
     let mu: u8 = cur.minor_units()
-    let d: decimal.Decimal = decimal.Decimal.parse(text)?
+    let d: decimal.Decimal = decimal.Decimal.parse_exact(text)?
     Money { amount: d.rescale_exact(mu)?, cur }
 }
 
@@ -54,9 +54,13 @@ pub fn Money.symbol<C: weregild.currency.Currency + std.Copy>(m: Money<C>) -> st
 /// The amount as a signed count of minor units (cents). Fails `std.Overflow` when it does not
 /// fit in an `i64`.
 pub fn Money.minor<C: weregild.currency.Currency + std.Copy>(m: Money<C>) -> i64 fails { std.Overflow } {
-    let (lo, hi, neg, sc): (u64, u32, bool, u8) = m.amount.to_parts()
+    let (lo, hi, neg, _sc): (u64, u32, bool, u8) = m.amount.to_parts()
     if hi != 0u32 { fail std.Overflow {} }
-    if lo > 9223372036854775807u64 { fail std.Overflow {} }
+    if lo > 9223372036854775808u64 { fail std.Overflow {} }
+    if lo == 9223372036854775808u64 {
+        if neg { return std.i64.MIN }
+        fail std.Overflow {}
+    }
     let mag: i64 = lo.to_i64()
     if neg { 0i64 - mag } else { mag }
 }

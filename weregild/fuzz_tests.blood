@@ -1,0 +1,404 @@
+namespace weregild
+
+// H6 — property tests driven by std.Tape (`blood test --fuzz`). Every input is drawn from
+// the tape, never from the wall clock or unseeded randomness, so failures replay and shrink.
+
+priv fn h6_eur(minor: i64) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn h6_rounding(mut t: std.Tape) -> decimal.Rounding {
+    match t.pick(7u64) {
+        0u64 => .HalfEven,
+        1u64 => .HalfAwayFromZero,
+        2u64 => .HalfTowardZero,
+        3u64 => .TowardZero,
+        4u64 => .AwayFromZero,
+        5u64 => .Ceiling,
+        _ => .Floor,
+    }
+}
+
+priv fn h6_parse_eur(text: str) -> bool {
+    try {
+        let m = weregild.money.Money.parse(text, move weregild.currency.EUR {})?
+        let formatted = weregild.money.Money.format(m)
+        if !formatted.starts_with("EUR ") {
+            false
+        } else {
+            let body = formatted[4u64..formatted.len()]
+            let m2 = weregild.money.Money.parse(body, move weregild.currency.EUR {})?
+            weregild.money.Money.exact_eq(m, m2)
+        }
+    } catch {
+        std.Malformed { .. } => true,
+        std.Overflow { .. } => true,
+        decimal.InvalidScale { .. } => true,
+        decimal.Inexact { .. } => true,
+    }
+}
+
+priv fn h6_parse_jpy(text: str) -> bool {
+    try {
+        let m = weregild.money.Money.parse(text, move weregild.currency.JPY {})?
+        let formatted = weregild.money.Money.format(m)
+        if !formatted.starts_with("JPY ") {
+            false
+        } else {
+            let body = formatted[4u64..formatted.len()]
+            let m2 = weregild.money.Money.parse(body, move weregild.currency.JPY {})?
+            weregild.money.Money.exact_eq(m, m2)
+        }
+    } catch {
+        std.Malformed { .. } => true,
+        std.Overflow { .. } => true,
+        decimal.InvalidScale { .. } => true,
+        decimal.Inexact { .. } => true,
+    }
+}
+
+priv fn h6_parse_kwd(text: str) -> bool {
+    try {
+        let m = weregild.money.Money.parse(text, move weregild.currency.KWD {})?
+        let formatted = weregild.money.Money.format(m)
+        if !formatted.starts_with("KWD ") {
+            false
+        } else {
+            let body = formatted[4u64..formatted.len()]
+            let m2 = weregild.money.Money.parse(body, move weregild.currency.KWD {})?
+            weregild.money.Money.exact_eq(m, m2)
+        }
+    } catch {
+        std.Malformed { .. } => true,
+        std.Overflow { .. } => true,
+        decimal.InvalidScale { .. } => true,
+        decimal.Inexact { .. } => true,
+    }
+}
+
+priv fn h6_digits(mut t: std.Tape, max_len: u64) -> str {
+    let out: str = ""
+    let n: u64 = t.pick(max_len + 1u64)
+    let k: u64 = 0u64
+    while k < n {
+        std.text.push_u64(mut out, t.pick(10u64))
+        k += 1u64
+    }
+    out
+}
+
+priv fn h6_text(mut t: std.Tape) -> str {
+    let mode: u64 = t.pick(6u64)
+    if mode == 0u64 {
+        return t.ascii(24u64)
+    }
+    if mode == 1u64 {
+        return t.utf8(12u64)
+    }
+    if mode == 2u64 {
+        return h6_digits(mut t, 10u64)
+    }
+    let out: str = ""
+    if mode == 3u64 {
+        out.push("-")
+    } else if mode == 4u64 {
+        out.push("+")
+    }
+    out.push(h6_digits(mut t, 8u64))
+    if t.pick(2u64) == 0u64 {
+        out.push(".")
+        out.push(h6_digits(mut t, 4u64))
+    }
+    if t.pick(8u64) == 0u64 {
+        out.push("e")
+        if t.pick(2u64) == 0u64 {
+            out.push("-")
+        }
+        out.push(h6_digits(mut t, 2u64))
+    }
+    out
+}
+
+test "fuzz money parse round-trips or fails cleanly" (seed: u64, mut t: std.Tape) {
+    let edge = [
+        "",
+        "0",
+        "-0.00",
+        "12.34",
+        "12.345",
+        "abc",
+        "+5",
+        ".",
+        "1e3",
+        "999999999999999999999999999999999999999999",
+        "0.001",
+        "00.10",
+        "12.",
+        " 12.34",
+    ]
+    for text in edge {
+        assert h6_parse_eur(text)
+        assert h6_parse_jpy(text)
+        assert h6_parse_kwd(text)
+    }
+    let rounds: u64 = t.pick(64u64) + 1u64
+    let k: u64 = 0u64
+    while k < rounds {
+        let text: str = h6_text(mut t)
+        let cur_kind: u64 = t.pick(3u64)
+        let ok: bool = if cur_kind == 0u64 {
+            h6_parse_eur(text)
+        } else if cur_kind == 1u64 {
+            h6_parse_jpy(text)
+        } else {
+            h6_parse_kwd(text)
+        }
+        assert ok
+        k += 1u64
+    }
+}
+
+priv fn h6_add_sub_ok(a_minor: i64, b_minor: i64) -> bool {
+    let a = h6_eur(a_minor)
+    let b = h6_eur(b_minor)
+    try {
+        let sum = weregild.money.Money.add(a, b)?
+        let back = weregild.money.Money.sub(sum, b)?
+        let diff = weregild.money.Money.sub(a, b)?
+        let back2 = weregild.money.Money.add(diff, b)?
+        weregild.money.Money.exact_eq(back, a) && weregild.money.Money.exact_eq(back2, a)
+    } catch {
+        decimal.InvalidScale { .. } => false,
+        std.Overflow { .. } => false,
+    }
+}
+
+test "fuzz money add sub round trip" (seed: u64, mut t: std.Tape) {
+    let rounds: u64 = t.pick(64u64) + 1u64
+    assert rounds > 0u64
+    let k: u64 = 0u64
+    while k < rounds {
+        let am: i64 = t.int_span(-5_000_000_000i64, 5_000_000_000i64)
+        let bm: i64 = t.int_span(-5_000_000_000i64, 5_000_000_000i64)
+        assert h6_add_sub_ok(am, bm)
+        k += 1u64
+    }
+}
+
+priv fn h6_allocate_ok(minor: i64, weights: [u64]) -> bool {
+    let total = h6_eur(minor)
+    try {
+        let shares = weregild.money.Money.allocate(total, weights)?
+        let sum = weregild.money.Money.sum(shares.view_of(), move weregild.currency.EUR {})?
+        let sum_ok: bool = weregild.money.Money.exact_eq(sum, total)
+        let nonneg_ok: bool = true
+        for share in shares {
+            if weregild.money.Money.is_negative(share) {
+                nonneg_ok = false
+            }
+        }
+        sum_ok && nonneg_ok
+    } catch {
+        decimal.InvalidScale { .. } => false,
+        std.Malformed { .. } => false,
+        decimal.Inexact { .. } => false,
+        std.Overflow { .. } => false,
+    }
+}
+
+test "fuzz allocate shares sum to total for arbitrary weights" (seed: u64, mut t: std.Tape) {
+    let rounds: u64 = t.pick(32u64) + 1u64
+    assert rounds > 0u64
+    let k: u64 = 0u64
+    while k < rounds {
+        let n: u64 = t.pick(8u64) + 1u64
+        let weights: Vec<u64> = Vec.with_capacity<u64>(n)
+        weights.push(t.pick(1000u64) + 1u64)
+        let j: u64 = 1u64
+        while j < n {
+            weights.push(t.pick(1000u64))
+            j += 1u64
+        }
+        let total_minor: i64 = t.int_span(0i64, 10_000_000i64)
+        assert h6_allocate_ok(total_minor, weights.view_of())
+        k += 1u64
+    }
+}
+
+priv fn h6_tax_ok(minor: i64, bps: u32, rounding: decimal.Rounding) -> bool {
+    let net = h6_eur(minor)
+    let rate = weregild.vat.VatRate.from_bps(bps)
+    try {
+        let b = weregild.tax.breakdown(net, rate, rounding)?
+        let tax_direct = weregild.tax.tax_on(net, rate, rounding)?
+        let net_plus_tax = weregild.money.Money.add(b.net, b.tax)?
+        weregild.money.Money.exact_eq(b.gross, net_plus_tax)
+            && weregild.money.Money.exact_eq(b.tax, tax_direct)
+            && weregild.money.Money.exact_eq(b.net, net)
+    } catch {
+        decimal.InvalidScale { .. } => false,
+        std.Overflow { .. } => false,
+    }
+}
+
+test "fuzz tax_on net plus tax equals gross" (seed: u64, mut t: std.Tape) {
+    let rounds: u64 = t.pick(64u64) + 1u64
+    assert rounds > 0u64
+    let k: u64 = 0u64
+    while k < rounds {
+        let minor: i64 = t.int_span(-10_000_000i64, 10_000_000i64)
+        let bps: u32 = t.pick(4001u64).to_u32()
+        let rounding: decimal.Rounding = h6_rounding(mut t)
+        assert h6_tax_ok(minor, bps, rounding)
+        k += 1u64
+    }
+}
+
+priv fn h6_invoice_check(mut t: std.Tape) -> bool {
+    try {
+        let n: u64 = t.pick(7u64)
+        let lines: Vec<weregild.invoice.LineItem<weregild.currency.EUR>> = Vec.new<weregild.invoice.LineItem<weregild.currency.EUR>>()
+        let k: u64 = 0u64
+        while k < n {
+            let qty_scaled: i64 = t.int_span(0i64, 1_000_000i64)
+            let qty: decimal.Decimal = decimal.Decimal.from_i64_scale(qty_scaled, 3u8) ?? decimal.Decimal.ZERO
+            let price_minor: i64 = t.int_span(-100_000_000i64, 100_000_000i64)
+            let bps: u32 = t.pick(4001u64).to_u32()
+            lines.push(weregild.invoice.LineItem.new("line", qty, h6_eur(price_minor), bps))
+            k += 1u64
+        }
+        let inv = weregild.invoice.Invoice {
+            number: "INV-FUZZ",
+            status: weregild.invoice.InvoiceStatus.Draft,
+            lines,
+            cur: weregild.currency.EUR {},
+        }
+        let totals = weregild.invoice.Invoice.totals(inv)?
+        let acc = h6_eur(0i64)
+        let nets = h6_eur(0i64)
+        let taxes = h6_eur(0i64)
+        for line in inv.lines {
+            let g = weregild.invoice.LineItem.gross(line)?
+            acc = weregild.money.Money.add(acc, g)?
+            nets = weregild.money.Money.add(nets, weregild.invoice.LineItem.net(line)?)?
+            taxes = weregild.money.Money.add(taxes, weregild.invoice.LineItem.tax(line)?)?
+        }
+        weregild.money.Money.exact_eq(totals.total, acc)
+            && weregild.money.Money.exact_eq(totals.subtotal, nets)
+            && weregild.money.Money.exact_eq(totals.tax, taxes)
+    } catch {
+        decimal.InvalidScale { .. } => false,
+        std.Overflow { .. } => false,
+    }
+}
+
+test "fuzz invoice total equals sum of line gross" (seed: u64, mut t: std.Tape) {
+    assert h6_invoice_check(mut t)
+}
+
+priv fn h6_prorate_ok(minor: i64, kept: i64, total_days: i64, rounding: decimal.Rounding) -> bool {
+    let amount = h6_eur(minor)
+    let kept_next: i64 = if kept < total_days { kept + 1i64 } else { kept }
+    try {
+        let p = weregild.proration.prorate(amount, kept, total_days, rounding)?
+        let next = weregild.proration.prorate(amount, kept_next, total_days, rounding)?
+        !weregild.money.Money.is_negative(p)
+            && weregild.money.Money.le(p, amount)
+            && weregild.money.Money.le(p, next)
+    } catch {
+        std.Malformed { .. } => false,
+        std.DivByZero { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        std.Overflow { .. } => false,
+    }
+}
+
+test "fuzz proration monotonic bounds" (seed: u64, mut t: std.Tape) {
+    let rounds: u64 = t.pick(64u64) + 1u64
+    assert rounds > 0u64
+    let k: u64 = 0u64
+    while k < rounds {
+        let total_days: i64 = t.int_span(1i64, 400i64)
+        let kept: i64 = t.int_span(0i64, total_days)
+        let minor: i64 = t.int_span(0i64, 10_000_000i64)
+        let rounding: decimal.Rounding = h6_rounding(mut t)
+        assert h6_prorate_ok(minor, kept, total_days, rounding)
+        k += 1u64
+    }
+}
+
+priv fn h6_usage_check(mut t: std.Tape) -> bool {
+    try {
+        let ledger = weregild.usage.UsageLedger.new()
+        let n: u64 = t.pick(8u64) + 1u64
+        let ok: bool = true
+        let k: u64 = 0u64
+        while k < n {
+            let qty_minor: i64 = t.int_span(1i64, 100_000i64)
+            let qty: decimal.Decimal = decimal.Decimal.from_i64_scale(qty_minor, 2u8) ?? decimal.Decimal.ZERO
+            let at: u64 = t.pick(1000u64)
+            let id: str = "evt-${k}"
+            let ev1 = weregild.usage.UsageEvent.new(id, "api_calls", qty, at)?
+            let first = weregild.usage.UsageLedger.ingest(mut ledger, ev1)?
+            let first_ok: bool = first is .Accepted
+            let before: decimal.Decimal = weregild.usage.UsageLedger.total(ledger, "api_calls")?
+            let ev2 = weregild.usage.UsageEvent.new(id, "api_calls", qty, at)?
+            let second = weregild.usage.UsageLedger.ingest(mut ledger, ev2)?
+            let second_ok: bool = second is .Duplicate
+            let after: decimal.Decimal = weregild.usage.UsageLedger.total(ledger, "api_calls")?
+            let same: bool = decimal.Decimal.exact_eq(before, after)
+            if !(first_ok && second_ok && same) {
+                ok = false
+            }
+            k += 1u64
+        }
+        ok
+    } catch {
+        weregild.usage.UsageError.EmptyId { .. } => false,
+        weregild.usage.UsageError.EmptyMetric { .. } => false,
+        weregild.usage.UsageError.NonPositiveQuantity { .. } => false,
+        std.Overflow { .. } => false,
+    }
+}
+
+test "fuzz usage ingest idempotence" (seed: u64, mut t: std.Tape) {
+    assert h6_usage_check(mut t)
+}
+
+test "fuzz audit chain verifies after arbitrary payload sequences" (seed: u64, mut t: std.Tape) {
+    let n: u64 = t.pick(24u64)
+    let log = weregild.AuditLog.new()
+    let k: u64 = 0u64
+    while k < n {
+        let payload_mode: u64 = t.pick(4u64)
+        let payload: str = if payload_mode == 0u64 {
+            ""
+        } else if payload_mode == 1u64 {
+            t.utf8(16u64)
+        } else {
+            t.ascii(32u64)
+        }
+        let entry = weregild.AuditLog.append(mut log, payload)
+        assert entry.seq == k
+        assert weregild.AuditLog.verify(log)
+        k += 1u64
+    }
+    assert weregild.AuditLog.len(log) == n
+    assert weregild.AuditLog.verify(log)
+    let entries = weregild.AuditLog.entries(log)
+    let payloads = weregild.AuditLog.payloads(log)
+    assert weregild.verify_chain(entries.view_of(), payloads.view_of())
+    let i: u64 = 1u64
+    while i < entries.len() {
+        assert entries[i].prev == entries[i - 1u64].hash
+        i += 1u64
+    }
+    if n > 0u64 {
+        let head = weregild.AuditLog.head(log) ?? merkle.Digest.zero()
+        assert head == entries[n - 1u64].hash
+        assert weregild.AuditLog.root(log) is .Some(_)
+    } else {
+        assert weregild.AuditLog.head(log) is .None
+        assert weregild.AuditLog.root(log) is .None
+    }
+}

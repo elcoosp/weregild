@@ -146,7 +146,8 @@ pub struct Rated<C> {
 /// quantity is priced at the unit price of the tier it falls into (the first tier whose `up_to`
 /// cap is at least the quantity, or the unbounded tier; a quantity beyond every finite tier uses
 /// the last tier). A plan must carry at least one tier for its currency to be recoverable.
-pub fn rate<C: weregild.currency.Currency + std.Copy>(plan: PricePlan<C>, quantity: decimal.Decimal, rounding: decimal.Rounding) -> Vec<weregild.money.Money<C>> fails { decimal.InvalidScale, std.Overflow } {
+pub fn rate<C: weregild.currency.Currency + std.Copy>(plan: PricePlan<C>, quantity: decimal.Decimal, rounding: decimal.Rounding) -> Vec<weregild.money.Money<C>> fails { std.Malformed, decimal.InvalidScale, std.Overflow } {
+    if plan.tiers.len() == 0u64 { fail std.Malformed { at: 0u64 } }
     let lines: Vec<weregild.money.Money<C>> = Vec.new<weregild.money.Money<C>>()
     if !quantity.is_positive() {
         return lines
@@ -201,7 +202,8 @@ pub fn rate<C: weregild.currency.Currency + std.Copy>(plan: PricePlan<C>, quanti
     lines
 }
 
-priv fn sum_lines<C: weregild.currency.Currency + std.Copy>(lines: Vec<weregild.money.Money<C>>, plan: PricePlan<C>) -> weregild.money.Money<C> fails { decimal.InvalidScale, std.Overflow } {
+priv fn sum_lines<C: weregild.currency.Currency + std.Copy>(lines: Vec<weregild.money.Money<C>>, plan: PricePlan<C>) -> weregild.money.Money<C> fails { std.Malformed, decimal.InvalidScale, std.Overflow } {
+    if plan.tiers.len() == 0u64 { fail std.Malformed { at: 0u64 } }
     if lines.len() == 0u64 {
         let first: weregild.money.Money<C> = plan.tiers[0u64].unit_price.clone()
         return weregild.money.Money.sub(first, first)?
@@ -216,20 +218,20 @@ priv fn sum_lines<C: weregild.currency.Currency + std.Copy>(lines: Vec<weregild.
 }
 
 /// Charges all usage of `plan.metric` strictly before `at_period_end` (half-open [0, at_period_end)).
-pub fn charge<C: weregild.currency.Currency + std.Copy>(plan: PricePlan<C>, ledger: UsageLedger, at_period_end: u64, rounding: decimal.Rounding) -> Vec<weregild.money.Money<C>> fails { std.Overflow, decimal.InvalidScale } {
+pub fn charge<C: weregild.currency.Currency + std.Copy>(plan: PricePlan<C>, ledger: UsageLedger, at_period_end: u64, rounding: decimal.Rounding) -> Vec<weregild.money.Money<C>> fails { std.Malformed, std.Overflow, decimal.InvalidScale } {
     let quantity: decimal.Decimal = UsageLedger.total_between(ledger, plan.metric, 0u64, at_period_end)?
     rate(plan, quantity, rounding)?
 }
 
 /// Sum of the `charge` lines (zero in the plan's currency when nothing is billable).
-pub fn charge_total<C: weregild.currency.Currency + std.Copy>(plan: PricePlan<C>, ledger: UsageLedger, at_period_end: u64, rounding: decimal.Rounding) -> weregild.money.Money<C> fails { std.Overflow, decimal.InvalidScale } {
+pub fn charge_total<C: weregild.currency.Currency + std.Copy>(plan: PricePlan<C>, ledger: UsageLedger, at_period_end: u64, rounding: decimal.Rounding) -> weregild.money.Money<C> fails { std.Malformed, std.Overflow, decimal.InvalidScale } {
     let quantity: decimal.Decimal = UsageLedger.total_between(ledger, plan.metric, 0u64, at_period_end)?
     let lines: Vec<weregild.money.Money<C>> = rate(plan, quantity, rounding)?
     sum_lines(lines, plan)?
 }
 
 /// Aggregates `plan.metric` over the half-open window `[from, to)` and rates it against `plan`.
-pub fn UsageLedger.rollup<C: weregild.currency.Currency + std.Copy>(ledger: UsageLedger, plan: PricePlan<C>, from: u64, to: u64, rounding: decimal.Rounding) -> Rated<C> fails { std.Overflow, decimal.InvalidScale } {
+pub fn UsageLedger.rollup<C: weregild.currency.Currency + std.Copy>(ledger: UsageLedger, plan: PricePlan<C>, from: u64, to: u64, rounding: decimal.Rounding) -> Rated<C> fails { std.Malformed, std.Overflow, decimal.InvalidScale } {
     let quantity: decimal.Decimal = UsageLedger.total_between(ledger, plan.metric, from, to)?
     let lines: Vec<weregild.money.Money<C>> = rate(plan, quantity, rounding)?
     let total: weregild.money.Money<C> = sum_lines(lines, plan)?

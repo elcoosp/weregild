@@ -1,0 +1,407 @@
+namespace weregild
+
+// H2 — invoice lifecycle, credit-note, numbering and idempotency edge tests.
+
+priv fn h2i_eur(text: str) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn h2i_jpy(text: str) -> weregild.money.Money<weregild.currency.JPY> {
+    weregild.money.Money.parse(text, move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+}
+
+priv fn h2i_kwd(text: str) -> weregild.money.Money<weregild.currency.KWD> {
+    weregild.money.Money.parse(text, move weregild.currency.KWD {}) ?? weregild.money.Money.zero(move weregild.currency.KWD {})
+}
+
+priv fn h2i_line(description: str, quantity: str, unit_price: str, vat_bps: u32) -> weregild.invoice.LineItem<weregild.currency.EUR> {
+    let q: decimal.Decimal = decimal.Decimal.parse(quantity) ?? decimal.Decimal.ZERO
+    weregild.invoice.LineItem.new(description, q, h2i_eur(unit_price), vat_bps)
+}
+
+priv fn h2i_jpy_line(description: str, quantity: str, unit_price: str, vat_bps: u32) -> weregild.invoice.LineItem<weregild.currency.JPY> {
+    let q: decimal.Decimal = decimal.Decimal.parse(quantity) ?? decimal.Decimal.ZERO
+    weregild.invoice.LineItem.new(description, q, h2i_jpy(unit_price), vat_bps)
+}
+
+priv fn h2i_kwd_line(description: str, quantity: str, unit_price: str, vat_bps: u32) -> weregild.invoice.LineItem<weregild.currency.KWD> {
+    let q: decimal.Decimal = decimal.Decimal.parse(quantity) ?? decimal.Decimal.ZERO
+    weregild.invoice.LineItem.new(description, q, h2i_kwd(unit_price), vat_bps)
+}
+
+priv fn h2i_draft(number: str) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    weregild.invoice.Invoice.new(number, move weregild.currency.EUR {})
+}
+
+priv fn h2i_draft_with(number: str, item: weregild.invoice.LineItem<weregild.currency.EUR>) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = h2i_draft(number)
+    inv.add_line(item) ?? inv
+}
+
+priv fn h2i_totals(inv: weregild.invoice.Invoice<weregild.currency.EUR>) -> weregild.invoice.Totals<weregild.currency.EUR> {
+    inv.totals() ?? weregild.invoice.Totals { subtotal: h2i_eur("0.00"), tax: h2i_eur("0.00"), total: h2i_eur("0.00") }
+}
+
+priv fn h2i_fmt(m: weregild.money.Money<weregild.currency.EUR>) -> str {
+    weregild.money.Money.format(m)
+}
+
+priv fn h2i_fmt_jpy(m: weregild.money.Money<weregild.currency.JPY>) -> str {
+    weregild.money.Money.format(m)
+}
+
+priv fn h2i_fmt_kwd(m: weregild.money.Money<weregild.currency.KWD>) -> str {
+    weregild.money.Money.format(m)
+}
+
+priv fn h2i_reject() -> weregild.invoice.Outcome<weregild.currency.EUR> {
+    weregild.invoice.Outcome.Replayed {
+        invoice: h2i_draft("FALLBACK"),
+        key: weregild.invoice.IdempotencyKey.from("fallback")
+    }
+}
+
+@derive(Copy, Eq)
+priv enum H2ICmd {
+    Issue
+    Pay
+    Void
+    AddLine
+}
+
+@derive(Copy)
+priv enum H2IResult {
+    Applied { to: weregild.invoice.InvoiceStatus }
+    Failed { err: weregild.invoice.InvoiceError }
+}
+
+priv fn h2i_run_issue(inv: weregild.invoice.Invoice<weregild.currency.EUR>) -> H2IResult {
+    try {
+        let out: weregild.invoice.Invoice<weregild.currency.EUR> = inv.issue()?
+        H2IResult.Applied { to: out.status }
+    } catch {
+        e => H2IResult.Failed { err: e }
+    }
+}
+
+priv fn h2i_run_pay(inv: weregild.invoice.Invoice<weregild.currency.EUR>) -> H2IResult {
+    try {
+        let out: weregild.invoice.Invoice<weregild.currency.EUR> = inv.pay()?
+        H2IResult.Applied { to: out.status }
+    } catch {
+        e => H2IResult.Failed { err: e }
+    }
+}
+
+priv fn h2i_run_void(inv: weregild.invoice.Invoice<weregild.currency.EUR>) -> H2IResult {
+    try {
+        let out: weregild.invoice.Invoice<weregild.currency.EUR> = inv.void()?
+        H2IResult.Applied { to: out.status }
+    } catch {
+        e => H2IResult.Failed { err: e }
+    }
+}
+
+priv fn h2i_run_add(inv: weregild.invoice.Invoice<weregild.currency.EUR>) -> H2IResult {
+    try {
+        let out: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(h2i_line("Late", "1", "10.00", 2000u32))?
+        H2IResult.Applied { to: out.status }
+    } catch {
+        e => H2IResult.Failed { err: e }
+    }
+}
+
+priv fn h2i_run(inv: weregild.invoice.Invoice<weregild.currency.EUR>, cmd: H2ICmd) -> H2IResult {
+    match cmd {
+        H2ICmd.Issue => h2i_run_issue(inv),
+        H2ICmd.Pay => h2i_run_pay(inv),
+        H2ICmd.Void => h2i_run_void(inv),
+        H2ICmd.AddLine => h2i_run_add(inv)
+    }
+}
+
+priv fn h2i_in_state(state: weregild.invoice.InvoiceStatus) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    let draft: weregild.invoice.Invoice<weregild.currency.EUR> = h2i_draft_with("INV-EDGE", h2i_line("Edge", "1", "100.00", 2000u32))
+    match state {
+        weregild.invoice.InvoiceStatus.Draft => draft,
+        weregild.invoice.InvoiceStatus.Issued => draft.issue() ?? draft,
+        weregild.invoice.InvoiceStatus.Paid => {
+            let issued: weregild.invoice.Invoice<weregild.currency.EUR> = draft.issue() ?? draft
+            issued.pay() ?? issued
+        },
+        weregild.invoice.InvoiceStatus.Void => draft.void() ?? draft
+    }
+}
+
+priv fn h2i_expect_ok(state: weregild.invoice.InvoiceStatus, cmd: H2ICmd, expected: weregild.invoice.InvoiceStatus) {
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = h2i_in_state(state)
+    let res: H2IResult = h2i_run(inv, cmd)
+    match res {
+        H2IResult.Applied { to } => assert to == expected,
+        H2IResult.Failed { .. } => assert false
+    }
+}
+
+priv fn h2i_expect_fail(state: weregild.invoice.InvoiceStatus, cmd: H2ICmd, expected: weregild.invoice.InvoiceError) {
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = h2i_in_state(state)
+    let res: H2IResult = h2i_run(inv, cmd)
+    match res {
+        H2IResult.Applied { .. } => assert false,
+        H2IResult.Failed { err } => assert err == expected
+    }
+}
+
+test "h2i credit note negative quantity computes signed net tax gross" {
+    let item: weregild.invoice.LineItem<weregild.currency.EUR> = h2i_line("Credit", "-2", "50.00", 2000u32)
+    let net: weregild.money.Money<weregild.currency.EUR> = weregild.invoice.LineItem.net(item) ?? h2i_eur("9.99")
+    let tax: weregild.money.Money<weregild.currency.EUR> = weregild.invoice.LineItem.tax(item) ?? h2i_eur("9.99")
+    let gross: weregild.money.Money<weregild.currency.EUR> = weregild.invoice.LineItem.gross(item) ?? h2i_eur("9.99")
+    assert h2i_fmt(net) == "EUR -100.00"
+    assert h2i_fmt(tax) == "EUR -20.00"
+    assert h2i_fmt(gross) == "EUR -120.00"
+    let frac: weregild.invoice.LineItem<weregild.currency.EUR> = h2i_line("CreditFrac", "-1.5", "19.99", 2000u32)
+    assert h2i_fmt(weregild.invoice.LineItem.net(frac) ?? net) == "EUR -29.98"
+    assert h2i_fmt(weregild.invoice.LineItem.tax(frac) ?? net) == "EUR -6.00"
+    assert h2i_fmt(weregild.invoice.LineItem.gross(frac) ?? net) == "EUR -35.98"
+}
+
+test "h2i credit note cancels a positive line to exact zero totals" {
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = h2i_draft("INV-CREDIT")
+    let with_sale: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(h2i_line("Sale", "1", "100.00", 2000u32)) ?? inv
+    let with_credit: weregild.invoice.Invoice<weregild.currency.EUR> = with_sale.add_line(h2i_line("Credit", "-1", "100.00", 2000u32)) ?? with_sale
+    let t: weregild.invoice.Totals<weregild.currency.EUR> = h2i_totals(with_credit)
+    assert h2i_fmt(t.subtotal) == "EUR 0.00"
+    assert h2i_fmt(t.tax) == "EUR 0.00"
+    assert h2i_fmt(t.total) == "EUR 0.00"
+    assert with_credit.line_count() == 2u64
+    let issued: weregild.invoice.Invoice<weregild.currency.EUR> = with_credit.issue() ?? with_credit
+    assert issued.status == weregild.invoice.InvoiceStatus.Issued
+    let negative_unit: weregild.invoice.LineItem<weregild.currency.EUR> = h2i_line("NegUnit", "2", "-50.00", 2000u32)
+    assert h2i_fmt(weregild.invoice.LineItem.gross(negative_unit) ?? t.total) == "EUR -120.00"
+}
+
+test "h2i zero quantity line contributes nothing and keeps line count" {
+    let zero_line: weregild.invoice.LineItem<weregild.currency.EUR> = h2i_line("Zero", "0", "99.99", 2000u32)
+    assert h2i_fmt(weregild.invoice.LineItem.net(zero_line) ?? h2i_eur("9.99")) == "EUR 0.00"
+    assert h2i_fmt(weregild.invoice.LineItem.tax(zero_line) ?? h2i_eur("9.99")) == "EUR 0.00"
+    assert h2i_fmt(weregild.invoice.LineItem.gross(zero_line) ?? h2i_eur("9.99")) == "EUR 0.00"
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = h2i_draft_with("INV-ZERO", zero_line)
+    let with_real: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(h2i_line("Real", "1", "100.00", 2000u32)) ?? inv
+    let t: weregild.invoice.Totals<weregild.currency.EUR> = h2i_totals(with_real)
+    assert with_real.line_count() == 2u64
+    assert h2i_fmt(t.subtotal) == "EUR 100.00"
+    assert h2i_fmt(t.tax) == "EUR 20.00"
+    assert h2i_fmt(t.total) == "EUR 120.00"
+}
+
+test "h2i one hundred twenty five lines sum exactly" {
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = h2i_draft("INV-MANY")
+    let i: u64 = 0u64
+    while i < 125u64 {
+        inv = inv.add_line(h2i_line("Bulk", "1", "1.11", 1900u32)) ?? inv
+        i += 1u64
+    }
+    assert inv.line_count() == 125u64
+    let t: weregild.invoice.Totals<weregild.currency.EUR> = h2i_totals(inv)
+    assert h2i_fmt(t.subtotal) == "EUR 138.75"
+    assert h2i_fmt(t.tax) == "EUR 26.25"
+    assert h2i_fmt(t.total) == "EUR 165.00"
+}
+
+test "h2i vat bps zero and above one hundred percent" {
+    let zero_line: weregild.invoice.LineItem<weregild.currency.EUR> = h2i_line("Exempt", "1", "100.00", 0u32)
+    assert h2i_fmt(weregild.invoice.LineItem.tax(zero_line) ?? h2i_eur("9.99")) == "EUR 0.00"
+    assert h2i_fmt(weregild.invoice.LineItem.gross(zero_line) ?? h2i_eur("9.99")) == "EUR 100.00"
+    let high_line: weregild.invoice.LineItem<weregild.currency.EUR> = h2i_line("High", "1", "100.00", 12500u32)
+    assert h2i_fmt(weregild.invoice.LineItem.tax(high_line) ?? h2i_eur("9.99")) == "EUR 125.00"
+    assert h2i_fmt(weregild.invoice.LineItem.gross(high_line) ?? h2i_eur("9.99")) == "EUR 225.00"
+    let double_line: weregild.invoice.LineItem<weregild.currency.EUR> = h2i_line("Double", "1", "10.00", 20000u32)
+    assert h2i_fmt(weregild.invoice.LineItem.tax(double_line) ?? h2i_eur("9.99")) == "EUR 20.00"
+    let max_line: weregild.invoice.LineItem<weregild.currency.EUR> = h2i_line("Max", "1", "1.00", 4294967295u32)
+    assert h2i_fmt(weregild.invoice.LineItem.tax(max_line) ?? h2i_eur("9.99")) == "EUR 429496.73"
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = h2i_draft("INV-BPS")
+    let inv1: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(zero_line) ?? inv
+    let inv2: weregild.invoice.Invoice<weregild.currency.EUR> = inv1.add_line(high_line) ?? inv1
+    let t: weregild.invoice.Totals<weregild.currency.EUR> = h2i_totals(inv2)
+    assert h2i_fmt(t.subtotal) == "EUR 200.00"
+    assert h2i_fmt(t.tax) == "EUR 125.00"
+    assert h2i_fmt(t.total) == "EUR 325.00"
+}
+
+test "h2i state machine exhaustive table every state command pair" {
+    h2i_expect_ok(weregild.invoice.InvoiceStatus.Draft, H2ICmd.Issue, weregild.invoice.InvoiceStatus.Issued)
+    h2i_expect_ok(weregild.invoice.InvoiceStatus.Draft, H2ICmd.Void, weregild.invoice.InvoiceStatus.Void)
+    h2i_expect_ok(weregild.invoice.InvoiceStatus.Draft, H2ICmd.AddLine, weregild.invoice.InvoiceStatus.Draft)
+    h2i_expect_ok(weregild.invoice.InvoiceStatus.Issued, H2ICmd.Pay, weregild.invoice.InvoiceStatus.Paid)
+    h2i_expect_ok(weregild.invoice.InvoiceStatus.Issued, H2ICmd.Void, weregild.invoice.InvoiceStatus.Void)
+}
+
+test "h2i state machine error variants for every refused pair" {
+    h2i_expect_fail(weregild.invoice.InvoiceStatus.Draft, H2ICmd.Pay, weregild.invoice.InvoiceError.NotIssued)
+    h2i_expect_fail(weregild.invoice.InvoiceStatus.Issued, H2ICmd.Issue, weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Issued, to: weregild.invoice.InvoiceStatus.Issued })
+    h2i_expect_fail(weregild.invoice.InvoiceStatus.Issued, H2ICmd.AddLine, weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Issued, to: weregild.invoice.InvoiceStatus.Draft })
+    h2i_expect_fail(weregild.invoice.InvoiceStatus.Paid, H2ICmd.Issue, weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Paid, to: weregild.invoice.InvoiceStatus.Issued })
+    h2i_expect_fail(weregild.invoice.InvoiceStatus.Paid, H2ICmd.Pay, weregild.invoice.InvoiceError.AlreadyPaid)
+    h2i_expect_fail(weregild.invoice.InvoiceStatus.Paid, H2ICmd.Void, weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Paid, to: weregild.invoice.InvoiceStatus.Void })
+    h2i_expect_fail(weregild.invoice.InvoiceStatus.Paid, H2ICmd.AddLine, weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Paid, to: weregild.invoice.InvoiceStatus.Draft })
+    h2i_expect_fail(weregild.invoice.InvoiceStatus.Void, H2ICmd.Issue, weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Void, to: weregild.invoice.InvoiceStatus.Issued })
+    h2i_expect_fail(weregild.invoice.InvoiceStatus.Void, H2ICmd.Pay, weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Void, to: weregild.invoice.InvoiceStatus.Paid })
+    h2i_expect_fail(weregild.invoice.InvoiceStatus.Void, H2ICmd.Void, weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Void, to: weregild.invoice.InvoiceStatus.Void })
+    h2i_expect_fail(weregild.invoice.InvoiceStatus.Void, H2ICmd.AddLine, weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Void, to: weregild.invoice.InvoiceStatus.Draft })
+}
+
+test "h2i issue refusal precedence empty invoice before missing number" {
+    let both: weregild.invoice.Invoice<weregild.currency.EUR> = h2i_draft("")
+    let refused_both: bool = try {
+        let _ = both.issue()?
+        false
+    } catch {
+        weregild.invoice.InvoiceError.EmptyInvoice => true
+        weregild.invoice.InvoiceError.InvalidTransition { .. } => false
+        weregild.invoice.InvoiceError.NotIssued => false
+        weregild.invoice.InvoiceError.AlreadyPaid => false
+        weregild.invoice.InvoiceError.MissingNumber => false
+    }
+    assert refused_both
+    let no_number: weregild.invoice.Invoice<weregild.currency.EUR> = h2i_draft_with("", h2i_line("Line", "1", "10.00", 2000u32))
+    let refused_number: bool = try {
+        let _ = no_number.issue()?
+        false
+    } catch {
+        weregild.invoice.InvoiceError.MissingNumber => true
+        weregild.invoice.InvoiceError.InvalidTransition { .. } => false
+        weregild.invoice.InvoiceError.NotIssued => false
+        weregild.invoice.InvoiceError.AlreadyPaid => false
+        weregild.invoice.InvoiceError.EmptyInvoice => false
+    }
+    assert refused_number
+    let empty: weregild.invoice.Invoice<weregild.currency.EUR> = h2i_draft("INV-EMPTY")
+    let refused_empty: bool = try {
+        let _ = empty.issue()?
+        false
+    } catch {
+        weregild.invoice.InvoiceError.EmptyInvoice => true
+        weregild.invoice.InvoiceError.InvalidTransition { .. } => false
+        weregild.invoice.InvoiceError.NotIssued => false
+        weregild.invoice.InvoiceError.AlreadyPaid => false
+        weregild.invoice.InvoiceError.MissingNumber => false
+    }
+    assert refused_empty
+}
+
+test "h2i sequential numbering 1 to 12 format and prefix change" {
+    let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = weregild.invoice.InvoiceBook.new(h2i_draft("INV"))
+    let expected: [str; 12] = ["INV-000001", "INV-000002", "INV-000003", "INV-000004", "INV-000005", "INV-000006", "INV-000007", "INV-000008", "INV-000009", "INV-000010", "INV-000011", "INV-000012"]
+    let i: u64 = 0u64
+    while i < 12u64 {
+        assert book.next_number("INV") == expected[i]
+        i += 1u64
+    }
+    assert book.sequence() == 12u64
+    assert book.next_number("CR") == "CR-000013"
+    assert book.sequence() == 13u64
+}
+
+test "h2i idempotency journal grows linearly and failed keys are not recorded" {
+    let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = weregild.invoice.InvoiceBook.new(h2i_draft_with("INV-J", h2i_line("Line", "1", "100.00", 2000u32)))
+    let k1: weregild.invoice.IdempotencyKey = weregild.invoice.IdempotencyKey.from("j-1")
+    let k2: weregild.invoice.IdempotencyKey = weregild.invoice.IdempotencyKey.from("j-2")
+    let k3: weregild.invoice.IdempotencyKey = weregild.invoice.IdempotencyKey.from("j-3")
+    assert book.applied_count() == 0u64
+    let o1: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply(k1, weregild.invoice.InvoiceCommand.Issue) ?? h2i_reject()
+    assert o1.is_applied()
+    assert book.applied_count() == 1u64
+    let r1: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply(k1, weregild.invoice.InvoiceCommand.Issue) ?? h2i_reject()
+    assert r1.is_replayed()
+    assert book.applied_count() == 1u64
+    let o2: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply(k2, weregild.invoice.InvoiceCommand.Pay) ?? h2i_reject()
+    assert o2.is_applied()
+    assert book.applied_count() == 2u64
+    let r2: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply(k2, weregild.invoice.InvoiceCommand.Pay) ?? h2i_reject()
+    assert r2.is_replayed()
+    assert book.applied_count() == 2u64
+    let r1_again: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply(k1, weregild.invoice.InvoiceCommand.Issue) ?? h2i_reject()
+    assert r1_again.is_replayed()
+    assert book.applied_count() == 2u64
+    let failed: bool = try {
+        let _ = book.apply(k3, weregild.invoice.InvoiceCommand.Void)?
+        false
+    } catch {
+        weregild.invoice.InvoiceError.InvalidTransition { .. } => true
+        weregild.invoice.InvoiceError.NotIssued => false
+        weregild.invoice.InvoiceError.AlreadyPaid => false
+        weregild.invoice.InvoiceError.EmptyInvoice => false
+        weregild.invoice.InvoiceError.MissingNumber => false
+    }
+    assert failed
+    assert book.applied_count() == 2u64
+    assert book.current().status == weregild.invoice.InvoiceStatus.Paid
+}
+
+test "h2i replay with a previously failed key is allowed and records once" {
+    let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = weregild.invoice.InvoiceBook.new(h2i_draft_with("INV-RETRY", h2i_line("Line", "1", "100.00", 2000u32)))
+    let key: weregild.invoice.IdempotencyKey = weregild.invoice.IdempotencyKey.from("retry-me")
+    let failed: bool = try {
+        let _ = book.apply(key, weregild.invoice.InvoiceCommand.Pay)?
+        false
+    } catch {
+        weregild.invoice.InvoiceError.NotIssued => true
+        weregild.invoice.InvoiceError.InvalidTransition { .. } => false
+        weregild.invoice.InvoiceError.AlreadyPaid => false
+        weregild.invoice.InvoiceError.EmptyInvoice => false
+        weregild.invoice.InvoiceError.MissingNumber => false
+    }
+    assert failed
+    assert book.applied_count() == 0u64
+    let applied: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply(key, weregild.invoice.InvoiceCommand.Issue) ?? h2i_reject()
+    assert applied.is_applied()
+    assert applied.invoice().status == weregild.invoice.InvoiceStatus.Issued
+    assert book.applied_count() == 1u64
+    let replay: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply(key, weregild.invoice.InvoiceCommand.Pay) ?? h2i_reject()
+    assert replay.is_replayed()
+    assert replay.invoice().status == weregild.invoice.InvoiceStatus.Issued
+    assert book.applied_count() == 1u64
+    assert book.current().status == weregild.invoice.InvoiceStatus.Issued
+}
+
+test "h2i fractional quantity rounds line net once half even" {
+    let item: weregild.invoice.LineItem<weregild.currency.EUR> = h2i_line("Half", "2.5", "19.99", 2000u32)
+    assert h2i_fmt(weregild.invoice.LineItem.net(item) ?? h2i_eur("9.99")) == "EUR 49.98"
+    assert h2i_fmt(weregild.invoice.LineItem.tax(item) ?? h2i_eur("9.99")) == "EUR 10.00"
+    assert h2i_fmt(weregild.invoice.LineItem.gross(item) ?? h2i_eur("9.99")) == "EUR 59.98"
+    let third: weregild.invoice.LineItem<weregild.currency.EUR> = h2i_line("Third", "0.3333", "300.00", 2000u32)
+    assert h2i_fmt(weregild.invoice.LineItem.net(third) ?? h2i_eur("9.99")) == "EUR 99.99"
+    assert h2i_fmt(weregild.invoice.LineItem.tax(third) ?? h2i_eur("9.99")) == "EUR 20.00"
+    assert h2i_fmt(weregild.invoice.LineItem.gross(third) ?? h2i_eur("9.99")) == "EUR 119.99"
+}
+
+test "h2i zero-decimal JPY and three-decimal KWD invoices sum exactly" {
+    let jpy_inv: weregild.invoice.Invoice<weregild.currency.JPY> = weregild.invoice.Invoice.new("INV-JPY", move weregild.currency.JPY {})
+    let jpy1: weregild.invoice.Invoice<weregild.currency.JPY> = jpy_inv.add_line(h2i_jpy_line("A", "1", "1025", 1000u32)) ?? jpy_inv
+    let jpy2: weregild.invoice.Invoice<weregild.currency.JPY> = jpy1.add_line(h2i_jpy_line("B", "2", "1000", 1000u32)) ?? jpy1
+    let jt: weregild.invoice.Totals<weregild.currency.JPY> = jpy2.totals() ?? weregild.invoice.Totals { subtotal: h2i_jpy("0"), tax: h2i_jpy("0"), total: h2i_jpy("0") }
+    assert h2i_fmt_jpy(jt.subtotal) == "JPY 3025"
+    assert h2i_fmt_jpy(jt.tax) == "JPY 302"
+    assert h2i_fmt_jpy(jt.total) == "JPY 3327"
+    let kwd_inv: weregild.invoice.Invoice<weregild.currency.KWD> = weregild.invoice.Invoice.new("INV-KWD", move weregild.currency.KWD {})
+    let kwd1: weregild.invoice.Invoice<weregild.currency.KWD> = kwd_inv.add_line(h2i_kwd_line("A", "1", "1.234", 2000u32)) ?? kwd_inv
+    let kwd2: weregild.invoice.Invoice<weregild.currency.KWD> = kwd1.add_line(h2i_kwd_line("B", "2", "0.555", 500u32)) ?? kwd1
+    let kt: weregild.invoice.Totals<weregild.currency.KWD> = kwd2.totals() ?? weregild.invoice.Totals { subtotal: h2i_kwd("0.000"), tax: h2i_kwd("0.000"), total: h2i_kwd("0.000") }
+    assert h2i_fmt_kwd(kt.subtotal) == "KWD 2.344"
+    assert h2i_fmt_kwd(kt.tax) == "KWD 0.303"
+    assert h2i_fmt_kwd(kt.total) == "KWD 2.647"
+}
+
+test "h2i add line leaves the original draft untouched" {
+    let draft: weregild.invoice.Invoice<weregild.currency.EUR> = h2i_draft("INV-IMMUT")
+    let grown: weregild.invoice.Invoice<weregild.currency.EUR> = draft.add_line(h2i_line("A", "1", "10.00", 2000u32)) ?? draft
+    let grown2: weregild.invoice.Invoice<weregild.currency.EUR> = grown.add_line(h2i_line("B", "1", "20.00", 2000u32)) ?? grown
+    assert draft.line_count() == 0u64
+    assert grown.line_count() == 1u64
+    assert grown2.line_count() == 2u64
+    assert draft.status == weregild.invoice.InvoiceStatus.Draft
+    assert h2i_fmt(h2i_totals(grown2).total) == "EUR 36.00"
+    let issued: weregild.invoice.Invoice<weregild.currency.EUR> = grown2.issue() ?? grown2
+    assert grown2.status == weregild.invoice.InvoiceStatus.Draft
+    assert issued.status == weregild.invoice.InvoiceStatus.Issued
+}

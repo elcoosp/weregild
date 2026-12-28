@@ -1,0 +1,554 @@
+namespace weregild
+
+// H1 — Money<Cur> edge, property and allocation-budget tests. Exact decimal strings only.
+
+priv fn h1_eur(minor: i64) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn h1_eur_zero() -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn h1_eur_from(text: str) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn h1_check_currency<C: weregild.currency.Currency + std.Copy>(
+    move a: C,
+    move b: C,
+    move c: C,
+    code: str,
+    mu: u8,
+) {
+    let m = weregild.money.Money.from_minor(12345i64, move a) ?? weregild.money.Money.zero(move b)
+    assert weregild.money.Money.currency_code(m) == code
+    assert weregild.money.Money.minor_units(m) == mu
+    assert (weregild.money.Money.minor(m) ?? 0i64) == 12345i64
+    assert weregild.money.Money.symbol(m).len() > 0u64
+    let expected: str = if mu == 0u8 {
+        "${code} 12345"
+    } else if mu == 2u8 {
+        "${code} 123.45"
+    } else {
+        "${code} 12.345"
+    }
+    assert weregild.money.Money.format(m) == expected
+    let p = weregild.money.Money.parse(expected, move c) ?? m
+    assert weregild.money.Money.exact_eq(m, p)
+}
+
+test "edge all 27 currency markers round-trip with minor units" {
+    h1_check_currency(move weregild.currency.AED {}, move weregild.currency.AED {}, move weregild.currency.AED {}, "AED", 2u8)
+    h1_check_currency(move weregild.currency.AUD {}, move weregild.currency.AUD {}, move weregild.currency.AUD {}, "AUD", 2u8)
+    h1_check_currency(move weregild.currency.BGN {}, move weregild.currency.BGN {}, move weregild.currency.BGN {}, "BGN", 2u8)
+    h1_check_currency(move weregild.currency.BRL {}, move weregild.currency.BRL {}, move weregild.currency.BRL {}, "BRL", 2u8)
+    h1_check_currency(move weregild.currency.CAD {}, move weregild.currency.CAD {}, move weregild.currency.CAD {}, "CAD", 2u8)
+    h1_check_currency(move weregild.currency.CHF {}, move weregild.currency.CHF {}, move weregild.currency.CHF {}, "CHF", 2u8)
+    h1_check_currency(move weregild.currency.CNY {}, move weregild.currency.CNY {}, move weregild.currency.CNY {}, "CNY", 2u8)
+    h1_check_currency(move weregild.currency.CZK {}, move weregild.currency.CZK {}, move weregild.currency.CZK {}, "CZK", 2u8)
+    h1_check_currency(move weregild.currency.DKK {}, move weregild.currency.DKK {}, move weregild.currency.DKK {}, "DKK", 2u8)
+    h1_check_currency(move weregild.currency.EUR {}, move weregild.currency.EUR {}, move weregild.currency.EUR {}, "EUR", 2u8)
+    h1_check_currency(move weregild.currency.GBP {}, move weregild.currency.GBP {}, move weregild.currency.GBP {}, "GBP", 2u8)
+    h1_check_currency(move weregild.currency.HUF {}, move weregild.currency.HUF {}, move weregild.currency.HUF {}, "HUF", 2u8)
+    h1_check_currency(move weregild.currency.INR {}, move weregild.currency.INR {}, move weregild.currency.INR {}, "INR", 2u8)
+    h1_check_currency(move weregild.currency.ISK {}, move weregild.currency.ISK {}, move weregild.currency.ISK {}, "ISK", 0u8)
+    h1_check_currency(move weregild.currency.JPY {}, move weregild.currency.JPY {}, move weregild.currency.JPY {}, "JPY", 0u8)
+    h1_check_currency(move weregild.currency.KRW {}, move weregild.currency.KRW {}, move weregild.currency.KRW {}, "KRW", 0u8)
+    h1_check_currency(move weregild.currency.KWD {}, move weregild.currency.KWD {}, move weregild.currency.KWD {}, "KWD", 3u8)
+    h1_check_currency(move weregild.currency.MXN {}, move weregild.currency.MXN {}, move weregild.currency.MXN {}, "MXN", 2u8)
+    h1_check_currency(move weregild.currency.NOK {}, move weregild.currency.NOK {}, move weregild.currency.NOK {}, "NOK", 2u8)
+    h1_check_currency(move weregild.currency.NZD {}, move weregild.currency.NZD {}, move weregild.currency.NZD {}, "NZD", 2u8)
+    h1_check_currency(move weregild.currency.PLN {}, move weregild.currency.PLN {}, move weregild.currency.PLN {}, "PLN", 2u8)
+    h1_check_currency(move weregild.currency.RON {}, move weregild.currency.RON {}, move weregild.currency.RON {}, "RON", 2u8)
+    h1_check_currency(move weregild.currency.SEK {}, move weregild.currency.SEK {}, move weregild.currency.SEK {}, "SEK", 2u8)
+    h1_check_currency(move weregild.currency.SGD {}, move weregild.currency.SGD {}, move weregild.currency.SGD {}, "SGD", 2u8)
+    h1_check_currency(move weregild.currency.TRY {}, move weregild.currency.TRY {}, move weregild.currency.TRY {}, "TRY", 2u8)
+    h1_check_currency(move weregild.currency.USD {}, move weregild.currency.USD {}, move weregild.currency.USD {}, "USD", 2u8)
+    h1_check_currency(move weregild.currency.ZAR {}, move weregild.currency.ZAR {}, move weregild.currency.ZAR {}, "ZAR", 2u8)
+}
+
+test "edge i64 min and max from_minor round-trip through minor" {
+    let mn = h1_eur(std.i64.MIN)
+    assert weregild.money.Money.format(mn) == "EUR -92233720368547758.08"
+    assert (weregild.money.Money.minor(mn) ?? 0i64) == std.i64.MIN
+    let mx = h1_eur(std.i64.MAX)
+    assert weregild.money.Money.format(mx) == "EUR 92233720368547758.07"
+    assert (weregild.money.Money.minor(mx) ?? 0i64) == std.i64.MAX
+    assert weregild.money.Money.is_negative(mn)
+    assert weregild.money.Money.is_positive(mx)
+}
+
+test "edge minor refuses values outside i64" {
+    let big = weregild.money.Money.from_major(std.i64.MAX, move weregild.currency.EUR {}) ?? h1_eur_zero()
+    try {
+        let _ = weregild.money.Money.minor(big)?
+        assert false
+    } catch {
+        std.Overflow { .. } => assert true
+    }
+    let wide_dec = decimal.Decimal.from_parts(std.u64.MAX, std.u32.MAX, false, 2u8) ?? decimal.Decimal.ZERO
+    let wide = weregild.money.Money.from_decimal(wide_dec, move weregild.currency.EUR {}, .HalfEven) ?? h1_eur_zero()
+    try {
+        let _ = weregild.money.Money.minor(wide)?
+        assert false
+    } catch {
+        std.Overflow { .. } => assert true
+    }
+    let neg_wide_dec = decimal.Decimal.from_parts(std.u64.MAX, std.u32.MAX, true, 2u8) ?? decimal.Decimal.ZERO
+    let neg_wide = weregild.money.Money.from_decimal(neg_wide_dec, move weregild.currency.EUR {}, .HalfEven) ?? h1_eur_zero()
+    try {
+        let _ = weregild.money.Money.minor(neg_wide)?
+        assert false
+    } catch {
+        std.Overflow { .. } => assert true
+    }
+}
+
+test "edge add refuses overflow at decimal 96-bit boundary" {
+    let max_dec = decimal.Decimal.from_parts(std.u64.MAX, std.u32.MAX, false, 2u8) ?? decimal.Decimal.ZERO
+    let max_m = weregild.money.Money.from_decimal(max_dec, move weregild.currency.EUR {}, .HalfEven) ?? h1_eur_zero()
+    let one = h1_eur(1i64)
+    try {
+        let _ = weregild.money.Money.add(max_m, one)?
+        assert false
+    } catch {
+        std.Overflow { .. } => assert true
+        _ => assert false
+    }
+    let ok = weregild.money.Money.add(h1_eur(1i64), h1_eur(2i64)) ?? one
+    assert weregild.money.Money.format(ok) == "EUR 0.03"
+}
+
+test "edge sub refuses overflow at negative decimal 96-bit boundary" {
+    let min_dec = decimal.Decimal.from_parts(std.u64.MAX, std.u32.MAX, true, 2u8) ?? decimal.Decimal.ZERO
+    let min_m = weregild.money.Money.from_decimal(min_dec, move weregild.currency.EUR {}, .HalfEven) ?? h1_eur_zero()
+    let one = h1_eur(1i64)
+    try {
+        let _ = weregild.money.Money.sub(min_m, one)?
+        assert false
+    } catch {
+        std.Overflow { .. } => assert true
+        _ => assert false
+    }
+    let ok = weregild.money.Money.sub(h1_eur(200i64), h1_eur(199i64)) ?? one
+    assert weregild.money.Money.format(ok) == "EUR 0.01"
+}
+
+test "edge mul by zero and one" {
+    let price = h1_eur_from("100.00")
+    let zero = decimal.Decimal.from_i64(0i64)
+    let one = decimal.Decimal.from_i64(1i64)
+    let z = weregild.money.Money.mul(price, zero, .HalfEven) ?? price
+    assert weregild.money.Money.format(z) == "EUR 0.00"
+    assert weregild.money.Money.is_zero(z)
+    let o = weregild.money.Money.mul(price, one, .HalfEven) ?? price
+    assert weregild.money.Money.format(o) == "EUR 100.00"
+    let half = decimal.Decimal.parse("0.5") ?? decimal.Decimal.ZERO
+    let h = weregild.money.Money.mul(price, half, .HalfEven) ?? price
+    assert weregild.money.Money.format(h) == "EUR 50.00"
+}
+
+test "edge mul by negative and long fraction" {
+    let price = h1_eur_from("100.00")
+    let neg_one = decimal.Decimal.from_i64(-1i64)
+    let n = weregild.money.Money.mul(price, neg_one, .HalfEven) ?? price
+    assert weregild.money.Money.format(n) == "EUR -100.00"
+    let long = decimal.Decimal.parse("0.123456789012345678901234") ?? decimal.Decimal.ZERO
+    let l = weregild.money.Money.mul(price, long, .HalfEven) ?? price
+    assert weregild.money.Money.format(l) == "EUR 12.35"
+    let tiny = h1_eur_from("1.00")
+    let third = decimal.Decimal.parse("0.333333333333333333333333") ?? decimal.Decimal.ZERO
+    let t = weregild.money.Money.mul(tiny, third, .HalfEven) ?? tiny
+    assert weregild.money.Money.format(t) == "EUR 0.33"
+}
+
+test "edge mul ties half-even versus half-away" {
+    let cent = h1_eur_from("0.01")
+    let half = decimal.Decimal.parse("0.5") ?? decimal.Decimal.ZERO
+    let even = weregild.money.Money.mul(cent, half, .HalfEven) ?? cent
+    assert weregild.money.Money.format(even) == "EUR 0.00"
+    let even_neg = weregild.money.Money.mul(weregild.money.Money.neg(cent), half, .HalfEven) ?? cent
+    assert weregild.money.Money.format(even_neg) == "EUR 0.00"
+    let away = weregild.money.Money.mul(cent, half, .HalfAwayFromZero) ?? cent
+    assert weregild.money.Money.format(away) == "EUR 0.01"
+    let away_neg = weregild.money.Money.mul(weregild.money.Money.neg(cent), half, .HalfAwayFromZero) ?? cent
+    assert weregild.money.Money.format(away_neg) == "EUR -0.01"
+    let floor_neg = weregild.money.Money.mul(weregild.money.Money.neg(cent), half, .Floor) ?? cent
+    assert weregild.money.Money.format(floor_neg) == "EUR -0.01"
+    let ceil_neg = weregild.money.Money.mul(weregild.money.Money.neg(cent), half, .Ceiling) ?? cent
+    assert weregild.money.Money.format(ceil_neg) == "EUR 0.00"
+}
+
+test "edge div by one and by fractional divisor" {
+    let total = h1_eur_from("10.00")
+    let one = decimal.Decimal.from_i64(1i64)
+    let d1 = weregild.money.Money.div(total, one, .HalfEven) ?? total
+    assert weregild.money.Money.format(d1) == "EUR 10.00"
+    let four = decimal.Decimal.from_i64(4i64)
+    let d4 = weregild.money.Money.div(total, four, .HalfEven) ?? total
+    assert weregild.money.Money.format(d4) == "EUR 2.50"
+    let quarter = decimal.Decimal.parse("0.25") ?? decimal.Decimal.ZERO
+    let dq = weregild.money.Money.div(total, quarter, .HalfEven) ?? total
+    assert weregild.money.Money.format(dq) == "EUR 40.00"
+    let three = decimal.Decimal.from_i64(3i64)
+    let d3 = weregild.money.Money.div(total, three, .HalfEven) ?? total
+    assert weregild.money.Money.format(d3) == "EUR 3.33"
+}
+
+test "edge div ties half-even versus half-away" {
+    let cent = h1_eur_from("0.01")
+    let two = decimal.Decimal.from_i64(2i64)
+    let even = weregild.money.Money.div(cent, two, .HalfEven) ?? cent
+    assert weregild.money.Money.format(even) == "EUR 0.00"
+    let away = weregild.money.Money.div(cent, two, .HalfAwayFromZero) ?? cent
+    assert weregild.money.Money.format(away) == "EUR 0.01"
+    let three_cents = h1_eur_from("0.03")
+    let even2 = weregild.money.Money.div(three_cents, two, .HalfEven) ?? three_cents
+    assert weregild.money.Money.format(even2) == "EUR 0.02"
+    let toward = weregild.money.Money.div(three_cents, two, .HalfTowardZero) ?? three_cents
+    assert weregild.money.Money.format(toward) == "EUR 0.01"
+    let neg_away = weregild.money.Money.div(weregild.money.Money.neg(cent), two, .HalfAwayFromZero) ?? cent
+    assert weregild.money.Money.format(neg_away) == "EUR -0.01"
+    let neg_even = weregild.money.Money.div(weregild.money.Money.neg(cent), two, .HalfEven) ?? cent
+    assert weregild.money.Money.format(neg_even) == "EUR 0.00"
+}
+
+test "edge allocate with zero weight among non-zero weights" {
+    let total = h1_eur_from("100.00")
+    let shares = weregild.money.Money.allocate(total, [1u64, 0u64, 1u64]) ?? Vec.new<weregild.money.Money<weregild.currency.EUR>>()
+    assert shares.len() == 3u64
+    assert weregild.money.Money.format(shares[0u64]) == "EUR 50.00"
+    assert weregild.money.Money.format(shares[1u64]) == "EUR 0.00"
+    assert weregild.money.Money.format(shares[2u64]) == "EUR 50.00"
+    let cents = h1_eur_from("0.01")
+    let cs = weregild.money.Money.allocate(cents, [1u64, 0u64, 1u64]) ?? Vec.new<weregild.money.Money<weregild.currency.EUR>>()
+    assert weregild.money.Money.format(cs[0u64]) == "EUR 0.01"
+    assert weregild.money.Money.format(cs[1u64]) == "EUR 0.00"
+    assert weregild.money.Money.format(cs[2u64]) == "EUR 0.00"
+    let s = weregild.money.Money.sum(cs.view_of(), move weregild.currency.EUR {}) ?? cents
+    assert weregild.money.Money.exact_eq(s, cents)
+}
+
+test "edge allocate with single weight returns the total" {
+    let total = h1_eur_from("100.00")
+    let shares = weregild.money.Money.allocate(total, [5u64]) ?? Vec.new<weregild.money.Money<weregild.currency.EUR>>()
+    assert shares.len() == 1u64
+    assert weregild.money.Money.exact_eq(shares[0u64], total)
+    let one = weregild.money.Money.allocate(total, [1u64]) ?? Vec.new<weregild.money.Money<weregild.currency.EUR>>()
+    assert weregild.money.Money.exact_eq(one[0u64], total)
+}
+
+test "edge allocate refuses weight sum overflow and all-zero weights" {
+    let total = h1_eur_from("100.00")
+    try {
+        let _ = weregild.money.Money.allocate(total, [std.u64.MAX, 1u64])?
+        assert false
+    } catch {
+        std.Overflow { .. } => assert true
+        _ => assert false
+    }
+    try {
+        let _ = weregild.money.Money.allocate(total, [0u64, 0u64])?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    let empty_weights: Vec<u64> = Vec.new<u64>()
+    try {
+        let _ = weregild.money.Money.allocate(total, empty_weights.view_of())?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+}
+
+test "edge allocate negative total stays penny exact" {
+    let total = h1_eur_from("-10.00")
+    let shares = weregild.money.Money.allocate(total, [1u64, 1u64, 1u64]) ?? Vec.new<weregild.money.Money<weregild.currency.EUR>>()
+    assert shares.len() == 3u64
+    assert weregild.money.Money.format(shares[0u64]) == "EUR -3.34"
+    assert weregild.money.Money.format(shares[1u64]) == "EUR -3.33"
+    assert weregild.money.Money.format(shares[2u64]) == "EUR -3.33"
+    let s = weregild.money.Money.sum(shares.view_of(), move weregild.currency.EUR {}) ?? h1_eur_zero()
+    assert weregild.money.Money.exact_eq(s, total)
+}
+
+test "edge allocate JPY zero-decimal stays exact" {
+    let total = weregild.money.Money.parse("1000", move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+    let shares = weregild.money.Money.allocate(total, [1u64, 1u64, 1u64]) ?? Vec.new<weregild.money.Money<weregild.currency.JPY>>()
+    assert weregild.money.Money.format(shares[0u64]) == "JPY 334"
+    assert weregild.money.Money.format(shares[1u64]) == "JPY 333"
+    assert weregild.money.Money.format(shares[2u64]) == "JPY 333"
+    let s = weregild.money.Money.sum(shares.view_of(), move weregild.currency.JPY {}) ?? total
+    assert weregild.money.Money.exact_eq(s, total)
+}
+
+test "edge allocate KWD three-decimal stays exact" {
+    let total = weregild.money.Money.parse("1.000", move weregild.currency.KWD {}) ?? weregild.money.Money.zero(move weregild.currency.KWD {})
+    let shares = weregild.money.Money.allocate(total, [1u64, 1u64, 1u64]) ?? Vec.new<weregild.money.Money<weregild.currency.KWD>>()
+    assert weregild.money.Money.format(shares[0u64]) == "KWD 0.334"
+    assert weregild.money.Money.format(shares[1u64]) == "KWD 0.333"
+    assert weregild.money.Money.format(shares[2u64]) == "KWD 0.333"
+    let s = weregild.money.Money.sum(shares.view_of(), move weregild.currency.KWD {}) ?? total
+    assert weregild.money.Money.exact_eq(s, total)
+}
+
+test "edge sum empty and single" {
+    let empty: Vec<weregild.money.Money<weregild.currency.EUR>> = Vec.new<weregild.money.Money<weregild.currency.EUR>>()
+    let z = weregild.money.Money.sum(empty.view_of(), move weregild.currency.EUR {}) ?? h1_eur(1i64)
+    assert weregild.money.Money.format(z) == "EUR 0.00"
+    assert weregild.money.Money.is_zero(z)
+    let one = h1_eur_from("5.55")
+    let xs: Vec<weregild.money.Money<weregild.currency.EUR>> = Vec.new<weregild.money.Money<weregild.currency.EUR>>()
+    xs.push(one)
+    let s = weregild.money.Money.sum(xs.view_of(), move weregild.currency.EUR {}) ?? h1_eur_zero()
+    assert weregild.money.Money.exact_eq(s, one)
+}
+
+test "edge sum large values and overflow refusal" {
+    let max_dec = decimal.Decimal.from_parts(std.u64.MAX, std.u32.MAX, false, 2u8) ?? decimal.Decimal.ZERO
+    let max_m = weregild.money.Money.from_decimal(max_dec, move weregild.currency.EUR {}, .HalfEven) ?? h1_eur_zero()
+    let one = h1_eur(1i64)
+    let near = weregild.money.Money.sub(max_m, one) ?? max_m
+    let xs: Vec<weregild.money.Money<weregild.currency.EUR>> = Vec.new<weregild.money.Money<weregild.currency.EUR>>()
+    xs.push(near)
+    xs.push(one)
+    let s = weregild.money.Money.sum(xs.view_of(), move weregild.currency.EUR {}) ?? h1_eur_zero()
+    assert weregild.money.Money.exact_eq(s, max_m)
+    let over: Vec<weregild.money.Money<weregild.currency.EUR>> = Vec.new<weregild.money.Money<weregild.currency.EUR>>()
+    over.push(max_m)
+    over.push(one)
+    try {
+        let _ = weregild.money.Money.sum(over.view_of(), move weregild.currency.EUR {})?
+        assert false
+    } catch {
+        std.Overflow { .. } => assert true
+        _ => assert false
+    }
+}
+
+test "edge min max neg abs on zero" {
+    let z = h1_eur_zero()
+    assert weregild.money.Money.format(z) == "EUR 0.00"
+    let nz = weregild.money.Money.neg(z)
+    assert weregild.money.Money.format(nz) == "EUR 0.00"
+    assert weregild.money.Money.exact_eq(nz, z)
+    let az = weregild.money.Money.abs(z)
+    assert weregild.money.Money.exact_eq(az, z)
+    assert weregild.money.Money.is_zero(z)
+    assert !weregild.money.Money.is_negative(z)
+    assert !weregild.money.Money.is_positive(z)
+    let jpy_zero = weregild.money.Money.zero(move weregild.currency.JPY {})
+    assert weregild.money.Money.format(jpy_zero) == "JPY 0"
+    let kwd_zero = weregild.money.Money.zero(move weregild.currency.KWD {})
+    assert weregild.money.Money.format(kwd_zero) == "KWD 0.000"
+    let nz2 = weregild.money.Money.neg(weregild.money.Money.from_minor(0i64, move weregild.currency.EUR {}) ?? z)
+    assert weregild.money.Money.format(nz2) == "EUR 0.00"
+}
+
+test "edge min max neg abs on negative and i64 extremes" {
+    let neg = h1_eur_from("-5.00")
+    let pos = weregild.money.Money.neg(neg)
+    assert weregild.money.Money.format(pos) == "EUR 5.00"
+    assert weregild.money.Money.format(weregild.money.Money.abs(neg)) == "EUR 5.00"
+    assert weregild.money.Money.is_negative(neg)
+    assert weregild.money.Money.is_positive(pos)
+    let z = h1_eur_zero()
+    assert weregild.money.Money.exact_eq(weregild.money.Money.min(neg, z), neg)
+    assert weregild.money.Money.exact_eq(weregild.money.Money.max(neg, z), z)
+    assert weregild.money.Money.exact_eq(weregild.money.Money.min(z, neg), neg)
+    assert weregild.money.Money.exact_eq(weregild.money.Money.max(z, neg), z)
+    let omin = h1_eur(std.i64.MIN)
+    assert weregild.money.Money.format(weregild.money.Money.neg(omin)) == "EUR 92233720368547758.08"
+    assert weregild.money.Money.format(weregild.money.Money.abs(omin)) == "EUR 92233720368547758.08"
+}
+
+test "edge exact_eq versus cmp" {
+    let a = h1_eur(100i64)
+    let b = weregild.money.Money.from_major(1i64, move weregild.currency.EUR {}) ?? h1_eur_zero()
+    assert weregild.money.Money.cmp(a, b) is .Equal
+    assert weregild.money.Money.exact_eq(a, b)
+    let c = h1_eur(101i64)
+    assert weregild.money.Money.cmp(a, c) is .Less
+    assert !weregild.money.Money.exact_eq(a, c)
+    assert weregild.money.Money.lt(a, c)
+    assert weregild.money.Money.le(a, c)
+    assert weregild.money.Money.le(a, b)
+    assert weregild.money.Money.gt(c, a)
+    assert weregild.money.Money.ge(c, a)
+    assert weregild.money.Money.ge(a, b)
+    let neg_zero_dec = decimal.Decimal.parse("-0.00") ?? decimal.Decimal.ZERO
+    let neg_zero = weregild.money.Money.from_decimal(neg_zero_dec, move weregild.currency.EUR {}, .HalfEven) ?? h1_eur_zero()
+    assert weregild.money.Money.exact_eq(neg_zero, h1_eur_zero())
+    assert weregild.money.Money.format(neg_zero) == "EUR 0.00"
+}
+
+test "edge parse empty and dot are malformed" {
+    try {
+        let _ = weregild.money.Money.parse("", move weregild.currency.EUR {})?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    try {
+        let _ = weregild.money.Money.parse(".", move weregild.currency.EUR {})?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    try {
+        let _ = weregild.money.Money.parse("-", move weregild.currency.EUR {})?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+}
+
+test "edge parse scientific notation" {
+    let a = h1_eur_from("1e3")
+    assert weregild.money.Money.format(a) == "EUR 1000.00"
+    let b = h1_eur_from("1e-2")
+    assert weregild.money.Money.format(b) == "EUR 0.01"
+    try {
+        let _ = weregild.money.Money.parse("1e-3", move weregild.currency.EUR {})?
+        assert false
+    } catch {
+        decimal.Inexact { .. } => assert true
+        _ => assert false
+    }
+    let c = weregild.money.Money.parse("12.3400", move weregild.currency.EUR {}) ?? h1_eur_zero()
+    assert weregild.money.Money.format(c) == "EUR 12.34"
+}
+
+test "edge parse refuses tiny sub-minor values without rounding" {
+    try {
+        let _ = weregild.money.Money.parse("0.0000000000000000000000000000001", move weregild.currency.EUR {})?
+        assert false
+    } catch {
+        decimal.Inexact { .. } => assert true
+        _ => assert false
+    }
+    try {
+        let _ = weregild.money.Money.parse("1e-29", move weregild.currency.EUR {})?
+        assert false
+    } catch {
+        decimal.Inexact { .. } => assert true
+        _ => assert false
+    }
+}
+
+test "edge format negative and zero across scales" {
+    let neg_eur = h1_eur(-1234i64)
+    assert weregild.money.Money.format(neg_eur) == "EUR -12.34"
+    let neg_jpy = weregild.money.Money.from_minor(-5i64, move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+    assert weregild.money.Money.format(neg_jpy) == "JPY -5"
+    let neg_kwd = weregild.money.Money.from_minor(-1234i64, move weregild.currency.KWD {}) ?? weregild.money.Money.zero(move weregild.currency.KWD {})
+    assert weregild.money.Money.format(neg_kwd) == "KWD -1.234"
+    assert weregild.money.Money.format(h1_eur_zero()) == "EUR 0.00"
+    assert weregild.money.Money.format(weregild.money.Money.zero(move weregild.currency.JPY {})) == "JPY 0"
+    assert weregild.money.Money.format(weregild.money.Money.zero(move weregild.currency.KWD {})) == "KWD 0.000"
+}
+
+test "edge property add is commutative" (seed: u64, mut t: std.Tape) {
+    let i: u64 = 0u64
+    while i < 16u64 {
+        let raw_a: i64 = t.int_span(std.i64.MIN, std.i64.MAX)
+        let raw_b: i64 = t.int_span(std.i64.MIN, std.i64.MAX)
+        let a = h1_eur(raw_a)
+        let b = h1_eur(raw_b)
+        let ab = weregild.money.Money.add(a, b) ?? a
+        let ba = weregild.money.Money.add(b, a) ?? a
+        assert weregild.money.Money.exact_eq(ab, ba)
+        i += 1u64
+    }
+}
+
+test "edge property allocate shares sum to total" (seed: u64, mut t: std.Tape) {
+    let i: u64 = 0u64
+    while i < 16u64 {
+        let raw: i64 = t.int_span(std.i64.MIN, std.i64.MAX)
+        let total = h1_eur(raw)
+        let n: u64 = t.uint_span(1u64, 8u64)
+        let weights: Vec<u64> = Vec.new<u64>()
+        weights.push(t.uint_span(1u64, 9u64))
+        let k: u64 = 1u64
+        while k < n {
+            weights.push(t.uint_span(0u64, 9u64))
+            k += 1u64
+        }
+        let shares = weregild.money.Money.allocate(total, weights.view_of()) ?? Vec.new<weregild.money.Money<weregild.currency.EUR>>()
+        assert shares.len() == n
+        let decs: Vec<decimal.Decimal> = Vec.new<decimal.Decimal>()
+        let j: u64 = 0u64
+        while j < shares.len() {
+            decs.push(weregild.money.Money.amount(shares[j]))
+            j += 1u64
+        }
+        let sum_dec = decimal.Decimal.sum(decs.view_of()) ?? decimal.Decimal.ZERO
+        assert decimal.Decimal.exact_eq(sum_dec, weregild.money.Money.amount(total))
+        let sum_money = weregild.money.Money.sum(shares.view_of(), move weregild.currency.EUR {}) ?? h1_eur_zero()
+        assert weregild.money.Money.exact_eq(sum_money, total)
+        i += 1u64
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn h1_budget_arithmetic(
+    a: weregild.money.Money<weregild.currency.EUR>,
+    b: weregild.money.Money<weregild.currency.EUR>,
+    q: decimal.Decimal,
+) -> i64 {
+    let s = weregild.money.Money.add(a, b) ?? a
+    let d = weregild.money.Money.sub(a, b) ?? a
+    let n = weregild.money.Money.neg(s)
+    let ab = weregild.money.Money.abs(n)
+    let sc = weregild.money.Money.scale_by(ab, 3i64) ?? a
+    let m = weregild.money.Money.mul(a, q, .HalfEven) ?? a
+    let dv = weregild.money.Money.div(a, q, .HalfEven) ?? a
+    let _o = weregild.money.Money.cmp(m, dv)
+    let (lo1, _h1, _n1, _s1): (u64, u32, bool, u8) = decimal.Decimal.to_parts(weregild.money.Money.amount(sc))
+    let (lo2, _h2, _n2, _s2): (u64, u32, bool, u8) = decimal.Decimal.to_parts(weregild.money.Money.amount(d))
+    lo1.to_i64() + lo2.to_i64()
+}
+
+test "edge hot path arithmetic does not allocate on the heap" {
+    let a = h1_eur_from("123.45")
+    let b = h1_eur_from("67.89")
+    let q = decimal.Decimal.parse("2.5") ?? decimal.Decimal.ONE
+    let r = h1_budget_arithmetic(a, b, q)
+    assert r != std.i64.MIN
+}
+
+@budget(max_heap_allocs: 0)
+priv fn h1_budget_compare(
+    a: weregild.money.Money<weregild.currency.EUR>,
+    b: weregild.money.Money<weregild.currency.EUR>,
+) -> i64 {
+    let o = weregild.money.Money.cmp(a, b)
+    let lt = weregild.money.Money.lt(a, b)
+    let le = weregild.money.Money.le(a, b)
+    let gt = weregild.money.Money.gt(a, b)
+    let ge = weregild.money.Money.ge(a, b)
+    let mn = weregild.money.Money.min(a, b)
+    let mx = weregild.money.Money.max(a, b)
+    let eq = weregild.money.Money.exact_eq(mn, mx)
+    let z = weregild.money.Money.is_zero(a)
+    let n = weregild.money.Money.is_negative(a)
+    let p = weregild.money.Money.is_positive(a)
+    let (lo, _h, _ng, _sc): (u64, u32, bool, u8) = decimal.Decimal.to_parts(weregild.money.Money.amount(mx))
+    let score: i64 = lo.to_i64()
+    if lt && le && ge && !gt && !eq && !z && !n && p && o is .Less { score + 1i64 } else { score }
+}
+
+test "edge hot path compare does not allocate on the heap" {
+    let a = h1_eur_from("1.00")
+    let b = h1_eur_from("2.00")
+    let r = h1_budget_compare(a, b)
+    assert r != std.i64.MIN
+}

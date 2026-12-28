@@ -113,6 +113,16 @@ priv fn parse_category(text: str) -> Option<weregild.vat.VatCategory> {
     }
 }
 
+priv fn known_currency(code: str) -> bool {
+    match code {
+        "EUR" => true, "USD" => true, "GBP" => true, "CHF" => true,
+        "JPY" => true, "SEK" => true, "NOK" => true, "DKK" => true,
+        "PLN" => true, "CZK" => true, "HUF" => true, "RON" => true,
+        "BGN" => true, "KWD" => true,
+        _ => false,
+    }
+}
+
 priv fn sample_invoice(number: str, total: str) -> weregild.pdf.InvoiceDoc {
     weregild.pdf.InvoiceDoc {
         number: number.clone(),
@@ -133,37 +143,101 @@ priv fn dispatch(cmd: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails {
             0u8
         },
         .Tax { net, country, category } => {
-            let msg: str = try {
-                let m = weregild.money.Money.parse<weregild.currency.EUR>(net, move weregild.currency.EUR {})?
-                let .Some(country_e) = parse_country(country) else { fail std.Malformed { at: 0u64 } }
-                let .Some(cat) = parse_category(category) else { fail std.Malformed { at: 0u64 } }
-                let .Some(rate) = weregild.vat.rule_for(country_e, cat) else { fail std.Malformed { at: 0u64 } }
-                let b = weregild.tax.breakdown(m, rate, .HalfEven)?
-                let net_text = weregild.money.Money.format(b.net)
-                let tax_text = weregild.money.Money.format(b.tax)
-                let gross_text = weregild.money.Money.format(b.gross)
-                "tax: net=${net_text} rate=${rate.text()}% tax=${tax_text} gross=${gross_text} country=${country} category=${category}\n"
-            } catch {
-                std.Malformed { .. } => "tax error: unknown country/category or unparseable net amount (country=${country} category=${category})\n",
-                decimal.Inexact { .. } => "tax error: net amount has too many fraction digits (${net})\n",
-                decimal.InvalidScale { .. } => "tax error: invalid decimal scale (${net})\n",
-                std.Overflow { .. } => "tax error: amount out of range (${net})\n",
+            let country_e: weregild.vat.EuCountry = match parse_country(country) {
+                .Some(c) => c,
+                .None => {
+                    std.sys.Stdio.write_out("tax error: unknown country code '${country}' (expected an EU-27 code such as DE, FR, IT)\n")?
+                    return 1u8
+                },
             }
+            let cat: weregild.vat.VatCategory = match parse_category(category) {
+                .Some(c) => c,
+                .None => {
+                    std.sys.Stdio.write_out("tax error: unknown VAT category '${category}' (expected standard, reduced, super_reduced, parking, zero or exempt)\n")?
+                    return 1u8
+                },
+            }
+            let m = try {
+                weregild.money.Money.parse<weregild.currency.EUR>(net, move weregild.currency.EUR {})?
+            } catch {
+                std.Malformed { .. } => {
+                    std.sys.Stdio.write_out("tax error: invalid net amount '${net}' (expected a decimal such as 100.00)\n")?
+                    return 1u8
+                },
+                decimal.Inexact { .. } => {
+                    std.sys.Stdio.write_out("tax error: net amount has too many fraction digits '${net}' (EUR has 2)\n")?
+                    return 1u8
+                },
+                decimal.InvalidScale { .. } => {
+                    std.sys.Stdio.write_out("tax error: invalid decimal scale '${net}'\n")?
+                    return 1u8
+                },
+                std.Overflow { .. } => {
+                    std.sys.Stdio.write_out("tax error: net amount out of range '${net}'\n")?
+                    return 1u8
+                },
+            }
+            let rate: weregild.vat.VatRate = match weregild.vat.rule_for(country_e, cat) {
+                .Some(r) => r,
+                .None => {
+                    std.sys.Stdio.write_out("tax error: no VAT rate for country '${country}' category '${category}'\n")?
+                    return 1u8
+                },
+            }
+            let b = try {
+                weregild.tax.breakdown(m, rate, .HalfEven)?
+            } catch {
+                decimal.InvalidScale { .. } => {
+                    std.sys.Stdio.write_out("tax error: invalid decimal scale '${net}'\n")?
+                    return 1u8
+                },
+                std.Overflow { .. } => {
+                    std.sys.Stdio.write_out("tax error: tax computation out of range '${net}'\n")?
+                    return 1u8
+                },
+            }
+            let net_text = weregild.money.Money.format(b.net)
+            let tax_text = weregild.money.Money.format(b.tax)
+            let gross_text = weregild.money.Money.format(b.gross)
+            let msg = "tax: net=${net_text} rate=${rate.text()}% tax=${tax_text} gross=${gross_text} country=${country} category=${category}\n"
             std.sys.Stdio.write_out(msg)?
             0u8
         },
         .Fx { amount, from, to } => {
+            if !known_currency(from) {
+                std.sys.Stdio.write_out("fx error: unknown source currency code '${from}'\n")?
+                return 1u8
+            }
+            if !known_currency(to) {
+                std.sys.Stdio.write_out("fx error: unknown target currency code '${to}'\n")?
+                return 1u8
+            }
             let table = weregild.fx.FxTable.reference()
             let msg: str = try {
                 let eur = fx_to_eur(amount, from, table)?
                 let out = fx_from_eur(eur, to, table)?
                 "fx: ${amount} ${from} -> ${out}\n"
             } catch {
-                std.Malformed { .. } => "fx error: unknown currency code (from=${from} to=${to})\n",
-                decimal.Inexact { .. } => "fx error: amount has too many fraction digits (${amount})\n",
-                decimal.InvalidScale { .. } => "fx error: invalid decimal scale (${amount})\n",
-                std.DivByZero { .. } => "fx error: zero exchange rate\n",
-                std.Overflow { .. } => "fx error: amount out of range (${amount})\n",
+                std.Malformed { .. } => {
+                    std.sys.Stdio.write_out("fx error: invalid amount '${amount}'\n")?
+                    return 1u8
+                },
+                decimal.Inexact { .. } => {
+                    std.sys.Stdio.write_out("fx error: amount has too many fraction digits '${amount}'\n")?
+                    return 1u8
+                },
+                decimal.InvalidScale { .. } => {
+                    std.sys.Stdio.write_out("fx error: invalid decimal scale '${amount}'\n")?
+                    return 1u8
+                },
+                std.DivByZero { .. } => {
+                    std.sys.Stdio.write_out("fx error: zero exchange rate\n")?
+                    return 1u8
+                },
+                std.Overflow { .. } => {
+                    std.sys.Stdio.write_out("fx error: amount out of range '${amount}'\n")?
+                    return 1u8
+                },
             }
             std.sys.Stdio.write_out(msg)?
             0u8

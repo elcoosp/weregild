@@ -7,9 +7,13 @@ pub struct Cycle {
     pub end_day: i64,
 }
 
-/// Builds a cycle, refusing a range that ends before it starts (`std.Malformed`).
+/// Builds a cycle, refusing a range that ends before it starts or whose length would
+/// overflow `i64` (`std.Malformed`).
 pub fn Cycle.new(start_day: i64, end_day: i64) -> Cycle fails { std.Malformed } {
     if end_day < start_day { fail std.Malformed { at: 0u64 } }
+    if start_day < 0i64 {
+        if end_day > start_day + std.i64.MAX { fail std.Malformed { at: 0u64 } }
+    }
     Cycle { start_day, end_day }
 }
 

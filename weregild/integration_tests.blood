@@ -1,0 +1,257 @@
+namespace weregild
+
+// H2 — cross-module integration goldens: vat + tax + invoice + proration + usage + fx + audit.
+
+priv fn h2x_eur(text: str) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn h2x_usd(text: str) -> weregild.money.Money<weregild.currency.USD> {
+    weregild.money.Money.parse(text, move weregild.currency.USD {}) ?? weregild.money.Money.zero(move weregild.currency.USD {})
+}
+
+priv fn h2x_dec(text: str) -> decimal.Decimal {
+    decimal.Decimal.parse(text) ?? decimal.Decimal.ZERO
+}
+
+priv fn h2x_fmt(m: weregild.money.Money<weregild.currency.EUR>) -> str {
+    weregild.money.Money.format(m)
+}
+
+priv fn h2x_line(description: str, quantity: str, unit_price: str, vat_bps: u32) -> weregild.invoice.LineItem<weregild.currency.EUR> {
+    weregild.invoice.LineItem.new(description, h2x_dec(quantity), h2x_eur(unit_price), vat_bps)
+}
+
+priv fn h2x_draft(number: str) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    weregild.invoice.Invoice.new(number, move weregild.currency.EUR {})
+}
+
+priv fn h2x_totals(inv: weregild.invoice.Invoice<weregild.currency.EUR>) -> weregild.invoice.Totals<weregild.currency.EUR> {
+    inv.totals() ?? weregild.invoice.Totals { subtotal: h2x_eur("0.00"), tax: h2x_eur("0.00"), total: h2x_eur("0.00") }
+}
+
+priv fn h2x_reject() -> weregild.invoice.Outcome<weregild.currency.EUR> {
+    weregild.invoice.Outcome.Replayed {
+        invoice: h2x_draft("FALLBACK"),
+        key: weregild.invoice.IdempotencyKey.from("fallback")
+    }
+}
+
+priv fn h2x_rate(country: weregild.vat.EuCountry, category: weregild.vat.VatCategory) -> weregild.vat.VatRate {
+    weregild.vat.rule_for(country, category) ?? weregild.vat.VatRate.ZERO
+}
+
+priv fn h2x_invoice_text(inv: weregild.invoice.Invoice<weregild.currency.EUR>) -> str {
+    let t: weregild.invoice.Totals<weregild.currency.EUR> = h2x_totals(inv)
+    "${inv.number}|${inv.line_count()}|${h2x_fmt(t.subtotal)}|${h2x_fmt(t.tax)}|${h2x_fmt(t.total)}"
+}
+
+test "h2x mixed rate basket matches tax breakdown per line and totals" {
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = h2x_draft("INV-BASKET")
+    let fr_std: weregild.vat.VatRate = h2x_rate(.FR, .Standard)
+    let fr_red: weregild.vat.VatRate = h2x_rate(.FR, .Reduced)
+    let fr_super: weregild.vat.VatRate = h2x_rate(.FR, .SuperReduced)
+    let de_std: weregild.vat.VatRate = h2x_rate(.DE, .Standard)
+    let ie_red: weregild.vat.VatRate = h2x_rate(.IE, .Reduced)
+    let a: weregild.invoice.LineItem<weregild.currency.EUR> = h2x_line("Hosting FR", "3", "19.99", fr_std.bps)
+    let b: weregild.invoice.LineItem<weregild.currency.EUR> = h2x_line("Books FR", "1", "45.00", fr_red.bps)
+    let c: weregild.invoice.LineItem<weregild.currency.EUR> = h2x_line("Press FR", "1", "19.98", fr_super.bps)
+    let d: weregild.invoice.LineItem<weregild.currency.EUR> = h2x_line("Support DE", "1", "100.00", de_std.bps)
+    let e: weregild.invoice.LineItem<weregild.currency.EUR> = h2x_line("Books IE", "1", "33.33", ie_red.bps)
+    let inv1: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(a) ?? inv
+    let inv2: weregild.invoice.Invoice<weregild.currency.EUR> = inv1.add_line(b) ?? inv1
+    let inv3: weregild.invoice.Invoice<weregild.currency.EUR> = inv2.add_line(c) ?? inv2
+    let inv4: weregild.invoice.Invoice<weregild.currency.EUR> = inv3.add_line(d) ?? inv3
+    let inv5: weregild.invoice.Invoice<weregild.currency.EUR> = inv4.add_line(e) ?? inv4
+    let a_net: weregild.money.Money<weregild.currency.EUR> = weregild.invoice.LineItem.net(a) ?? h2x_eur("9.99")
+    let a_break: weregild.tax.TaxBreakdown<weregild.currency.EUR> = weregild.tax.breakdown(a_net, fr_std, .HalfEven) ?? weregild.tax.TaxBreakdown { net: a_net, tax: h2x_eur("0.00"), gross: a_net }
+    assert weregild.money.Money.exact_eq(a_break.tax, weregild.invoice.LineItem.tax(a) ?? h2x_eur("9.99"))
+    let b_net: weregild.money.Money<weregild.currency.EUR> = weregild.invoice.LineItem.net(b) ?? h2x_eur("9.99")
+    let b_break: weregild.tax.TaxBreakdown<weregild.currency.EUR> = weregild.tax.breakdown(b_net, fr_red, .HalfEven) ?? weregild.tax.TaxBreakdown { net: b_net, tax: h2x_eur("0.00"), gross: b_net }
+    assert weregild.money.Money.exact_eq(b_break.tax, weregild.invoice.LineItem.tax(b) ?? h2x_eur("9.99"))
+    let c_net: weregild.money.Money<weregild.currency.EUR> = weregild.invoice.LineItem.net(c) ?? h2x_eur("9.99")
+    let c_break: weregild.tax.TaxBreakdown<weregild.currency.EUR> = weregild.tax.breakdown(c_net, fr_super, .HalfEven) ?? weregild.tax.TaxBreakdown { net: c_net, tax: h2x_eur("0.00"), gross: c_net }
+    assert weregild.money.Money.exact_eq(c_break.tax, weregild.invoice.LineItem.tax(c) ?? h2x_eur("9.99"))
+    let d_net: weregild.money.Money<weregild.currency.EUR> = weregild.invoice.LineItem.net(d) ?? h2x_eur("9.99")
+    let d_break: weregild.tax.TaxBreakdown<weregild.currency.EUR> = weregild.tax.breakdown(d_net, de_std, .HalfEven) ?? weregild.tax.TaxBreakdown { net: d_net, tax: h2x_eur("0.00"), gross: d_net }
+    assert weregild.money.Money.exact_eq(d_break.tax, weregild.invoice.LineItem.tax(d) ?? h2x_eur("9.99"))
+    let e_net: weregild.money.Money<weregild.currency.EUR> = weregild.invoice.LineItem.net(e) ?? h2x_eur("9.99")
+    let e_break: weregild.tax.TaxBreakdown<weregild.currency.EUR> = weregild.tax.breakdown(e_net, ie_red, .HalfEven) ?? weregild.tax.TaxBreakdown { net: e_net, tax: h2x_eur("0.00"), gross: e_net }
+    assert weregild.money.Money.exact_eq(e_break.tax, weregild.invoice.LineItem.tax(e) ?? h2x_eur("9.99"))
+    let t: weregild.invoice.Totals<weregild.currency.EUR> = h2x_totals(inv5)
+    assert h2x_fmt(t.subtotal) == "EUR 258.28"
+    assert h2x_fmt(t.tax) == "EUR 36.89"
+    assert h2x_fmt(t.total) == "EUR 295.17"
+    let tax_sum: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.add(
+        weregild.money.Money.add(a_break.tax, b_break.tax) ?? h2x_eur("0.00"),
+        weregild.money.Money.add(c_break.tax, weregild.money.Money.add(d_break.tax, e_break.tax) ?? h2x_eur("0.00")) ?? h2x_eur("0.00")
+    ) ?? h2x_eur("0.00")
+    assert weregild.money.Money.exact_eq(tax_sum, t.tax)
+    let gross_sum: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.add(
+        weregild.money.Money.add(a_break.gross, b_break.gross) ?? h2x_eur("0.00"),
+        weregild.money.Money.add(c_break.gross, weregild.money.Money.add(d_break.gross, e_break.gross) ?? h2x_eur("0.00")) ?? h2x_eur("0.00")
+    ) ?? h2x_eur("0.00")
+    assert weregild.money.Money.exact_eq(gross_sum, t.total)
+}
+
+test "h2x invoice book issue pay replays byte identical outcomes" {
+    let draft: weregild.invoice.Invoice<weregild.currency.EUR> = h2x_draft("INV-REPLAY")
+    let with_line: weregild.invoice.Invoice<weregild.currency.EUR> = draft.add_line(h2x_line("Hosting", "1", "100.00", 2000u32)) ?? draft
+    let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = weregild.invoice.InvoiceBook.new(with_line)
+    let k_issue: weregild.invoice.IdempotencyKey = weregild.invoice.IdempotencyKey.from("order-issue")
+    let k_pay: weregild.invoice.IdempotencyKey = weregild.invoice.IdempotencyKey.from("order-pay")
+    let issued: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply(k_issue, weregild.invoice.InvoiceCommand.Issue) ?? h2x_reject()
+    assert issued.is_applied()
+    let issued_text: str = h2x_invoice_text(issued.invoice())
+    let issued_again: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply(k_issue, weregild.invoice.InvoiceCommand.Issue) ?? h2x_reject()
+    assert issued_again.is_replayed()
+    assert h2x_invoice_text(issued_again.invoice()) == issued_text
+    assert issued_again.invoice().status == weregild.invoice.InvoiceStatus.Issued
+    let paid: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply(k_pay, weregild.invoice.InvoiceCommand.Pay) ?? h2x_reject()
+    assert paid.is_applied()
+    let paid_text: str = h2x_invoice_text(paid.invoice())
+    let paid_again: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply(k_pay, weregild.invoice.InvoiceCommand.Pay) ?? h2x_reject()
+    assert paid_again.is_replayed()
+    assert h2x_invoice_text(paid_again.invoice()) == paid_text
+    assert paid_text == "INV-REPLAY|1|EUR 100.00|EUR 20.00|EUR 120.00"
+    let issued_replay: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply(k_issue, weregild.invoice.InvoiceCommand.Issue) ?? h2x_reject()
+    assert issued_replay.is_replayed()
+    assert h2x_invoice_text(issued_replay.invoice()) == issued_text
+    assert issued_replay.invoice().status == weregild.invoice.InvoiceStatus.Issued
+    assert book.applied_count() == 2u64
+    assert book.current().status == weregild.invoice.InvoiceStatus.Paid
+}
+
+test "h2x proration credit line feeds invoice totals" {
+    let credit: weregild.money.Money<weregild.currency.EUR> = weregild.proration.prorate(h2x_eur("100.00"), 20i64, 30i64, .HalfEven) ?? h2x_eur("0.00")
+    assert h2x_fmt(credit) == "EUR 66.67"
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = h2x_draft("INV-PRORATE")
+    let inv1: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(h2x_line("Plan", "1", "100.00", 2000u32)) ?? inv
+    let credit_item: weregild.invoice.LineItem<weregild.currency.EUR> = weregild.invoice.LineItem.new("Proration credit", h2x_dec("-1"), credit, 2000u32)
+    let inv2: weregild.invoice.Invoice<weregild.currency.EUR> = inv1.add_line(credit_item) ?? inv1
+    let credit_net: weregild.money.Money<weregild.currency.EUR> = weregild.invoice.LineItem.net(credit_item) ?? h2x_eur("0.00")
+    assert h2x_fmt(credit_net) == "EUR -66.67"
+    let t: weregild.invoice.Totals<weregild.currency.EUR> = h2x_totals(inv2)
+    assert h2x_fmt(t.subtotal) == "EUR 33.33"
+    assert h2x_fmt(t.tax) == "EUR 6.67"
+    assert h2x_fmt(t.total) == "EUR 40.00"
+}
+
+test "h2x usage rating total feeds invoice line" {
+    let ledger: weregild.usage.UsageLedger = weregild.usage.UsageLedger.new()
+    let e1: weregild.usage.UsageEvent = weregild.usage.UsageEvent.new("u-1", "api_calls", h2x_dec("10"), 1u64) ?? weregild.usage.UsageEvent { id: "fallback", metric: "api_calls", quantity: h2x_dec("0"), at: 0u64 }
+    let e2: weregild.usage.UsageEvent = weregild.usage.UsageEvent.new("u-2", "api_calls", h2x_dec("2"), 5u64) ?? e1
+    let first: weregild.usage.Ingest = weregild.usage.UsageLedger.ingest(mut ledger, e1)?
+    let second: weregild.usage.Ingest = weregild.usage.UsageLedger.ingest(mut ledger, e2)?
+    assert first is .Accepted
+    assert second is .Accepted
+    let tiers: Vec<weregild.usage.Tier<weregild.currency.EUR>> = Vec.new<weregild.usage.Tier<weregild.currency.EUR>>()
+    tiers.push(weregild.usage.Tier { up_to: .Some(h2x_dec("10")), unit_price: h2x_eur("0.10") })
+    tiers.push(weregild.usage.Tier { up_to: .None, unit_price: h2x_eur("0.05") })
+    let plan: weregild.usage.PricePlan<weregild.currency.EUR> = weregild.usage.PricePlan { metric: "api_calls", tiers, mode: .Graduated }
+    let rated: weregild.usage.Rated<weregild.currency.EUR> = weregild.usage.UsageLedger.rollup(ledger, plan, 0u64, 100u64, .HalfEven)?
+    assert decimal.Decimal.exact_eq(rated.quantity, h2x_dec("12"))
+    assert rated.lines.len() == 2u64
+    assert h2x_fmt(rated.total) == "EUR 1.10"
+    let total: weregild.money.Money<weregild.currency.EUR> = weregild.usage.charge_total(plan, ledger, 100u64, .HalfEven)?
+    assert weregild.money.Money.exact_eq(total, rated.total)
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = h2x_draft("INV-USAGE")
+    let line: weregild.invoice.LineItem<weregild.currency.EUR> = weregild.invoice.LineItem.new("API usage", h2x_dec("1"), total, 1900u32)
+    let inv1: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(line) ?? inv
+    let t: weregild.invoice.Totals<weregild.currency.EUR> = h2x_totals(inv1)
+    assert h2x_fmt(t.subtotal) == "EUR 1.10"
+    assert h2x_fmt(t.tax) == "EUR 0.21"
+    assert h2x_fmt(t.total) == "EUR 1.31"
+}
+
+test "h2x fx conversion of invoice total to USD has exact golden" {
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = h2x_draft("INV-FX")
+    let inv1: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(h2x_line("Hosting", "1", "100.00", 2000u32)) ?? inv
+    let t: weregild.invoice.Totals<weregild.currency.EUR> = h2x_totals(inv1)
+    assert h2x_fmt(t.total) == "EUR 120.00"
+    let table: weregild.fx.FxTable = weregild.fx.FxTable.reference()
+    let usd: weregild.money.Money<weregild.currency.USD> = weregild.fx.to_target(t.total, table, move weregild.currency.USD {}, .HalfEven) ?? h2x_usd("0.00")
+    assert weregild.money.Money.format(usd) == "USD 129.88"
+    let via_eur: weregild.money.Money<weregild.currency.USD> = weregild.fx.eur_to(t.total, table, move weregild.currency.USD {}, .HalfEven) ?? h2x_usd("0.00")
+    assert weregild.money.Money.exact_eq(usd, via_eur)
+}
+
+test "h2x audit log appends one entry per invoice transition and verifies" {
+    let draft: weregild.invoice.Invoice<weregild.currency.EUR> = h2x_draft("INV-AUDIT")
+    let with_line: weregild.invoice.Invoice<weregild.currency.EUR> = draft.add_line(h2x_line("Hosting", "1", "100.00", 2000u32)) ?? draft
+    let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = weregild.invoice.InvoiceBook.new(with_line)
+    let log: weregild.AuditLog = weregild.AuditLog.new()
+    let issued: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply(weregild.invoice.IdempotencyKey.from("aud-1"), weregild.invoice.InvoiceCommand.Issue) ?? h2x_reject()
+    assert issued.is_applied()
+    let _ = log.append("INV-AUDIT:Issue")
+    assert log.len() == 1u64
+    let paid: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply(weregild.invoice.IdempotencyKey.from("aud-2"), weregild.invoice.InvoiceCommand.Pay) ?? h2x_reject()
+    assert paid.is_applied()
+    let _ = log.append("INV-AUDIT:Pay")
+    assert log.len() == 2u64
+    assert log.verify()
+    assert log.payload(0u64) is .Some("INV-AUDIT:Issue")
+    assert log.payload(1u64) is .Some("INV-AUDIT:Pay")
+    let e0 = log.entry(0u64) ?? weregild.AuditEntry { seq: 0u64, prev: merkle.Digest.zero(), hash: merkle.Digest.zero(), payload_hash: merkle.Digest.zero() }
+    let e1 = log.entry(1u64) ?? e0
+    assert e0.seq == 0u64
+    assert e1.seq == 1u64
+    assert e1.prev == e0.hash
+    assert log.entry(2u64).is_none()
+    assert book.current().status == weregild.invoice.InvoiceStatus.Paid
+}
+
+test "h2x reverse charge invoice and apply both yield zero tax" {
+    let rate: weregild.vat.VatRate = weregild.vat.effective_rate(.DE, .Standard, .IntraEuB2BReverseCharge) ?? weregild.vat.VatRate.from_bps(9999u32)
+    assert rate.bps == 0u32
+    let net: weregild.money.Money<weregild.currency.EUR> = h2x_eur("100.00")
+    let taxed: weregild.tax.Taxed<weregild.currency.EUR> = weregild.tax.apply(net, .DE, .Standard, .IntraEuB2BReverseCharge, .HalfEven) ?? weregild.tax.Taxed { net, tax: h2x_eur("9.99"), gross: net, rate: weregild.vat.VatRate.ZERO, treatment: .Exempt }
+    assert taxed.treatment is .IntraEuB2BReverseCharge
+    assert h2x_fmt(taxed.tax) == "EUR 0.00"
+    let line: weregild.invoice.LineItem<weregild.currency.EUR> = h2x_line("Reverse charge", "1", "100.00", rate.bps)
+    let line_tax: weregild.money.Money<weregild.currency.EUR> = weregild.invoice.LineItem.tax(line) ?? h2x_eur("9.99")
+    assert weregild.money.Money.exact_eq(line_tax, taxed.tax)
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = h2x_draft("INV-RC")
+    let inv1: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(line) ?? inv
+    let t: weregild.invoice.Totals<weregild.currency.EUR> = h2x_totals(inv1)
+    assert h2x_fmt(t.subtotal) == "EUR 100.00"
+    assert h2x_fmt(t.tax) == "EUR 0.00"
+    assert h2x_fmt(t.total) == "EUR 100.00"
+}
+
+test "h2x change plan proration credit and charge feed one invoice" {
+    let old_plan: weregild.subscription.Plan<weregild.currency.EUR> = weregild.subscription.Plan.new("basic", h2x_eur("100.00"), 30i64) ?? weregild.subscription.Plan { code: "fallback", period_amount: h2x_eur("0.00"), period_days: 1i64 }
+    let new_plan: weregild.subscription.Plan<weregild.currency.EUR> = weregild.subscription.Plan.new("pro", h2x_eur("60.00"), 30i64) ?? old_plan
+    let cycle: weregild.subscription.Cycle = weregild.subscription.Cycle.new(0i64, 30i64) ?? weregild.subscription.Cycle { start_day: 0i64, end_day: 0i64 }
+    let current: weregild.subscription.Subscription<weregild.currency.EUR> = weregild.subscription.Subscription.new(old_plan, cycle)
+    let change: weregild.proration.Proration<weregild.currency.EUR> = weregild.proration.change_plan(current, new_plan, 10i64, .HalfEven) ?? weregild.proration.Proration { credit: h2x_eur("0.00"), charge: h2x_eur("0.00"), net: h2x_eur("0.00") }
+    assert h2x_fmt(change.credit) == "EUR 66.67"
+    assert h2x_fmt(change.charge) == "EUR 40.00"
+    assert h2x_fmt(change.net) == "EUR -26.67"
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = h2x_draft("INV-CHANGE")
+    let credit_line: weregild.invoice.LineItem<weregild.currency.EUR> = weregild.invoice.LineItem.new("Unused basic", h2x_dec("-1"), change.credit, 0u32)
+    let charge_line: weregild.invoice.LineItem<weregild.currency.EUR> = weregild.invoice.LineItem.new("Remaining pro", h2x_dec("1"), change.charge, 0u32)
+    let inv1: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(credit_line) ?? inv
+    let inv2: weregild.invoice.Invoice<weregild.currency.EUR> = inv1.add_line(charge_line) ?? inv1
+    let t: weregild.invoice.Totals<weregild.currency.EUR> = h2x_totals(inv2)
+    assert h2x_fmt(t.subtotal) == "EUR -26.67"
+    assert h2x_fmt(t.tax) == "EUR 0.00"
+    assert h2x_fmt(t.total) == "EUR -26.67"
+    assert weregild.money.Money.exact_eq(t.total, change.net)
+}
+
+test "h2x all 27 states invoice line tax agrees with tax breakdown" {
+    for row in weregild.vat.EU27 {
+        let rate: weregild.vat.VatRate = h2x_rate(row.country, .Standard)
+        let item: weregild.invoice.LineItem<weregild.currency.EUR> = h2x_line("Standard", "1", "100.00", rate.bps)
+        let net: weregild.money.Money<weregild.currency.EUR> = weregild.invoice.LineItem.net(item) ?? h2x_eur("9.99")
+        let line_tax: weregild.money.Money<weregild.currency.EUR> = weregild.invoice.LineItem.tax(item) ?? h2x_eur("9.99")
+        let b: weregild.tax.TaxBreakdown<weregild.currency.EUR> = weregild.tax.breakdown(net, rate, .HalfEven) ?? weregild.tax.TaxBreakdown { net, tax: h2x_eur("0.00"), gross: net }
+        assert weregild.money.Money.exact_eq(line_tax, b.tax)
+        let inv: weregild.invoice.Invoice<weregild.currency.EUR> = h2x_draft(row.code)
+        let inv1: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(item) ?? inv
+        let t: weregild.invoice.Totals<weregild.currency.EUR> = h2x_totals(inv1)
+        assert weregild.money.Money.exact_eq(t.tax, b.tax)
+        assert weregild.money.Money.exact_eq(t.total, b.gross)
+    }
+}

@@ -4,6 +4,7 @@ Package {
     caps: [.Clock]
     deps: [
         Dep { name: "weregild", caps: [] }
+        Dep { name: "weregild.pdf", caps: [] }
         Dep { name: "decimal", source: .Blood, caps: [] }
     ]
 }

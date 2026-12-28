@@ -1,0 +1,10 @@
+Package {
+    name: "weregild.billing"
+    version: "0.1.0"
+    caps: []
+    deps: [
+        Dep { name: "weregild", caps: [] }
+        Dep { name: "decimal", source: .Blood, caps: [] }
+        Dep { name: "weregild.pdf", caps: [] }
+    ]
+}

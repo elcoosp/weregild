@@ -1,0 +1,364 @@
+# weregild — error model
+
+weregild uses Blood's typed error model. There are no exceptions and no error strings as
+control flow: every fallible function declares a **flat `fails { ... }` set** naming exactly
+the error types it can produce, values are returned normally, and errors travel through `?`.
+A function that calls a fallible function must either list that error in its own `fails` set
+(propagating with `?`) or handle it (`?? fallback`, `try { } catch { ... }`).
+
+Error types are plain values (`Copy` where noted, `Eq`/`Show` derived on the library types),
+so they can be matched, compared and formatted deterministically. The library package is
+pure: no error carries I/O, secrets or unbounded context.
+
+## Error types
+
+### Shared / dependency errors
+
+| Type | Shape | Meaning | Typical cause in weregild |
+|---|---|---|---|
+| `std.Malformed` | `{ at: u64 }` (private offset) | A parser or validator rejected its input; `at` is the byte offset of the first offending byte. | Malformed number in `Money.parse`; unknown FX currency; `Cycle.new` with `end_day < start_day`; `Plan.new` with `period_days <= 0`; negative day counts in proration; `Money.allocate` with empty or all-zero weights; non-UTF-8 bytes in `weregild.pdf.bytes_to_str`. |
+| `std.Overflow` | `{}` | An exact checked operation would not fit the numeric type; nothing wraps or saturates. | `decimal` `checked_add`/`checked_sub`/`checked_mul` overflow; rescale overflow in `Money.from_major` / `from_decimal`; `Money.minor` when the amount does not fit `i64`; proration/fx/tax overflow. |
+| `std.DivByZero` | `{}` | A checked division by zero. | `Money.div` with a zero divisor; `prorate` / `change_plan` / `cancel_at` with `total_days == 0` (or a plan with zero period, prevented by `Plan.new`); `FxRate.eur_per_unit` on a zero rate. |
+| `decimal.InvalidScale` | `{ pub scale: u32 }` | A decimal scale was outside `0..=28` (or a rescale to such a scale was requested). | `Money.from_minor` / `from_major` / `from_decimal` / `parse` / arithmetic with a custom currency whose `minor_units()` exceeds 28 (built-in markers are 0–3, so unreachable via public constructors with built-ins). |
+| `decimal.Inexact` | `{}` | An exact-mode decimal operation would have discarded a non-zero fractional digit. | `Money.parse("12.345", EUR)` (more digits than the minor unit); declared on `Money.allocate` (unreachable for a valid `Money`, whose scale already matches the currency). |
+
+`std.Malformed`, `std.Overflow` and `std.DivByZero` are prelude types; match them with
+`std.Malformed { .. }`, `std.Overflow { .. }` (or `{ }`), `std.DivByZero { .. }`.
+`decimal.InvalidScale` exposes `scale`; `decimal.Inexact` carries no payload.
+
+### Library error types
+
+#### `weregild.vat.NoSuchRate`
+
+```blood
+@derive(Copy, std.Eq, std.Show)
+pub struct NoSuchRate {
+    pub country: EuCountry
+    pub category: VatCategory
+}
+```
+
+The member state has no rate of the requested category (for example `.DK` + `.Reduced`, or
+`.BG` + `.SuperReduced`). This is deliberately an error, not a silent 0%: a caller must
+decide whether the supply is zero-rated/exempt or the category was wrong. Only raised by
+`weregild.tax.apply`.
+
+#### `weregild.invoice.InvoiceError`
+
+```blood
+@derive(Copy, Eq, Show)
+pub enum InvoiceError {
+    InvalidTransition { from: InvoiceStatus, to: InvoiceStatus }
+    NotIssued
+    AlreadyPaid
+    EmptyInvoice
+    MissingNumber
+}
+```
+
+| Variant | Meaning | When |
+|---|---|---|
+| `InvalidTransition { from, to }` | The state machine does not allow `from -> to`. | `issue` on `Issued`/`Paid`/`Void` (`to = Issued`); `void` on `Paid`/`Void` (`to = Void`); `pay` on `Void` (`to = Paid`); `add_line` on `Issued`/`Paid`/`Void` (`to = Draft`, the edit attempt). |
+| `NotIssued` | `pay` called on a `Draft`. | Transition `Draft -> Paid` is refused before issuing. |
+| `AlreadyPaid` | `pay` called on a `Paid` invoice. | Repeated payment attempt. |
+| `EmptyInvoice` | `issue` called on an invoice with zero lines. | `issue` checks line count first. |
+| `MissingNumber` | `issue` called on an invoice with an empty `number`. | `issue` checks the number after line count. |
+
+`Invoice.status` tells the caller the current state; `InvalidTransition.from`/`to` reports
+the exact edge. A refused command in `InvoiceBook.apply` fails `InvoiceError` and records
+**nothing**: the key stays unused and may be retried after the state is corrected.
+
+Invoice transition table (rows = current status, cells = result):
+
+| Current | `add_line` | `issue` | `pay` | `void` |
+|---|---|---|---|---|
+| `Draft` | `Draft` (ok) | `Issued` | fail `NotIssued` | `Void` |
+| `Issued` | fail `InvalidTransition { Issued, Draft }` | fail `InvalidTransition { Issued, Issued }` | `Paid` | `Void` |
+| `Paid` | fail `InvalidTransition { Paid, Draft }` | fail `InvalidTransition { Paid, Issued }` | fail `AlreadyPaid` | fail `InvalidTransition { Paid, Void }` |
+| `Void` | fail `InvalidTransition { Void, Draft }` | fail `InvalidTransition { Void, Issued }` | fail `InvalidTransition { Void, Paid }` | fail `InvalidTransition { Void, Void }` |
+
+#### `weregild.usage.UsageError`
+
+```blood
+@derive(Copy, Eq)
+pub enum UsageError {
+    EmptyId
+    EmptyMetric
+    NonPositiveQuantity
+}
+```
+
+| Variant | Meaning |
+|---|---|
+| `EmptyId` | The event `id` is the empty string (idempotency key missing). |
+| `EmptyMetric` | The event `metric` is the empty string. |
+| `NonPositiveQuantity` | The event `quantity` is zero or negative; usage quantities must be strictly positive. |
+
+Raised by `UsageEvent.new`, `UsageEvent.validate` and `UsageLedger.ingest` (which validates
+before storing, so a malformed event is never recorded).
+
+#### `merkle.Error` (dependency)
+
+`weregild.audit` never exposes `merkle.Error` in its `fails` sets. `AuditLog.verify_inclusion`
+internally catches every variant and returns `false`. The variants are: `EmptyTree`,
+`IndexOutOfRange { index, tree_size }`, `InvalidProofLength { expected, actual }`,
+`AlgorithmMismatch { expected, actual }`, `TreeSizeMismatch { expected, actual }`,
+`LeafIndexMismatch { expected, actual }`, `RootMismatch`, `InvalidDigestLength { actual }`,
+`InvalidHex { at }`, `MalformedEncoding { at }`. `pkg/merkle` itself is pre-alpha/unaudited
+(see [SECURITY.md](SECURITY.md)).
+
+### Non-error outcomes
+
+These enums are return values, not `fails` errors; handle them with `match` or the helper
+methods:
+
+- `weregild.invoice.Outcome<C>` — `Applied { invoice, key }` or `Replayed { invoice, key }`.
+  A replay is a normal, successful idempotent outcome, not an error. Helpers:
+  `Outcome.invoice`, `Outcome.key`, `Outcome.is_applied`, `Outcome.is_replayed`.
+- `weregild.usage.Ingest` — `Accepted` (new event stored), `Duplicate` (same id, same
+  payload; nothing stored) or `Conflict` (same id, different payload; nothing stored). A
+  `Conflict` usually means an upstream idempotency-key collision or tampering; treat it as an
+  integrity alert, do not overwrite.
+- `weregild.vat.rule_for` / `oss_rule_for` / `effective_rate` return `Option<VatRate>`;
+  `.None` means "no rate for this member state and category"; `tax.apply` converts `.None`
+  into `NoSuchRate`.
+
+## Per-module `fails` sets
+
+Every fallible public function, grouped by module. Functions not listed are infallible.
+Signatures are abbreviated to the function name plus its `fails` set; see
+[API.md](API.md) for full signatures.
+
+### `weregild.money`
+
+| Function | `fails` | Triggers and notes |
+|---|---|---|
+| `Money.from_minor` | `{ decimal.InvalidScale }` | Scale of `cur.minor_units()` > 28 (unreachable for built-in markers). |
+| `Money.from_major` | `{ decimal.InvalidScale, std.Overflow }` | Rescale overflow for very large major values. |
+| `Money.from_decimal` | `{ decimal.InvalidScale, std.Overflow }` | Quantises to minor units with the caller's rounding; rescale can overflow. |
+| `Money.parse` | `{ std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact }` | `Malformed` = not a decimal string; `Inexact` = too many fraction digits for the currency; `Overflow`/`InvalidScale` = numeric/scale limits. |
+| `Money.minor` | `{ std.Overflow }` | Amount magnitude does not fit signed `i64`. |
+| `Money.add` | `{ decimal.InvalidScale, std.Overflow }` | Checked addition overflow. |
+| `Money.sub` | `{ decimal.InvalidScale, std.Overflow }` | Checked subtraction overflow. |
+| `Money.scale_by` | `{ decimal.InvalidScale, std.Overflow }` | Checked multiplication by an `i64` factor. |
+| `Money.mul` | `{ decimal.InvalidScale, std.Overflow }` | `mul_rounded` overflow; one rounding into minor units. |
+| `Money.div` | `{ decimal.InvalidScale, std.DivByZero, std.Overflow }` | Zero divisor; `div_rounded` overflow. |
+| `Money.allocate` | `{ decimal.InvalidScale, std.Malformed, decimal.Inexact, std.Overflow }` | `Malformed` = empty weights or all-zero weights; `Overflow` = weight sum/result overflow; `Inexact` declared but unreachable for a scale-correct `Money`. |
+| `Money.sum` | `{ decimal.InvalidScale, std.Overflow }` | Checked accumulation of a slice. |
+
+Infallible: `Money.zero`, accessors (`amount`, `minor_units`, `currency_code`, `symbol`,
+`format`), `neg`, `abs`, comparisons and predicates (`cmp`, `lt`, `le`, `gt`, `ge`, `min`,
+`max`, `is_zero`, `is_negative`, `is_positive`, `exact_eq`).
+
+### `weregild.tax`
+
+| Function | `fails` | Triggers and notes |
+|---|---|---|
+| `tax_on` | `{ decimal.InvalidScale, std.Overflow }` | `Money.mul` by the exact rate factor. |
+| `tax_from_gross` | `{ decimal.InvalidScale, std.Overflow }` | Integer scale then `Money.div`; the impossible `DivByZero` arm is mapped to `std.Overflow`. |
+| `breakdown` | `{ decimal.InvalidScale, std.Overflow }` | `tax_on` plus `Money.add`. |
+| `apply` | `{ decimal.InvalidScale, std.Overflow, weregild.vat.NoSuchRate }` | `NoSuchRate` when `vat.effective_rate` returns `.None` (domestic/intra-EU B2C with no rate for that country and category). |
+
+### `weregild.invoice`
+
+| Function | `fails` | Triggers and notes |
+|---|---|---|
+| `LineItem.net` | `{ decimal.InvalidScale, std.Overflow }` | `unit_price * quantity`, one HalfEven rounding. |
+| `LineItem.tax` | `{ decimal.InvalidScale, std.Overflow }` | `net * vat_bps / 10000`, one HalfEven rounding. |
+| `LineItem.gross` | `{ decimal.InvalidScale, std.Overflow }` | `net + tax`. |
+| `Invoice.add_line` | `{ InvoiceError }` | `InvalidTransition` unless the invoice is `Draft`. |
+| `Invoice.issue` | `{ InvoiceError }` | `EmptyInvoice`, `MissingNumber`, or `InvalidTransition` unless `Draft`. |
+| `Invoice.pay` | `{ InvoiceError }` | `NotIssued` from `Draft`, `AlreadyPaid` from `Paid`, `InvalidTransition` from `Void`. |
+| `Invoice.void` | `{ InvoiceError }` | `InvalidTransition` from `Paid` or `Void`. |
+| `Invoice.totals` | `{ decimal.InvalidScale, std.Overflow }` | Recomputes line nets and taxes on demand; sums exactly. |
+| `InvoiceBook.apply` | `{ InvoiceError }` | Same state-machine errors as the direct calls; a replay never fails and a failed command records no key. |
+
+### `weregild.subscription`
+
+| Function | `fails` | Triggers and notes |
+|---|---|---|
+| `Cycle.new` | `{ std.Malformed }` | `end_day < start_day`, or `end_day - start_day` would overflow `i64` (`start_day < 0` and `end_day > start_day + i64::MAX`). |
+| `Plan.new` | `{ std.Malformed }` | `period_days <= 0`. |
+
+Infallible: `Cycle.days`, `Cycle.overlap`, `Cycle.contains`, `Subscription.new`,
+`Subscription.trial`, `activate`, `cancel`.
+
+### `weregild.proration`
+
+| Function | `fails` | Triggers and notes |
+|---|---|---|
+| `prorate` | `{ std.Malformed, std.DivByZero, decimal.InvalidScale, std.Overflow }` | `Malformed` = `kept_days < 0` or `total_days < 0`; `DivByZero` = `total_days == 0`; overflow from `scale_by`/`div`. |
+| `change_plan` | `{ std.Malformed, std.DivByZero, decimal.InvalidScale, std.Overflow }` | Both legs use `prorate`; `net` uses `Money.sub`. |
+| `cancel_at` | `{ std.Malformed, std.DivByZero, decimal.InvalidScale, std.Overflow }` | `prorate` plus `Money.sub`. |
+
+### `weregild.usage`
+
+| Function | `fails` | Triggers and notes |
+|---|---|---|
+| `UsageEvent.new` | `{ UsageError }` | Validates via `UsageEvent.validate`. |
+| `UsageEvent.validate` | `{ UsageError }` | `EmptyId`, `EmptyMetric`, `NonPositiveQuantity`. |
+| `UsageLedger.ingest` | `{ UsageError }` | Validates before storing; malformed events are never stored. |
+| `UsageLedger.total` | `{ std.Overflow }` | Decimal sum overflow over the whole ledger. |
+| `UsageLedger.total_between` | `{ std.Overflow }` | Decimal sum overflow over `[from, to)`. |
+| `rate` | `{ std.Malformed, decimal.InvalidScale, std.Overflow }` | `Malformed` = plan has no tiers; one `Money.mul` per tier slice; graduated bounds `checked_sub`. |
+| `charge` | `{ std.Malformed, std.Overflow, decimal.InvalidScale }` | `total_between` then `rate` (so an empty tier table also fails `std.Malformed`). |
+| `charge_total` | `{ std.Malformed, std.Overflow, decimal.InvalidScale }` | `total_between`, `rate`, sum of lines. |
+| `UsageLedger.rollup` | `{ std.Malformed, std.Overflow, decimal.InvalidScale }` | Same as `charge_total`, returning `Rated`. |
+
+Infallible: `UsageLedger.new`, `len`, `ids`.
+
+### `weregild.fx`
+
+| Function | `fails` | Triggers and notes |
+|---|---|---|
+| `FxRate.eur_per_unit` | `{ std.DivByZero, std.Overflow }` | Reciprocal of `per_eur`; zero rate or overflow. |
+| `to_target` | `{ decimal.InvalidScale, std.DivByZero, std.Overflow, std.Malformed }` | `Malformed` = source or target currency absent from the table (case-sensitive); cross-rate arithmetic errors. |
+| `to_eur` | `{ decimal.InvalidScale, std.DivByZero, std.Overflow, std.Malformed }` | `to_target` with EUR. |
+| `eur_to` | `{ decimal.InvalidScale, std.DivByZero, std.Overflow, std.Malformed }` | `to_target` from EUR. |
+
+Infallible: `FxTable.reference`, `FxTable.from_date`, `FxTable.date`, `FxTable.lookup`
+(returns `Option<FxRate>`).
+
+### `weregild.format` and `weregild.audit`
+
+All public functions in `weregild.format` and `weregild.audit` are infallible. Formatting
+falls back to `Money.format` on an unparseable locale. Audit verification returns `bool`
+(`verify`, `verify_chain`, `verify_inclusion`), with merkle errors mapped to `false`.
+
+### `weregild.pdf`
+
+| Function | `fails` | Triggers and notes |
+|---|---|---|
+| `bytes_to_str` | `{ std.Malformed }` | Bytes are not valid UTF-8. |
+
+Infallible: `escape_pdf_text`, `text_page`, `render_invoice`.
+
+### `weregild.gates`
+
+| Function | `fails` | Triggers and notes |
+|---|---|---|
+| `main` | `{ std.sys.IoError, std.Malformed }` | Cannot read a listed `.blood` file or its text; exit `1` via `std.sys.Process.exit` when any forbidden token is found. |
+
+Infallible: `scan`.
+
+### `weregild.cli`
+
+`main` returns the process exit status `u8` (no `fails` declaration; `needs { std.sys.Env,
+std.sys.Stdio, std.sys.Fs }`). It catches `std.sys.IoError` -> `1`, other aorte errors ->
+`cli.report`; `tax`/`fx` input errors print a diagnostic line on stdout and return `1`;
+invoice writes return `1` only on I/O failure. See the CLI table below.
+
+## Handling guide
+
+### Patterns
+
+```blood
+// 1. Propagate: list the errors in the caller's flat fails set.
+fn parse_amount(text: str) -> weregild.money.Money<weregild.currency.EUR> fails {
+    std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact,
+} {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {})?
+}
+
+// 2. Fallback: use ?? when a safe default exists.
+let zero = weregild.money.Money.parse(text, move weregild.currency.EUR {})
+    ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+
+// 3. Handle specific errors and propagate the rest.
+let net = try {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {})?
+} catch {
+    decimal.Inexact { .. } => report_and_use_zero(),
+    std.Malformed { .. } => report_and_use_zero(),
+    e => fail e,
+}
+
+// 4. Match typed library errors.
+let result = try {
+    inv.issue()?
+} catch {
+    weregild.invoice.InvoiceError.EmptyInvoice => report("add a line first"),
+    weregild.invoice.InvoiceError.MissingNumber => report("set a number"),
+    weregild.invoice.InvoiceError.InvalidTransition { from, to } => report("bad state"),
+    weregild.invoice.InvoiceError.NotIssued => report("pay needs an issued invoice"),
+    weregild.invoice.InvoiceError.AlreadyPaid => report("already paid"),
+}
+```
+
+`?` only compiles when the caller's `fails` set covers the callee's error type; otherwise
+catch it. Type `std` errors match `E { .. }`; empty structs can be matched as `E { .. }` or
+`E {}`. Because all sets are flat, the union of the errors you can hit should be declared
+exactly — no error is implicitly wrapped.
+
+### By situation
+
+- **User-supplied amount text** (`Money.parse`): treat `std.Malformed` and `decimal.Inexact`
+  as a 400-style input error ("not an amount" / "too many decimals"); `std.Overflow` and
+  `decimal.InvalidScale` as range errors. Never round implicitly at parse time; if a caller
+  wants rounding, use `Money.from_decimal` with an explicit `decimal.Rounding`.
+- **Arithmetic**: any `std.Overflow` / `std.DivByZero` / `decimal.InvalidScale` from
+  `Money.*`, `tax.*`, `proration.*`, `usage.rate/charge*`, `fx.*` means the calculation was
+  refused exactly; surface it as a rejected operation, do not retry with floats.
+- **Tax selection** (`tax.apply`): either pre-check the rate with
+  `weregild.vat.rule_for(country, category)` (or `oss_rule_for` for OSS B2C) and handle
+  `.None` explicitly, or catch `weregild.vat.NoSuchRate { country, category }` and choose a
+  policy (e.g. reject the sale, use `.Zero`/`.Exempt` category, or pick a valid treatment
+  such as `IntraEuB2BReverseCharge` / `ExportZeroRated` / `Exempt`, which charge zero and
+  keep their tag). Never silently replace a missing rate with 0%.
+- **Invoice lifecycle** (`Invoice.add_line` / `issue` / `pay` / `void`): match the table
+  above. `EmptyInvoice`/`MissingNumber` are pre-issue validation; `NotIssued`/`AlreadyPaid`
+  mean the caller's requested action is out of sequence; `InvalidTransition { from, to }`
+  carries the full context. Since transitions return new invoices, a failure leaves the old
+  value untouched.
+- **Idempotent command** (`InvoiceBook.apply`): `Outcome.Replayed` is success, not an error —
+  return the recorded invoice; check `Outcome.is_replayed()` or match the variant if you need
+  to distinguish first application from replay. `InvoiceError` means the book's current
+  invoice refused the command; no key is recorded, so the same key can be retried once the
+  invoice state is fixed.
+- **Usage events** (`UsageEvent.new` / `ingest`): `UsageError` is a malformed input;
+  `Ingest.Accepted` is stored; `Ingest.Duplicate` is a safe replay; `Ingest.Conflict` is an
+  integrity problem (same id, different payload) — keep the original and alert, do not
+  overwrite.
+- **Proration**: `Cycle.new`/`Plan.new` reject inverted cycles and non-positive periods;
+  `prorate` rejects negative days (`std.Malformed`) and zero total days (`std.DivByZero`).
+  `cancel_at` and `change_plan` clamp to the cycle, so a day outside the cycle is not an
+  error (before start = full cycle, at/after end = zero).
+- **FX**: an unknown or wrong-case code fails `std.Malformed`; check `FxTable.lookup` first
+  if you want to report the offending code. `eur_per_unit` can only fail `std.DivByZero` for
+  a caller-built zero `FxRate` (the bundled table is positive).
+- **Audit**: `verify`/`verify_chain` returning `false` means the chain was tampered with or
+  the entries/payloads no longer match; `verify_inclusion` returning `false` covers a wrong
+  index, wrong head, malformed proof or any merkle error. None of these raise; check the
+  boolean.
+- **PDF**: `render_invoice` / `text_page` are infallible; `bytes_to_str` fails
+  `std.Malformed` only when handed non-UTF-8 bytes (PDFs produced here are ASCII).
+
+### CLI error reporting
+
+`weregild.cli` catches the library errors at the edge, prints a single diagnostic line on
+stdout and exits `1` for any invalid input. `0` means success. aorte parse failures go
+through `cli.report`, and an I/O error (for example an unwritable `--out` path) also exits
+`1`.
+
+| Subcommand | Condition / caught error | Printed message |
+|---|---|---|
+| `tax` | unknown country code | `tax error: unknown country code '<c>' (expected an EU-27 code such as DE, FR, IT)` |
+| `tax` | unknown category | `tax error: unknown VAT category '<k>' (expected standard, reduced, super_reduced, parking, zero or exempt)` |
+| `tax` | `std.Malformed` from `Money.parse` | `tax error: invalid net amount '<net>' (expected a decimal such as 100.00)` |
+| `tax` | `decimal.Inexact` | `tax error: net amount has too many fraction digits '<net>' (EUR has 2)` |
+| `tax` | `decimal.InvalidScale` | `tax error: invalid decimal scale '<net>'` |
+| `tax` | `std.Overflow` from `Money.parse` | `tax error: net amount out of range '<net>'` |
+| `tax` | no rate for the country/category | `tax error: no VAT rate for country '<c>' category '<k>'` |
+| `tax` | `decimal.InvalidScale` from `tax.breakdown` | `tax error: invalid decimal scale '<net>'` |
+| `tax` | `std.Overflow` from `tax.breakdown` | `tax error: tax computation out of range '<net>'` |
+| `fx` | unknown source currency | `fx error: unknown source currency code '<from>'` |
+| `fx` | unknown target currency | `fx error: unknown target currency code '<to>'` |
+| `fx` | `std.Malformed` (unparseable amount) | `fx error: invalid amount '<amount>'` |
+| `fx` | `decimal.Inexact` | `fx error: amount has too many fraction digits '<amount>'` |
+| `fx` | `decimal.InvalidScale` | `fx error: invalid decimal scale '<amount>'` |
+| `fx` | `std.DivByZero` | `fx error: zero exchange rate` |
+| `fx` | `std.Overflow` | `fx error: amount out of range '<amount>'` |
+| `invoice` | `std.sys.IoError` (e.g. unwritable `--out`) | process exits `1` |
+
+Example handling from a shell caller: check the process exit status first; on failure the
+`tax error:`/`fx error:` line on stdout names the input that was rejected.

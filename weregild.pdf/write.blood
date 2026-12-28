@@ -2,6 +2,10 @@ namespace weregild.pdf
 
 // Minimal from-scratch PDF 1.7 writer: one A4 page with Helvetica text, a classic xref
 // table with exact byte offsets, a trailer and `%%EOF`. Pure: no capabilities, no float.
+// Text is written as PDF literal strings: `(`, `)`, `\` and newline/CR/tab are escaped;
+// other bytes, including UTF-8 sequences, pass through verbatim. Non-ASCII text is
+// therefore structurally valid and round-trips through pkg/pdf extraction, but standard
+// Type1 Helvetica only renders Latin-1 glyphs.
 
 /// A plain invoice rendered as a laid-out one-page PDF.
 pub struct InvoiceDoc {
@@ -15,15 +19,31 @@ pub struct InvoiceDoc {
     pub total: str,
 }
 
-/// Escapes a PDF literal string: backslash and both parentheses are backslash-escaped.
+/// Escapes a PDF literal string: backslash, both parentheses and the control bytes
+/// newline, carriage return and tab are backslash-escaped so each text operator stays on
+/// one content-stream line. Bytes above 0x7F are emitted verbatim as UTF-8: the structure
+/// stays valid and pkg/pdf extracts them back, but the built-in Type1 Helvetica font only
+/// covers WinAnsi/Latin-1 glyphs, so non-Latin text renders as missing glyphs in viewers
+/// that do not substitute fonts (use an embedded Type0 font for production typesetting).
 pub fn escape_pdf_text(text: str) -> str {
     let out = std.bytes.Bytes.new()
     for i in 0..text.len() {
         let c: u8 = text.byte(i)
         if c == 92u8 || c == 40u8 || c == 41u8 {
             out.push_byte(92u8)
+            out.push_byte(c)
+        } else if c == '\n' {
+            out.push_byte(92u8)
+            out.push_byte('n')
+        } else if c == '\r' {
+            out.push_byte(92u8)
+            out.push_byte('r')
+        } else if c == '\t' {
+            out.push_byte(92u8)
+            out.push_byte('t')
+        } else {
+            out.push_byte(c)
         }
-        out.push_byte(c)
     }
     out.to_str() ?? ""
 }

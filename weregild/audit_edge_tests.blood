@@ -1,0 +1,286 @@
+namespace weregild
+
+// G7 adversarial tests for the hash-chained audit trail.
+
+priv fn edge_zero_entry() -> weregild.AuditEntry {
+    weregild.AuditEntry {
+        seq: 0u64,
+        prev: merkle.Digest.zero(),
+        hash: merkle.Digest.zero(),
+        payload_hash: merkle.Digest.zero(),
+    }
+}
+
+priv fn edge_empty_proof() -> merkle.Proof {
+    merkle.Proof.new(merkle.HashAlg.Sha256, 0u64, 0u64, Vec.new<merkle.Digest>())
+}
+
+priv fn edge_empty_head() -> merkle.TreeHead {
+    merkle.TreeHead { alg: merkle.HashAlg.Sha256, tree_size: 0u64, root: merkle.Digest.zero() }
+}
+
+priv fn edge_log_of(payloads: [str]) -> weregild.AuditLog {
+    let log = weregild.AuditLog.new()
+    for p in payloads {
+        let _ = log.append(p)
+    }
+    log
+}
+
+priv fn edge_leaf(text: str) -> merkle.Digest {
+    let bytes: Vec<u8> = std.bytes.of_str(text)
+    merkle.HashAlg.Sha256.hash_leaf(bytes.view_of())
+}
+
+priv fn edge_numbered_payload(i: u64) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_str("entry-")
+    b.push_u64(i)
+    b.to_str() ?? ""
+}
+
+test "audit edge empty payload still verifies and hashes the empty byte string" {
+    let log = weregild.AuditLog.new()
+    let e = log.append("")
+    assert log.verify()
+    assert log.len() == 1u64
+    assert log.payload(0u64) is .Some("")
+    let got = log.entry(0u64) ?? edge_zero_entry()
+    assert got.seq == 0u64
+    assert got.prev == merkle.Digest.zero()
+    assert got.payload_hash == edge_leaf("")
+    assert got.hash == e.hash
+    assert got.hash != got.payload_hash
+    let other = edge_log_of(["x"])
+    assert log.digest_hex() != other.digest_hex()
+}
+
+test "audit edge unicode payload hashes utf8 bytes and verifies" {
+    let text = "café € 日本語 🔒"
+    let log = weregild.AuditLog.new()
+    let _ = log.append(text)
+    let _ = log.append("plain ascii")
+    assert log.verify()
+    assert log.payload(0u64) is .Some("café € 日本語 🔒")
+    let got = log.entry(0u64) ?? edge_zero_entry()
+    assert got.payload_hash == edge_leaf(text)
+    let ascii = edge_log_of(["cafe eur"])
+    assert got.payload_hash != (ascii.entry(0u64) ?? edge_zero_entry()).payload_hash
+    let entries = log.entries()
+    let payloads = log.payloads()
+    let tampered = payloads.clone()
+    tampered[0u64] = "cafe € 日本語 🔒"
+    assert !weregild.verify_chain(entries.view_of(), tampered.view_of())
+}
+
+test "audit edge very long payload verifies and tampering the tail breaks it" {
+    let big = std.bytes.Bytes.new()
+    for _ in 0..50_000u64 {
+        big.push_byte('q')
+    }
+    let text = big.to_str() ?? ""
+    let log = weregild.AuditLog.new()
+    let _ = log.append(text)
+    let _ = log.append("after")
+    assert log.verify()
+    let stored: str = match log.payload(0u64) {
+        .Some(v) => v,
+        .None => "",
+    }
+    assert stored.len() == 50_000u64
+    let entries = log.entries()
+    let payloads = log.payloads()
+    let tail = std.bytes.Bytes.new()
+    tail.push_str(text)
+    tail.push_str("!")
+    let changed: Vec<str> = payloads.clone()
+    changed[0u64] = tail.to_str() ?? ""
+    assert !weregild.verify_chain(entries.view_of(), changed.view_of())
+}
+
+test "audit edge chain of 512 entries verifies with root and sampled inclusion proofs" {
+    let log = weregild.AuditLog.new()
+    for i in 0..512u64 {
+        let _ = log.append(edge_numbered_payload(i))
+    }
+    assert log.len() == 512u64
+    assert log.verify()
+    let hashes: Vec<merkle.Digest> = Vec.with_capacity(512u64)
+    for i in 0..512u64 {
+        let e = log.entry(i) ?? edge_zero_entry()
+        hashes.push(e.hash)
+    }
+    let tree = merkle.Tree.from_leaf_hashes(merkle.HashAlg.Sha256, hashes.view_of())
+    let root = log.root() ?? merkle.Digest.zero()
+    assert root == tree.root()
+    let head = log.tree_head() ?? edge_empty_head()
+    assert head.root == root
+    assert head.tree_size == 512u64
+    assert log.digest_hex() == root.to_hex()
+    let samples: [u64; 12] = [0u64, 1u64, 2u64, 7u64, 63u64, 127u64, 255u64, 256u64, 257u64, 400u64, 510u64, 511u64]
+    for idx in samples {
+        let proof = log.proof(idx) ?? edge_empty_proof()
+        assert log.verify_inclusion(idx, proof, head)
+        let wrong = (idx + 1u64) % 512u64
+        assert !log.verify_inclusion(wrong, proof, head)
+    }
+}
+
+test "audit edge reordering two entries breaks verify" {
+    let log = edge_log_of(["zero", "one", "two"])
+    let entries = log.entries()
+    let payloads = log.payloads()
+    assert weregild.verify_chain(entries.view_of(), payloads.view_of())
+    let swapped = entries.clone()
+    let a = swapped[1u64]
+    let b = swapped[2u64]
+    swapped[1u64] = b
+    swapped[2u64] = a
+    assert !weregild.verify_chain(swapped.view_of(), payloads.view_of())
+}
+
+test "audit edge duplicate payloads verify and seq separates their hashes" {
+    let log = edge_log_of(["repeat", "repeat", "repeat"])
+    assert log.verify()
+    let e0 = log.entry(0u64) ?? edge_zero_entry()
+    let e1 = log.entry(1u64) ?? edge_zero_entry()
+    let e2 = log.entry(2u64) ?? edge_zero_entry()
+    assert e0.payload_hash == e1.payload_hash
+    assert e1.payload_hash == e2.payload_hash
+    assert e0.hash != e1.hash
+    assert e1.hash != e2.hash
+    assert e1.prev == e0.hash
+    assert e2.prev == e1.hash
+    assert log.payload(2u64) is .Some("repeat")
+}
+
+test "audit edge truncating a log keeps verify true but changes head and root" {
+    let full = edge_log_of(["a", "b", "c", "d", "e"])
+    let payloads = full.payloads()
+    let prefix: Vec<str> = Vec.new<str>()
+    for i in 0..3u64 {
+        prefix.push(payloads[i].clone())
+    }
+    let short = weregild.AuditLog.new()
+    for p in prefix {
+        let _ = short.append(p)
+    }
+    // A prefix of a hash chain is itself a valid chain: verify stays true, but the
+    // chain head and Merkle root change, revealing the truncation to head observers.
+    assert short.verify()
+    assert short.len() == 3u64
+    let full_head = full.head() ?? merkle.Digest.zero()
+    let short_head = short.head() ?? merkle.Digest.zero()
+    assert full_head != short_head
+    assert (full.root() ?? merkle.Digest.zero()) != (short.root() ?? merkle.Digest.zero())
+    assert full.digest_hex() != short.digest_hex()
+    for i in 0..3u64 {
+        assert (short.entry(i) ?? edge_zero_entry()).hash == (full.entry(i) ?? edge_zero_entry()).hash
+    }
+}
+
+test "audit edge inclusion proof from another log is rejected" {
+    let a = edge_log_of(["alpha", "beta"])
+    let b = edge_log_of(["gamma", "delta"])
+    let head_a = a.tree_head() ?? edge_empty_head()
+    let proof_b = b.proof(0u64) ?? edge_empty_proof()
+    assert !a.verify_inclusion(0u64, proof_b, head_a)
+    let head_b = b.tree_head() ?? edge_empty_head()
+    assert b.verify_inclusion(0u64, proof_b, head_b)
+    assert head_a.root != head_b.root
+    let forged = merkle.TreeHead { alg: merkle.HashAlg.Sha256, tree_size: 2u64, root: b.root() ?? merkle.Digest.zero() }
+    assert !a.verify_inclusion(0u64, proof_b, forged)
+}
+
+test "audit edge digest_hex is stable lowercase hex across calls" {
+    let log = edge_log_of(["stable", "digest"])
+    let first = log.digest_hex()
+    let second = log.digest_hex()
+    assert first == second
+    assert first.len() == 64u64
+    assert first == (log.root() ?? merkle.Digest.zero()).to_hex()
+    for i in 0..first.len() {
+        let c = first.byte(i)
+        let ok = (c >= 48u8 && c <= 57u8) || (c >= 97u8 && c <= 102u8)
+        assert ok
+    }
+    let copy = edge_log_of(["stable", "digest"])
+    assert copy.digest_hex() == first
+}
+
+test "audit edge out of range entry payload proof and inclusion return none or false" {
+    let log = edge_log_of(["a", "b"])
+    assert log.entry(2u64).is_none()
+    assert log.entry(1000u64).is_none()
+    assert log.payload(2u64).is_none()
+    assert log.payload(1000u64).is_none()
+    assert log.proof(2u64).is_none()
+    assert log.proof(1000u64).is_none()
+    let head = log.tree_head() ?? edge_empty_head()
+    let proof = log.proof(0u64) ?? edge_empty_proof()
+    assert !log.verify_inclusion(2u64, proof, head)
+    assert !log.verify_inclusion(1000u64, proof, head)
+    let empty = weregild.AuditLog.new()
+    assert empty.entry(0u64).is_none()
+    assert empty.payload(0u64).is_none()
+    assert empty.proof(0u64).is_none()
+    assert empty.head().is_none()
+    assert empty.root().is_none()
+    assert !empty.verify_inclusion(0u64, proof, head)
+}
+
+test "audit edge entry hash matches documented domain separated formula" {
+    let payload = "formula-check"
+    let log = weregild.AuditLog.new()
+    let e = log.append(payload)
+    let payload_hash = edge_leaf(payload)
+    assert e.payload_hash == payload_hash
+    let seq_buf = std.bytes.Bytes.new()
+    seq_buf.push_u64_le(0u64)
+    let seq_hash = merkle.HashAlg.Sha256.hash_leaf(seq_buf.view_of())
+    let inner = merkle.HashAlg.Sha256.hash_node(merkle.Digest.zero(), payload_hash)
+    let expected = merkle.HashAlg.Sha256.hash_node(inner, seq_hash)
+    assert e.hash == expected
+    assert e.hash != payload_hash
+    assert e.prev == merkle.Digest.zero()
+    let second = log.append(payload)
+    let seq1_buf = std.bytes.Bytes.new()
+    seq1_buf.push_u64_le(1u64)
+    let seq1_hash = merkle.HashAlg.Sha256.hash_leaf(seq1_buf.view_of())
+    let inner1 = merkle.HashAlg.Sha256.hash_node(e.hash, payload_hash)
+    assert second.hash == merkle.HashAlg.Sha256.hash_node(inner1, seq1_hash)
+    assert second.seq == 1u64
+    assert second.prev == e.hash
+    assert second.hash != e.hash
+}
+
+test "audit edge forged prev link breaks verify when payload is rehashed" {
+    let log = edge_log_of(["one", "two"])
+    let entries = log.entries()
+    let payloads = log.payloads()
+    let forged_payloads = payloads.clone()
+    forged_payloads[0u64] = "ONE"
+    let e1 = entries[1u64]
+    let empty_bytes = std.bytes.Bytes.new()
+    let bogus_digest = merkle.HashAlg.Sha256.hash_leaf(empty_bytes.view_of())
+    let forged_entries = entries.clone()
+    forged_entries[1u64] = weregild.AuditEntry { prev: bogus_digest, ..e1 }
+    assert !weregild.verify_chain(forged_entries.view_of(), forged_payloads.view_of())
+    assert !weregild.verify_chain(entries.view_of(), forged_payloads.view_of())
+    assert weregild.verify_chain(entries.view_of(), payloads.view_of())
+}
+
+test "audit edge empty log digest equals merkle empty root and differs from any entry log" {
+    let empty = weregild.AuditLog.new()
+    let root_hex = empty.digest_hex()
+    assert root_hex == merkle.HashAlg.Sha256.empty_root().to_hex()
+    assert empty.verify()
+    let one = edge_log_of([""])
+    assert one.verify()
+    assert one.digest_hex() != root_hex
+    let head: merkle.Digest = match one.head() {
+        .Some(h) => h,
+        .None => merkle.Digest.zero(),
+    }
+    assert head != merkle.Digest.zero()
+}

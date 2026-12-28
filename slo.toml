@@ -16,3 +16,32 @@ max_heap_allocs_mul = 0
 # above 2x on the same machine fails `blood bench --compare`.
 budget_ns_add = 250
 budget_ns_mul = 2000
+
+[bench]
+# H-W2 budgets (nanoseconds per op, arm64 Mac mini): ceil(3 x measured median) from the
+# H-W2 ledger run with --samples 8 --warmup-ms 50 --min-ms 50. Existing R0 budgets above
+# are unchanged.
+# median 92.95 ns: tax_on over a scale-2 EUR net at 20.00% (weregild.tax)
+budget_ns_tax_on = 279
+# median 343.6 ns: net/tax/gross breakdown at 20.00% (weregild.tax)
+budget_ns_tax_breakdown = 1031
+# median 4268.5 ns: invoice totals recomputed over 20 mixed-VAT lines (weregild.invoice)
+budget_ns_invoice_totals_20 = 12806
+# median 240.7 ns: single proration of 129.00 EUR for 13/30 days (weregild.proration)
+budget_ns_proration_prorate = 723
+# median 704.3 ns: mid-cycle plan change credit + charge + net (weregild.proration)
+budget_ns_proration_change_plan = 2113
+# median 69.60 ns: idempotent ingest of a duplicate event into a 32-event ledger (weregild.usage)
+budget_ns_usage_ingest = 209
+# median 144.7 ns: graduated tier rating over 3 tiers (weregild.usage)
+budget_ns_usage_rate = 435
+# median 10918 ns: four chained audit appends into a fresh log (weregild.audit)
+budget_ns_audit_append = 32754
+# median 23294 ns: full hash-chain verification of an 8-entry log (weregild.audit)
+budget_ns_audit_verify = 69882
+# median 462.4 ns: EUR to USD conversion via the reference FX table (weregild.fx)
+budget_ns_fx_convert = 1388
+# median 976.7 ns: glotte de-DE currency formatting (weregild.format)
+budget_ns_format_money_glotte = 2931
+# median 45104 ns: one-page invoice PDF render with 20 lines (weregild.pdf)
+budget_ns_pdf_render_invoice = 135312

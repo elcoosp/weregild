@@ -1,0 +1,266 @@
+namespace weregild
+
+// H2 — tax + VAT edge tests. Every monetary expectation is an exact decimal text.
+
+priv fn h2t_eur(text: str) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn h2t_jpy(text: str) -> weregild.money.Money<weregild.currency.JPY> {
+    weregild.money.Money.parse(text, move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+}
+
+priv fn h2t_kwd(text: str) -> weregild.money.Money<weregild.currency.KWD> {
+    weregild.money.Money.parse(text, move weregild.currency.KWD {}) ?? weregild.money.Money.zero(move weregild.currency.KWD {})
+}
+
+priv fn h2t_fmt_eur(m: weregild.money.Money<weregild.currency.EUR>) -> str {
+    weregild.money.Money.format(m)
+}
+
+priv fn h2t_fmt_jpy(m: weregild.money.Money<weregild.currency.JPY>) -> str {
+    weregild.money.Money.format(m)
+}
+
+priv fn h2t_fmt_kwd(m: weregild.money.Money<weregild.currency.KWD>) -> str {
+    weregild.money.Money.format(m)
+}
+
+priv fn h2t_rate(country: weregild.vat.EuCountry, category: weregild.vat.VatCategory) -> weregild.vat.VatRate {
+    weregild.vat.rule_for(country, category) ?? weregild.vat.VatRate.from_bps(9999u32)
+}
+
+priv fn h2t_empty_breakdown() -> weregild.tax.TaxBreakdown<weregild.currency.EUR> {
+    weregild.tax.TaxBreakdown { net: h2t_eur("0.00"), tax: h2t_eur("0.00"), gross: h2t_eur("0.00") }
+}
+
+test "h2t every EU-27 standard rate computes tax and gross identity" {
+    let net: weregild.money.Money<weregild.currency.EUR> = h2t_eur("100.00")
+    for row in weregild.vat.EU27 {
+        let rate: weregild.vat.VatRate = weregild.vat.rule_for(row.country, .Standard) ?? weregild.vat.VatRate.from_bps(9999u32)
+        assert rate.bps == row.standard_bps
+        let b: weregild.tax.TaxBreakdown<weregild.currency.EUR> = weregild.tax.breakdown(net, rate, .HalfEven) ?? h2t_empty_breakdown()
+        let tax_on: weregild.money.Money<weregild.currency.EUR> = weregild.tax.tax_on(net, rate, .HalfEven) ?? net
+        let rebuilt: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.add(b.net, b.tax) ?? net
+        assert weregild.money.Money.exact_eq(b.tax, tax_on)
+        assert weregild.money.Money.exact_eq(b.gross, rebuilt)
+        assert weregild.money.Money.exact_eq(b.net, net)
+        let minor: i64 = weregild.money.Money.minor(b.tax) ?? -1i64
+        assert minor == row.standard_bps.to_i64()
+    }
+}
+
+test "h2t tax_on matches manually rounded decimal for every state" {
+    let net: weregild.money.Money<weregild.currency.EUR> = h2t_eur("123.45")
+    for row in weregild.vat.EU27 {
+        let rate: weregild.vat.VatRate = h2t_rate(row.country, .Standard)
+        let tax: weregild.money.Money<weregild.currency.EUR> = weregild.tax.tax_on(net, rate, .HalfEven) ?? net
+        let factor: decimal.Decimal = decimal.Decimal.from_u64_scale(row.standard_bps.to_u64(), 4u8) ?? decimal.Decimal.ZERO
+        let exact: decimal.Decimal = decimal.Decimal.checked_mul(weregild.money.Money.amount(net), factor) ?? decimal.Decimal.ZERO
+        let manual: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.from_decimal(exact, move weregild.currency.EUR {}, .HalfEven) ?? net
+        assert weregild.money.Money.exact_eq(tax, manual)
+    }
+}
+
+test "h2t tax_from_gross round trips for all 27 standard rates and reduced rates" {
+    let gross: weregild.money.Money<weregild.currency.EUR> = h2t_eur("1000.00")
+    for row in weregild.vat.EU27 {
+        let standard: weregild.vat.VatRate = h2t_rate(row.country, .Standard)
+        let std_tax: weregild.money.Money<weregild.currency.EUR> = weregild.tax.tax_from_gross(gross, standard, .HalfEven) ?? gross
+        let std_net: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.sub(gross, std_tax) ?? gross
+        let std_rebuilt: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.add(std_net, std_tax) ?? gross
+        assert weregild.money.Money.exact_eq(std_rebuilt, gross)
+        let std_again: weregild.money.Money<weregild.currency.EUR> = weregild.tax.tax_on(std_net, standard, .HalfEven) ?? gross
+        assert weregild.money.Money.exact_eq(std_again, std_tax)
+        match weregild.vat.rule_for(row.country, .Reduced) {
+            .Some(reduced) => {
+                let red_tax: weregild.money.Money<weregild.currency.EUR> = weregild.tax.tax_from_gross(gross, reduced, .HalfEven) ?? gross
+                let red_net: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.sub(gross, red_tax) ?? gross
+                let red_rebuilt: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.add(red_net, red_tax) ?? gross
+                assert weregild.money.Money.exact_eq(red_rebuilt, gross)
+                let red_again: weregild.money.Money<weregild.currency.EUR> = weregild.tax.tax_on(red_net, reduced, .HalfEven) ?? gross
+                assert weregild.money.Money.exact_eq(red_again, red_tax)
+            }
+            .None => assert true
+        }
+    }
+}
+
+test "h2t zero and negative net compute signed tax and gross identity" {
+    let fr: weregild.vat.VatRate = h2t_rate(.FR, .Standard)
+    let zero: weregild.money.Money<weregild.currency.EUR> = h2t_eur("0.00")
+    let zero_tax: weregild.money.Money<weregild.currency.EUR> = weregild.tax.tax_on(zero, fr, .HalfEven) ?? h2t_eur("9.99")
+    assert h2t_fmt_eur(zero_tax) == "EUR 0.00"
+    let zero_b: weregild.tax.TaxBreakdown<weregild.currency.EUR> = weregild.tax.breakdown(zero, fr, .HalfEven) ?? h2t_empty_breakdown()
+    assert h2t_fmt_eur(zero_b.gross) == "EUR 0.00"
+    assert weregild.money.Money.exact_eq(zero_b.gross, zero)
+    let negative: weregild.money.Money<weregild.currency.EUR> = h2t_eur("-100.00")
+    let neg_b: weregild.tax.TaxBreakdown<weregild.currency.EUR> = weregild.tax.breakdown(negative, fr, .HalfEven) ?? h2t_empty_breakdown()
+    assert h2t_fmt_eur(neg_b.tax) == "EUR -20.00"
+    assert h2t_fmt_eur(neg_b.gross) == "EUR -120.00"
+    let neg_rebuilt: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.add(neg_b.net, neg_b.tax) ?? zero
+    assert weregild.money.Money.exact_eq(neg_rebuilt, neg_b.gross)
+    let reduced: weregild.vat.VatRate = h2t_rate(.FR, .Reduced)
+    let neg_red: weregild.money.Money<weregild.currency.EUR> = weregild.tax.tax_on(h2t_eur("-45.00"), reduced, .HalfEven) ?? zero
+    assert h2t_fmt_eur(neg_red) == "EUR -2.48"
+    let neg_gross: weregild.money.Money<weregild.currency.EUR> = weregild.tax.tax_from_gross(h2t_eur("-120.00"), fr, .HalfEven) ?? zero
+    assert h2t_fmt_eur(neg_gross) == "EUR -20.00"
+}
+
+test "h2t zero-decimal JPY and three-decimal KWD tax and round trip" {
+    let ten: weregild.vat.VatRate = weregild.vat.VatRate.from_bps(1000u32)
+    let jpy_even: weregild.money.Money<weregild.currency.JPY> = weregild.tax.tax_on(h2t_jpy("1025"), ten, .HalfEven) ?? h2t_jpy("0")
+    assert h2t_fmt_jpy(jpy_even) == "JPY 102"
+    let jpy_away: weregild.money.Money<weregild.currency.JPY> = weregild.tax.tax_on(h2t_jpy("1025"), ten, .HalfAwayFromZero) ?? h2t_jpy("0")
+    assert h2t_fmt_jpy(jpy_away) == "JPY 103"
+    let jpy_b: weregild.tax.TaxBreakdown<weregild.currency.JPY> = weregild.tax.breakdown(h2t_jpy("1025"), ten, .HalfEven) ?? weregild.tax.TaxBreakdown { net: h2t_jpy("0"), tax: h2t_jpy("0"), gross: h2t_jpy("0") }
+    assert h2t_fmt_jpy(jpy_b.gross) == "JPY 1127"
+    let jpy_back: weregild.money.Money<weregild.currency.JPY> = weregild.tax.tax_from_gross(jpy_b.gross, ten, .HalfEven) ?? h2t_jpy("0")
+    assert h2t_fmt_jpy(jpy_back) == "JPY 102"
+    let jpy_net: weregild.money.Money<weregild.currency.JPY> = weregild.money.Money.sub(jpy_b.gross, jpy_back) ?? h2t_jpy("0")
+    assert h2t_fmt_jpy(jpy_net) == "JPY 1025"
+    let kwd_rate: weregild.vat.VatRate = h2t_rate(.FR, .Standard)
+    let kwd_net: weregild.money.Money<weregild.currency.KWD> = h2t_kwd("1.234")
+    let kwd_b: weregild.tax.TaxBreakdown<weregild.currency.KWD> = weregild.tax.breakdown(kwd_net, kwd_rate, .HalfEven) ?? weregild.tax.TaxBreakdown { net: h2t_kwd("0.000"), tax: h2t_kwd("0.000"), gross: h2t_kwd("0.000") }
+    assert h2t_fmt_kwd(kwd_b.tax) == "KWD 0.247"
+    assert h2t_fmt_kwd(kwd_b.gross) == "KWD 1.481"
+    let kwd_back: weregild.money.Money<weregild.currency.KWD> = weregild.tax.tax_from_gross(kwd_b.gross, kwd_rate, .HalfEven) ?? h2t_kwd("0.000")
+    assert h2t_fmt_kwd(kwd_back) == "KWD 0.247"
+    let kwd_net_back: weregild.money.Money<weregild.currency.KWD> = weregild.money.Money.sub(kwd_b.gross, kwd_back) ?? h2t_kwd("0.000")
+    assert weregild.money.Money.exact_eq(kwd_net_back, kwd_net)
+}
+
+test "h2t basis point extremes zero hundred percent above hundred percent and u32 max" {
+    let net: weregild.money.Money<weregild.currency.EUR> = h2t_eur("10.00")
+    let zero: weregild.vat.VatRate = weregild.vat.VatRate.from_bps(0u32)
+    let hundred: weregild.vat.VatRate = weregild.vat.VatRate.from_bps(10000u32)
+    let above: weregild.vat.VatRate = weregild.vat.VatRate.from_bps(12500u32)
+    let max: weregild.vat.VatRate = weregild.vat.VatRate.from_bps(4294967295u32)
+    let t0: weregild.money.Money<weregild.currency.EUR> = weregild.tax.tax_on(net, zero, .HalfEven) ?? h2t_eur("9.99")
+    assert h2t_fmt_eur(t0) == "EUR 0.00"
+    let t100: weregild.money.Money<weregild.currency.EUR> = weregild.tax.tax_on(net, hundred, .HalfEven) ?? h2t_eur("9.99")
+    assert h2t_fmt_eur(t100) == "EUR 10.00"
+    let b100: weregild.tax.TaxBreakdown<weregild.currency.EUR> = weregild.tax.breakdown(net, hundred, .HalfEven) ?? h2t_empty_breakdown()
+    assert h2t_fmt_eur(b100.gross) == "EUR 20.00"
+    let g100: weregild.money.Money<weregild.currency.EUR> = weregild.tax.tax_from_gross(h2t_eur("120.00"), hundred, .HalfEven) ?? h2t_eur("9.99")
+    assert h2t_fmt_eur(g100) == "EUR 60.00"
+    let t_above: weregild.money.Money<weregild.currency.EUR> = weregild.tax.tax_on(net, above, .HalfEven) ?? h2t_eur("9.99")
+    assert h2t_fmt_eur(t_above) == "EUR 12.50"
+    let g_above: weregild.money.Money<weregild.currency.EUR> = weregild.tax.tax_from_gross(h2t_eur("120.00"), above, .HalfEven) ?? h2t_eur("9.99")
+    assert h2t_fmt_eur(g_above) == "EUR 66.67"
+    let g_zero: weregild.money.Money<weregild.currency.EUR> = weregild.tax.tax_from_gross(h2t_eur("120.00"), zero, .HalfEven) ?? h2t_eur("9.99")
+    assert h2t_fmt_eur(g_zero) == "EUR 0.00"
+    let t_max: weregild.money.Money<weregild.currency.EUR> = weregild.tax.tax_on(net, max, .HalfEven) ?? h2t_eur("9.99")
+    assert h2t_fmt_eur(t_max) == "EUR 4294967.30"
+    assert weregild.vat.VatRate.text(max) == "42949672.95"
+    let g_max: weregild.money.Money<weregild.currency.EUR> = weregild.tax.tax_from_gross(h2t_eur("1000.00"), max, .HalfEven) ?? h2t_eur("9.99")
+    assert h2t_fmt_eur(g_max) == "EUR 1000.00"
+}
+
+test "h2t half-cent ties respect every rounding mode" {
+    let ten: weregild.vat.VatRate = weregild.vat.VatRate.from_bps(1000u32)
+    assert h2t_fmt_eur(weregild.tax.tax_on(h2t_eur("0.05"), ten, .HalfEven) ?? h2t_eur("9.99")) == "EUR 0.00"
+    assert h2t_fmt_eur(weregild.tax.tax_on(h2t_eur("0.05"), ten, .HalfAwayFromZero) ?? h2t_eur("9.99")) == "EUR 0.01"
+    assert h2t_fmt_eur(weregild.tax.tax_on(h2t_eur("0.15"), ten, .HalfEven) ?? h2t_eur("9.99")) == "EUR 0.02"
+    assert h2t_fmt_eur(weregild.tax.tax_on(h2t_eur("0.25"), ten, .HalfEven) ?? h2t_eur("9.99")) == "EUR 0.02"
+    assert h2t_fmt_eur(weregild.tax.tax_on(h2t_eur("0.25"), ten, .HalfAwayFromZero) ?? h2t_eur("9.99")) == "EUR 0.03"
+    assert h2t_fmt_eur(weregild.tax.tax_on(h2t_eur("0.25"), ten, .HalfTowardZero) ?? h2t_eur("9.99")) == "EUR 0.02"
+    assert h2t_fmt_eur(weregild.tax.tax_on(h2t_eur("0.25"), ten, .Ceiling) ?? h2t_eur("9.99")) == "EUR 0.03"
+    assert h2t_fmt_eur(weregild.tax.tax_on(h2t_eur("0.25"), ten, .Floor) ?? h2t_eur("9.99")) == "EUR 0.02"
+    assert h2t_fmt_eur(weregild.tax.tax_on(h2t_eur("0.45"), ten, .HalfEven) ?? h2t_eur("9.99")) == "EUR 0.04"
+    assert h2t_fmt_eur(weregild.tax.tax_on(h2t_eur("0.45"), ten, .HalfAwayFromZero) ?? h2t_eur("9.99")) == "EUR 0.05"
+    assert h2t_fmt_eur(weregild.tax.tax_on(h2t_eur("-0.25"), ten, .Ceiling) ?? h2t_eur("9.99")) == "EUR -0.02"
+    assert h2t_fmt_eur(weregild.tax.tax_on(h2t_eur("-0.25"), ten, .Floor) ?? h2t_eur("9.99")) == "EUR -0.03"
+    let fr: weregild.vat.VatRate = h2t_rate(.FR, .Standard)
+    assert h2t_fmt_eur(weregild.tax.tax_from_gross(h2t_eur("0.03"), fr, .HalfEven) ?? h2t_eur("9.99")) == "EUR 0.00"
+    assert h2t_fmt_eur(weregild.tax.tax_from_gross(h2t_eur("0.03"), fr, .HalfAwayFromZero) ?? h2t_eur("9.99")) == "EUR 0.01"
+    assert h2t_fmt_eur(weregild.tax.tax_from_gross(h2t_eur("0.15"), fr, .HalfEven) ?? h2t_eur("9.99")) == "EUR 0.02"
+    assert h2t_fmt_eur(weregild.tax.tax_from_gross(h2t_eur("0.15"), fr, .HalfAwayFromZero) ?? h2t_eur("9.99")) == "EUR 0.03"
+}
+
+test "h2t apply domestic covers all 27 states and fails on absent rate" {
+    let net: weregild.money.Money<weregild.currency.EUR> = h2t_eur("200.00")
+    for row in weregild.vat.EU27 {
+        let taxed: weregild.tax.Taxed<weregild.currency.EUR> = weregild.tax.apply(net, row.country, .Standard, .DomesticTaxable, .HalfEven) ?? weregild.tax.Taxed { net, tax: h2t_eur("0.00"), gross: net, rate: weregild.vat.VatRate.ZERO, treatment: .Exempt }
+        assert taxed.rate.bps == row.standard_bps
+        assert taxed.treatment is .DomesticTaxable
+        assert weregild.money.Money.exact_eq(taxed.net, net)
+        assert weregild.money.Money.exact_eq(taxed.gross, weregild.money.Money.add(taxed.net, taxed.tax) ?? net)
+    }
+    try {
+        let _ = weregild.tax.apply(net, .DK, .Reduced, .DomesticTaxable, .HalfEven)?
+        assert false
+    } catch {
+        weregild.vat.NoSuchRate { country, category } => {
+            assert country is .DK
+            assert category is .Reduced
+        }
+        _ => assert false
+    }
+    try {
+        let _ = weregild.tax.apply(net, .DE, .Parking, .IntraEuB2C, .HalfEven)?
+        assert false
+    } catch {
+        weregild.vat.NoSuchRate { country, category } => {
+            assert country is .DE
+            assert category is .Parking
+        }
+        _ => assert false
+    }
+}
+
+test "h2t reverse charge export and exempt zero rate even when category is absent" {
+    let net: weregild.money.Money<weregild.currency.EUR> = h2t_eur("100.00")
+    let rc: weregild.tax.Taxed<weregild.currency.EUR> = weregild.tax.apply(net, .DK, .Reduced, .IntraEuB2BReverseCharge, .HalfEven) ?? weregild.tax.Taxed { net, tax: h2t_eur("9.99"), gross: net, rate: weregild.vat.VatRate.ZERO, treatment: .Exempt }
+    assert rc.rate.bps == 0u32
+    assert rc.treatment is .IntraEuB2BReverseCharge
+    assert h2t_fmt_eur(rc.tax) == "EUR 0.00"
+    assert h2t_fmt_eur(rc.gross) == "EUR 100.00"
+    let ex: weregild.tax.Taxed<weregild.currency.EUR> = weregild.tax.apply(net, .FR, .Standard, .ExportZeroRated, .HalfEven) ?? rc
+    assert ex.treatment is .ExportZeroRated
+    assert h2t_fmt_eur(ex.tax) == "EUR 0.00"
+    let em: weregild.tax.Taxed<weregild.currency.EUR> = weregild.tax.apply(net, .DE, .Reduced, .Exempt, .HalfEven) ?? rc
+    assert em.treatment is .Exempt
+    assert h2t_fmt_eur(em.gross) == "EUR 100.00"
+    assert (weregild.vat.effective_rate(.DK, .Reduced, .IntraEuB2BReverseCharge) ?? weregild.vat.VatRate.from_bps(1u32)).bps == 0u32
+    assert weregild.vat.effective_rate(.DK, .Reduced, .IntraEuB2C) is .None
+}
+
+test "h2t vat table codes names and rate text stay consistent" {
+    for row in weregild.vat.EU27 {
+        assert weregild.vat.code_of(row.country) == row.code
+        assert weregild.vat.name_of(row.country) == row.name
+        let rate: weregild.vat.VatRate = weregild.vat.VatRate.from_bps(row.standard_bps)
+        let percent: u64 = row.standard_bps.to_u64() / 100u64
+        let cents: u64 = row.standard_bps.to_u64() % 100u64
+        let text: str = weregild.vat.VatRate.text(rate)
+        assert text.len() >= 4u64
+        assert text.contains(".")
+        assert rate.bps == row.standard_bps
+        assert weregild.vat.rule_for(row.country, .Zero).is_some()
+        assert percent > 0u64
+        let _ = cents
+    }
+    let fr_red: weregild.vat.VatRate = h2t_rate(.FR, .Reduced)
+    assert weregild.vat.VatRate.text(fr_red) == "5.50"
+    assert weregild.vat.VatRate.text(h2t_rate(.FR, .SuperReduced)) == "2.10"
+    assert weregild.vat.VatRate.text(weregild.vat.VatRate.ZERO) == "0.00"
+    assert weregild.vat.rule_for(.DK, .Reduced) is .None
+    assert weregild.vat.rule_for(.DE, .SuperReduced) is .None
+    assert (weregild.vat.oss_rule_for(.LU, .Parking) ?? weregild.vat.VatRate.from_bps(1u32)).bps == 1400u32
+}
+
+test "h2t breakdown gross never drifts for all standard rates and mixed nets" {
+    let amounts: [str; 5] = ["0.01", "0.99", "19.99", "99.99", "1234.56"]
+    for row in weregild.vat.EU27 {
+        let rate: weregild.vat.VatRate = h2t_rate(row.country, .Standard)
+        for text in amounts {
+            let net: weregild.money.Money<weregild.currency.EUR> = h2t_eur(text)
+            let b: weregild.tax.TaxBreakdown<weregild.currency.EUR> = weregild.tax.breakdown(net, rate, .HalfEven) ?? h2t_empty_breakdown()
+            let rebuilt: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.add(b.net, b.tax) ?? net
+            assert weregild.money.Money.exact_eq(rebuilt, b.gross)
+            assert !weregild.money.Money.is_negative(b.tax)
+            assert !weregild.money.Money.is_negative(b.gross)
+        }
+    }
+}
