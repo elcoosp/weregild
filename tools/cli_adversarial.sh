@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+# Adversarial CLI invocation table for weregild.cli.main (WER-17 / WER-01 / WER-14 / WER-16).
+# Builds the CLI to /tmp unless a binary path is passed as $1, then asserts the expected
+# exit code, an optional diagnostic substring, and that no crash/trap output is emitted.
+# Prints PASS/FAIL per case and exits non-zero when any case is unexpected.
+
+set -u
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO="$(cd "$SCRIPT_DIR/.." && pwd)"
+export PATH="$HOME/.blood/bin:$PATH"
+
+if [ "${1:-}" != "" ]; then
+    BIN="$1"
+else
+    BIN="/tmp/wg-cli-adversarial"
+    if ! (cd "$REPO" && blood --db /tmp/wg-U2-db build weregild.cli.main -o "$BIN"); then
+        echo "FAIL build weregild.cli.main"
+        exit 1
+    fi
+fi
+
+if [ ! -x "$BIN" ]; then
+    echo "FAIL binary not executable: $BIN"
+    exit 1
+fi
+
+WORK="$(mktemp -d /tmp/wg-cli-adversarial.XXXXXX)"
+trap 'rm -rf "$WORK"' EXIT
+
+PASS=0
+FAIL=0
+
+report_fail() {
+    local name="$1"
+    local reason="$2"
+    FAIL=$((FAIL + 1))
+    echo "FAIL $name: $reason"
+    echo "  exit=$3"
+    echo "  stdout=$(head -c 200 "$WORK/out" | tr '\n' ' ')"
+    echo "  stderr=$(head -c 200 "$WORK/err" | tr '\n' ' ')"
+}
+
+has_crash_token() {
+    local token
+    for token in "Panic" "panic" "SIGSEGV" "Segmentation fault" "core dumped" "stack backtrace" "EnsuresViolation" "unreachable" "trap"; do
+        if grep -Fq -- "$token" "$WORK/out" 2>/dev/null || grep -Fq -- "$token" "$WORK/err" 2>/dev/null; then
+            echo "$token"
+            return 0
+        fi
+    done
+    return 1
+}
+
+check() {
+    local name="$1"
+    local want_exit="$2"
+    local want_sub="$3"
+    shift 3
+
+    "$BIN" "$@" >"$WORK/out" 2>"$WORK/err"
+    local ec=$?
+
+    if [ "$ec" -ne "$want_exit" ]; then
+        report_fail "$name" "exit $ec != expected $want_exit" "$ec"
+        return
+    fi
+
+    if [ "$want_sub" != "" ]; then
+        if ! grep -Fq -- "$want_sub" "$WORK/out" 2>/dev/null && ! grep -Fq -- "$want_sub" "$WORK/err" 2>/dev/null; then
+            report_fail "$name" "missing diagnostic '$want_sub'" "$ec"
+            return
+        fi
+    fi
+
+    local bad
+    if bad="$(has_crash_token)"; then
+        report_fail "$name" "crash/trap token '$bad'" "$ec"
+        return
+    fi
+
+    PASS=$((PASS + 1))
+    echo "PASS $name"
+}
+
+check_pdf_file() {
+    local name="$1"
+    local file="$2"
+
+    if [ ! -f "$file" ]; then
+        FAIL=$((FAIL + 1))
+        echo "FAIL $name: PDF file missing: $file"
+        return
+    fi
+    if [ "$(head -c 8 "$file")" != "%PDF-1.7" ]; then
+        FAIL=$((FAIL + 1))
+        echo "FAIL $name: missing %PDF-1.7 header"
+        return
+    fi
+    if [ "$(tail -c 5 "$file")" != "%%EOF" ]; then
+        FAIL=$((FAIL + 1))
+        echo "FAIL $name: missing %%EOF trailer"
+        return
+    fi
+    PASS=$((PASS + 1))
+    echo "PASS $name"
+}
+
+check "no arguments" 2 "requires a subcommand"
+check "unknown subcommand" 2 "unrecognized subcommand" nope
+check "unknown global flag" 2 "unexpected argument" --nope
+check "unknown subcommand flag" 2 "unexpected argument" version --bogus
+check "missing positional arguments" 2 "required arguments" tax
+check "missing flag value --out" 2 "a value is required" invoice --out
+check "missing flag value --number" 2 "a value is required" invoice --number
+check "tax invalid net abc" 1 "tax error:" tax abc FR standard
+check "tax invalid net 1.234" 1 "tax error:" tax 1.234 FR standard
+check "tax invalid net empty" 1 "tax error:" tax "" FR standard
+check "tax invalid net negative" 1 "must not be negative" tax -- -1 FR standard
+check "tax invalid net huge 30 digits" 1 "tax error:" tax 999999999999999999999999999999 FR standard
+check "tax unknown country ZZ" 1 "unknown country code" tax 100 ZZ standard
+check "tax unknown category" 1 "unknown VAT category" tax 100 FR weird
+check "tax JPY-scale fraction" 1 "too many fraction digits" tax 100.123 FR standard
+check "tax JPY-scale country code" 1 "unknown country code" tax 1000 JPY standard
+check "fx unknown source currency" 1 "unknown source currency" fx 10 XYZ EUR
+check "fx unknown target currency" 1 "unknown target currency" fx 10 EUR XYZ
+check "fx zero amount" 0 "fx: 0 EUR -> USD 0.00" fx 0 EUR USD
+check "fx negative amount" 1 "must not be negative" fx -- -5 EUR USD
+check "fx same currency" 0 "fx: 10 EUR -> EUR 10.00" fx 10 EUR EUR
+check "fx invalid amount" 1 "fx error:" fx abc EUR USD
+check "invoice --out unwritable directory" 1 "" invoice --out "$WORK/missing-dir/out.pdf"
+check "invoice --out is a directory" 1 "" invoice --out "$WORK"
+check "invoice special characters in number" 0 "wrote invoice PDF" invoice --number 'INV/../$(x) (1) \ "q"' --total 12.34 --out "$WORK/special.pdf"
+check_pdf_file "invoice special number PDF trailer" "$WORK/special.pdf"
+check "invoice unicode number and total" 0 "wrote invoice PDF" invoice --number "Ünïcodé — 日本語" --total 12.34 --out "$WORK/unicode.pdf"
+check_pdf_file "invoice unicode PDF trailer" "$WORK/unicode.pdf"
+check "unicode tax net" 1 "tax error:" tax "１２.３４" FR standard
+check "unicode country code" 1 "unknown country code" tax 100 "FRÉ" standard
+check "version" 0 "weregild 0.1.0" version
+check "valid tax" 0 "rate=20.00% tax=EUR 20.00 gross=EUR 120.00" tax 100.00 FR standard
+check "valid fx" 0 "fx: 100.00 EUR -> USD 108.23" fx 100.00 EUR USD
+
+echo "cli adversarial: ${PASS} passed, ${FAIL} failed"
+
+if [ "$FAIL" -ne 0 ]; then
+    exit 1
+fi
+
+exit 0

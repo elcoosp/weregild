@@ -1,0 +1,151 @@
+namespace weregild
+
+// WAVE 12 lane U2 — invoice membership: every line's net contributes to the subtotal,
+// totals.total equals the sum of gross amounts, and duplicate products are counted per
+// line rather than collapsed. N in {1, 5, 33, 65}. The printed PDF row count for the
+// same invoices is asserted in weregild.pdf/pdf_membership_tests.blood (the weregild
+// package cannot depend on weregild.pdf without a cycle). All tests cite WER-01/WER-19.
+
+priv fn im_eur_zero() -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn im_eur(text: str) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {}) ?? im_eur_zero()
+}
+
+priv fn im_dec(text: str) -> decimal.Decimal {
+    decimal.Decimal.parse(text) ?? decimal.Decimal.ZERO
+}
+
+priv fn im_line(description: str, quantity: str, unit_price: str, vat_bps: u32) -> weregild.invoice.LineItem<weregild.currency.EUR> {
+    weregild.invoice.LineItem.new(description, im_dec(quantity), im_eur(unit_price), vat_bps)
+}
+
+priv fn im_duplicate_invoice(n: u64) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("INV-MEM-DUP", move weregild.currency.EUR {})
+    let i: u64 = 0u64
+    while i < n {
+        inv = inv.add_line(im_line("Widget", "3", "19.99", 2000u32)) ?? inv
+        i += 1u64
+    }
+    inv
+}
+
+priv fn im_mixed_invoice(n: u64) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("INV-MEM-MIX", move weregild.currency.EUR {})
+    let i: u64 = 0u64
+    while i < n {
+        let slot: u64 = i % 5u64
+        let item: weregild.invoice.LineItem<weregild.currency.EUR> = if slot == 0u64 {
+            im_line("Alpha", "2", "3.33", 2000u32)
+        } else if slot == 1u64 {
+            im_line("Beta", "3", "1.11", 1000u32)
+        } else if slot == 2u64 {
+            im_line("Gamma", "1", "0.99", 550u32)
+        } else if slot == 3u64 {
+            im_line("Delta", "1", "10.00", 1900u32)
+        } else {
+            im_line("Alpha", "2", "3.33", 2000u32)
+        }
+        inv = inv.add_line(item) ?? inv
+        i += 1u64
+    }
+    inv
+}
+
+priv fn im_assert_sums(inv: weregild.invoice.Invoice<weregild.currency.EUR>) -> bool fails { decimal.InvalidScale, std.Overflow } {
+    let totals = inv.totals()?
+    let net_sum: weregild.money.Money<weregild.currency.EUR> = im_eur_zero()
+    let tax_sum: weregild.money.Money<weregild.currency.EUR> = im_eur_zero()
+    let gross_sum: weregild.money.Money<weregild.currency.EUR> = im_eur_zero()
+    let i: u64 = 0u64
+    while i < inv.lines.len() {
+        let line = inv.lines[i]
+        let net = weregild.money.Money.mul(line.unit_price, line.quantity, .HalfEven)?
+        let factor: decimal.Decimal = decimal.Decimal.from_i64_scale(line.vat_bps.to_i64(), 4u8) ?? decimal.Decimal.ZERO
+        let tax = weregild.money.Money.mul(net, factor, .HalfEven)?
+        let gross = weregild.money.Money.add(net, tax)?
+        net_sum = weregild.money.Money.add(net_sum, net)?
+        tax_sum = weregild.money.Money.add(tax_sum, tax)?
+        gross_sum = weregild.money.Money.add(gross_sum, gross)?
+        i += 1u64
+    }
+    assert weregild.money.Money.exact_eq(totals.subtotal, net_sum)
+    assert weregild.money.Money.exact_eq(totals.tax, tax_sum)
+    assert weregild.money.Money.exact_eq(totals.total, gross_sum)
+    assert weregild.money.Money.exact_eq(totals.total, weregild.money.Money.add(totals.subtotal, totals.tax)?)
+    true
+}
+
+priv fn im_check_duplicates(n: u64) -> bool fails { decimal.InvalidScale, std.Overflow } {
+    let inv = im_duplicate_invoice(n)
+    assert inv.line_count() == n
+    assert im_assert_sums(inv)?
+    let totals = inv.totals()?
+    let one_net = weregild.money.Money.mul(im_eur("19.99"), im_dec("3"), .HalfEven)?
+    let one_factor: decimal.Decimal = decimal.Decimal.from_i64_scale(2000i64, 4u8) ?? decimal.Decimal.ZERO
+    let one_tax = weregild.money.Money.mul(one_net, one_factor, .HalfEven)?
+    let one_gross = weregild.money.Money.add(one_net, one_tax)?
+    assert weregild.money.Money.exact_eq(totals.subtotal, weregild.money.Money.scale_by(one_net, n.to_i64())?)
+    assert weregild.money.Money.exact_eq(totals.total, weregild.money.Money.scale_by(one_gross, n.to_i64())?)
+    true
+}
+
+test "invoice membership 1 duplicate line contributes to subtotal and total" {
+    // INV-id: WER-01, WER-19
+    assert im_check_duplicates(1u64)?
+    let totals = im_duplicate_invoice(1u64).totals()?
+    assert weregild.money.Money.format(totals.subtotal) == "EUR 59.97"
+    assert weregild.money.Money.format(totals.tax) == "EUR 11.99"
+    assert weregild.money.Money.format(totals.total) == "EUR 71.96"
+}
+
+test "invoice membership 5 duplicate lines contribute to subtotal and total" {
+    // INV-id: WER-01, WER-19
+    assert im_check_duplicates(5u64)?
+    let totals = im_duplicate_invoice(5u64).totals()?
+    assert weregild.money.Money.format(totals.subtotal) == "EUR 299.85"
+    assert weregild.money.Money.format(totals.tax) == "EUR 59.95"
+    assert weregild.money.Money.format(totals.total) == "EUR 359.80"
+}
+
+test "invoice membership 33 duplicate lines contribute to subtotal and total" {
+    // INV-id: WER-01, WER-19
+    assert im_check_duplicates(33u64)?
+    let totals = im_duplicate_invoice(33u64).totals()?
+    assert weregild.money.Money.format(totals.subtotal) == "EUR 1979.01"
+    assert weregild.money.Money.format(totals.tax) == "EUR 395.67"
+    assert weregild.money.Money.format(totals.total) == "EUR 2374.68"
+}
+
+test "invoice membership 65 duplicate lines contribute to subtotal and total" {
+    // INV-id: WER-01, WER-19
+    assert im_check_duplicates(65u64)?
+    let totals = im_duplicate_invoice(65u64).totals()?
+    assert weregild.money.Money.format(totals.subtotal) == "EUR 3898.05"
+    assert weregild.money.Money.format(totals.tax) == "EUR 779.35"
+    assert weregild.money.Money.format(totals.total) == "EUR 4677.40"
+}
+
+test "invoice membership 33 mixed lines with duplicated products sum net and gross" {
+    // INV-id: WER-01, WER-19
+    let inv = im_mixed_invoice(33u64)
+    assert inv.line_count() == 33u64
+    assert im_assert_sums(inv)?
+    let totals = inv.totals()?
+    assert weregild.money.Money.format(totals.subtotal) == "EUR 176.82"
+    assert weregild.money.Money.format(totals.tax) == "EUR 31.35"
+    assert weregild.money.Money.format(totals.total) == "EUR 208.17"
+}
+
+test "invoice membership 65 mixed lines with duplicated products sum net and gross" {
+    // INV-id: WER-01, WER-19
+    let inv = im_mixed_invoice(65u64)
+    assert inv.line_count() == 65u64
+    assert im_assert_sums(inv)?
+    let totals = inv.totals()?
+    assert weregild.money.Money.format(totals.subtotal) == "EUR 359.32"
+    assert weregild.money.Money.format(totals.tax) == "EUR 64.22"
+    assert weregild.money.Money.format(totals.total) == "EUR 423.54"
+}

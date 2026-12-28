@@ -1,0 +1,257 @@
+namespace weregild.gates
+
+// Automated trap-site scanner (WER-17). Token based (no regular expressions):
+// it lexes Blood source with `tokenize` and records every indexing, division,
+// `??` fallback, `assert`, and narrowing cast outside comments and strings.
+// Each site carries the enclosing function name so the allowlist can be
+// symbol based instead of line based.
+
+pub const TRAP_CAST_TOKENS: [str; 5] = ["to_u8", "to_u32", "to_i32", "to_u64", "to_i64"]
+
+pub const TRAP_KINDS: [str; 5] = ["index", "div", "fallback", "assert", "cast"]
+
+pub const TRAP_KEYWORDS: [str; 37] = [
+    "in", "return", "if", "is", "let", "mut", "const", "for", "while", "match",
+    "move", "not", "and", "or", "as", "fn", "pub", "priv", "struct", "enum",
+    "trait", "impl", "type", "where", "view", "self", "Self", "true", "false",
+    "needs", "provides", "fails", "ensures", "requires", "else", "break", "continue"
+]
+
+pub struct TrapSite {
+    pub file: str,
+    pub line: u64,
+    pub kind: str,
+    pub symbol: str
+}
+
+pub struct AllowEntry {
+    pub file: str,
+    pub symbol: str,
+    pub kind: str
+}
+
+pub struct AllowTable {
+    pub entries: Vec<AllowEntry>,
+    pub errors: Vec<str>
+}
+
+pub struct TrapReport {
+    pub total: u64,
+    pub allowlisted: u64,
+    pub unreviewed: Vec<TrapSite>,
+    pub stale: Vec<AllowEntry>,
+    pub errors: Vec<str>
+}
+
+priv fn trap_in_list(xs: [str], want: str) -> bool {
+    let i: u64 = 0u64
+    while i < xs.len() {
+        if xs[i] == want { return true }
+        i += 1u64
+    }
+    false
+}
+
+/// True for one of the narrowing integer conversion method tokens.
+pub fn is_trap_cast(name: str) -> bool {
+    trap_in_list(TRAP_CAST_TOKENS, name)
+}
+
+/// True for a keyword that may legally precede an array literal (`[..]`).
+pub fn is_trap_keyword(name: str) -> bool {
+    trap_in_list(TRAP_KEYWORDS, name)
+}
+
+/// True for an allowlist trap kind.
+pub fn is_trap_kind(name: str) -> bool {
+    trap_in_list(TRAP_KINDS, name)
+}
+
+/// Every trap-candidate site in `src`, attributed to `file`. The enclosing
+/// symbol is the most recent `fn` declaration (companion methods are
+/// qualified, for example `Money.sum`).
+pub fn scan_trap_sites(file: str, src: str) -> Vec<TrapSite> {
+    let toks: Vec<Tok> = tokenize(src)
+    let out: Vec<TrapSite> = Vec.new<TrapSite>()
+    let symbol: str = "<top>"
+    let i: u64 = 0u64
+    let n: u64 = toks.len()
+    while i < n {
+        if toks[i].kind is .Ident && toks[i].text == "fn" {
+            if i + 1u64 < n && toks[i + 1u64].kind is .Ident {
+                let name: str = toks[i + 1u64].text.clone()
+                if i + 3u64 < n && toks[i + 2u64].kind is .Punct && toks[i + 2u64].text == "." && toks[i + 3u64].kind is .Ident {
+                    name.push(".")
+                    name.push(toks[i + 3u64].text.clone())
+                }
+                symbol = name
+            }
+            i += 1u64
+        } else if toks[i].kind is .Ident && toks[i].text == "assert" {
+            out.push(TrapSite { file: file.clone(), line: toks[i].line, kind: "assert", symbol: symbol.clone() })
+            i += 1u64
+        } else if toks[i].kind is .Ident && is_trap_cast(toks[i].text) {
+            out.push(TrapSite { file: file.clone(), line: toks[i].line, kind: "cast", symbol: symbol.clone() })
+            i += 1u64
+        } else if toks[i].kind is .Ident && toks[i].text != "fn" && !is_trap_keyword(toks[i].text) && i + 1u64 < n && toks[i + 1u64].kind is .Punct && toks[i + 1u64].text == "[" && toks[i + 1u64].line == toks[i].line {
+            out.push(TrapSite { file: file.clone(), line: toks[i].line, kind: "index", symbol: symbol.clone() })
+            i += 1u64
+        } else if toks[i].kind is .Punct && toks[i].text == "/" {
+            out.push(TrapSite { file: file.clone(), line: toks[i].line, kind: "div", symbol: symbol.clone() })
+            i += 1u64
+        } else if toks[i].kind is .Punct && toks[i].text == "?" && i + 1u64 < n && toks[i + 1u64].kind is .Punct && toks[i + 1u64].text == "?" && toks[i + 1u64].line == toks[i].line {
+            out.push(TrapSite { file: file.clone(), line: toks[i].line, kind: "fallback", symbol: symbol.clone() })
+            i += 2u64
+        } else {
+            i += 1u64
+        }
+    }
+    out
+}
+
+/// Parses an allowlist of `file:symbol:kind` rows. Blank lines and lines
+/// starting with `#` are ignored. Malformed rows are reported in `errors`.
+pub fn parse_trap_allowlist(text: str) -> AllowTable {
+    let entries: Vec<AllowEntry> = Vec.new<AllowEntry>()
+    let errors: Vec<str> = Vec.new<str>()
+    let lines: Vec<str> = text.split("\n")
+    let i: u64 = 0u64
+    while i < lines.len() {
+        let line: str = lines[i].trim().clone()
+        if line.len() > 0u64 && !line.starts_with("#") {
+            let parts: Vec<str> = line.split(":")
+            if parts.len() != 3u64 {
+                errors.push("line ${i + 1u64}: expected file:symbol:kind")
+            } else {
+                let f: str = parts[0u64].trim().clone()
+                let s: str = parts[1u64].trim().clone()
+                let k: str = parts[2u64].trim().clone()
+                if f.len() == 0u64 || s.len() == 0u64 || k.len() == 0u64 {
+                    errors.push("line ${i + 1u64}: empty field")
+                } else if !is_trap_kind(k) {
+                    errors.push("line ${i + 1u64}: unknown trap kind '${k}'")
+                } else {
+                    entries.push(AllowEntry { file: f, symbol: s, kind: k })
+                }
+            }
+        }
+        i += 1u64
+    }
+    AllowTable { entries: entries, errors: errors }
+}
+
+/// Compares scanned sites against the allowlist. A site not covered by an
+/// exact `file:symbol:kind` entry is `unreviewed`; an entry that matches no
+/// scanned site (for example a renamed or removed function) is `stale`.
+pub fn audit_trap_sites(sites: Vec<TrapSite>, move table: AllowTable) -> TrapReport {
+    let unreviewed: Vec<TrapSite> = Vec.new<TrapSite>()
+    let stale: Vec<AllowEntry> = Vec.new<AllowEntry>()
+    let allowlisted: u64 = 0u64
+    let i: u64 = 0u64
+    while i < sites.len() {
+        let matched: bool = false
+        let j: u64 = 0u64
+        while j < table.entries.len() {
+            if table.entries[j].file == sites[i].file && table.entries[j].symbol == sites[i].symbol && table.entries[j].kind == sites[i].kind {
+                matched = true
+            }
+            j += 1u64
+        }
+        if matched {
+            allowlisted += 1u64
+        } else {
+            unreviewed.push(TrapSite {
+                file: sites[i].file.clone(),
+                line: sites[i].line,
+                kind: sites[i].kind.clone(),
+                symbol: sites[i].symbol.clone()
+            })
+        }
+        i += 1u64
+    }
+    let k: u64 = 0u64
+    while k < table.entries.len() {
+        let found: bool = false
+        let m: u64 = 0u64
+        while m < sites.len() {
+            if sites[m].file == table.entries[k].file && sites[m].symbol == table.entries[k].symbol && sites[m].kind == table.entries[k].kind {
+                found = true
+            }
+            m += 1u64
+        }
+        if !found {
+            stale.push(AllowEntry {
+                file: table.entries[k].file.clone(),
+                symbol: table.entries[k].symbol.clone(),
+                kind: table.entries[k].kind.clone()
+            })
+        }
+        k += 1u64
+    }
+    TrapReport {
+        total: sites.len(),
+        allowlisted: allowlisted,
+        unreviewed: unreviewed,
+        stale: stale,
+        errors: table.errors
+    }
+}
+
+/// Runs the trap-site gate over `roots` using `allowlist_path`. Prints every
+/// unreviewed site and every stale allowlist entry; returns 0 only when there
+/// are no unreviewed sites, no stale entries and no allowlist errors.
+pub fn run_trap_audit(roots: Vec<str>, allowlist_path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let allow_text: str = std.sys.Fs.read_text(allowlist_path) catch {
+        _ => {
+            std.sys.Stdio.eprintln("trap audit: cannot read allowlist $allowlist_path")
+            return 1u8
+        }
+    }
+    let files: Vec<str> = Vec.new<str>()
+    for r in roots {
+        if r.ends_with(".blood") {
+            files.push(r.clone())
+        } else {
+            collect_sorted_blood_files(r, mut files)
+        }
+    }
+    files.sort()
+    let sites: Vec<TrapSite> = Vec.new<TrapSite>()
+    for f in files {
+        if f.ends_with("_tests.blood") { continue }
+        let text: str = std.sys.Fs.read_text(f)?
+        let found: Vec<TrapSite> = scan_trap_sites(f, text)
+        let si: u64 = 0u64
+        while si < found.len() {
+            sites.push(TrapSite {
+                file: found[si].file.clone(),
+                line: found[si].line,
+                kind: found[si].kind.clone(),
+                symbol: found[si].symbol.clone()
+            })
+            si += 1u64
+        }
+    }
+    let table: AllowTable = parse_trap_allowlist(allow_text)
+    let report: TrapReport = audit_trap_sites(sites, move table)
+    let unreviewed_count: u64 = report.unreviewed.len()
+    let stale_count: u64 = report.stale.len()
+    let error_count: u64 = report.errors.len()
+    for e in report.errors {
+        std.sys.Stdio.write_out("trap audit: allowlist error: ${e}\n")?
+    }
+    for s in report.unreviewed {
+        std.sys.Stdio.write_out("trap audit: unreviewed trap site: ${s.file}:${s.line}:${s.symbol} (${s.kind})\n")?
+    }
+    for e in report.stale {
+        std.sys.Stdio.write_out("trap audit: stale allowlist entry: ${e.file}:${e.symbol}:${e.kind}\n")?
+    }
+    let bad: u64 = unreviewed_count + stale_count + error_count
+    if bad > 0u64 {
+        std.sys.Stdio.write_out("trap audit gate: FAIL (${report.total} sites, ${report.allowlisted} allowlisted, ${unreviewed_count} unreviewed, ${stale_count} stale, ${error_count} allowlist errors)\n")?
+        1u8
+    } else {
+        std.sys.Stdio.write_out("trap audit gate: OK (${report.total} sites, ${report.allowlisted} allowlisted, 0 unreviewed, 0 stale)\n")?
+        0u8
+    }
+}

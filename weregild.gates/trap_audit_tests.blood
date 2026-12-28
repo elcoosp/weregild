@@ -1,0 +1,115 @@
+namespace weregild.gates
+
+// Gate self-tests for the WER-17 trap-site scanner and allowlist matching.
+
+test "trap audit scanner skips comments strings and char literals" {
+    // INV-id: WER-17
+    let src = "// a[0] x / y ?? assert .to_u8\nlet s = \"a[0] / ?? assert to_u8\"\nlet c = 'a'\nfn f(x: u64) -> u64 { x }\n"
+    let sites = scan_trap_sites("demo.blood", src)
+    assert sites.len() == 0u64
+}
+
+test "trap audit scanner detects indexing with enclosing symbol" {
+    // INV-id: WER-17
+    let src = "pub fn Money.sum(xs: [u64]) -> u64 {\n    let a: u64 = xs[0u64]\n    a\n}\n"
+    let sites = scan_trap_sites("weregild/money.blood", src)
+    assert sites.len() == 1u64
+    assert sites[0u64].file == "weregild/money.blood"
+    assert sites[0u64].line == 2u64
+    assert sites[0u64].kind == "index"
+    assert sites[0u64].symbol == "Money.sum"
+}
+
+test "trap audit scanner detects division and ignores comment slashes" {
+    // INV-id: WER-17
+    let src = "fn rate(x: i64, y: i64) -> i64 {\n    // x / y stays in the comment\n    x / y\n}\n"
+    let sites = scan_trap_sites("demo.blood", src)
+    assert sites.len() == 1u64
+    assert sites[0u64].line == 3u64
+    assert sites[0u64].kind == "div"
+    assert sites[0u64].symbol == "rate"
+}
+
+test "trap audit scanner detects fallback and assert tokens" {
+    // INV-id: WER-17
+    let src = "fn f(a: Option<u64>) -> u64 {\n    let x: u64 = a ?? 0u64\n    assert x >= 0u64\n    x\n}\n"
+    let sites = scan_trap_sites("demo.blood", src)
+    assert sites.len() == 2u64
+    assert sites[0u64].kind == "fallback"
+    assert sites[0u64].line == 2u64
+    assert sites[1u64].kind == "assert"
+    assert sites[1u64].line == 3u64
+    assert sites[1u64].symbol == "f"
+}
+
+test "trap audit scanner detects every narrowing cast token" {
+    // INV-id: WER-17
+    let src = "fn g(x: u64) -> u8 {\n    let a: u8 = x.to_u8()\n    let b: u32 = x.to_u32()\n    let c: i32 = x.to_i32()\n    let d: u64 = x.to_u64()\n    let e: i64 = x.to_i64()\n    a\n}\n"
+    let sites = scan_trap_sites("demo.blood", src)
+    assert sites.len() == 5u64
+    let want: [u64; 5] = [2u64, 3u64, 4u64, 5u64, 6u64]
+    for i in 0..5u64 {
+        assert sites[i].kind == "cast"
+        assert sites[i].line == want[i]
+        assert sites[i].symbol == "g"
+    }
+}
+
+test "trap audit scanner ignores brackets that are not indexing" {
+    // INV-id: WER-17
+    let src = "fn f(xs: [u64]) -> u64 {\n    let a: u64 = 0u64\n    for x in [1u64, 2u64] {\n        a = a + x\n    }\n    a\n}\n"
+    assert scan_trap_sites("demo.blood", src).len() == 0u64
+}
+
+test "trap audit allowlist covers every site of a matching symbol and kind" {
+    // INV-id: WER-17
+    let src = "fn verify_chain(entries: [u64], payloads: [str]) -> bool {\n    let a: u64 = entries[0u64]\n    let b: str = payloads[0u64]\n    true\n}\n"
+    let sites = scan_trap_sites("weregild/audit.blood", src)
+    assert sites.len() == 2u64
+    let table = parse_trap_allowlist("# comment\n\nweregild/audit.blood:verify_chain:index\n")
+    assert table.entries.len() == 1u64
+    assert table.errors.len() == 0u64
+    let report = audit_trap_sites(sites, move table)
+    assert report.total == 2u64
+    assert report.allowlisted == 2u64
+    assert report.unreviewed.len() == 0u64
+    assert report.stale.len() == 0u64
+}
+
+test "trap audit reports unreviewed sites and stale entries" {
+    // INV-id: WER-17
+    let src = "fn f(xs: [u64]) -> u64 {\n    xs[0u64]\n}\n"
+    let sites = scan_trap_sites("demo.blood", src)
+    assert sites.len() == 1u64
+    let table = parse_trap_allowlist("demo.blood:Ghost.fn:index\ndemo.blood:f:cast\n")
+    assert table.entries.len() == 2u64
+    let report = audit_trap_sites(sites, move table)
+    assert report.total == 1u64
+    assert report.allowlisted == 0u64
+    assert report.unreviewed.len() == 1u64
+    assert report.unreviewed[0u64].symbol == "f"
+    assert report.unreviewed[0u64].kind == "index"
+    assert report.stale.len() == 2u64
+}
+
+test "trap audit allowlist parser rejects malformed rows" {
+    // INV-id: WER-17
+    let table = parse_trap_allowlist("demo.blood:f\n\ndemo.blood::index\ndemo.blood:f:bogus\ndemo.blood:f:index\n")
+    assert table.entries.len() == 1u64
+    assert table.errors.len() == 3u64
+    assert table.entries[0u64].file == "demo.blood"
+    assert table.entries[0u64].symbol == "f"
+    assert table.entries[0u64].kind == "index"
+}
+
+test "trap audit kind and cast token tables reject near misses" {
+    // INV-id: WER-17
+    assert is_trap_kind("index")
+    assert is_trap_kind("cast")
+    assert !is_trap_kind("overflow")
+    assert is_trap_cast("to_u8")
+    assert is_trap_cast("to_i64")
+    assert !is_trap_cast("to_str")
+    assert is_trap_keyword("in")
+    assert !is_trap_keyword("index")
+}

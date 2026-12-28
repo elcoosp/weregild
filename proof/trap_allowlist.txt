@@ -1,0 +1,46 @@
+# WER-17 trap-site allowlist.
+#
+# Format: one entry per line, file:symbol:kind (symbol based, so refactors that
+# move lines do not churn the allowlist). An entry authorizes every trap site
+# of that kind in that enclosing function (a function may hold several sites of
+# the same kind). `kind` is one of: index, div, fallback, assert, cast.
+# Blank lines and lines starting with `#` are ignored.
+#
+# Every entry below is a site classified guarded / unreachable / checked in
+# docs/TRAP_AUDIT.md. The gate fails on any site not listed here and on any
+# entry that matches no current site (stale).
+#
+# Indexing sites guarded by dominating bounds checks or an early return.
+weregild/audit.blood:AuditLog.append:index
+weregild/audit.blood:AuditLog.head:index
+weregild/audit.blood:verify_chain:index
+weregild/fx.blood:FxTable.lookup:index
+weregild/invoice.blood:InvoiceBook.apply:index
+weregild/money.blood:Money.allocate:index
+weregild/money.blood:Money.sum:index
+weregild/usage.blood:rate:index
+weregild/usage.blood:sum_lines:index
+weregild/vat.blood:table_valid:index
+#
+# `??` fallbacks unreachable for built-in data or constants (PROOF_HOLES H-07).
+weregild/fx.blood:FxTable.lookup:fallback
+weregild/invoice.blood:LineItem.tax:fallback
+weregild/money.blood:Money.zero:fallback
+weregild/tax.blood:tax_on:fallback
+weregild/vat.blood:VatRate.decimal:fallback
+#
+# Narrowing casts: widening conversions, or guarded by a preceding range check.
+weregild/invoice.blood:LineItem.tax:cast
+weregild/money.blood:Money.minor:cast
+weregild/tax.blood:tax_from_gross:cast
+weregild/tax.blood:tax_on:cast
+weregild/vat.blood:VatRate.decimal:cast
+weregild/wire.blood:line_item_from_json:cast
+weregild/wire.blood:line_item_json:cast
+#
+# Private dec_add_eq contract helpers marked @overflow(wrap): limb extraction
+# widens mantissa_hi to u64; pure total helpers reached only from ensures.
+weregild/invoice.blood:dec_add_eq:cast
+weregild/money.blood:dec_add_eq:cast
+weregild/tax.blood:dec_add_eq:cast
+weregild/typed_invoice.blood:dec_add_eq:cast

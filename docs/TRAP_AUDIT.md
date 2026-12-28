@@ -177,3 +177,42 @@ WER-17 is implemented at T2 by this audited inventory plus the bounded bad-input
 tests: `weregild/parse_model_tests.blood` (WER-08), `weregild/usage_model_tests.blood`
 (WER-13) and `weregild/wire_model_tests.blood` (WER-15); the G0 no-float scanner is
 clean. No library public function traps on bad input in the audited snapshot.
+
+## Automated trap-site gate (WER-17)
+
+`weregild.gates/trap_audit.blood` implements a token-based scanner (no regular
+expressions) over the non-test `.blood` files of package `weregild`. For every
+site it records `file:line:symbol:kind`, where `symbol` is the enclosing function
+name (companion methods are qualified, e.g. `Money.sum`) and `kind` is one of
+`index`, `div`, `fallback`, `assert`, `cast`. Comments, string literals and char
+literals are skipped by the shared lexer.
+
+Command:
+
+```sh
+blood run weregild.gates.main -- --trap-audit \
+    [--allowlist proof/trap_allowlist.txt] [roots...]
+```
+
+The gate prints every site not covered by the allowlist (unreviewed trap site)
+and every allowlist entry that matches no current site (stale entry), then exits
+non-zero if any unreviewed site, stale entry or allowlist parse error exists.
+Otherwise it prints
+`trap audit gate: OK (<total> sites, <allowlisted> allowlisted, 0 unreviewed, 0 stale)`.
+
+Allowlist format (`proof/trap_allowlist.txt`): one entry per line as
+`file:symbol:kind` (symbol based, so line moves do not cause churn). An entry
+authorizes every site of that kind in that function; a function with several
+sites of one kind needs only one row. Blank lines and `#` comments are ignored.
+
+Current snapshot (2026-12-28): **51 sites found, 51 allowlisted, 0 unreviewed,
+0 stale** — `index` 26, `cast` 20, `fallback` 5, `assert` 0, `div` 0. Every site
+is the guarded / unreachable / checked site described above: indexing is bounded
+by a dominating check or early return (including the five `vat.table_valid` sites
+bounded by `0..table.len()` loops), narrowing casts are widening (`u32 -> u64`,
+`u32 -> i64`, mantissa_hi -> u64) or preceded by an explicit range check
+(`Money.minor`, `line_item_from_json`), and the five `??` fallbacks are the
+built-in-marker/constant cases recorded above. The four `dec_add_eq` contract
+helper copies (`money`, `tax`, `invoice`, `typed_invoice`) are `@overflow(wrap)`
+helpers reached only from `ensures`. There are still no native `/` division or
+`assert` sites in library source.

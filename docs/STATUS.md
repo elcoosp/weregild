@@ -3,7 +3,7 @@
 Toolchain Blood 0.0.25. Proof-first: the library is defined by `inv.toml` (27 invariants),
 `SPEC.md` (frozen semantics), `weregild.model` (slow integer reference model), `PROOF_HOLES.md`
 (dependency assumptions), `docs/TRAP_AUDIT.md` (83 trap sites, 0 open), `docs/LEMMAS.md`
-(paper proofs), `proof/` (artifacts with sha256 hashes), `proof/INV_MAP.md` (496 tests mapped).
+(paper proofs), `proof/` (artifacts with sha256 hashes), `proof/INV_MAP.md` (517 tests mapped).
 
 ## Gates
 
@@ -18,11 +18,11 @@ Toolchain Blood 0.0.25. Proof-first: the library is defined by `inv.toml` (27 in
 | G6 | PDF write path (WER-16) | pass |
 | G7 | hash-chained audit (WER-05) | pass |
 | G8 | aorte CLI + wire + store (WER-15/26) | pass |
-| G-INV | INV-id gate: 496 tests scanned, 0 missing | pass |
+| G-INV | INV-id gate: 517 tests scanned, 0 missing | pass |
 
 ## Test totals
 
-`blood test`: 496 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (9 members).
+`blood test`: 517 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (9 members).
 `blood run weregild.gates.main -- weregild`: G0 no-float OK (36 files).
 
 ## Proof-first registry (inv.toml)
@@ -164,6 +164,7 @@ Toolchain Blood 0.0.25. Proof-first: the library is defined by `inv.toml` (27 in
 | W9 | z3 SMT proofs (4 INV to T3), API-coverage gate 148/148, financial edge tests, PDF/wire scaling budgets | — | done |
 | W10 | z3 proofs for conservation/lifecycle/idempotency/audit/usage/store/fx/tiers/wire/numbering (11 more INV -> T3), 1000-line + 96-bit boundary tests, new @budget paths, W10 budgets | — | done |
 | W11 | z3 proofs for parse/PDF xref/cycle geometry/billing (4 more INV -> T3), tier audit refresh, docs sync | — | done |
+| W12 | trap-audit gate, CLI adversarial script (33 cases, 2 CLI fixes), PDF/invoice membership tests, RELEASE/CHANGELOG/RELEASE_EVIDENCE docs | — | done |
 
 ## Finish gate (run from the repo root)
 

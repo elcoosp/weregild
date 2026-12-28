@@ -1,0 +1,69 @@
+# Changelog
+
+All notable changes to weregild are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] - 2026-12-28 (Unreleased)
+
+The first release of weregild, the billing and invoicing library for the Blood language
+(toolchain 0.0.25). The 0.1.0 tree is release-ready locally; publication to GitHub is on
+hold.
+
+### Added
+
+- **Money** (`weregild.money`): `Money<C>` over exact `decimal.Decimal` (never binary
+  float), 27 ISO 4217 currency markers, minor-unit scale invariant (`WER-18`),
+  compile-time currency separation (`WER-03`), exact parse/construction (`WER-06`,
+  `WER-08`), checked overflow (`WER-09`), penny-exact largest-remainder `allocate`
+  (`WER-07`), and additive algebra (`WER-27`).
+- **VAT and tax** (`weregild.vat`, `weregild.tax`): compile-time EU-27 rate table,
+  categories and treatments, `tax_on`, `tax_from_gross`, `breakdown`, and
+  destination/OSS `apply` rules (`WER-11`).
+- **Invoice** (`weregild.invoice`, `weregild.typed_invoice`): line net/tax/gross
+  single rounding, penny-exact totals (`WER-01`), lifecycle state machine
+  Draft/Issued/Paid/Void with absorbing terminal states (`WER-04`), idempotent
+  `InvoiceBook` (`WER-02`), and sequential gap-free numbering (`WER-22`).
+- **Subscription and proration** (`weregild.subscription`, `weregild.proration`):
+  half-open cycles (`WER-24`), single-rounding day proration bounds (`WER-12`),
+  mid-cycle plan changes, cancellation credits, and trial activation.
+- **Usage** (`weregild.usage`): idempotent event ingestion with duplicate/conflict
+  handling (`WER-13`), windowed totals, and graduated/volume tier rating (`WER-23`).
+- **FX and formatting** (`weregild.fx`, `weregild.format`): dated ECB-style reference
+  table, single-rounding EUR cross conversion with exact EUR identity (`WER-14`), and
+  glotte v0.4.0 locale formatting with exact fallback (`WER-21`).
+- **Audit** (`weregild.audit`): append-only hash chain over `pkg/merkle` SHA-256,
+  tamper detection, Merkle root and inclusion proofs (`WER-05`).
+- **Wire format** (`weregild.wire`): deterministic compact JSON codecs with exact
+  decimal strings (`WER-15`).
+- **PDF** (`weregild.pdf`): from-scratch PDF 1.7 writer with byte-accurate xref,
+  escaping, deterministic output and multi-page layout (`WER-16`).
+- **Billing orchestration** (`weregild.billing`): end-to-end invoice + audit + PDF run
+  (`WER-19`).
+- **Store** (`weregild.store`): atomic file persistence for invoices, usage events and
+  the audit chain (`WER-26`).
+- **CLI** (`weregild.cli`): aorte-based `version`, `tax`, `fx`, and `invoice` commands.
+- **Gates** (`weregild.gates`): G0 no-float token scanner, INV-id gate (`WER-25`) and
+  API-coverage gate covering all 148 public functions.
+- **Reference model** (`weregild.model`): slow, pure, empty-`needs` integer executable
+  reference used as the exhaustive differential oracle.
+- **Fuzzing** (`weregild.fuzz` plus in-package tape property tests): deterministic
+  tape suite and six-target coag campaign edge.
+- **Benchmarks** (`weregild.bench`): microbenchmarks for money, tax, invoice, usage,
+  audit, fx, pdf, billing, wire and store with deterministic checksums and `slo.toml`
+  budgets.
+
+### Proof-first foundation
+
+- **Semantics and registry**: `SPEC.md` frozen semantics, `inv.toml` with 27
+  invariants (T0: 6, T2: 1, T3: 19, T4: 1) and a tier ratchet, and `PROOF_HOLES.md`
+  listing dependency assumptions.
+- **Evidence**: `proof/` artifacts with SHA-256 hashes, Z3 SMT-LIB2 proofs
+  (`proof/smt/*.smt2`, `sh proof/smt/run.sh`), paper lemmas (`docs/LEMMAS.md`,
+  `proof/lemmas/`), trap audit (`docs/TRAP_AUDIT.md`), invariant-to-test map
+  (`proof/INV_MAP.md`, 496 tests), API coverage (`proof/API_COVERAGE.md`, 148/148),
+  and tier audit (`proof/TIER_AUDIT.md`).
+- **Release documentation**: `docs/RELEASE.md`, `docs/RELEASE_CHECKLIST.md`, and this
+  changelog.
+- **License**: MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`).

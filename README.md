@@ -2,7 +2,7 @@
 
 `weregild` — billing / invoicing (the blood-price) — for the Blood language (toolchain 0.0.25).
 
-**Status:** R0–R6 implemented, all gates G0–G8 green (119 tests). The design contract is
+**Status:** R0–R6 implemented, production-hardened over 12 waves; all gates G0–G8, G-INV, G-API, G-SMT, G-TRAP green (~500 tests; see docs/STATUS.md). The design contract is
 [ARCHITECTURE.md](ARCHITECTURE.md); per-phase ledgers are in [docs/STATUS.md](docs/STATUS.md)
 [CLAIMS.md](CLAIMS.md), and the invariant registry [inv.toml](inv.toml) (proof-first: SPEC.md, reference model `weregild.model`, PROOF_HOLES.md).
 
@@ -40,7 +40,8 @@ weregild.cli/         aorte command edge (caps: [.Env, .Fs, .Process, .Stdio, .T
 weregild.gates/       G0 no-float gate binary
 weregild.bench/       benchmark member
 bench/ledger.jsonl    benchmark ledger
-docs/                 status, per-phase ledgers, lane contracts
+docs/                 status, per-phase ledgers, API/GOLDENS/SECURITY/ERRORS/PERF/FUZZING/TRAP_AUDIT/STORE/SMT_PROOFS/RELEASE
+proof/                invariant artifacts, z3 SMT proofs, tier audit, INV map
 ```
 
 ## Build and gate
@@ -49,6 +50,10 @@ docs/                 status, per-phase ledgers, lane contracts
 export PATH="$HOME/.blood/bin:$PATH"
 blood check && blood lint && blood test
 blood run weregild.gates.main -- weregild
+blood run weregild.gates.main -- --inv-map weregild weregild.model weregild.pdf weregild.cli weregild.billing weregild.store weregild.fuzz weregild.bench weregild.gates
+blood run weregild.gates.main -- --api-coverage weregild
+blood run weregild.gates.main -- --trap-audit
+sh proof/smt/run.sh
 blood bench weregild.bench
 blood build weregild.cli.main -o /tmp/weregild
 /tmp/weregild tax 100.00 FR standard

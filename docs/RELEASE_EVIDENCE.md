@@ -1,0 +1,92 @@
+# weregild — release evidence (WAVE 12, lane U2)
+
+Recorded 2026-12-28 on Blood 0.0.25 (macOS arm64). Every command was run from the
+repository root with `export PATH="$HOME/.blood/bin:$PATH"` and the isolated store
+`--db /tmp/wg-U2-db`. No binary float or regex appears in the added source.
+
+## Commands and measured outputs
+
+| Command | Measured output | Exit |
+|---|---|---:|
+| `blood --db /tmp/wg-U2-db build weregild.cli.main -o /tmp/wg-cli-adversarial` | `ok: built weregild.cli.main -> /tmp/wg-cli-adversarial` | 0 |
+| `tools/cli_adversarial.sh` | `cli adversarial: 33 passed, 0 failed` | 0 |
+| `blood --db /tmp/wg-U2-db test weregild -k "invoice membership"` | `ok listed=0 picked=6 executed=6 passed=6 failed=0 skipped=0 refused=0` | 0 |
+| `blood --db /tmp/wg-U2-db test weregild.pdf -k "pdf membership"` | `ok listed=0 picked=5 executed=5 passed=5 failed=0 skipped=0 refused=0` | 0 |
+| `blood --db /tmp/wg-U2-db check` | `ok: check` | 0 |
+| `blood --db /tmp/wg-U2-db lint` | `ok: 0 lint findings` | 0 |
+| `blood --db /tmp/wg-U2-db test weregild weregild.pdf` | `ok listed=0 picked=385 executed=379 passed=385 failed=0 skipped=0 refused=0 cached=6` | 0 |
+| `blood --db /tmp/wg-U2-db test` (full workspace) | `ok listed=0 picked=517 executed=169 passed=517 failed=0 skipped=0 refused=0 cached=348` | 0 |
+
+## CLI adversarial table
+
+`tools/cli_adversarial.sh` builds `weregild.cli.main` to `/tmp/wg-cli-adversarial` unless a
+binary path is supplied as `$1`. It runs 33 invocations, prints `PASS`/`FAIL` per case,
+checks that no crash/trap token (`panic`, `SIGSEGV`, `EnsuresViolation`, `trap`,
+`unreachable`, …) appears in stdout/stderr, and validates the written PDF headers and
+trailers. Result: `33 passed, 0 failed`, exit `0`.
+
+Covered cases and asserted exit codes:
+
+- Usage errors (exit 2): no arguments, unknown subcommand (`nope`), unknown global flag
+  (`--nope`), unknown subcommand flag (`version --bogus`), missing positionals (`tax`),
+  missing flag values (`invoice --out`, `invoice --number`).
+- `tax` input errors (exit 1): invalid net `abc`, `1.234`, empty string, negative `-1`
+  passed after `--`, 30-digit overflow, unknown country `ZZ`, unknown category `weird`,
+  JPY-scale fraction `100.123`, JPY country code `1000 JPY`, unicode net `１２.３４`,
+  unicode country `FRÉ`.
+- `fx` cases: unknown source/target currency (exit 1), zero amount (exit 0, `USD 0.00`),
+  negative amount (exit 1), same currency (exit 0, `EUR 10.00`), invalid amount (exit 1).
+- `invoice` cases: `--out` into a missing/unwritable directory (exit 1), `--out` pointing
+  at a directory (exit 1), special characters in `--number` (exit 0, valid `%PDF-1.7` …
+  `%%EOF`), unicode in `--number` (exit 0, valid PDF).
+- Positive controls: `version` (exit 0, `weregild 0.1.0`), `tax 100.00 FR standard`
+  (exit 0, `rate=20.00% tax=EUR 20.00 gross=EUR 120.00`), `fx 100.00 EUR USD`
+  (exit 0, `fx: 100.00 EUR -> USD 108.23`).
+
+## PDF membership tests
+
+`weregild.pdf/pdf_membership_tests.blood` renders `InvoiceDoc` tables with N lines for
+N in {1, 5, 33, 65} (expected pages 1, 1, 2, 3). Per case it asserts:
+
+- every line description and amount string occurs exactly once in the extracted page set;
+- page count equals `summary.pages == collect_pages.len() == page_count_for_rows(N)`;
+- `Subtotal:`, `Tax:` and `Total:` appear on the final page only;
+- `Page N of M` appears on every page;
+- each line lands on its expected `ROWS_PER_PAGE` page;
+- a 33-line invoice built from the production `weregild.invoice` API prints exactly 33
+  description rows and 66 numeric cells.
+
+Invariants cited: WER-16 (plus WER-01/WER-19 for the production-invoice row-count test).
+
+## Invoice membership tests
+
+`weregild/invoice_membership_tests.blood` covers N in {1, 5, 33, 65} with all-duplicate
+product lines and a mixed 5-product cycle (including duplicate products). It recomputes
+each line's net, tax and gross independently with `Money.mul` and `Money.add`, then
+asserts:
+
+- `Invoice.line_count() == N`;
+- `totals.subtotal == sum(line net)` and `totals.tax == sum(line tax)`;
+- `totals.total == sum(line gross)` and `totals.total == subtotal + tax`;
+- duplicate products are counted per line: `subtotal == scale_by(one_net, N)` and
+  `total == scale_by(one_gross, N)`;
+- exact formatted totals for each N and for the mixed product set.
+
+Invariants cited: WER-01, WER-19.
+
+## CLI fixes made in this lane
+
+`weregild.cli/main.blood` previously accepted negative amounts in `tax` and `fx`; both
+paths now print a `must not be negative` diagnostic and exit `1`. Zero amounts and
+same-currency FX conversions remain valid (exit 0). PDF row-count evidence for the
+production invoice lives in `weregild.pdf/pdf_membership_tests.blood` because the
+`weregild` package cannot depend on `weregild.pdf` without a dependency cycle.
+
+## Caveats
+
+- aorte usage/parse failures return exit code `2` in the measured binary (`no argument`,
+  unknown subcommand/flag, missing flag value); `docs/API.md` prose says aorte parse
+  failures exit `1`. The adversarial script pins the measured behavior (`2`).
+- An unwritable `--out` path exits `1` with no diagnostic line (the CLI maps `std.sys.IoError`
+  to status `1` and prints nothing); the script asserts the exit code and absence of
+  crash/trap output.
