@@ -224,7 +224,9 @@ retention and secret handling are out of scope (`docs/SECURITY.md`).
 - **Allocation conservation proof is fixed-size**: `WER-07` is proven with z3 for n = 2, 3, 4
   shares plus exhaustive small domains. GAIAP's `tally` crate proves the same conservation in
   Rattle/AnTT for lists of arbitrary length; weregild has no arbitrary-`n` proof of
-  `Money.allocate` (`docs/COMPETITORS.md`).
+  `Money.allocate` (`docs/COMPETITORS.md`). A wave-24 attempt to extend the z3 encoding to
+  n = 8 (same largest-remainder model, generated in the `wer07_allocate_n4.smt2` style) was
+  not decided by z3 5.5.0 within 240 s, so the registry stays at n = 2, 3, 4.
 - **No locale-aware amount parsing**: `Money.parse` accepts a plain decimal (optionally in
   exponent form) and refuses grouping separators and currency symbols. glotte 0.4.0 exposes
   locale formatting but no number parser, so the inverse of `format_money` is not available

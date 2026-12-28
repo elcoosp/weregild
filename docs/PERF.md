@@ -493,3 +493,12 @@ before comparing). A follow-up `blood bench weregild.bench --samples 8 --warmup-
 The shared Mac mini was under load average 70-90 for the whole wave, so individual medians
 moved 2-3x between runs; see `docs/COMPETITORS.md` for the side-by-side numbers against
 blood-money's `num.blood` measured the same way, with median-and-minimum reporting.
+
+Wave 22 budget keys added to `slo.toml` (ceil 3 x the wave-22 baseline medians, never
+lowering an existing budget):
+
+| Budget key | Budget (ns) | W22 baseline median (ns) | Verdict |
+|---|---:|---:|---|
+| `budget_ns_money_parse` | 179 | 59.51 | pass |
+| `budget_ns_money_write` | 470 | 156.52 | pass |
+| `budget_ns_money_chain_sum_1000` | 62600 | 20866.48 | pass |

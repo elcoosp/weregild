@@ -208,3 +208,17 @@ hold.
   (allocation conservation proven only for n = 2..4, no locale-aware amount parsing, no
   ledger features); `docs/SECURITY.md` gains the Wave 23 review of the `Money.write` trust
   boundary; `proof/INV_MAP.md` regenerated (682 tests, 0 missing).
+
+### Wave 24 (fuzz soak, budget ledger, arbitrary-n attempt)
+
+- **Fuzz sanity soak (seed 20261230, 4,096 execs per target, 2 workers, 9 targets)**:
+  36,864 execs, 0 failures, 0 rejected, 0 replays, 0 drifts, no witness token; wall 3m39s
+  on the loaded shared Mac mini. Recorded in `docs/FUZZING.md` §6; the campaign of record
+  stays `proof/coag_campaign.json`.
+- **W22 budget ledger**: `slo.toml` gains `budget_ns_money_parse = 179`,
+  `budget_ns_money_write = 470`, `budget_ns_money_chain_sum_1000 = 62600`
+  (ceil 3 x the wave-22 baseline medians 59.51 / 156.52 / 20866.48 ns). Existing budgets
+  unchanged.
+- **Arbitrary-n allocation proof attempt**: an n = 8 largest-remainder SMT encoding was
+  generated and z3 5.5.0 did not decide it within 240 s; the gap stays documented in
+  `docs/LIMITS.md` §16 instead of being papered over.

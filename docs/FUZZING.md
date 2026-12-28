@@ -265,7 +265,7 @@ fuzzers cannot reach by sampling:
 | Suite | Tests | Focus | INV-ids |
 |---|---:|---|---|
 | `weregild/financial_edge_tests.blood` | 17 | half-cent/mill ties across seven rounding modes, multi-currency invoice totals, FX trips, credit notes, proration calendar edges | WER-01, WER-03, WER-06, WER-11, WER-12, WER-14, WER-17, WER-18, WER-24 |
-| `weregild/adversarial_edge_tests.blood` | 12 | 96-bit `Decimal` boundary overflow, KWD<->JPY tie goldens, 1000-line invoice/wire, 1000-deep nesting, 1 MiB inputs, leap/400-year proration | WER-01, WER-06, WER-09, WER-12, WER-14, WER-15, WER-18 |
+| `weregild/adversarial_edge_tests.blood` | 14 | 96-bit `Decimal` boundary overflow, KWD<->JPY tie goldens, 1000-line invoice/wire, 1000-deep nesting, 1 MiB inputs, leap/400-year proration, `Money.write` buffer reuse and `Money.parse` digit/exponent/`-0.00`/Malformed boundaries | WER-01, WER-06, WER-08, WER-09, WER-12, WER-14, WER-15, WER-18 |
 | `weregild.billing/billing_financial_tests.blood` | 4 | 50-line mixed VAT runs, reverse charge, credit lines, EUR/JPY rounding ties | WER-01, WER-06, WER-11, WER-18, WER-19 |
 | `weregild.billing/billing_edge_tests.blood` | 1 | 200-line run totals, 7-page PDF, audit verify, byte-identical replay | WER-01, WER-16, WER-19 |
 | `weregild.bench/store_scale_tests.blood` | 2 | 500-event ledger and 200-entry audit chain save/load under MemFs | WER-05, WER-13, WER-26 |
@@ -284,3 +284,22 @@ replacement for the bounded differentials or the fuzz campaigns.
   the same seed and work dir to replay, or shrink the tape draw back to a minimal witness.
 - The property suite and coag targets both use the same public API as production callers,
   and both fail on any mismatch with exact decimal semantics (never via float tolerance).
+
+## 6. Wave 24 sanity soak (post-competitor-brief)
+
+One seed (`20261230`), 4,096 execs per target, 2 workers per target, nine targets, a fresh
+work directory (`/tmp/wg-W24-soak`), binary `/tmp/wg-W24-fuzz` built from the wave-23 tree
+(`7014db2`):
+
+```sh
+blood --db /tmp/wg-w24-db build weregild.fuzz.main -o /tmp/wg-W24-fuzz
+rm -rf /tmp/wg-W24-soak
+/tmp/wg-W24-fuzz 20261230 4096 2 /tmp/wg-W24-soak /tmp/wg-W24-evidence.json
+```
+
+Totals: 36,864 execs, 0 failures, 0 rejected, 0 replayed, 0 drifts, 0 witness tokens,
+corpus 256 per target (213 for `wer-15-money-wire`, 29 for `wer-16-pdf`). Wall clock 3m39s
+on the shared Mac mini at load average 70–90 (user CPU 19s); the JSON evidence is
+`/tmp/wg-W24-evidence.json` (not committed — the saved campaign of record remains
+`proof/coag_campaign.json`). This is a re-confirmation run after the wave-22 `Money.write`
+addition, not a new campaign of record.
