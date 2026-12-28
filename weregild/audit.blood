@@ -24,6 +24,20 @@ pub fn AuditLog.new() -> AuditLog {
     AuditLog { entries: Vec.new<AuditEntry>(), payloads: Vec.new<str>() }
 }
 
+/// Domain hash of one audit payload. Short payloads (<= 127 bytes, the common case for
+/// an audit line) are copied into a stack buffer, so appending and verifying allocate no
+/// payload bytes.
+priv fn payload_digest(payload: str) -> merkle.Digest {
+    let n: u64 = payload.len()
+    if n <= 127u64 {
+        let buf: [u8; 128] = [0u8; 128]
+        for i in 0u64..n { buf[i] = payload.byte(i) }
+        return merkle.HashAlg.Sha256.hash_leaf(buf[0..n])
+    }
+    let bytes: Vec<u8> = std.bytes.of_str(payload)
+    merkle.HashAlg.Sha256.hash_leaf(bytes.view_of())
+}
+
 priv fn seq_digest_into(mut buf: std.bytes.Bytes, seq: u64) -> merkle.Digest {
     buf.clear()
     buf.push_u64_le(seq)
@@ -56,8 +70,7 @@ pub fn AuditLog.append(mut log: AuditLog, payload: str) -> AuditEntry
     } else {
         log.entries[seq - 1u64].hash
     }
-    let payload_bytes: Vec<u8> = std.bytes.of_str(payload)
-    let payload_hash: merkle.Digest = merkle.HashAlg.Sha256.hash_leaf(payload_bytes.view_of())
+    let payload_hash: merkle.Digest = payload_digest(payload)
     let hash: merkle.Digest = link_hash(prev, payload_hash, seq)
     let entry = AuditEntry { seq, prev, hash, payload_hash }
     log.entries.push(entry)
@@ -118,8 +131,7 @@ pub fn verify_chain(entries: [AuditEntry], payloads: [str]) -> bool {
         if !(e.prev == prev) {
             return false
         }
-        let payload_bytes: Vec<u8> = std.bytes.of_str(payloads[i])
-        let payload_hash: merkle.Digest = merkle.HashAlg.Sha256.hash_leaf(payload_bytes.view_of())
+        let payload_hash: merkle.Digest = payload_digest(payloads[i])
         if !(e.payload_hash == payload_hash) {
             return false
         }

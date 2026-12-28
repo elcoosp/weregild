@@ -12,6 +12,7 @@
 #
 # Indexing sites guarded by dominating bounds checks or an early return.
 weregild/audit.blood:AuditLog.append:index
+weregild/audit.blood:payload_digest:index
 weregild/audit.blood:AuditLog.head:index
 weregild/audit.blood:verify_chain:index
 weregild/fx.blood:FxTable.lookup:index

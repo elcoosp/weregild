@@ -286,3 +286,13 @@ The first release of weregild, the billing and invoicing library for the Blood l
   Rerun when quiet: `uptime && blood bench weregild.bench --samples 8 --warmup-ms 50
   --min-ms 50 --compare bench/baseline.json` and `bash bench/competitor/compare.sh 3`.
   Instruction-count deltas (load-independent) stay the working perf numbers.
+
+### Wave 30 (perf: audit payload digest without a heap copy)
+
+- `payload_digest(payload)` hashes payloads of up to 127 bytes (an audit line) from a stack
+  buffer instead of `std.bytes.of_str`; the index sites are allowlisted in
+  `proof/trap_allowlist.txt` with the guard recorded in `docs/TRAP_AUDIT.md`.
+  `bench_audit_verify_100`: 159,088 -> 138,274 insts/iter (-13%), allocations 101 -> 1;
+  `bench_audit_append`: 7,954 -> 6,619 insts (-17%), allocations 10 -> 6.
+- Docs: `docs/SECURITY.md` Wave 29 store loader audit; quiet-host benchmark rerun recorded
+  as blocked (load 41 at 22:59, rule load < 8).

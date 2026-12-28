@@ -52,6 +52,7 @@ part of the declared `fails` set.
 | 1 | `weregild/money.blood:202` | Money.allocate: `parts[i]` | guarded: i in 0..n, n = parts.len() | — |
 | 2 | `weregild/money.blood:211` | Money.sum: `xs[0]` | guarded: empty slice returns Money.zero before the read | — |
 | 3 | `weregild/money.blood:214` | Money.sum: `xs[i]` | guarded: i starts at 1 and loops while i < xs.len() | — |
+| 3b | `weregild/audit.blood:34-35` | payload_digest: `buf[i] = payload.byte(i)` and `buf[0..n]` | guarded: i in 0..n with n = payload.len() <= 127 (checked at entry), buffer `[u8; 128]` | — |
 | 4 | `weregild/invoice.blood:270` | InvoiceBook.apply: `book.journal[i]` | guarded: i < n = journal.len() | — |
 | 5 | `weregild/invoice.blood:271` | InvoiceBook.apply: `book.journal[i]` replay | guarded: same loop, i < journal.len() | — |
 | 6 | `weregild/usage.blood:159` | rate (Volume): `plan.tiers[i]` cap | guarded: i < n = tiers.len() | — |

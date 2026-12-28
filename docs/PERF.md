@@ -522,3 +522,8 @@ on `bench_money_chain_sum_1000` and was reverted as not worth the extra branch.
 Wave 27: `billing.invoice_doc_with` builds each PDF row in one `Bytes` with `Money.write`
 instead of a string template — `bench_billing_run_50` 368,674 -> 349,807 insts (-5%),
 allocs 392 -> 321; `bench_billing_run` 51,299 -> 49,998 insts, 75 -> 58 allocs.
+
+Wave 30: `payload_digest` hashes audit payloads <= 127 bytes from a stack buffer —
+`bench_audit_verify_100` 159,088 -> 138,274 insts (-13%), allocs 101 -> 1;
+`bench_audit_append` 7,954 -> 6,619 insts (-17%), allocs 10 -> 6 (instruction counts,
+load-independent).
