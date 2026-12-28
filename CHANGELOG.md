@@ -104,3 +104,28 @@ hold.
 - **Docs honesty**: `docs/PERF.md` records the W18 baseline and budgets; `docs/LIMITS.md`
   coag figure refreshed to nine targets / 36,864 executions and journal persistence is
   documented as available via store/wire rather than a missing capability.
+
+### Wave 19
+
+- **Release gate dry run**: `bash tools/ci.sh --db /tmp/wg-B3-db --with-bench --with-cli`
+  exits 0 in 12 steps — 652 tests passed, 0 failed; G0 (51 files), INV-id (652 tests),
+  API-coverage (158/158, 158 entries), trap-audit (53 sites) and SMT (24 files / 178
+  checks) gates green; 40 benchmark rows compared with no checksum mismatch or regression;
+  CLI adversarial table 33/33. Recorded in `docs/RELEASE_EVIDENCE.md` ("Wave 19 dry run").
+- **W19 bench baseline refresh**: `bench/baseline.json` refreshed to 40 rows with the
+  documented `--samples 8 --warmup-ms 50 --min-ms 50` flags because the W18 baseline
+  predated the W18 store-save-bounds changes (`bench_store_load_book` checksum 0 -> 3;
+  store save insts/heap lower before the bounds fix). `--compare` passes, and the W19 line
+  is appended to `bench/ledger.jsonl`.
+- **Coag soak campaign**: nine targets over two seeds (16,384 execs per target per seed;
+  294,912 execs total, 0 failures); `proof/coag_campaign.json` and `docs/FUZZING.md`
+  refreshed by lane B1.
+- **Multi-currency tests**: 7 new tests in `weregild.billing/billing_currency_tests.blood`
+  (USD/JPY/KWD billing runs, replay, IntraEuB2C JPY destination VAT) and
+  `weregild.store/store_book_currency_tests.blood` (JPY/KWD book save/load/replay), taking
+  the workspace count to 652.
+- **Claims and limits refresh**: `CLAIMS.md` counts refreshed (652 tests, 158/158 API,
+  53 trap sites, 51 G0 files, 24 SMT files, 9 coag targets, 40 benchmarks);
+  `docs/LIMITS.md` restates that idempotency persistence is available via
+  `store.save_book`/`load_book` and `wire.encode_book`/`decode_book`, and records the
+  two-seed coag soak.

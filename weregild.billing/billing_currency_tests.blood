@@ -1,0 +1,453 @@
+namespace weregild.billing
+
+// WAVE 19 lane B2 — multi-currency billing runs: USD (2 decimals), JPY (0 decimals)
+// and KWD (3 decimals). Each run builds a subscription plus usage lines, checks exact
+// totals against Money built from minor units, verifies the audit chain, checks the
+// PDF page count and asserts that a replay under the same key returns identical
+// invoice, totals, audit digest and PDF bytes. Also covers IntraEuB2C destination VAT
+// with JPY at 19% (DE) and 27% (HU) rounding to whole yen. Every test cites INV-ids.
+
+priv fn bc_dec(text: str) -> decimal.Decimal {
+    decimal.Decimal.parse(text) ?? decimal.Decimal.ZERO
+}
+
+priv fn bc_usd(text: str) -> weregild.money.Money<weregild.currency.USD> {
+    weregild.money.Money.parse(text, move weregild.currency.USD {}) ?? weregild.money.Money.zero(move weregild.currency.USD {})
+}
+
+priv fn bc_jpy(text: str) -> weregild.money.Money<weregild.currency.JPY> {
+    weregild.money.Money.parse(text, move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+}
+
+priv fn bc_kwd(text: str) -> weregild.money.Money<weregild.currency.KWD> {
+    weregild.money.Money.parse(text, move weregild.currency.KWD {}) ?? weregild.money.Money.zero(move weregild.currency.KWD {})
+}
+
+priv fn bc_usd_minor(minor: i64) -> weregild.money.Money<weregild.currency.USD> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.USD {}) ?? weregild.money.Money.zero(move weregild.currency.USD {})
+}
+
+priv fn bc_jpy_minor(minor: i64) -> weregild.money.Money<weregild.currency.JPY> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+}
+
+priv fn bc_kwd_minor(minor: i64) -> weregild.money.Money<weregild.currency.KWD> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.KWD {}) ?? weregild.money.Money.zero(move weregild.currency.KWD {})
+}
+
+priv fn bc_usd_line(description: str, quantity: str, unit_price: str, vat_bps: u32) -> weregild.invoice.LineItem<weregild.currency.USD> {
+    weregild.invoice.LineItem.new(description, bc_dec(quantity), bc_usd(unit_price), vat_bps)
+}
+
+priv fn bc_jpy_line(description: str, quantity: str, unit_price: str, vat_bps: u32) -> weregild.invoice.LineItem<weregild.currency.JPY> {
+    weregild.invoice.LineItem.new(description, bc_dec(quantity), bc_jpy(unit_price), vat_bps)
+}
+
+priv fn bc_kwd_line(description: str, quantity: str, unit_price: str, vat_bps: u32) -> weregild.invoice.LineItem<weregild.currency.KWD> {
+    weregild.invoice.LineItem.new(description, bc_dec(quantity), bc_kwd(unit_price), vat_bps)
+}
+
+priv fn bc_customer(
+    name: str,
+    country: weregild.vat.EuCountry,
+    treatment: weregild.vat.VatTreatment
+) -> weregild.billing.BillingCustomer {
+    weregild.billing.BillingCustomer {
+        name: name.clone(),
+        vat_country: country,
+        treatment,
+    }
+}
+
+priv fn bc_period(start_day: i64, end_day: i64) -> weregild.billing.BillingPeriod {
+    weregild.billing.BillingPeriod { start_day, end_day }
+}
+
+priv fn bc_request<C: weregild.currency.Currency + std.Copy>(
+    number: str,
+    customer: weregild.billing.BillingCustomer,
+    sub: Option<weregild.invoice.LineItem<C>>,
+    usage: Vec<weregild.invoice.LineItem<C>>,
+    period: weregild.billing.BillingPeriod
+) -> weregild.billing.BillingRequest<C> {
+    weregild.billing.BillingRequest {
+        number: number.clone(),
+        customer: weregild.billing.BillingCustomer {
+            name: customer.name.clone(),
+            vat_country: customer.vat_country,
+            treatment: customer.treatment,
+        },
+        subscription_line: sub.clone(),
+        usage_lines: usage.clone(),
+        period,
+    }
+}
+
+priv fn bc_key(text: str) -> weregild.invoice.IdempotencyKey {
+    weregild.invoice.IdempotencyKey.from(text)
+}
+
+priv fn bc_usd_book() -> weregild.invoice.InvoiceBook<weregild.currency.USD> {
+    weregild.invoice.InvoiceBook.new(weregild.invoice.Invoice.new("", move weregild.currency.USD {}))
+}
+
+priv fn bc_jpy_book() -> weregild.invoice.InvoiceBook<weregild.currency.JPY> {
+    weregild.invoice.InvoiceBook.new(weregild.invoice.Invoice.new("", move weregild.currency.JPY {}))
+}
+
+priv fn bc_kwd_book() -> weregild.invoice.InvoiceBook<weregild.currency.KWD> {
+    weregild.invoice.InvoiceBook.new(weregild.invoice.Invoice.new("", move weregild.currency.KWD {}))
+}
+
+priv fn bc_fallback_usd() -> weregild.billing.BillingOutcome<weregild.currency.USD> {
+    let inv: weregild.invoice.Invoice<weregild.currency.USD> = weregild.invoice.Invoice.new("FALLBACK", move weregild.currency.USD {})
+    weregild.billing.BillingOutcome {
+        outcome: weregild.invoice.Outcome.Replayed { invoice: inv, key: bc_key("fallback") },
+        totals: weregild.invoice.Totals { subtotal: bc_usd_minor(0i64), tax: bc_usd_minor(0i64), total: bc_usd_minor(0i64) },
+        audit: weregild.AuditLog.new(),
+        pdf: Vec.new<u8>(),
+    }
+}
+
+priv fn bc_fallback_jpy() -> weregild.billing.BillingOutcome<weregild.currency.JPY> {
+    let inv: weregild.invoice.Invoice<weregild.currency.JPY> = weregild.invoice.Invoice.new("FALLBACK", move weregild.currency.JPY {})
+    weregild.billing.BillingOutcome {
+        outcome: weregild.invoice.Outcome.Replayed { invoice: inv, key: bc_key("fallback") },
+        totals: weregild.invoice.Totals { subtotal: bc_jpy_minor(0i64), tax: bc_jpy_minor(0i64), total: bc_jpy_minor(0i64) },
+        audit: weregild.AuditLog.new(),
+        pdf: Vec.new<u8>(),
+    }
+}
+
+priv fn bc_fallback_kwd() -> weregild.billing.BillingOutcome<weregild.currency.KWD> {
+    let inv: weregild.invoice.Invoice<weregild.currency.KWD> = weregild.invoice.Invoice.new("FALLBACK", move weregild.currency.KWD {})
+    weregild.billing.BillingOutcome {
+        outcome: weregild.invoice.Outcome.Replayed { invoice: inv, key: bc_key("fallback") },
+        totals: weregild.invoice.Totals { subtotal: bc_kwd_minor(0i64), tax: bc_kwd_minor(0i64), total: bc_kwd_minor(0i64) },
+        audit: weregild.AuditLog.new(),
+        pdf: Vec.new<u8>(),
+    }
+}
+
+priv fn bc_usd_request(number: str) -> weregild.billing.BillingRequest<weregild.currency.USD> {
+    let usage: Vec<weregild.invoice.LineItem<weregild.currency.USD>> = Vec.new<weregild.invoice.LineItem<weregild.currency.USD>>()
+    usage.push(bc_usd_line("API calls", "250", "0.12", 2000u32))
+    usage.push(bc_usd_line("Seats", "3", "25.50", 2000u32))
+    bc_request(
+        number,
+        bc_customer("Acme US Inc", .FR, .DomesticTaxable),
+        .Some(bc_usd_line("Platform", "1", "149.99", 2000u32)),
+        usage,
+        bc_period(19723i64, 19753i64)
+    )
+}
+
+priv fn bc_jpy_request(number: str) -> weregild.billing.BillingRequest<weregild.currency.JPY> {
+    let usage: Vec<weregild.invoice.LineItem<weregild.currency.JPY>> = Vec.new<weregild.invoice.LineItem<weregild.currency.JPY>>()
+    usage.push(bc_jpy_line("API calls", "125", "12", 1000u32))
+    usage.push(bc_jpy_line("Storage", "3", "210", 1000u32))
+    bc_request(
+        number,
+        bc_customer("Nippon KK", .FR, .DomesticTaxable),
+        .Some(bc_jpy_line("Platform", "1", "5000", 1000u32)),
+        usage,
+        bc_period(19723i64, 19753i64)
+    )
+}
+
+priv fn bc_kwd_request(number: str) -> weregild.billing.BillingRequest<weregild.currency.KWD> {
+    let usage: Vec<weregild.invoice.LineItem<weregild.currency.KWD>> = Vec.new<weregild.invoice.LineItem<weregild.currency.KWD>>()
+    usage.push(bc_kwd_line("API calls", "125", "0.017", 500u32))
+    usage.push(bc_kwd_line("Storage", "2.5", "1.333", 500u32))
+    bc_request(
+        number,
+        bc_customer("Gulf Trading Co", .FR, .DomesticTaxable),
+        .Some(bc_kwd_line("Platform", "1", "12.500", 500u32)),
+        usage,
+        bc_period(19723i64, 19753i64)
+    )
+}
+
+test "billing currency USD exact totals audit PDF page count and replay" {
+    // INV-id: WER-19, WER-01, WER-16, WER-18, WER-06
+    // Lines (all 20%):
+    // Platform  1 x 149.99 = 14999 minor, tax 2999.8 -> 3000, gross 17999
+    // API calls 250 x 0.12 = 3000 minor, tax 600, gross 3600
+    // Seats     3 x 25.50  = 7650 minor, tax 1530, gross 9180
+    // Subtotal 25649 (256.49), tax 5130 (51.30), total 30779 (307.79).
+    let book: weregild.invoice.InvoiceBook<weregild.currency.USD> = bc_usd_book()
+    let key: weregild.invoice.IdempotencyKey = bc_key("bc-usd-run")
+    let first: weregild.billing.BillingOutcome<weregild.currency.USD> = weregild.billing.run(mut book, bc_usd_request("INV-USD-000001"), key.clone()) ?? bc_fallback_usd()
+    assert first.outcome.is_applied()
+    let inv: weregild.invoice.Invoice<weregild.currency.USD> = first.outcome.invoice()
+    assert inv.number == "INV-USD-000001"
+    assert inv.line_count() == 3u64
+    assert weregild.money.Money.currency_code(first.totals.total) == "USD"
+    assert weregild.money.Money.minor_units(first.totals.total) == 2u8
+    let exp_sub: weregild.money.Money<weregild.currency.USD> = bc_usd_minor(25649i64)
+    let exp_tax: weregild.money.Money<weregild.currency.USD> = bc_usd_minor(5130i64)
+    let exp_tot: weregild.money.Money<weregild.currency.USD> = bc_usd_minor(30779i64)
+    assert weregild.money.Money.exact_eq(first.totals.subtotal, exp_sub)
+    assert weregild.money.Money.exact_eq(first.totals.tax, exp_tax)
+    assert weregild.money.Money.exact_eq(first.totals.total, exp_tot)
+    assert weregild.money.Money.format(first.totals.subtotal) == "USD 256.49"
+    assert weregild.money.Money.format(first.totals.tax) == "USD 51.30"
+    assert weregild.money.Money.format(first.totals.total) == "USD 307.79"
+    assert weregild.money.Money.exact_eq(
+        weregild.money.Money.add(first.totals.subtotal, first.totals.tax) ?? bc_usd_minor(0i64),
+        first.totals.total
+    )
+    let inv_totals = inv.totals() ?? first.totals
+    assert weregild.money.Money.exact_eq(inv_totals.total, exp_tot)
+    assert first.audit.len() == 2u64
+    assert first.audit.verify()
+    let raw: str = weregild.pdf.bytes_to_str(first.pdf.view_of()) ?? ""
+    assert raw.starts_with("%PDF-1.7")
+    assert raw.ends_with("%%EOF")
+    assert weregild.pdf.page_count_for_rows(3u64) == 1u64
+    assert raw.contains("Page 1 of 1")
+    // Replay under the same key is byte-identical and does not mutate the book.
+    let second: weregild.billing.BillingOutcome<weregild.currency.USD> = weregild.billing.run(mut book, bc_usd_request("INV-USD-000001"), key.clone()) ?? bc_fallback_usd()
+    assert second.outcome.is_replayed()
+    assert second.outcome.invoice().number == "INV-USD-000001"
+    assert weregild.money.Money.exact_eq(second.totals.subtotal, exp_sub)
+    assert weregild.money.Money.exact_eq(second.totals.tax, exp_tax)
+    assert weregild.money.Money.exact_eq(second.totals.total, exp_tot)
+    assert second.pdf == first.pdf
+    assert weregild.AuditLog.digest_hex(second.audit) == weregild.AuditLog.digest_hex(first.audit)
+    assert second.audit.verify()
+    assert book.applied_count() == 1u64
+}
+
+test "billing currency USD thirty-three lines span two PDF pages" {
+    // INV-id: WER-19, WER-01, WER-16
+    // 33 lines at 1.00 x 1 with 20% VAT: net 100, tax 20, gross 120 minor each.
+    // Subtotal 3300 (33.00), tax 660 (6.60), total 3960 (39.60); 33 rows -> 2 pages.
+    let usage: Vec<weregild.invoice.LineItem<weregild.currency.USD>> = Vec.with_capacity(33u64)
+    let i: u64 = 0u64
+    while i < 33u64 {
+        usage.push(bc_usd_line("Usage row", "1", "1.00", 2000u32))
+        i += 1u64
+    }
+    let req: weregild.billing.BillingRequest<weregild.currency.USD> = bc_request(
+        "INV-USD-MULTI",
+        bc_customer("Acme US Inc", .FR, .DomesticTaxable),
+        .None,
+        usage,
+        bc_period(19723i64, 19753i64)
+    )
+    let book: weregild.invoice.InvoiceBook<weregild.currency.USD> = bc_usd_book()
+    let key: weregild.invoice.IdempotencyKey = bc_key("bc-usd-33")
+    let first: weregild.billing.BillingOutcome<weregild.currency.USD> = weregild.billing.run(mut book, req, key.clone()) ?? bc_fallback_usd()
+    assert first.outcome.is_applied()
+    assert first.outcome.invoice().line_count() == 33u64
+    assert weregild.money.Money.exact_eq(first.totals.subtotal, bc_usd_minor(3300i64))
+    assert weregild.money.Money.exact_eq(first.totals.tax, bc_usd_minor(660i64))
+    assert weregild.money.Money.exact_eq(first.totals.total, bc_usd_minor(3960i64))
+    assert weregild.money.Money.format(first.totals.total) == "USD 39.60"
+    assert first.audit.verify()
+    let raw: str = weregild.pdf.bytes_to_str(first.pdf.view_of()) ?? ""
+    assert weregild.pdf.page_count_for_rows(33u64) == 2u64
+    assert raw.contains("Page 2 of 2")
+    assert raw.starts_with("%PDF-1.7")
+    assert raw.ends_with("%%EOF")
+    let replay: weregild.billing.BillingOutcome<weregild.currency.USD> = weregild.billing.run(mut book, bc_request(
+        "INV-USD-MULTI",
+        bc_customer("Acme US Inc", .FR, .DomesticTaxable),
+        .None,
+        Vec.new<weregild.invoice.LineItem<weregild.currency.USD>>(),
+        bc_period(19723i64, 19753i64)
+    ), key.clone()) ?? bc_fallback_usd()
+    assert replay.outcome.is_replayed()
+    assert replay.pdf == first.pdf
+    assert weregild.money.Money.exact_eq(replay.totals.total, bc_usd_minor(3960i64))
+}
+
+test "billing currency JPY exact whole-yen totals audit PDF page count and replay" {
+    // INV-id: WER-19, WER-01, WER-16, WER-18, WER-06
+    // Whole-yen prices at 10%:
+    // Platform  1 x 5000 = 5000 yen, tax 500, gross 5500
+    // API calls 125 x 12 = 1500 yen, tax 150, gross 1650
+    // Storage   3 x 210  = 630 yen, tax 63, gross 693
+    // Subtotal 7130, tax 713, total 7843 yen (single rounding into the 0-decimal unit).
+    let book: weregild.invoice.InvoiceBook<weregild.currency.JPY> = bc_jpy_book()
+    let key: weregild.invoice.IdempotencyKey = bc_key("bc-jpy-run")
+    let first: weregild.billing.BillingOutcome<weregild.currency.JPY> = weregild.billing.run(mut book, bc_jpy_request("INV-JPY-000001"), key.clone()) ?? bc_fallback_jpy()
+    assert first.outcome.is_applied()
+    let inv: weregild.invoice.Invoice<weregild.currency.JPY> = first.outcome.invoice()
+    assert inv.number == "INV-JPY-000001"
+    assert inv.line_count() == 3u64
+    assert weregild.money.Money.currency_code(first.totals.total) == "JPY"
+    assert weregild.money.Money.minor_units(first.totals.total) == 0u8
+    let exp_sub: weregild.money.Money<weregild.currency.JPY> = bc_jpy_minor(7130i64)
+    let exp_tax: weregild.money.Money<weregild.currency.JPY> = bc_jpy_minor(713i64)
+    let exp_tot: weregild.money.Money<weregild.currency.JPY> = bc_jpy_minor(7843i64)
+    assert weregild.money.Money.exact_eq(first.totals.subtotal, exp_sub)
+    assert weregild.money.Money.exact_eq(first.totals.tax, exp_tax)
+    assert weregild.money.Money.exact_eq(first.totals.total, exp_tot)
+    assert weregild.money.Money.format(first.totals.subtotal) == "JPY 7130"
+    assert weregild.money.Money.format(first.totals.tax) == "JPY 713"
+    assert weregild.money.Money.format(first.totals.total) == "JPY 7843"
+    assert weregild.money.Money.exact_eq(
+        weregild.money.Money.add(first.totals.subtotal, first.totals.tax) ?? bc_jpy_minor(0i64),
+        first.totals.total
+    )
+    let inv_totals = inv.totals() ?? first.totals
+    assert weregild.money.Money.exact_eq(inv_totals.total, exp_tot)
+    assert first.audit.len() == 2u64
+    assert first.audit.verify()
+    let raw: str = weregild.pdf.bytes_to_str(first.pdf.view_of()) ?? ""
+    assert raw.starts_with("%PDF-1.7")
+    assert raw.ends_with("%%EOF")
+    assert weregild.pdf.page_count_for_rows(3u64) == 1u64
+    assert raw.contains("Page 1 of 1")
+    let second: weregild.billing.BillingOutcome<weregild.currency.JPY> = weregild.billing.run(mut book, bc_jpy_request("INV-JPY-000001"), key.clone()) ?? bc_fallback_jpy()
+    assert second.outcome.is_replayed()
+    assert second.outcome.invoice().number == "INV-JPY-000001"
+    assert weregild.money.Money.exact_eq(second.totals.subtotal, exp_sub)
+    assert weregild.money.Money.exact_eq(second.totals.tax, exp_tax)
+    assert weregild.money.Money.exact_eq(second.totals.total, exp_tot)
+    assert second.pdf == first.pdf
+    assert weregild.AuditLog.digest_hex(second.audit) == weregild.AuditLog.digest_hex(first.audit)
+    assert second.audit.verify()
+    assert book.applied_count() == 1u64
+}
+
+test "billing currency KWD exact three-decimal totals audit PDF page count and replay" {
+    // INV-id: WER-19, WER-01, WER-16, WER-18, WER-06
+    // Three-decimal prices at 5% (500 bps):
+    // Platform  1 x 12.500 = 12500 minor, tax 625, gross 13125
+    // API calls 125 x 0.017 = 2125 minor, tax 106.25 -> 106, gross 2231
+    // Storage   2.5 x 1.333 = 3.3325 -> 3332 minor (HalfEven), tax 166.6 -> 167, gross 3499
+    // Subtotal 17957 (17.957), tax 898 (0.898), total 18855 (18.855).
+    let book: weregild.invoice.InvoiceBook<weregild.currency.KWD> = bc_kwd_book()
+    let key: weregild.invoice.IdempotencyKey = bc_key("bc-kwd-run")
+    let first: weregild.billing.BillingOutcome<weregild.currency.KWD> = weregild.billing.run(mut book, bc_kwd_request("INV-KWD-000001"), key.clone()) ?? bc_fallback_kwd()
+    assert first.outcome.is_applied()
+    let inv: weregild.invoice.Invoice<weregild.currency.KWD> = first.outcome.invoice()
+    assert inv.number == "INV-KWD-000001"
+    assert inv.line_count() == 3u64
+    assert weregild.money.Money.currency_code(first.totals.total) == "KWD"
+    assert weregild.money.Money.minor_units(first.totals.total) == 3u8
+    let exp_sub: weregild.money.Money<weregild.currency.KWD> = bc_kwd_minor(17957i64)
+    let exp_tax: weregild.money.Money<weregild.currency.KWD> = bc_kwd_minor(898i64)
+    let exp_tot: weregild.money.Money<weregild.currency.KWD> = bc_kwd_minor(18855i64)
+    assert weregild.money.Money.exact_eq(first.totals.subtotal, exp_sub)
+    assert weregild.money.Money.exact_eq(first.totals.tax, exp_tax)
+    assert weregild.money.Money.exact_eq(first.totals.total, exp_tot)
+    assert weregild.money.Money.format(first.totals.subtotal) == "KWD 17.957"
+    assert weregild.money.Money.format(first.totals.tax) == "KWD 0.898"
+    assert weregild.money.Money.format(first.totals.total) == "KWD 18.855"
+    assert weregild.money.Money.exact_eq(
+        weregild.money.Money.add(first.totals.subtotal, first.totals.tax) ?? bc_kwd_minor(0i64),
+        first.totals.total
+    )
+    let inv_totals = inv.totals() ?? first.totals
+    assert weregild.money.Money.exact_eq(inv_totals.total, exp_tot)
+    // Per-line roundings: net 3332 and tax 167 for the 2.5 x 1.333 line.
+    let third_line: weregild.invoice.LineItem<weregild.currency.KWD> = inv.lines[2u64]
+    assert weregild.money.Money.exact_eq(weregild.invoice.LineItem.net(third_line) ?? bc_kwd_minor(0i64), bc_kwd_minor(3332i64))
+    assert weregild.money.Money.exact_eq(weregild.invoice.LineItem.tax(third_line) ?? bc_kwd_minor(0i64), bc_kwd_minor(167i64))
+    assert first.audit.len() == 2u64
+    assert first.audit.verify()
+    let raw: str = weregild.pdf.bytes_to_str(first.pdf.view_of()) ?? ""
+    assert raw.starts_with("%PDF-1.7")
+    assert raw.ends_with("%%EOF")
+    assert weregild.pdf.page_count_for_rows(3u64) == 1u64
+    assert raw.contains("Page 1 of 1")
+    let second: weregild.billing.BillingOutcome<weregild.currency.KWD> = weregild.billing.run(mut book, bc_kwd_request("INV-KWD-000001"), key.clone()) ?? bc_fallback_kwd()
+    assert second.outcome.is_replayed()
+    assert second.outcome.invoice().number == "INV-KWD-000001"
+    assert weregild.money.Money.exact_eq(second.totals.subtotal, exp_sub)
+    assert weregild.money.Money.exact_eq(second.totals.tax, exp_tax)
+    assert weregild.money.Money.exact_eq(second.totals.total, exp_tot)
+    assert second.pdf == first.pdf
+    assert weregild.AuditLog.digest_hex(second.audit) == weregild.AuditLog.digest_hex(first.audit)
+    assert second.audit.verify()
+    assert book.applied_count() == 1u64
+}
+
+test "billing currency JPY IntraEuB2C destination VAT rounds to whole yen DE 19 HU 27" {
+    // INV-id: WER-19, WER-01, WER-11, WER-18, WER-06
+    // DE standard 19%: 5000 -> 950; 333 -> 63.27 -> 63. Tax 1013, total 6346.
+    // HU standard 27%: 5000 -> 1350; 333 -> 89.91 -> 90. Tax 1440, total 6773.
+    let usage_de: Vec<weregild.invoice.LineItem<weregild.currency.JPY>> = Vec.new<weregild.invoice.LineItem<weregild.currency.JPY>>()
+    usage_de.push(bc_jpy_line("API calls", "1", "333", 1000u32))
+    let req_de: weregild.billing.BillingRequest<weregild.currency.JPY> = bc_request(
+        "INV-JPY-DE",
+        bc_customer("Berlin GmbH", .DE, .IntraEuB2C),
+        .Some(bc_jpy_line("Platform", "1", "5000", 1000u32)),
+        usage_de,
+        bc_period(19723i64, 19753i64)
+    )
+    let book_de: weregild.invoice.InvoiceBook<weregild.currency.JPY> = bc_jpy_book()
+    let key_de: weregild.invoice.IdempotencyKey = bc_key("bc-jpy-de")
+    let de: weregild.billing.BillingOutcome<weregild.currency.JPY> = weregild.billing.run(mut book_de, req_de, key_de.clone()) ?? bc_fallback_jpy()
+    assert de.outcome.is_applied()
+    let de_inv: weregild.invoice.Invoice<weregild.currency.JPY> = de.outcome.invoice()
+    assert de_inv.lines[0u64].vat_bps == 1900u32
+    assert de_inv.lines[1u64].vat_bps == 1900u32
+    assert weregild.money.Money.exact_eq(de.totals.subtotal, bc_jpy_minor(5333i64))
+    assert weregild.money.Money.exact_eq(de.totals.tax, bc_jpy_minor(1013i64))
+    assert weregild.money.Money.exact_eq(de.totals.total, bc_jpy_minor(6346i64))
+    assert weregild.money.Money.format(de.totals.subtotal) == "JPY 5333"
+    assert weregild.money.Money.format(de.totals.tax) == "JPY 1013"
+    assert weregild.money.Money.format(de.totals.total) == "JPY 6346"
+    assert weregild.money.Money.exact_eq(
+        weregild.invoice.LineItem.tax(de_inv.lines[1u64]) ?? bc_jpy_minor(0i64),
+        bc_jpy_minor(63i64)
+    )
+    assert de.audit.verify()
+    let de_raw: str = weregild.pdf.bytes_to_str(de.pdf.view_of()) ?? ""
+    assert de_raw.contains("Page 1 of 1")
+    assert de_raw.starts_with("%PDF-1.7")
+    assert de_raw.ends_with("%%EOF")
+    let de_replay: weregild.billing.BillingOutcome<weregild.currency.JPY> = weregild.billing.run(mut book_de, bc_request(
+        "INV-JPY-DE",
+        bc_customer("Berlin GmbH", .DE, .IntraEuB2C),
+        .Some(bc_jpy_line("Platform", "1", "5000", 1000u32)),
+        Vec.new<weregild.invoice.LineItem<weregild.currency.JPY>>(),
+        bc_period(19723i64, 19753i64)
+    ), key_de.clone()) ?? bc_fallback_jpy()
+    assert de_replay.outcome.is_replayed()
+    assert weregild.money.Money.exact_eq(de_replay.totals.total, bc_jpy_minor(6346i64))
+    assert de_replay.pdf == de.pdf
+
+    let usage_hu: Vec<weregild.invoice.LineItem<weregild.currency.JPY>> = Vec.new<weregild.invoice.LineItem<weregild.currency.JPY>>()
+    usage_hu.push(bc_jpy_line("API calls", "1", "333", 1000u32))
+    let req_hu: weregild.billing.BillingRequest<weregild.currency.JPY> = bc_request(
+        "INV-JPY-HU",
+        bc_customer("Budapest Kft", .HU, .IntraEuB2C),
+        .Some(bc_jpy_line("Platform", "1", "5000", 1000u32)),
+        usage_hu,
+        bc_period(19723i64, 19753i64)
+    )
+    let book_hu: weregild.invoice.InvoiceBook<weregild.currency.JPY> = bc_jpy_book()
+    let key_hu: weregild.invoice.IdempotencyKey = bc_key("bc-jpy-hu")
+    let hu: weregild.billing.BillingOutcome<weregild.currency.JPY> = weregild.billing.run(mut book_hu, req_hu, key_hu.clone()) ?? bc_fallback_jpy()
+    assert hu.outcome.is_applied()
+    let hu_inv: weregild.invoice.Invoice<weregild.currency.JPY> = hu.outcome.invoice()
+    assert hu_inv.lines[0u64].vat_bps == 2700u32
+    assert hu_inv.lines[1u64].vat_bps == 2700u32
+    assert weregild.money.Money.exact_eq(hu.totals.subtotal, bc_jpy_minor(5333i64))
+    assert weregild.money.Money.exact_eq(hu.totals.tax, bc_jpy_minor(1440i64))
+    assert weregild.money.Money.exact_eq(hu.totals.total, bc_jpy_minor(6773i64))
+    assert weregild.money.Money.format(hu.totals.subtotal) == "JPY 5333"
+    assert weregild.money.Money.format(hu.totals.tax) == "JPY 1440"
+    assert weregild.money.Money.format(hu.totals.total) == "JPY 6773"
+    assert weregild.money.Money.exact_eq(
+        weregild.invoice.LineItem.tax(hu_inv.lines[1u64]) ?? bc_jpy_minor(0i64),
+        bc_jpy_minor(90i64)
+    )
+    assert hu.audit.verify()
+    let hu_replay: weregild.billing.BillingOutcome<weregild.currency.JPY> = weregild.billing.run(mut book_hu, bc_request(
+        "INV-JPY-HU",
+        bc_customer("Budapest Kft", .HU, .IntraEuB2C),
+        .Some(bc_jpy_line("Platform", "1", "5000", 1000u32)),
+        Vec.new<weregild.invoice.LineItem<weregild.currency.JPY>>(),
+        bc_period(19723i64, 19753i64)
+    ), key_hu.clone()) ?? bc_fallback_jpy()
+    assert hu_replay.outcome.is_replayed()
+    assert weregild.money.Money.exact_eq(hu_replay.totals.total, bc_jpy_minor(6773i64))
+    assert hu_replay.pdf == hu.pdf
+}

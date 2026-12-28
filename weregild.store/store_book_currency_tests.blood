@@ -1,0 +1,264 @@
+namespace weregild.store
+
+// WAVE 19 lane B2 — invoice book persistence per currency. A JPY (0-decimal) and a
+// KWD (3-decimal) book each record two billing periods through InvoiceBook.apply and
+// rebind, are saved with save_book, reloaded from disk with load_book, replayed under
+// the recorded keys, extended with a fresh key and saved/reloaded a second time.
+// Every test cites its INV-ids.
+
+priv fn sbk_dec(text: str) -> decimal.Decimal {
+    decimal.Decimal.parse(text) ?? decimal.Decimal.ZERO
+}
+
+priv fn sbk_jpy(text: str) -> weregild.money.Money<weregild.currency.JPY> {
+    weregild.money.Money.parse(text, move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+}
+
+priv fn sbk_kwd(text: str) -> weregild.money.Money<weregild.currency.KWD> {
+    weregild.money.Money.parse(text, move weregild.currency.KWD {}) ?? weregild.money.Money.zero(move weregild.currency.KWD {})
+}
+
+priv fn sbk_jpy_minor(minor: i64) -> weregild.money.Money<weregild.currency.JPY> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+}
+
+priv fn sbk_kwd_minor(minor: i64) -> weregild.money.Money<weregild.currency.KWD> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.KWD {}) ?? weregild.money.Money.zero(move weregild.currency.KWD {})
+}
+
+priv fn sbk_key(text: str) -> weregild.invoice.IdempotencyKey {
+    weregild.invoice.IdempotencyKey.from(text)
+}
+
+priv fn sbk_jpy_draft(number: str, description: str, quantity: str, unit_price: str, vat_bps: u32) -> weregild.invoice.Invoice<weregild.currency.JPY> {
+    let inv = weregild.invoice.Invoice.new(number, move weregild.currency.JPY {})
+    let line = weregild.invoice.LineItem.new(description, sbk_dec(quantity), sbk_jpy(unit_price), vat_bps)
+    inv.add_line(line) ?? inv.clone()
+}
+
+priv fn sbk_kwd_draft(number: str, description: str, quantity: str, unit_price: str, vat_bps: u32) -> weregild.invoice.Invoice<weregild.currency.KWD> {
+    let inv = weregild.invoice.Invoice.new(number, move weregild.currency.KWD {})
+    let line = weregild.invoice.LineItem.new(description, sbk_dec(quantity), sbk_kwd(unit_price), vat_bps)
+    inv.add_line(line) ?? inv.clone()
+}
+
+priv fn sbk_jpy_reject() -> weregild.invoice.Outcome<weregild.currency.JPY> {
+    let inv = weregild.invoice.Invoice.new("REJECT", move weregild.currency.JPY {})
+    weregild.invoice.Outcome.Replayed { invoice: inv, key: sbk_key("reject") }
+}
+
+priv fn sbk_kwd_reject() -> weregild.invoice.Outcome<weregild.currency.KWD> {
+    let inv = weregild.invoice.Invoice.new("REJECT", move weregild.currency.KWD {})
+    weregild.invoice.Outcome.Replayed { invoice: inv, key: sbk_key("reject") }
+}
+
+// Two applied JPY periods: Issue on INV-JPY-000001 (jpy-key-1) and Issue on
+// INV-JPY-000002 (jpy-key-2); sequence counter at 2 and current Issued.
+priv fn sbk_jpy_periods() -> weregild.invoice.InvoiceBook<weregild.currency.JPY> {
+    let book = weregild.invoice.InvoiceBook.new(sbk_jpy_draft("INV-JPY-000001", "Unit", "3", "450", 1000u32))
+    let first: weregild.invoice.Outcome<weregild.currency.JPY> = book.apply(sbk_key("jpy-key-1"), weregild.invoice.InvoiceCommand.Issue) ?? sbk_jpy_reject()
+    assert first.is_applied()
+    let n1: str = book.next_number("INV")
+    assert n1 == "INV-000001"
+    let book2: weregild.invoice.InvoiceBook<weregild.currency.JPY> = weregild.invoice.InvoiceBook.rebind(book, sbk_jpy_draft("INV-JPY-000002", "Seats", "12", "1000", 1000u32))
+    let second: weregild.invoice.Outcome<weregild.currency.JPY> = book2.apply(sbk_key("jpy-key-2"), weregild.invoice.InvoiceCommand.Issue) ?? sbk_jpy_reject()
+    assert second.is_applied()
+    let n2: str = book2.next_number("INV")
+    assert n2 == "INV-000002"
+    book2
+}
+
+// Two applied KWD periods: Issue on INV-KWD-000001 (kwd-key-1) and Issue on
+// INV-KWD-000002 (kwd-key-2); sequence counter at 2 and current Issued.
+priv fn sbk_kwd_periods() -> weregild.invoice.InvoiceBook<weregild.currency.KWD> {
+    let book = weregild.invoice.InvoiceBook.new(sbk_kwd_draft("INV-KWD-000001", "Fine assay", "2", "12.345", 500u32))
+    let first: weregild.invoice.Outcome<weregild.currency.KWD> = book.apply(sbk_key("kwd-key-1"), weregild.invoice.InvoiceCommand.Issue) ?? sbk_kwd_reject()
+    assert first.is_applied()
+    let n1: str = book.next_number("INV")
+    assert n1 == "INV-000001"
+    let book2: weregild.invoice.InvoiceBook<weregild.currency.KWD> = weregild.invoice.InvoiceBook.rebind(book, sbk_kwd_draft("INV-KWD-000002", "Seats", "1.5", "3.333", 500u32))
+    let second: weregild.invoice.Outcome<weregild.currency.KWD> = book2.apply(sbk_key("kwd-key-2"), weregild.invoice.InvoiceCommand.Issue) ?? sbk_kwd_reject()
+    assert second.is_applied()
+    let n2: str = book2.next_number("INV")
+    assert n2 == "INV-000002"
+    book2
+}
+
+priv fn sbk_rejects_jpy(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        let _ = weregild.store.load_book(path, move weregild.currency.JPY {})?
+        false
+    } catch {
+        std.sys.IoError { .. } => false,
+        std.Malformed { .. } => true,
+    }
+}
+
+priv fn sbk_rejects_kwd(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        let _ = weregild.store.load_book(path, move weregild.currency.KWD {})?
+        false
+    } catch {
+        std.sys.IoError { .. } => false,
+        std.Malformed { .. } => true,
+    }
+}
+
+test "store book JPY two periods save load reload and replay" {
+    // INV-id: WER-02, WER-26, WER-15, WER-18
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-book-jpy")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/book-jpy.wg"
+        let book: weregild.invoice.InvoiceBook<weregild.currency.JPY> = sbk_jpy_periods()
+        assert book.sequence() == 2u64
+        assert book.applied_count() == 2u64
+        weregild.store.save_book(path, book)?
+        let back: weregild.invoice.InvoiceBook<weregild.currency.JPY> = weregild.store.load_book(path, move weregild.currency.JPY {})?
+        assert back.sequence() == 2u64
+        assert back.applied_count() == 2u64
+        assert back.current().number == "INV-JPY-000002"
+        assert back.current().status == weregild.invoice.InvoiceStatus.Issued
+        let records: Vec<weregild.invoice.JournalRecord<weregild.currency.JPY>> = back.journal()
+        assert records.len() == 2u64
+        assert records[0u64].key_text() == "jpy-key-1"
+        assert records[1u64].key_text() == "jpy-key-2"
+        // Period 1 totals: 3 x 450 = 1350 yen + 10% (135) = 1485.
+        let p1_recorded: weregild.invoice.Invoice<weregild.currency.JPY> = weregild.invoice.JournalRecord.invoice(records[0u64])
+        let p1_totals = p1_recorded.totals() ?? weregild.invoice.Totals {
+            subtotal: sbk_jpy_minor(0i64),
+            tax: sbk_jpy_minor(0i64),
+            total: sbk_jpy_minor(0i64),
+        }
+        assert weregild.money.Money.exact_eq(p1_totals.subtotal, sbk_jpy_minor(1350i64))
+        assert weregild.money.Money.exact_eq(p1_totals.tax, sbk_jpy_minor(135i64))
+        assert weregild.money.Money.exact_eq(p1_totals.total, sbk_jpy_minor(1485i64))
+        // Period 2 totals: 12 x 1000 = 12000 yen + 10% (1200) = 13200.
+        let p2_totals = back.current().totals() ?? p1_totals
+        assert weregild.money.Money.exact_eq(p2_totals.subtotal, sbk_jpy_minor(12000i64))
+        assert weregild.money.Money.exact_eq(p2_totals.tax, sbk_jpy_minor(1200i64))
+        assert weregild.money.Money.exact_eq(p2_totals.total, sbk_jpy_minor(13200i64))
+        assert weregild.money.Money.minor_units(p2_totals.total) == 0u8
+        assert weregild.money.Money.currency_code(p2_totals.total) == "JPY"
+        assert weregild.money.Money.format(back.current().lines[0u64].unit_price) == "JPY 1000"
+        // Replay period-1 key after reload returns the recorded period-1 invoice only.
+        let replay1: weregild.invoice.Outcome<weregild.currency.JPY> = back.apply(sbk_key("jpy-key-1"), weregild.invoice.InvoiceCommand.Pay) ?? sbk_jpy_reject()
+        assert replay1.is_replayed()
+        assert replay1.invoice().number == "INV-JPY-000001"
+        assert replay1.invoice().status == weregild.invoice.InvoiceStatus.Issued
+        let r1_totals = replay1.invoice().totals() ?? p1_totals
+        assert weregild.money.Money.exact_eq(r1_totals.total, sbk_jpy_minor(1485i64))
+        assert back.applied_count() == 2u64
+        assert back.sequence() == 2u64
+        let replay2: weregild.invoice.Outcome<weregild.currency.JPY> = back.apply(sbk_key("jpy-key-2"), weregild.invoice.InvoiceCommand.Void) ?? sbk_jpy_reject()
+        assert replay2.is_replayed()
+        assert replay2.invoice().number == "INV-JPY-000002"
+        assert replay2.invoice().status == weregild.invoice.InvoiceStatus.Issued
+        // A fresh key applies to the reloaded current invoice and numbering continues.
+        let fresh: weregild.invoice.Outcome<weregild.currency.JPY> = back.apply(sbk_key("jpy-key-3"), weregild.invoice.InvoiceCommand.Pay) ?? sbk_jpy_reject()
+        assert fresh.is_applied()
+        assert fresh.invoice().status == weregild.invoice.InvoiceStatus.Paid
+        assert back.applied_count() == 3u64
+        let next: str = back.next_number("INV")
+        assert next == "INV-000003"
+        assert back.sequence() == 3u64
+        weregild.store.save_book(path, back)?
+        let after: weregild.invoice.InvoiceBook<weregild.currency.JPY> = weregild.store.load_book(path, move weregild.currency.JPY {})?
+        assert after.sequence() == 3u64
+        assert after.applied_count() == 3u64
+        assert after.current().status == weregild.invoice.InvoiceStatus.Paid
+        let records_after: Vec<weregild.invoice.JournalRecord<weregild.currency.JPY>> = after.journal()
+        assert records_after.len() == 3u64
+        assert records_after[2u64].key_text() == "jpy-key-3"
+        let replay3: weregild.invoice.Outcome<weregild.currency.JPY> = after.apply(sbk_key("jpy-key-3"), weregild.invoice.InvoiceCommand.Void) ?? sbk_jpy_reject()
+        assert replay3.is_replayed()
+        assert replay3.invoice().status == weregild.invoice.InvoiceStatus.Paid
+        // A JPY book refuses to load as KWD.
+        assert sbk_rejects_kwd(path)
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store book KWD two periods save load reload and replay" {
+    // INV-id: WER-02, WER-26, WER-15, WER-18
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-book-kwd")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/book-kwd.wg"
+        let book: weregild.invoice.InvoiceBook<weregild.currency.KWD> = sbk_kwd_periods()
+        assert book.sequence() == 2u64
+        assert book.applied_count() == 2u64
+        weregild.store.save_book(path, book)?
+        let back: weregild.invoice.InvoiceBook<weregild.currency.KWD> = weregild.store.load_book(path, move weregild.currency.KWD {})?
+        assert back.sequence() == 2u64
+        assert back.applied_count() == 2u64
+        assert back.current().number == "INV-KWD-000002"
+        assert back.current().status == weregild.invoice.InvoiceStatus.Issued
+        let records: Vec<weregild.invoice.JournalRecord<weregild.currency.KWD>> = back.journal()
+        assert records.len() == 2u64
+        assert records[0u64].key_text() == "kwd-key-1"
+        assert records[1u64].key_text() == "kwd-key-2"
+        // Period 1 totals: 2 x 12.345 = 24.690, tax 1234.5 -> 1234 minor, total 25.924.
+        let p1_recorded: weregild.invoice.Invoice<weregild.currency.KWD> = weregild.invoice.JournalRecord.invoice(records[0u64])
+        let p1_totals = p1_recorded.totals() ?? weregild.invoice.Totals {
+            subtotal: sbk_kwd_minor(0i64),
+            tax: sbk_kwd_minor(0i64),
+            total: sbk_kwd_minor(0i64),
+        }
+        assert weregild.money.Money.exact_eq(p1_totals.subtotal, sbk_kwd_minor(24690i64))
+        assert weregild.money.Money.exact_eq(p1_totals.tax, sbk_kwd_minor(1234i64))
+        assert weregild.money.Money.exact_eq(p1_totals.total, sbk_kwd_minor(25924i64))
+        assert weregild.money.Money.format(p1_totals.total) == "KWD 25.924"
+        // Period 2 totals: 1.5 x 3.333 = 4.9995 -> 5.000, tax 250 minor, total 5.250.
+        let p2_totals = back.current().totals() ?? p1_totals
+        assert weregild.money.Money.exact_eq(p2_totals.subtotal, sbk_kwd_minor(5000i64))
+        assert weregild.money.Money.exact_eq(p2_totals.tax, sbk_kwd_minor(250i64))
+        assert weregild.money.Money.exact_eq(p2_totals.total, sbk_kwd_minor(5250i64))
+        assert weregild.money.Money.minor_units(p2_totals.total) == 3u8
+        assert weregild.money.Money.currency_code(p2_totals.total) == "KWD"
+        assert weregild.money.Money.format(back.current().lines[0u64].unit_price) == "KWD 3.333"
+        // Replay period-1 key after reload returns the recorded period-1 invoice only.
+        let replay1: weregild.invoice.Outcome<weregild.currency.KWD> = back.apply(sbk_key("kwd-key-1"), weregild.invoice.InvoiceCommand.Pay) ?? sbk_kwd_reject()
+        assert replay1.is_replayed()
+        assert replay1.invoice().number == "INV-KWD-000001"
+        assert replay1.invoice().status == weregild.invoice.InvoiceStatus.Issued
+        let r1_totals = replay1.invoice().totals() ?? p1_totals
+        assert weregild.money.Money.exact_eq(r1_totals.total, sbk_kwd_minor(25924i64))
+        assert back.applied_count() == 2u64
+        assert back.sequence() == 2u64
+        let replay2: weregild.invoice.Outcome<weregild.currency.KWD> = back.apply(sbk_key("kwd-key-2"), weregild.invoice.InvoiceCommand.Void) ?? sbk_kwd_reject()
+        assert replay2.is_replayed()
+        assert replay2.invoice().number == "INV-KWD-000002"
+        assert replay2.invoice().status == weregild.invoice.InvoiceStatus.Issued
+        // A fresh key applies to the reloaded current invoice and numbering continues.
+        let fresh: weregild.invoice.Outcome<weregild.currency.KWD> = back.apply(sbk_key("kwd-key-3"), weregild.invoice.InvoiceCommand.Pay) ?? sbk_kwd_reject()
+        assert fresh.is_applied()
+        assert fresh.invoice().status == weregild.invoice.InvoiceStatus.Paid
+        assert back.applied_count() == 3u64
+        let next: str = back.next_number("INV")
+        assert next == "INV-000003"
+        assert back.sequence() == 3u64
+        weregild.store.save_book(path, back)?
+        let after: weregild.invoice.InvoiceBook<weregild.currency.KWD> = weregild.store.load_book(path, move weregild.currency.KWD {})?
+        assert after.sequence() == 3u64
+        assert after.applied_count() == 3u64
+        assert after.current().status == weregild.invoice.InvoiceStatus.Paid
+        let records_after: Vec<weregild.invoice.JournalRecord<weregild.currency.KWD>> = after.journal()
+        assert records_after.len() == 3u64
+        assert records_after[2u64].key_text() == "kwd-key-3"
+        let replay3: weregild.invoice.Outcome<weregild.currency.KWD> = after.apply(sbk_key("kwd-key-3"), weregild.invoice.InvoiceCommand.Void) ?? sbk_kwd_reject()
+        assert replay3.is_replayed()
+        assert replay3.invoice().status == weregild.invoice.InvoiceStatus.Paid
+        // A KWD book refuses to load as JPY.
+        assert sbk_rejects_jpy(path)
+    } catch {
+        _ => assert false
+    }
+    }
+}

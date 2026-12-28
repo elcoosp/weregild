@@ -1,0 +1,95 @@
+{
+  "inv": "WER-19",
+  "tier": "T2",
+  "method": "deterministic multi-currency billing and book persistence tests: USD (2 decimals), JPY (0 decimals) and KWD (3 decimals) billing runs with subscription plus usage lines check exact totals against Money built from minor units, audit verification, PDF page count and byte-identical replay; JPY IntraEuB2C destination VAT at DE 19% and HU 27% rounds to whole yen; JPY and KWD books record two periods, save/load through weregild.store and replay after reload",
+  "domain": "3 billing currencies (USD/JPY/KWD) with subscription + 2 usage lines each; a 33-line USD run spanning 2 PDF pages; 2 IntraEuB2C JPY destination cells (DE 1900 bps, HU 2700 bps); 2 persisted books (JPY, KWD) with 2 journal keys each, reload replay, fresh key application, numbering continuation (INV-000003) and second save/load",
+  "checks": 220,
+  "failures": 0,
+  "tests": 7,
+  "test_files": [
+    "weregild.billing/billing_currency_tests.blood",
+    "weregild.store/store_book_currency_tests.blood"
+  ],
+  "also_cites": ["WER-01", "WER-02", "WER-06", "WER-11", "WER-15", "WER-16", "WER-18", "WER-26"],
+  "generated": "2026-12-28",
+  "measured": {
+    "billing_currency_tests": 5,
+    "store_book_currency_tests": 2,
+    "billing_assertions": 131,
+    "store_assertions": 89,
+    "weregild_test_suite": "400/400 passed",
+    "weregild_billing_suite": "50/50 passed",
+    "weregild_store_suite": "55/55 passed",
+    "inv_id_gate": "OK (505 tests scanned)",
+    "check": "ok (weregild, weregild.billing, weregild.store)",
+    "lint": "0 lint findings"
+  },
+  "currency_runs": {
+    "USD": {
+      "lines": "Platform 1 x 149.99 @2000; API calls 250 x 0.12 @2000; Seats 3 x 25.50 @2000",
+      "minor": {"subtotal": 25649, "tax": 5130, "total": 30779},
+      "formatted": ["USD 256.49", "USD 51.30", "USD 307.79"],
+      "pdf_pages": 1
+    },
+    "USD_33_lines": {
+      "lines": "33 x (1 x 1.00 @2000)",
+      "minor": {"subtotal": 3300, "tax": 660, "total": 3960},
+      "formatted": ["USD 33.00", "USD 6.60", "USD 39.60"],
+      "pdf_pages": 2
+    },
+    "JPY": {
+      "lines": "Platform 1 x 5000 @1000; API calls 125 x 12 @1000; Storage 3 x 210 @1000",
+      "minor": {"subtotal": 7130, "tax": 713, "total": 7843},
+      "formatted": ["JPY 7130", "JPY 713", "JPY 7843"],
+      "pdf_pages": 1
+    },
+    "KWD": {
+      "lines": "Platform 1 x 12.500 @500; API calls 125 x 0.017 @500; Storage 2.5 x 1.333 @500",
+      "minor": {"subtotal": 17957, "tax": 898, "total": 18855},
+      "formatted": ["KWD 17.957", "KWD 0.898", "KWD 18.855"],
+      "pdf_pages": 1,
+      "line_roundings": "2.5 x 1.333 = 3.3325 -> net 3332 minor (HalfEven); tax 166.6 -> 167 minor"
+    },
+    "JPY_IntraEuB2C_DE_19pct": {
+      "lines": "Platform 1 x 5000 @effective 1900; API calls 1 x 333 @effective 1900",
+      "minor": {"subtotal": 5333, "tax": 1013, "total": 6346},
+      "formatted": ["JPY 5333", "JPY 1013", "JPY 6346"],
+      "note": "333 x 19% = 63.27 -> 63 whole yen"
+    },
+    "JPY_IntraEuB2C_HU_27pct": {
+      "lines": "Platform 1 x 5000 @effective 2700; API calls 1 x 333 @effective 2700",
+      "minor": {"subtotal": 5333, "tax": 1440, "total": 6773},
+      "formatted": ["JPY 5333", "JPY 1440", "JPY 6773"],
+      "note": "333 x 27% = 89.91 -> 90 whole yen"
+    },
+    "JPY_book": {
+      "period_1_total_minor": 1485,
+      "period_2_total_minor": 13200,
+      "reloaded_sequence": 2,
+      "continued_number": "INV-000003"
+    },
+    "KWD_book": {
+      "period_1_total_minor": 25924,
+      "period_2_total_minor": 5250,
+      "reloaded_sequence": 2,
+      "continued_number": "INV-000003"
+    }
+  },
+  "assertions": [
+    "USD, JPY and KWD billing runs with subscription and usage lines have totals exactly equal to Money.from_minor expectations and to subtotal + tax",
+    "JPY prices are whole yen and totals have minor_units 0; KWD prices are three-decimal and totals have minor_units 3; USD has minor_units 2",
+    "line-level HalfEven rounding is exact: KWD 2.5 x 1.333 -> 3332 minor net and 167 minor tax; JPY destination VAT taxes round once to whole yen",
+    "audit log has two entries and verifies after each run and replay",
+    "PDF bytes start with %PDF-1.7, end with %%EOF, and the page count matches page_count_for_rows (1 page for 3 lines, 2 pages with 'Page 2 of 2' for 33 lines)",
+    "replay under the same key returns Replayed with identical invoice number, totals, audit digest and PDF bytes while applied_count stays 1",
+    "IntraEuB2C JPY runs normalise both lines to the destination standard rate (DE 1900 bps, HU 2700 bps) and tax whole yen at 19% and 27%",
+    "JPY and KWD books saved after two applied periods reload with sequence 2, applied_count 2, ordered journal keys and exact period totals (JPY 1485 and 13200; KWD 25924 and 5250)",
+    "after reload, replayed period-1 and period-2 keys return the recorded invoices without mutating journal or sequence; a fresh key applies, numbering continues to INV-000003, and a second save/load preserves sequence 3 and applied_count 3",
+    "a JPY book is rejected when loaded as KWD and a KWD book is rejected when loaded as JPY"
+  ],
+  "caveats": [
+    "WER-14 (FX conversion) is not exercised by these non-FX billing and store tests and is therefore not cited; single-rounding into the minor unit is covered under WER-06 and WER-18.",
+    "PDF validation in weregild.billing is limited to the weregild.pdf public surface (header/footer, page_count_for_rows and per-page text) because the transitive pkg/pdf validator is not a direct dependency of weregild.billing.",
+    "Store persistence has no fsync (LIMITS section 4); these tests verify rename-atomic save/load round trips only."
+  ]
+}

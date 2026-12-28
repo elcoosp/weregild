@@ -27,8 +27,9 @@ It is not a payment service provider and not a database.
   `fixtures/goldens.json` / `docs/ORACLE.md` compare the kernels against an independent
   Python `decimal` + `Fraction` implementation on a bounded grid. It searches for
   counterexamples; it does not prove any invariant and cannot see inputs outside its grid.
-- **Coag campaign (9 targets, 36,864 executions, 0 failures).** Seeded, bounded search
-  (`proof/coag_campaign.json`). Regression net, not proof.
+- **Coag campaign (9 targets, two-seed soak 294,912 executions, 0 failures).** Seeded,
+  bounded search (`proof/coag_campaign.json`, latest run 147,456 executions at 16,384 per
+  target). Regression net, not proof.
 - **Paper lemmas (`docs/LEMMAS.md`).** Not machine-checked. The machine-checked subset is
   the SMT set under `proof/smt/`.
 
@@ -85,9 +86,9 @@ concurrent writers (last rename wins).
 
 `AuditLog`, `InvoiceBook` and `UsageLedger` live in process memory. `weregild.store`
 persists whole local files for invoices, books, events and audit sections, and
-`weregild.wire` encodes/decodes books, so the sequence counter and idempotency journal can
-be persisted and restored across restarts (`store.save_book`/`load_book`,
-`wire.encode_book`/`decode_book`). There is still no database, no multi-file transaction,
+`weregild.wire` encodes/decodes books, so **idempotency persistence is available**: the
+sequence counter and idempotency journal can be persisted and restored across restarts
+(`store.save_book`/`load_book`, `wire.encode_book`/`decode_book`). There is still no database, no multi-file transaction,
 no query or streaming API, and no network service; a restart without a persisted book
 forgets its keys. The embedder owns recovery and any durable transactional boundary.
 

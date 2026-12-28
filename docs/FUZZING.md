@@ -142,7 +142,51 @@ Arguments are `seed execs_per_target workers work_dir out_json`; defaults are
 `20261228 512 2 /tmp/wg-fuzz-work /tmp/wg-fuzz-evidence.json`. Use a fresh work directory
 for a clean corpus store (the ledger is appended under `work_dir/ledger.jsonl`).
 
-Exact command used for the saved deeper campaign (lane Z3, fresh work directory):
+Exact command used for the saved soak campaign (lane B1, two seeds, fresh work directory per seed):
+
+```sh
+export PATH="$HOME/.blood/bin:$PATH"
+blood --db /tmp/wg-B1-db check weregild.fuzz
+blood --db /tmp/wg-B1-db test weregild.fuzz
+blood --db /tmp/wg-B1-db build weregild.fuzz.main -o /tmp/wg-B1-fuzz
+
+rm -rf /tmp/wg-B1-soak-20261228 /tmp/wg-B1-soak-20261229
+/tmp/wg-B1-fuzz 20261228 16384 2 /tmp/wg-B1-soak-20261228 /tmp/wg-B1-evidence-20261228.json
+/tmp/wg-B1-fuzz 20261229 16384 2 /tmp/wg-B1-soak-20261229 /tmp/wg-B1-evidence-20261229.json
+```
+
+`proof/coag_campaign.json` keeps the `weregild-fuzz/1` top-level schema and records the
+latest run (seed `20261229`, 16,384 execs per target) in its top-level fields; the `soak`
+object (`weregild-fuzz-soak/1`) carries both runs in full (`seeds`, `runs` per target,
+`totals`).
+
+### Latest saved soak numbers (from `proof/coag_campaign.json` -> `soak`)
+
+Two seeds (`20261228`, `20261229`), 16,384 execs per target, 2 workers each, nine targets
+per seed: **147,456 execs per seed, 294,912 execs total, 0 failures, 0 rejected, 0
+replayed, 0 drifts, no witness token / `bt1_` token**. Fresh work directories
+(`/tmp/wg-B1-soak-<seed>`, `corpus_before = 0`), each with a 9-line `ledger.jsonl`.
+
+| Target | INV | execs/seed | failures (both seeds) | edges 1228 | edges 1229 | corpus 1228 / 1229 | exec/s 1228 / 1229 |
+|---|---|---:|---:|---:|---:|---|---|
+| `wer-08-parse` | WER-08/WER-06 | 16384 | 0 | 3802 | 3920 | 256 / 256 | 54,683 / 33,055 |
+| `wer-06-add-sub` | WER-09/WER-06 | 16384 | 0 | 11231 | 6765 | 256 / 256 | 8,843 / 15,669 |
+| `wer-07-allocate` | WER-07 | 16384 | 0 | 1173 | 1204 | 256 / 256 | 11,642 / 15,102 |
+| `wer-11-tax` | WER-11 | 16384 | 0 | 7527 | 6219 | 256 / 256 | 10,534 / 18,008 |
+| `wer-15-wire` | WER-15 | 16384 | 0 | 15285 | 10347 | 256 / 256 | 152,007 / 273,110 |
+| `wer-01-invoice-totals` | WER-01/WER-19 | 16384 | 0 | 9485 | 9447 | 256 / 256 | 279,015 / 230,951 |
+| `wer-15-money-wire` | WER-15 | 16384 | 0 | 16545 | 16261 | 256 / 256 | 201,693 / 153,530 |
+| `wer-15-wire-decode` | WER-15/WER-17 | 16384 | 0 | 6581 | 3238 | 256 / 256 | 135,356 / 348,756 |
+| `wer-16-pdf` | WER-16 | 16384 | 0 | 59 | 48 | 36 / 30 | 37,773 / 100,354 |
+| **Totals** | | **147456** | **0** | **71688** | **57449** | **2084 / 2078** | |
+
+Seed totals: `20261228` = 147,456 execs, 71,688 novel edges, 2,084 corpus entries;
+`20261229` = 147,456 execs, 57,449 novel edges, 2,078 corpus entries. Combined soak
+totals: 294,912 execs, 129,137 novel edges, 4,162 corpus entries, 0 failures, all nine
+targets `verdict: Sampled` on both seeds. Exec/s varies with concurrent machine load, as
+in the earlier campaign.
+
+Exact command used for the previous saved campaign (lane Z3, fresh work directory):
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
@@ -153,10 +197,9 @@ blood --db /tmp/wg-Z3-db build weregild.fuzz.main -o /tmp/wg-Z3-fuzz
 
 rm -rf /tmp/wg-Z3-fuzz-work /tmp/wg-Z3-evidence.json
 /tmp/wg-Z3-fuzz 20261228 4096 2 /tmp/wg-Z3-fuzz-work /tmp/wg-Z3-evidence.json
-cp /tmp/wg-Z3-evidence.json proof/coag_campaign.json
 ```
 
-### Latest saved campaign numbers (from `proof/coag_campaign.json`)
+### Previous campaign numbers (lane Z3, superseded by the B1 soak above)
 
 Seed `20261228`, 4096 execs per target, 2 workers, nine targets / 36,864 execs total;
 corpus + ledger in `/tmp/wg-Z3-fuzz-work` (fresh directory, `corpus_before = 0`):
@@ -174,7 +217,8 @@ corpus + ledger in `/tmp/wg-Z3-fuzz-work` (fresh directory, `corpus_before = 0`)
 | `wer-16-pdf` | WER-16 | 4096 | 0 | 59 | 36 | 83,642 | Sampled |
 
 Totals: 36,864 cases, 0 failures, 0 replayed witnesses, 0 drifts; no witness token
-(shrink/report not needed). Evidence is saved at `proof/coag_campaign.json`.
+(shrink/report not needed). These Z3 numbers are kept here for history; the live
+`proof/coag_campaign.json` now holds the B1 two-seed soak above.
 
 `blood --db /tmp/wg-Z3-db test weregild.fuzz` -> `ok listed=0 picked=9 executed=9
 passed=9 failed=0 skipped=0 refused=0` (nine deterministic target regression tests,
@@ -182,8 +226,8 @@ passed=9 failed=0 skipped=0 refused=0` (nine deterministic target regression tes
 WER-01/06/07/08/09/11/15/16/17/19; the three latest tests also run each seed twice and
 compare closure edge counts for determinism). `check` -> ok; `lint` -> 0 findings.
 
-The previous saved campaign (seed `20261228`, 2048 execs per target, 2 workers / 12,288
-execs over the six original targets) is superseded by this run; it also had 0 failures.
+The earlier saved campaign (seed `20261228`, 2048 execs per target, 2 workers / 12,288
+execs over the six original targets) was superseded by the Z3 run; it also had 0 failures.
 `wer-15-money-wire` exec/s differs from its peers because each case parses, encodes and
 decodes arbitrary tape strings; absolute rates also move with concurrent machine load.
 
