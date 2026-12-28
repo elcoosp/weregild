@@ -1,0 +1,29 @@
+{
+  "lane": "D1",
+  "inv": ["WER-28"],
+  "file": [
+    "proof/smt/wer28_anchor.smt2"
+  ],
+  "checks": 10,
+  "result": "unsat",
+  "solver_version": "Z3 version 5.5.0 - 64 bit",
+  "solver": "z3",
+  "method": "z3 SMT-LIB2",
+  "command": "sh proof/smt/run.sh",
+  "generated": "2026-12-28",
+  "failures": 0,
+  "full_suite": {
+    "files": 25,
+    "checks": 188,
+    "failed": 0
+  },
+  "results": [
+    {
+      "inv": "WER-28",
+      "file": "proof/smt/wer28_anchor.smt2",
+      "checks": 10,
+      "result": "unsat",
+      "solver_version": "Z3 version 5.5.0 - 64 bit"
+    }
+  ]
+}

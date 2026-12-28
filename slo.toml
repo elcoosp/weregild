@@ -105,3 +105,14 @@ budget_ns_wire_decode_book = 3075
 budget_ns_store_save_book = 84285
 # median 847.53 ns: store.load_book of a 3-entry invoice journal over MemFs (weregild.store)
 budget_ns_store_load_book = 2543
+# W21 budgets (nanoseconds per op, arm64 Mac mini): ceil(3 x measured median) from the
+# W21 lane-D2 baseline run with --samples 8 --warmup-ms 50 --min-ms 50. Existing budgets
+# above are unchanged (never lowered).
+# median 19393.90 ns: anchor_from_log over a 16-entry audit log (weregild.anchor)
+budget_ns_anchor_from_log = 58182
+# median 10601.90 ns: anchor verify over a 16-entry audit log (weregild.anchor)
+budget_ns_anchor_verify = 31806
+# median 157680.50 ns: store.save_anchor over MemFs (weregild.store)
+budget_ns_store_save_anchor = 473042
+# median 757.84 ns: store.load_anchor over MemFs (weregild.store)
+budget_ns_store_load_anchor = 2274

@@ -434,3 +434,48 @@ Book-persistence compare medians (ns/iter) across the three passes:
 Instruction counts stayed flat on every row (book rows: encode 19388/19388/19387, decode
 20252/20215/20216, save 115943/115897/115918, load 75789/75537/75701 insts/iter), so the
 wall-clock spread is shared-machine contention rather than a regression.
+
+## W21 baseline refresh and anchor benchmarks (44 benchmarks)
+
+A fresh run on 2026-12-28 (Mac mini arm64, Blood 0.0.25, `--samples 8 --warmup-ms 50
+--min-ms 50 --save /tmp/wg-D2-baseline.json`) rewrote `bench/baseline.json` with 44 rows:
+the 40 existing rows plus four audit-anchor benchmarks added in
+`weregild.bench/bench_anchor.blood` (`bench_anchor_from_log`, `bench_anchor_verify`,
+`bench_store_save_anchor`, `bench_store_load_anchor`). The run is appended as the W21 line
+in `bench/ledger.jsonl`.
+
+The two anchor benchmarks build a 16-entry `AuditLog` with payloads
+`anchor-bench-payload-0` .. `anchor-bench-payload-15` and a fixed caller key
+(`bench-anchor-key-1`); `bench_anchor_from_log` returns the anchored size (16) and
+`bench_anchor_verify` returns 1 when `Anchor.verify` accepts the log under that key. The
+store benchmarks use a fixed anchor for the same log over MemFs: `bench_store_save_anchor`
+returns 1 on a successful `weregild.store.save_anchor` and `bench_store_load_anchor`
+returns the loaded size (16). Every benchmark returns the last timed iteration's result,
+never an accumulator. INV-ids: WER-28 (anchor soundness), WER-26 (store atomic replace).
+
+| Benchmark | median ns/iter | p95 ns/iter | insts/iter | allocs/iter | heap bytes/iter |
+|---|---:|---:|---:|---:|---:|
+| `bench_anchor_from_log` | 19393.90 | 125558.11 | 38694.8 | 36 | 3424 |
+| `bench_anchor_verify` | 10601.90 | 63358.76 | 38967.7 | 36 | 3424 |
+| `bench_store_load_anchor` | 757.84 | 5873.72 | 9345.4 | 18 | 2160 |
+| `bench_store_save_anchor` | 157680.50 | 210424.99 | 84104.2 | 61 | 4920 |
+
+W21 budgets are `ceil(3 x measured median)` from the W21 baseline run; no existing budget
+was lowered.
+
+| Budget key | Budget (ns) | W21 baseline median (ns) | Verdict |
+|---|---:|---:|---|
+| `budget_ns_anchor_from_log` | 58182 | 19393.90 | pass |
+| `budget_ns_anchor_verify` | 31806 | 10601.90 | pass |
+| `budget_ns_store_save_anchor` | 473042 | 157680.50 | pass |
+| `budget_ns_store_load_anchor` | 2274 | 757.84 | pass |
+
+Compare verification: `blood --db /tmp/wg-D2-db bench weregild.bench --samples 8
+--warmup-ms 50 --min-ms 50 --compare bench/baseline.json` exited 0 on the third attempt
+(`bench: cleared 2 suspect(s) after 3 passes`). The first two attempts ran while unrelated
+Rust build jobs saturated the shared Mac mini (load average above 60): they reported
+transient `+26%`/`+24%` instruction alerts on `bench_store_save_book` and
+`bench_store_save_invoice`, neither touched by this wave, and wall `wall_suspect` rows
+with instruction counts held. On the passing attempt all 44 rows were within tolerance and
+the four anchor rows held instruction counts at 38789 (from_log), 39190 (verify), 9357
+(load) and 84367 (save) insts/iter.

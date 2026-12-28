@@ -1,0 +1,104 @@
+namespace weregild.bench
+
+// W21 audit anchor benchmarks: keyed anchor creation and verification over a 16-entry
+// AuditLog, plus store save/load of the anchor over MemFs. Every benchmark returns the
+// last timed iteration's result, never an accumulator.
+// INV-id: WER-28, WER-26
+
+priv fn ba_log16() -> weregild.AuditLog {
+    let log = weregild.AuditLog.new()
+    let i: u64 = 0u64
+    while i < 16u64 {
+        let _ = log.append("anchor-bench-payload-${i}")
+        i += 1u64
+    }
+    log
+}
+
+priv fn ba_key() -> Vec<u8> {
+    std.bytes.of_str("bench-anchor-key-1")
+}
+
+priv fn ba_anchor(log: weregild.AuditLog, key: [u8]) -> weregild.Anchor {
+    try {
+        weregild.anchor_from_log(log, key)?
+    } catch {
+        std.Malformed { .. } => assert false,
+    }
+}
+
+pub fn bench_anchor_from_log(mut b: std.perf.Bencher) -> u64 {
+    let log = ba_log16()
+    let key = ba_key()
+    let last: u64 = 0u64
+    while b.step() {
+        let a: u64 = try {
+            let anchored = weregild.anchor_from_log(log, key.view_of())?
+            anchored.size
+        } catch {
+            std.Malformed { .. } => 0u64,
+        }
+        last = a
+    }
+    last
+}
+
+pub fn bench_anchor_verify(mut b: std.perf.Bencher) -> u64 {
+    let log = ba_log16()
+    let key = ba_key()
+    let anchored = ba_anchor(log, key.view_of())
+    let last: u64 = 0u64
+    while b.step() {
+        last = 0u64
+        if anchored.verify(log, key.view_of()) {
+            last = 1u64
+        }
+    }
+    last
+}
+
+pub fn bench_store_save_anchor(mut b: std.perf.Bencher) -> u64 {
+    provide { std.sys.MemFs } {
+        let path: str = "/bench-anchor.wg"
+        let log = ba_log16()
+        let key = ba_key()
+        let anchor = ba_anchor(log, key.view_of())
+        let last: u64 = 0u64
+        while b.step() {
+            let ok: u64 = try {
+                weregild.store.save_anchor(path, anchor)?
+                1u64
+            } catch {
+                std.sys.IoError { .. } => 0u64,
+                std.Malformed { .. } => 0u64,
+            }
+            last = ok
+        }
+        last
+    }
+}
+
+pub fn bench_store_load_anchor(mut b: std.perf.Bencher) -> u64 {
+    provide { std.sys.MemFs } {
+        let path: str = "/bench-anchor.wg"
+        let log = ba_log16()
+        let key = ba_key()
+        let anchor = ba_anchor(log, key.view_of())
+        let _ = weregild.store.save_anchor(path, anchor) catch {
+            std.sys.IoError { .. } => assert false,
+            std.Malformed { .. } => assert false,
+        }
+        let last: u64 = 0u64
+        while b.step() {
+            let n: u64 = try {
+                let loaded = weregild.store.load_anchor(path)?
+                loaded.size
+            } catch {
+                std.sys.IoError { .. } => 0u64,
+                std.Malformed { .. } => 0u64,
+            }
+            last = n
+        }
+        last
+    }
+}

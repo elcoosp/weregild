@@ -35,6 +35,11 @@ hold.
   glotte v0.4.0 locale formatting with exact fallback (`WER-21`).
 - **Audit** (`weregild.audit`): append-only hash chain over `pkg/merkle` SHA-256,
   tamper detection, Merkle root and inclusion proofs (`WER-05`).
+- **Audit anchor** (`weregild.anchor`, `weregild.store`): external `Anchor` (Merkle
+  head, entry count, domain-separated keyed SHA-256 digest) with `anchor_from_log`,
+  `Anchor.verify`, `Anchor.matches`, `Anchor.inspect` and atomic `save_anchor` /
+  `load_anchor` persistence, detecting rollback, extension and rewrite of a
+  self-consistent log (`WER-28`; keyed digest, not HMAC).
 - **Wire format** (`weregild.wire`): deterministic compact JSON codecs with exact
   decimal strings (`WER-15`).
 - **PDF** (`weregild.pdf`): from-scratch PDF 1.7 writer with byte-accurate xref,
@@ -45,8 +50,8 @@ hold.
   the audit chain (`WER-26`).
 - **CLI** (`weregild.cli`): aorte-based `version`, `tax`, `fx`, and `invoice` commands.
 - **Gates** (`weregild.gates`): G0 no-float token scanner, INV-id gate (`WER-25`),
-  API-coverage gate covering all 148 public functions, and the WER-17 trap-audit gate
-  (`--trap-audit`, 51 sites allowlisted).
+  API-coverage gate covering all 162 public functions of package `weregild`, and the
+  WER-17 trap-audit gate (`--trap-audit`, 54 sites allowlisted).
 - **Reference model** (`weregild.model`): slow, pure, empty-`needs` integer executable
   reference used as the exhaustive differential oracle.
 - **Fuzzing** (`weregild.fuzz` plus in-package tape property tests): deterministic
@@ -58,8 +63,8 @@ hold.
 
 ### Proof-first foundation
 
-- **Semantics and registry**: `SPEC.md` frozen semantics, `inv.toml` with 27
-  invariants (T0: 6, T2: 1, T3: 19, T4: 1) and a tier ratchet, and `PROOF_HOLES.md`
+- **Semantics and registry**: `SPEC.md` frozen semantics, `inv.toml` with 28
+  invariants (T0: 6, T2: 2, T3: 19, T4: 1) and a tier ratchet, and `PROOF_HOLES.md`
   listing dependency assumptions.
 - **Evidence**: `proof/` artifacts with SHA-256 hashes, Z3 SMT-LIB2 proofs
   (`proof/smt/*.smt2`, `sh proof/smt/run.sh`, 24 files / 178 checks), external
@@ -129,3 +134,44 @@ hold.
   `docs/LIMITS.md` restates that idempotency persistence is available via
   `store.save_book`/`load_book` and `wire.encode_book`/`decode_book`, and records the
   two-seed coag soak.
+
+### Wave 20
+
+- **External audit anchor (WER-28)**: new library module `weregild/anchor.blood` with
+  `Anchor { head, size, mac }`, `anchor_from_log(log, key)`, `Anchor.verify(anchor, log,
+  key)`, `Anchor.matches` and `Anchor.inspect`. The mac is a domain-separated keyed
+  SHA-256 digest over `"weregild-anchor-v1" || key || head || size_le` through
+  `pkg/merkle` (keyed digest, not HMAC; `charnel` keys remain unpublished). An anchor
+  stored outside the log detects rollback to an older prefix, append extension and a
+  same-length rewrite that leaves the chain internally consistent; empty keys fail
+  `std.Malformed`, and a zero-entry log anchors to the zero digest at size 0.
+- **Anchor persistence**: `weregild.store.save_anchor` / `load_anchor` write and read a
+  bounded four-line `WEREGILD-ANCHOR<TAB>1` file (`HEAD`/`SIZE`/`MAC` rows, <= 512 bytes,
+  lines <= 128 bytes) through `write_atomic`; wrong magic/version, wrong line count,
+  oversized lines, non-hex or non-canonical digest hex and bad size text fail
+  `std.Malformed`. A valid-hex tampered mac loads and only `Anchor.verify` rejects it.
+  Sixteen new deterministic tests (`weregild/anchor_tests.blood` 10,
+  `weregild.store/store_anchor_tests.blood` 6, all citing WER-05) and the
+  `proof/wer05_anchor.json` evidence summary (77 checks, 0 failures).
+- **Book/journal adversarial tests and bench stability note**: adversarial book/journal
+  tests plus a bench stability note; API coverage gate measured at 162/162 public
+  functions mapped (162 entries, 0 uncovered, 0 stale). Wave 20 is commit `b155131`.
+
+### Wave 21
+
+- **`inv.toml` WER-28 row**: registry now has 28 invariants (T0 6, T2 2, T3 19, T4 1;
+  enforced 6, modeled 1, proven 19, stated 2). WER-28 is recorded at T2 / `stated` with
+  target T3, gate G7, mechanism "domain-separated keyed SHA-256 digest + T2 tests + z3
+  SMT-LIB2 model proof" and declared artifact `proof/wer28_anchor.json` (artifact hash
+  empty; the artifact and T3 promotion are still pending). `proof/smt/wer28_anchor.smt2`
+  adds 10 obligations (`sh proof/smt/run.sh`: 25 files, 188 checks, 0 failed) and
+  `weregild.bench/bench_anchor.blood` adds anchor benchmarks.
+- **Docs sync (lane D3)**: `docs/API.md` gains the `weregild.anchor` section (struct,
+  signatures, keyed-digest note), `save_anchor`/`load_anchor`/`save_book`/`load_book`
+  store rows and the 162-entry API table; `docs/SECURITY.md` gains the anchor threat-model
+  entries, key handling and the Wave 20-21 review; `docs/LIMITS.md` §6 now records that
+  an external anchor is available while the mac remains a keyed digest (not HMAC) until
+  `charnel`; `docs/GOLDENS.md` gains the anchor golden table and refreshes gate/SMT
+  counts; `CLAIMS.md` adds the WER-28 row and current counts (28 invariants, 678 tests,
+  162/162 API, 54 trap sites, 25 SMT files / 188 checks); `proof/TIER_AUDIT.md` and
+  `proof/API_COVERAGE.md` refreshed.

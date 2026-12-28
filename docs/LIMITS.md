@@ -54,7 +54,7 @@ Everything below rests on a dependency or toolchain assumption (see `PROOF_HOLES
 
 ## 3. SMT model-to-kernel refinement
 
-The SMT-LIB2 files (`proof/smt/*.smt2`, 24 files / 178 checks, all `unsat` under Z3
+The SMT-LIB2 files (`proof/smt/*.smt2`, 25 files / 188 checks, all `unsat` under Z3
 `5.5.0 - 64 bit`) prove statements about **manual integer encodings** of the kernel logic
 (transition tables, journal rules, hash structure, rounding/allocation, wire shape), not
 about the Blood code itself. The model-to-kernel link is the T2 differential/FSM/exhaustive
@@ -72,6 +72,11 @@ caveats stated in `docs/SMT_PROOFS.md`:
 - WER-24's saturating-literal behaviour is stated for the valid cycle domain.
 - WER-04 models the documented abstract guards, not real `Vec` length or `str` emptiness,
   and does not model `InvoiceBook.apply`'s idempotency journal (that is WER-02).
+- WER-28 (`proof/smt/wer28_anchor.smt2`, 10 obligations) models the mac as an injective
+  datatype constructor `(mac key root size)`; SHA-256 collision resistance and key secrecy
+  remain the H-02 external assumption, and the model proves the verification rule, not
+  the Blood implementation. The registry row is still T2/`stated`; its hashed artifact
+  `proof/wer28_anchor.json` and T3 promotion have not landed yet.
 
 ## 4. Store durability: no `fsync`
 
@@ -92,14 +97,38 @@ sequence counter and idempotency journal can be persisted and restored across re
 no query or streaming API, and no network service; a restart without a persisted book
 forgets its keys. The embedder owns recovery and any durable transactional boundary.
 
-## 6. No signing keys yet (`charnel` not published)
+## 6. Audit anchoring: keyed digest, no signatures yet (`charnel` not published)
 
-The audit chain is an **unkeyed** SHA-256 hash chain over `pkg/merkle`. `charnel` (signing
-keys) is unpublished, so no signature, MAC or trusted timestamp is attached to entries or
-roots. Anyone who can rewrite the whole stored log can recompute a self-consistent chain.
-The chain is tamper-*evident* against partial edits only; anchor the head/root
-(`AuditLog.head`, `tree_head`, `digest_hex`) in a separate trusted store, and add
-signatures when `charnel` lands.
+The audit chain itself is an **unkeyed** SHA-256 hash chain over `pkg/merkle`: anyone who
+can rewrite the whole stored log can recompute a self-consistent chain. **Rollback and
+full-rewrite tampering now require an external anchor, and the anchor is available**
+(WER-28, `weregild.anchor`): `anchor_from_log(log, key)` binds the Merkle root, the entry
+count and a domain-separated keyed digest of both; `Anchor.verify(anchor, log, key)` fails
+for a rolled-back shorter prefix, an extension, or a same-length rewrite.
+`store.save_anchor` / `store.load_anchor` persist the anchor atomically in a bounded
+four-line `WEREGILD-ANCHOR<TAB>1` file.
+
+Limits of the anchor:
+
+- **Keyed digest, not HMAC.** `charnel` signing keys are unpublished, so the mac is
+  `hash_leaf("weregild-anchor-v1" || key || head || size_le)` through `pkg/merkle`
+  SHA-256, not a standardized MAC. Its unforgeability rests on SHA-256 collision
+  resistance (H-02/H-06) and caller key secrecy — a T4 assumption recorded in
+  `proof/wer05_anchor.json` and `PROOF_HOLES.md` terms. Per-entry signatures, trusted
+  timestamps and HMAC/`charnel` signing are not provided.
+- **Key handling is the caller's.** The key is a caller-supplied `[u8]`; weregild never
+  stores, derives, logs or exports it, and an empty key is refused (`std.Malformed`).
+  Use a random key of at least 32 bytes from your secret store, keep it out of the
+  anchor/log files, and rotate by re-anchoring.
+- **The anchor must live outside the attacker's write scope.** An attacker who can
+  replace both the log file and the anchor file with an older consistent pair replays
+  that old state; the key prevents forging a new anchor, not rolling back the pair.
+- **Structure-only load.** `load_anchor` rejects malformed files as `std.Malformed` but
+  does not know the key: a valid-hex tampered mac loads and only `Anchor.verify` returns
+  `false`. Always verify after loading and treat `false` as a tamper alarm.
+- **No timestamp and no coverage of other store files.** The anchor proves consistency
+  with a head the caller recorded earlier, not when the log was written; it covers the
+  audit log only, not invoice/book/event store files.
 
 ## 7. Volume pricing is not monotonic in general
 

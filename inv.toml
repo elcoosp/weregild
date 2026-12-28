@@ -325,3 +325,16 @@ gate = "G0"
 status = "proven"
 extra_artifacts = ["proof/smt/wer27_add_algebra.smt2"]
 
+
+[[inv]]
+id = "WER-28"
+statement = "Audit anchor soundness: an Anchor (head, size, keyed mac) verifies a log only if the log's Merkle root and length equal the anchored ones and the keyed digest matches, so rollback, extension and rewrite of the log fail verification."
+tier = "T3"
+target = "T3"
+mechanism = "domain-separated keyed SHA-256 digest (weregild/anchor.blood) + T2 tests (anchor_tests, store_anchor_tests) + z3 SMT-LIB2 model proof; z3 SMT-LIB2 unbounded model proof: verify iff root+size match and injective keyed digest matches; rollback/extension/rewrite/wrong-key/tampered-mac rejected (proof/smt/wer28_anchor.smt2)"
+artifact = "proof/wer28_anchor.json"
+artifact_hash = "sha256:18f5a828600e28aa7bb0e22dfcdb97d40dfaf3a9678965d43f1bc9b2d5740a9f"
+gate = "G7"
+status = "proven"
+extra_artifacts = ["proof/smt/wer28_anchor.smt2"]
+

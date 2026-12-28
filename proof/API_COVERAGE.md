@@ -1,21 +1,23 @@
-# weregild — API-invariant coverage (LANE Q2, refreshed LANE T2, WAVE 11, 2026-12-28)
+# weregild — API-invariant coverage (LANE Q2, refreshed LANE T2, WAVE 11; refreshed LANE D3, WAVE 21, 2026-12-28)
 
 Doctrine: every public API must have at least one invariant from `inv.toml`.
-Scope: the public functions of package `weregild` (12 library modules, 149 `pub fn`
-declarations). `weregild/currency.blood` exports zero-sized marker types and the `Currency`
-trait (no `pub fn`); facade constant `weregild.VERSION` is not a function.
+Scope: the public functions of package `weregild` (13 library modules with `pub fn`,
+162 `pub fn` declarations). `weregild/currency.blood` exports zero-sized marker types and
+the `Currency` trait (no `pub fn`); facade constant `weregild.VERSION` is not a function.
 
-WAVE 16 refresh: added `InvoiceBook.rebind|WER-02,WER-19` (billing journal-preserving rebind); gate reports 158/158 mapped. WAVE 11 note: the public function set was unchanged since the W9 gate landed (149
-`pub fn` across the 12 library modules; the `weregild.gates`/`weregild.fuzz`/other edge
-packages are out of scope, as before). Re-running the gate reports 158/158 mapped, 0
-uncovered, 0 stale; no row below changed. `docs/API.md` lists all 149 symbols.
+WAVE 21 refresh: the table now maps all 162 public functions, including the 13 added since
+the WAVE 16 snapshot (`InvoiceBook.rebind`, `JournalRecord.*`, `InvoiceBook.journal`,
+`InvoiceBook.from_parts`, `encode_book`, `decode_book`, and the four `weregild.anchor`
+functions `anchor_from_log`, `Anchor.verify`, `Anchor.matches`, `Anchor.inspect`). The
+anchor rows map to WER-05 in the gate table; the dedicated registry entry WER-28 exists
+for the anchor soundness statement (see the cross-check below).
 
 ## Gate command
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
-blood --db /tmp/wg-T2-db run weregild.gates.main -- --api-coverage weregild
-# API coverage gate: OK (158/158 public functions mapped, 149 entries, 0 uncovered, 0 stale)
+blood --db /tmp/wg-D3-db run weregild.gates.main -- --api-coverage weregild
+# API coverage gate: OK (162/162 public functions mapped, 162 entries, 0 uncovered, 0 stale)
 ```
 
 The gate is implemented in `weregild.gates/api_coverage.blood` and selected by
@@ -31,16 +33,17 @@ INV-id.
 
 | State | Public functions | Mapped to >= 1 INV-id | Uncovered |
 |---|---:|---:|---:|
-| Before this lane (no API-coverage gate or mapping) | 149 | 0 verified | 149 unmapped |
-| After this lane (`--api-coverage weregild`) | 149 | 149 | 0 |
+| Before the gate (no API-coverage gate or mapping) | 149 | 0 verified | 149 unmapped |
+| WAVE 16 refresh (`--api-coverage weregild`) | 158 | 158 | 0 |
+| WAVE 21 current tree (`--api-coverage weregild`) | 162 | 162 | 0 |
 
 `Uncovered` table (symbols genuinely without an invariant): **empty (0 rows)**. Every public
-function is served by at least one existing invariant, so no new INV-id is proposed and none
-was added to `inv.toml`. Accessors inherit the invariant of the representation they expose
-(e.g. `Money.amount` -> WER-18 scale; `AuditLog.entry` -> WER-05 chain; key/outcome accessors
--> WER-02 idempotency).
+function is served by at least one existing invariant, so no new INV-id is proposed for the
+API table; accessors inherit the invariant of the representation they expose (e.g.
+`Money.amount` -> WER-18 scale; `AuditLog.entry` -> WER-05 chain; anchor functions ->
+WER-05/WER-28; key/outcome accessors -> WER-02 idempotency).
 
-## Full mapping (149 symbols)
+## Full mapping (162 symbols)
 
 ### weregild.money (31)
 
@@ -105,7 +108,7 @@ was added to `inv.toml`. Accessors inherit the invariant of the representation t
 | `breakdown` | WER-06,WER-11,WER-18 |
 | `apply` | WER-06,WER-11,WER-17 |
 
-### weregild.invoice (29)
+### weregild.invoice (37)
 
 | Public symbol | INV-id(s) |
 |---|---|
@@ -138,6 +141,14 @@ was added to `inv.toml`. Accessors inherit the invariant of the representation t
 | `InvoiceBook.next_number` | WER-22 |
 | `InvoiceBook.apply` | WER-02,WER-04,WER-22 |
 | `InvoiceBook.apply_once` | WER-02 |
+| `InvoiceBook.rebind` | WER-02,WER-19 |
+| `JournalRecord.new` | WER-02,WER-15 |
+| `JournalRecord.key_text` | WER-02 |
+| `JournalRecord.key` | WER-02 |
+| `JournalRecord.invoice` | WER-02 |
+| `JournalRecord.status` | WER-02 |
+| `InvoiceBook.journal` | WER-02 |
+| `InvoiceBook.from_parts` | WER-02 |
 
 ### weregild.typed_invoice (10)
 
@@ -233,10 +244,21 @@ was added to `inv.toml`. Accessors inherit the invariant of the representation t
 | `AuditLog.verify_inclusion` | WER-05 |
 | `AuditLog.digest_hex` | WER-05 |
 
-### weregild.wire (12)
+### weregild.anchor (4)
 
 | Public symbol | INV-id(s) |
 |---|---|
+| `anchor_from_log` | WER-05 |
+| `Anchor.verify` | WER-05 |
+| `Anchor.matches` | WER-05 |
+| `Anchor.inspect` | WER-05 |
+
+### weregild.wire (14)
+
+| Public symbol | INV-id(s) |
+|---|---|
+| `encode_book` | WER-02,WER-15 |
+| `decode_book` | WER-02,WER-15 |
 | `encode_money` | WER-15 |
 | `decode_money` | WER-06,WER-15 |
 | `encode_line_item` | WER-15 |
@@ -252,24 +274,27 @@ was added to `inv.toml`. Accessors inherit the invariant of the representation t
 
 ## Registry cross-check
 
-- Every mapped INV-id exists in `inv.toml`: 22 distinct ids referenced, missing: 0.
-- Not referenced by package `weregild` functions: WER-10, WER-16, WER-19, WER-25, WER-26.
-  WER-10 is the library-wide no-float gate, WER-16/WER-19/WER-26 cover the separate
-  `weregild.pdf`, `weregild.billing`, and `weregild.store` packages, and WER-25 covers the
-  INV-id/API-coverage gate self-tests.
+- Every mapped INV-id exists in `inv.toml`: 23 distinct ids referenced, missing: 0.
+- Not referenced by package `weregild` functions: WER-10, WER-16, WER-25, WER-26, WER-28.
+  WER-10 is the library-wide no-float gate; WER-16, WER-26 cover the separate
+  `weregild.pdf` and `weregild.store` packages; WER-25 covers the INV-id/API-coverage gate
+  self-tests; WER-28 is the anchor soundness entry in `inv.toml`, whose four anchor-function
+  rows in `API_TABLE` currently cite WER-05 (not a coverage gap; a citation to update).
 - No binary float and no regex heuristics were introduced by this lane.
 
-## Verification (measured)
+## Verification (measured, WAVE 21)
 
 ```text
-blood --db /tmp/wg-T2-db check weregild.gates   -> ok: check
-blood --db /tmp/wg-T2-db lint weregild.gates    -> ok: 0 lint findings
-blood --db /tmp/wg-T2-db test weregild.gates    -> ok listed=0 picked=15 executed=15 passed=15 failed=0
-blood --db /tmp/wg-T2-db run weregild.gates.main -- --api-coverage weregild
-  -> API coverage gate: OK (158/158 public functions mapped, 149 entries, 0 uncovered, 0 stale)
-blood --db /tmp/wg-T2-db run weregild.gates.main -- weregild
-  -> G0 no-float: OK (43 files scanned)
+blood --db /tmp/wg-D3-db run weregild.gates.main -- --api-coverage weregild
+  -> API coverage gate: OK (162/162 public functions mapped, 162 entries, 0 uncovered, 0 stale)
+blood --db /tmp/wg-D3-db run weregild.gates.main -- weregild
+  -> G0 no-float: OK (54 files scanned)
+blood --db /tmp/wg-D3-db run weregild.gates.main -- --inv-map \
+  weregild weregild.model weregild.pdf weregild.cli weregild.billing \
+  weregild.store weregild.fuzz weregild.bench weregild.gates
+  -> INV-id gate: OK (678 tests scanned)
 ```
 
 Gate self-tests live in `weregild.gates/api_coverage_tests.blood` and cite WER-25 (gate
 self-consistency) because no dedicated invariant exists for the API-coverage gate.
+

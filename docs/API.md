@@ -2,8 +2,9 @@
 
 Source-derived reference for weregild `0.1.0` on Blood `0.0.25`. Everything listed here is
 `pub` in the workspace; private helpers are omitted. Signatures, `fails` sets and `needs`
-sets are copied from the source at the WAVE 14 snapshot (refreshed for the W9 API-coverage
-gate surface and the WAVE 13 wire/store/CLI hardening); `ensures` contracts are summarised
+sets are copied from the source at the WAVE 21 snapshot (refreshed for the W9 API-coverage
+gate surface, the WAVE 13 wire/store/CLI hardening, WAVE 18 book persistence and the
+WAVE 20-21 audit anchor); `ensures` contracts are summarised
 (see [CONTRACTS.md](CONTRACTS.md) for the full clauses). The 162 public functions of
 package `weregild` are mapped to INV-ids in `proof/API_COVERAGE.md`.
 
@@ -42,6 +43,7 @@ Conventions used below:
 | `weregild.fx` (`weregild/fx.blood`) | `weregild` | `weregild.fx` |
 | `weregild.format` (`weregild/format.blood`) | `weregild` | `weregild.format` |
 | `weregild.audit` (`weregild/audit.blood`) | `weregild` | `weregild` |
+| `weregild.anchor` (`weregild/anchor.blood`) | `weregild` | `weregild` |
 | `weregild.wire` (`weregild/wire.blood`) | `weregild` | `weregild.wire` |
 | `weregild.pdf` (`weregild.pdf/write.blood`, `layout.blood`) | `weregild.pdf` | `weregild.pdf` |
 | `weregild.billing` (`weregild.billing/billing.blood`) | `weregild.billing` | `weregild.billing` |
@@ -689,6 +691,44 @@ at genesis) and `hash_leaf(payload)`, through `merkle.HashAlg.Sha256.hash_leaf` 
 
 ---
 
+## weregild.anchor
+
+External anchor over an `AuditLog`'s Merkle tree head (WER-28, tests also cite WER-05).
+Declared in `weregild/anchor.blood` with namespace `weregild`, so the names are
+`weregild.Anchor`, `weregild.anchor_from_log`, etc. See [SECURITY.md](SECURITY.md) for the
+keyed-digest assumption and key handling, and [LIMITS.md](LIMITS.md) §6 for what it does not
+cover.
+
+```blood
+pub struct Anchor {
+    pub head: merkle.Digest    // Merkle root over the entry hashes
+    pub size: u64              // entry count
+    pub mac: merkle.Digest     // domain-separated keyed digest over head and size
+}
+```
+
+The mac is a domain-separated keyed SHA-256 digest over
+`"weregild-anchor-v1" || key bytes || head bytes || size (u64 LE)` computed through
+`pkg/merkle`'s `HashAlg.Sha256.hash_leaf`. It is **not HMAC** (`charnel` signing keys are
+unpublished); security rests on SHA-256 collision resistance and on caller key secrecy.
+An anchor stored outside the log detects rollback to an older prefix, extension and a
+same-length rewrite that leaves the log internally self-consistent.
+
+| Signature | Description |
+|---|---|
+| `pub fn anchor_from_log(log: weregild.AuditLog, key: [u8]) -> Anchor fails { std.Malformed }` | Builds an anchor for `log` under `key`. The empty log anchors to `head = Digest.zero()`, `size = 0`. Fails `std.Malformed` when `key` is empty or `log.verify()` is false. |
+| `pub fn Anchor.verify(anchor: Anchor, log: weregild.AuditLog, key: [u8]) -> bool` | True only when `anchor` agrees with the head, size and keyed mac recomputed from `log` under `key`. False for an empty key, an invalid log, a rewritten log or a rolled-back log. |
+| `pub fn Anchor.matches(a: Anchor, b: Anchor) -> bool` | True when two anchors agree on `head`, `size` and `mac`. |
+| `pub fn Anchor.inspect(anchor: Anchor) -> (str, u64)` | `(head_hex, size)`: lowercase 64-character hex of the anchored Merkle root and the anchored entry count. |
+
+Severity of a failed `verify` is the caller's policy: `verify` returns `false`, it does not
+fail. A caller that later loads a log from store plus an anchor from `store.load_anchor` must
+call `Anchor.verify(anchor, log, key)`; a valid-hex tampered mac still loads from the file and
+only `verify` catches it (the store rejects non-hex or structurally malformed anchor files as
+`std.Malformed`).
+
+---
+
 ## weregild.wire
 
 Canonical compact JSON codecs for money, line items, totals, invoices, usage events and
@@ -835,7 +875,9 @@ issued <Money.format(total)>`.
 
 Durable, deterministic, atomic file persistence adapter (`caps: [.Fs]`). File format and
 recovery contract are documented in [STORE.md](STORE.md); the on-disk header is
-`WEREGILD-STORE<TAB>1` with tab-separated sections `@invoice`, `@events` and `@audit`.
+`WEREGILD-STORE<TAB>1` with tab-separated sections `@invoice`, `@book`, `@events` and
+`@audit`. External audit anchors use a separate four-line file, header
+`WEREGILD-ANCHOR<TAB>1` (`HEAD`, `SIZE`, `MAC` rows).
 Documents over 16 MiB, lines over 128 KiB and escaped text fields over 64 KiB are refused
 with `std.Malformed`; declared section counts are range-checked before arithmetic so a
 hostile `LINES`/`COUNT` value cannot overflow. Saves enforce the field bound before writing.
@@ -865,9 +907,13 @@ pub struct AuditFile {
 | `pub fn load_audit_checked(path: str) -> AuditFile needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, StoreError }` | Loads entries and payloads together with chain verification. |
 | `pub fn verify_audit_file(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | Returns `true` when the stored audit chain verifies, `false` when tampered. |
 | `pub fn save_invoice_with_audit<C>(path: str, invoice: weregild.invoice.Invoice<C>, entries: Vec<weregild.AuditEntry>, payloads: Vec<str>) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | Writes `@invoice` then `@audit` atomically; both must be well formed and the chain must verify. |
+| `pub fn save_book<C>(path: str, book: weregild.invoice.InvoiceBook<C>) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | Writes the `@book` section atomically: currency code, sequence counter, journal entries in application order and the current invoice body. |
+| `pub fn load_book<C>(path: str, move cur: C) -> weregild.invoice.InvoiceBook<C> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | Loads a book; the stored currency code must match `cur`; a structurally tampered file or duplicate journal key fails `std.Malformed`. |
+| `pub fn save_anchor(path: str, anchor: weregild.Anchor) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | Writes an external audit anchor atomically in the four-line format `WEREGILD-ANCHOR<TAB>1` / `HEAD<TAB><64 hex>` / `SIZE<TAB><u64>` / `MAC<TAB><64 hex>` (file <= 512 bytes, line <= 128 bytes). |
+| `pub fn load_anchor(path: str) -> weregild.Anchor needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | Loads an anchor, rejecting wrong magic/version, line count, line/file size, non-hex or non-canonical digest hex and bad size text with `std.Malformed`. The mac is **not** re-verified on load: callers confirm with `weregild.Anchor.verify(anchor, log, key)`. |
 
 Every write uses `std.sys.Fs.write_atomic` (sibling temp + rename); WER-26 covers crash
-prefixes and temp-file cleanup.
+prefixes and temp-file cleanup. Anchor files use the same atomic write path.
 
 ---
 
@@ -976,7 +1022,7 @@ pub struct ApiReport {
     pub errors: Vec<str>
 }
 
-pub const API_TABLE: [str; 148]
+pub const API_TABLE: [str; 162]
 
 pub fn is_inv_id(token: str) -> bool
 pub fn scan_public_fns(src: str) -> Vec<str>
@@ -997,7 +1043,7 @@ pub fn run_api_coverage(roots: Vec<str>, table: [str]) -> u8 needs { std.sys.Fs,
 | `parse_api_table(rows)` | Parses `symbol|WER-xx[,WER-yy...]` rows into `ApiEntry` values and collects malformed-row errors. |
 | `check_api_coverage(table, public_fns)` | Checks the table against the scanned public functions and reports uncovered, stale, duplicate and empty mappings (`ApiReport`). |
 | `run_api_coverage(roots, table)` | Scans non-test `.blood` files under the roots, runs the check, prints diagnostics and `API coverage gate: OK (n/n public functions mapped, ...)` or `FAIL (...)`; returns `0`/`1`. |
-| `API_TABLE` | The declared mapping for the 148 public functions of package `weregild`; see `proof/API_COVERAGE.md`. |
+| `API_TABLE` | The declared mapping for the 162 public functions of package `weregild`; see `proof/API_COVERAGE.md`. |
 
 Trap-audit types and functions (`trap_audit.blood`):
 
@@ -1032,7 +1078,7 @@ blood run weregild.gates.main -- --inv-map --map \
   weregild weregild.model weregild.pdf weregild.cli weregild.billing \
   weregild.store weregild.fuzz weregild.bench weregild.gates
 blood run weregild.gates.main -- --api-coverage weregild
-# API coverage gate: OK (148/148 public functions mapped, 148 entries, 0 uncovered, 0 stale)
+# API coverage gate: OK (162/162 public functions mapped, 162 entries, 0 uncovered, 0 stale)
 blood run weregild.gates.main -- --trap-audit
 # trap audit gate: OK (54 sites, 54 allowlisted, 0 unreviewed, 0 stale)
 ```

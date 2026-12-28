@@ -259,3 +259,26 @@ and the dependency assumptions in `PROOF_HOLES.md`. WER-08 is integer-level
 byte-level validation through `pkg/pdf` remains the T2/T4 oracle; WER-24's
 saturating-literal behaviour is covered by the non-negativity and
 `Cycle.new`-guard claims rather than a full `i64` bitvector model.
+
+## 9. Lane D1 addition: WER-28 audit anchor
+
+Lane D1 adds one SMT-LIB2 file (10 obligations), all `unsat` under Z3
+`5.5.0 - 64 bit`; `proof/smt/results_D1.json` records the per-file count and
+`sh proof/smt/run.sh` reports `files=25 checks=188 failed=0`.
+
+| INV | file | checks | statement |
+|---|---|---:|---|
+| WER-28 | `proof/smt/wer28_anchor.smt2` | 10 | Unbounded-integer model of `weregild/anchor.blood`: `Verify(anchor, log, key)` iff the key is non-empty, `log.verify()` holds, `a_head = root`, `a_size = size`, and `a_mac = M(key, root, size)`, where `M` is encoded as the injective datatype constructor `mac(key, root, size)`. Proved: reflexivity (same log and key verifies); a different key fails; a rolled-back log (smaller size) fails; an extended log with a stale anchor size fails; an extended log with updated head/size but the old mac fails; a rewritten log (same size, different root) fails; a tampered mac fails unless it equals the recomputed value (and that value is the only accepted changed mac); an empty key and an invalid log both fail. |
+
+### 9.1 Model-to-source refinement and caveats
+
+The SMT `Verify` predicate is a manual abstraction of `anchor_compute` plus
+`Anchor.matches` in `weregild/anchor.blood`; the link back to the kernel is
+the T2 anchor tests (`weregild/anchor_tests.blood`,
+`weregild.store/store_anchor_tests.blood`). The mac is modeled as an injective
+constructor, so the proof is conditional on **H-02**: SHA-256 collision
+resistance and the domain-separated keyed digest construction remain
+dependency assumptions in `PROOF_HOLES.md`. This is a model proof of the
+verification rule, not a proof of SHA-256 itself; no collisions between
+different `(key, root, size)` triples are assumed possible. Same
+unbounded-Z/no-overflow caveat as §5 (`size` is a `u64` in the implementation).

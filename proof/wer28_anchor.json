@@ -1,0 +1,32 @@
+{
+  "inv": "WER-28",
+  "tier": "T3",
+  "method": "z3 SMT-LIB2 model proof (proof/smt/wer28_anchor.smt2): unbounded-integer log/anchor model with an injective mac constructor mac(key, root, size); Verify holds iff key is non-empty, log.verify() holds, a_head = root, a_size = size and a_mac = mac(key, root, size). Negations of the claims answer unsat.",
+  "domain": "unbounded integers Z for root, size, key; Mac datatype with injective constructor mac(key, root, size) standing for the domain-separated keyed SHA-256 digest; all 10 obligations unsat under Z3 5.5.0",
+  "checks": 10,
+  "failures": 0,
+  "test_files": [
+    "weregild/anchor_tests.blood",
+    "weregild.store/store_anchor_tests.blood"
+  ],
+  "generated": "2026-12-28",
+  "proof_file": "proof/smt/wer28_anchor.smt2",
+  "solver": "z3",
+  "solver_version": "Z3 version 5.5.0 - 64 bit",
+  "assertions": [
+    "reflexivity: an anchor built from a log under a key verifies against that log and key",
+    "different key: verification under a different key is false",
+    "rollback: a log with a smaller size than the anchor fails verification",
+    "extension: a log with a larger size fails verification while the anchor size is stale",
+    "extension with updated head and size: the old mac no longer matches",
+    "rewrite: a log with the same size but a different root fails verification",
+    "mac tamper: a changed mac fails verification unless it equals the recomputed mac",
+    "the recomputed mac is the only changed mac that verifies",
+    "empty key: verification is false (anchor_compute returns None)",
+    "invalid log: verification is false (anchor_compute returns None)"
+  ],
+  "assumptions": [
+    "SHA-256 collision resistance and the domain-separated keyed digest construction are dependency assumption H-02 (PROOF_HOLES.md); this SMT proof models the mac as an injective constructor and proves the verification rule given that assumption",
+    "model-to-source refinement: the SMT Verify predicate is a manual abstraction of anchor.blood's anchor_compute + Anchor.matches; the kernel-to-model link is covered by weregild/anchor_tests.blood and weregild.store/store_anchor_tests.blood"
+  ]
+}

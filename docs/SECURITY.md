@@ -1,6 +1,6 @@
 # weregild — security review and threat model
 
-Scope: `weregild 0.1.0` (R0–W14) on Blood `0.0.25`, reviewed at source level on 2026-12-28.
+Scope: `weregild 0.1.0` (R0–W21) on Blood `0.0.25`, reviewed at source level on 2026-12-28.
 `weregild` is a **billing and invoicing library**, not a payment service provider: it computes
 and records money, invoice state, usage, tax, FX, audit hashes, wire JSON and PDF bytes, and
 ships a durable store adapter plus fuzz/gate edges. The pure library has no network, no
@@ -23,6 +23,8 @@ Assets whose integrity matters:
 - **idempotency records** — the journal that prevents double-issue/double-pay;
 - **usage events and rated totals** — the billing basis;
 - **the audit chain** — tamper evidence over recorded payloads;
+- **the external audit anchor** — a caller-held anchor (Merkle root, entry count, keyed
+  digest) stored outside the log to detect rollback, extension and rewrite (WER-28);
 - **wire documents** — canonical JSON exchanged between processes;
 - **stored documents** — invoice, events and audit files written by `weregild.store`;
 - **rendered PDF documents** — valid, non-injectable output;
@@ -51,15 +53,17 @@ Read end to end and checked against their tests/claims:
 
 - library sources: `weregild/currency.blood`, `money.blood`, `vat.blood`, `tax.blood`,
   `invoice.blood`, `typed_invoice.blood`, `subscription.blood`, `proration.blood`,
-  `usage.blood`, `fx.blood`, `format.blood`, `audit.blood`, `wire.blood`, `weregild.blood`;
+  `usage.blood`, `fx.blood`, `format.blood`, `audit.blood`, `anchor.blood`, `wire.blood`,
+  `weregild.blood`;
 - edges: `weregild.pdf/write.blood` and `weregild.pdf/layout.blood` (PDF 1.7 writer and
   pagination), `weregild.cli/main.blood` (aorte CLI), `weregild.gates/main.blood` (G0
   no-float scanner and `--inv-map` entry), `weregild.gates/invmap.blood` (INV-id gate),
   `weregild.billing/billing.blood` (pure billing orchestrator),
-  `weregild.store/store.blood` (durable file adapter, `caps: [.Fs]`),
+  `weregild.store/store.blood` (durable file adapter, `caps: [.Fs]`, including
+  `save_anchor`/`load_anchor`),
   `weregild.fuzz/main.blood` (coag campaign targets, `caps: [.Clock, .Env, .Fs, .Scheduler,
   .Stdio]`);
-- proof-first sources: `SPEC.md`, `inv.toml` (27 invariants), `PROOF_HOLES.md`,
+- proof-first sources: `SPEC.md`, `inv.toml` (28 invariants, WER-01..WER-28), `PROOF_HOLES.md`,
   `weregild.model/model.blood` (executable reference model), `proof/*.json`,
   `docs/TRAP_AUDIT.md`, `docs/LEMMAS.md`;
 - manifests and dependency pins: `weregild/package.blood`, `weregild.pdf/package.blood`,
@@ -180,6 +184,23 @@ See "Dependency trust".
 - `root`, `tree_head`, `proof` and `verify_inclusion` expose a Merkle tree over entry hashes
   so a single entry can be proven against a committed head; `verify_inclusion` turns every
   merkle error into `false`. `digest_hex` is deterministic 64-character lowercase hex.
+- `weregild/anchor.blood` (WER-28) adds an external anchor `Anchor { head, size, mac }`:
+  `anchor_from_log(log, key)` computes the Merkle root and entry count plus a
+  domain-separated keyed digest
+  `hash_leaf("weregild-anchor-v1" || key || head || size_le)` through `pkg/merkle`;
+  `Anchor.verify(anchor, log, key)` re-derives it and returns `true` only if head, size and
+  mac all match and `log.verify()` holds. An empty key or an invalid log fails
+  `std.Malformed` (`anchor_from_log`) / returns `false` (`verify`). Because the anchor is
+  stored outside the log, a rollback to an older prefix, an append extension or a
+  same-length rewrite fails verification even when the rewritten log is internally
+  self-consistent (ten tests in `weregild/anchor_tests.blood`, six in
+  `weregild.store/store_anchor_tests.blood`). **Assumption:** the mac is a keyed digest,
+  **not HMAC** — `charnel` signing keys are unpublished — so its unforgeability rests on
+  SHA-256 collision resistance (H-02) and on caller key secrecy. **Key handling:** the key
+  is caller-supplied `[u8]`, never stored, derived or logged by weregild; an empty key is
+  rejected; key length and generation are the caller's responsibility; keys must live
+  outside the attacker's write scope, as must the persisted anchor (`store.save_anchor` /
+  `store.load_anchor`, four-line `WEREGILD-ANCHOR<TAB>1` file).
 
 ### 9. PDF injection
 
@@ -296,6 +317,12 @@ See "Dependency trust".
   a complete old or new file. Whole-file parsing means the entire document is in memory.
 - An attacker who can rewrite the whole audit file and recompute every hash can produce a
   self-consistent document; anchor the head/root externally, as with the in-memory chain.
+  `save_anchor`/`load_anchor` persist a `weregild.Anchor` atomically in a bounded four-line
+  `WEREGILD-ANCHOR<TAB>1` file (`HEAD<TAB><64 hex>`, `SIZE<TAB><u64>`, `MAC<TAB><64 hex>`;
+  file <= 512 bytes, line <= 128 bytes, canonical lowercase hex). Wrong magic/version,
+  wrong line count, oversized lines, non-hex or non-canonical digest hex and bad size text
+  fail `std.Malformed`. A valid-hex tampered mac still **loads**: `load_anchor` does not
+  know the key, so callers must confirm with `Anchor.verify(anchor, log, key)`.
 
 ### 15. Fuzzing, campaign targets and gates (`weregild.fuzz`, `weregild.gates`)
 
@@ -317,7 +344,7 @@ See "Dependency trust".
   identifiers (WER-25, covered by `weregild.gates/invmap_tests.blood`). The API-coverage
   gate (`--api-coverage weregild`) scans every non-test `pub fn` in package `weregild` and
   requires each to be mapped to at least one INV-id in a hardened string table
-  (`API_TABLE`, 148 rows; see `proof/API_COVERAGE.md`). Its output is advisory until a CI
+  (`API_TABLE`, 162 rows; see `proof/API_COVERAGE.md`). Its output is advisory until a CI
   step runs it; a missing INV-id or uncovered public function exits `1` and the finish gate
   is part of the repository workflow.
 - `weregild.model` is a pure reference model (`caps: []`) with no I/O and no dependency on
@@ -325,17 +352,18 @@ See "Dependency trust".
 
 ### 16. Proof-first discipline
 
-- `SPEC.md` is the frozen semantics and `inv.toml` is the invariant registry: 27 invariants
-  (WER-01..WER-27), each with a tier, target tier, mechanism, artifact and gate. Current
-  tier counts are reported in `docs/STATUS.md` (T0: 6, T2: 1, T3: 19, T4: 1) and audited
+- `SPEC.md` is the frozen semantics and `inv.toml` is the invariant registry: 28 invariants
+  (WER-01..WER-28), each with a tier, target tier, mechanism, artifact and gate. Current
+  tier counts are reported in `docs/STATUS.md` (T0: 6, T2: 2, T3: 19, T4: 1) and audited
   in `proof/TIER_AUDIT.md`; every T4 entry carries a `justification` (WER-21's third-party
   CLDR data is the only T4 entry).
 - Every claimed invariant is backed by at least one of: a compiler/type-level construction
   (currency type parameters, private `Money` fields, `linear OneShotKey`, typed invoice
   states), a T1 `ensures` contract (see `docs/CONTRACTS.md` and the signatures in
   `docs/API.md`), a bounded exhaustive/model-checked differential against
-  `weregild.model`, an unbounded SMT-LIB2 proof (`proof/smt/*.smt2`: 24 files / 178
-  obligations on the current tree, all `unsat` under Z3 `5.5.0 - 64 bit`, see
+  `weregild.model`, an unbounded SMT-LIB2 proof (`proof/smt/*.smt2`: 25 files / 188
+  obligations on the current tree, including `wer28_anchor.smt2`, all `unsat` under Z3
+  `5.5.0 - 64 bit`, see
   `docs/SMT_PROOFS.md`), an external Python-decimal differential oracle
   (`fixtures/goldens.json`, 52,116 entries, 0 failures, see `docs/ORACLE.md`), a paper
   lemma (`docs/LEMMAS.md`, none machine-checked), or a justified T4 campaign
@@ -412,13 +440,13 @@ Observed at the WAVE 14 snapshot (test count includes all nine workspace members
   the budget suites included);
 - `weregild.gates.main -- weregild`: `G0 no-float: OK (45 files scanned)`;
 - `weregild.gates.main -- --api-coverage weregild`: `API coverage gate: OK (162/162 public
-  functions mapped, 148 entries, 0 uncovered, 0 stale)`;
-- `weregild.gates.main -- --inv-map ...`: `INV-id gate: OK (645 tests scanned)` with
+  functions mapped, 162 entries, 0 uncovered, 0 stale)`;
+- `weregild.gates.main -- --inv-map ...`: `INV-id gate: OK (678 tests scanned)` with
   `missing INV-id: 0`; `proof/INV_MAP.md` is the last checked-in map snapshot (regenerate
   it with `--inv-map --map`);
 - `weregild.gates.main -- --trap-audit`: `trap audit gate: OK (54 sites, 54 allowlisted,
   0 unreviewed, 0 stale)`;
-- `sh proof/smt/run.sh`: `files=24 checks=178 failed=0`, every obligation `unsat` under Z3
+- `sh proof/smt/run.sh`: `files=25 checks=188 failed=0`, every obligation `unsat` under Z3
   `5.5.0 - 64 bit`.
 
 The G0 scan, the INV-id gate, the API-coverage gate, the SMT runner and the per-mitigation
@@ -431,12 +459,15 @@ At this stage weregild is safe to use as an **in-process calculation and record-
 engine with trusted callers**: money is exact and typed, illegal invoice transitions and
 malformed usage events are refused, tax and FX failures are explicit rather than silently
 zero, wire JSON is canonical and strict, the billing orchestrator composes only conserving
-kernels, the audit chain and the local store detect partial edits, PDF text is escaped and
-paginated deterministically, and the fuzz/gates edges are token-level or seeded and
-reproducible. It is **not yet a production security boundary on its own**: there is no
-key-backed signing, no concurrency control, no authentication, no `fsync` durability, and
-the Merkle dependency is pre-alpha. Those gaps are integration responsibilities and are
-listed above so they are not mistaken for library guarantees.
+kernels, the audit chain and the local store detect partial edits, the external audit anchor
+(`weregild.anchor`, WAVE 20-21) detects rollback/extension/rewrite when its key and the
+anchor file are held outside the attacker's write scope, PDF text is escaped and paginated
+deterministically, and the fuzz/gates edges are token-level or seeded and reproducible. It
+is **not yet a production security boundary on its own**: the anchor's mac is a keyed
+digest rather than HMAC and there is no `charnel`-backed signing per entry, no concurrency
+control, no authentication, no `fsync` durability, and the Merkle dependency is pre-alpha.
+Those gaps are integration responsibilities and are listed above so they are not mistaken
+for library guarantees.
 
 ## Wave 13 review (trust-boundary hardening)
 
@@ -591,9 +622,13 @@ Tests: `weregild/pdf_injection_tests.blood`, `weregild/security_idempotency_test
 
 ### Residual risks after Wave 17
 
-- **Rollback is undetectable in-file:** the hash chain is unkeyed and a whole valid older
-  file is self-consistent. Persist and compare `AuditLog.head`/`tree_head`/`digest_hex`
-  in a trusted external anchor; do not treat the stored file alone as proof of recency.
+- **Rollback is undetectable in-file (anchor now available, WER-28):** the hash chain is
+  unkeyed and a whole valid older file is self-consistent. Use
+  `weregild.anchor_from_log(log, key)` and persist the `Anchor` with
+  `weregild.store.save_anchor` outside the log's write scope; reload it with
+  `load_anchor` and confirm with `Anchor.verify(anchor, log, key)`. Do not treat the stored
+  file alone as proof of recency. The anchor's mac is a keyed digest, not HMAC (see
+  Wave 20-21 below).
 - **Idempotency memory is process-local:** the journal is not persisted by
   `weregild.store`, so a restart forgets applied keys; keys have no expiry and the journal
   grows unbounded in memory. Own the persistent journal and bound its growth.
@@ -621,3 +656,88 @@ blood --db /tmp/wg-Z2-db run weregild.gates.main -- --inv-map \
 Observed: `check` ok; `lint` `0 lint findings`; tests `weregild.pdf` 46 passed,
 `weregild` 388 passed, `weregild.billing` 39 passed, `weregild.store` 40 passed, 0 failed;
 INV-id gate `OK (645 tests scanned)`. All 183 new assertions pass with 0 failures.
+
+## Wave 20-21 security review (external audit anchor, WER-28)
+
+Lane D3 documentation review of the anchor module (`weregild/anchor.blood`), its store
+persistence (`weregild.store.save_anchor` / `load_anchor`) and the `WER-28` registry row.
+New deterministic tests: ten in `weregild/anchor_tests.blood` and six in
+`weregild.store/store_anchor_tests.blood`, all citing WER-05 (see caveat below); evidence
+summary in `proof/wer05_anchor.json` (77 checks, 0 failures).
+
+### What the anchor guarantees
+
+- **Rollback detection.** `Anchor.verify(anchor, log, key)` is false when `log` is a
+  shorter valid prefix of the anchored log: the anchored `size` (and root) differ. Same for
+  a rolled-back log file paired with a newer anchor.
+- **Extension detection.** Appending entries after an anchor changes `size` and root, so
+  the old anchor fails verification; a fresh anchor verifies.
+- **Rewrite detection.** A same-length rewrite with recomputed hashes yields a different
+  Merkle root and different mac; the old anchor fails both `verify` and `matches`.
+- **Key separation.** Two keys over the same log produce different macs (the key is inside
+  the hashed preimage); an anchor built under key A fails verification under key B, and the
+  attacker cannot recompute the mac without the key.
+- **Empty key refused.** `anchor_from_log` fails `std.Malformed` on a zero-length key
+  (empty keys would make the mac unkeyed), and `Anchor.verify` returns `false` on an empty
+  key or an invalid log.
+- **Empty log.** Anchors to `head = Digest.zero()`, `size = 0`; that anchor verifies the
+  empty log and fails against any non-empty log.
+- **Anchor file tamper.** `store.load_anchor` rejects wrong magic/version, wrong line
+  count, lines > 128 bytes, files > 512 bytes, non-hex or non-canonical digest hex and bad
+  size text with `std.Malformed`. A valid-hex tampered mac loads but fails
+  `Anchor.verify` and `Anchor.matches` (the loader has no key).
+
+### Keyed-digest assumption and key handling
+
+- **Not HMAC.** The mac is `hash_leaf("weregild-anchor-v1" || key || head || size_le)`
+  through `pkg/merkle` SHA-256. `charnel` signing keys are unpublished, so this is a
+  domain-separated keyed digest, not a standardized MAC. Security rests on SHA-256
+  collision resistance (H-02/H-06) and on key secrecy; treat it as a T4 assumption until
+  `charnel` lands and an HMAC/signature exists.
+- **Caller-owned key.** The key is a `[u8]` supplied on every call; weregild never stores,
+  derives, logs or exports it. Use a uniformly random key of at least 32 bytes from the
+  embedding service's secret store, keep it out of the log/anchor file and away from store
+  files, and rotate by re-anchoring. An empty key is refused; short or predictable keys
+  weaken the digest.
+- **Verification is the caller's obligation.** `load_anchor` validates structure only.
+  Always call `Anchor.verify(anchor, log, key)` after loading and treat `false` as a
+  tamper/rollback alarm (fail closed); `Anchor.verify` never fails, it returns `bool`.
+- **Anchor storage must be outside the attacker's write scope.** An attacker who can
+  replace both the log file and its anchor file with an older consistent pair replays an
+  old state; the key prevents forging a *new* anchor but does not prevent rolling back the
+  pair. Keep the anchor in a trusted store (separate location, protected permissions, or
+  another system) and compare against the recorded head/size before trusting a log.
+
+### Caveats and remaining gaps
+
+- The anchor tests in `weregild/anchor_tests.blood` and
+  `weregild.store/store_anchor_tests.blood` cite `WER-05` in their `// INV-id:` comments;
+  the dedicated registry entry `WER-28` exists, but the test comments and the
+  `API_TABLE` rows for `anchor_from_log`, `Anchor.verify`, `Anchor.matches` and
+  `Anchor.inspect` are mapped to `WER-05`. Not a gap in coverage, but the mapping should
+  cite `WER-28` in a later lane.
+- `WER-28` is T2 / status `stated`: the T2 test suite and the model proof
+  `proof/smt/wer28_anchor.smt2` (10 obligations, all `unsat` under Z3 `5.5.0 - 64 bit`)
+  exist on the current tree, while the hashed artifact `proof/wer28_anchor.json` and the
+  T3 promotion have not landed in `inv.toml` yet.
+- No trusted timestamp: the anchor proves consistency with a head the caller recorded
+  earlier, not *when* the log was written. Combine with a timestamping service if recency
+  must be proven to a third party.
+- The anchor covers the audit log only, not the invoice/book/event store files; those
+  files still need their own independent integrity check.
+
+### Wave 20-21 verification
+
+```sh
+export PATH="$HOME/.blood/bin:$PATH"
+blood --db /tmp/wg-D3-db test weregild weregild.store
+sh proof/smt/run.sh
+blood --db /tmp/wg-D3-db run weregild.gates.main -- --api-coverage weregild
+blood --db /tmp/wg-D3-db run weregild.gates.main -- --inv-map \
+  weregild weregild.model weregild.pdf weregild.cli weregild.billing \
+  weregild.store weregild.fuzz weregild.bench weregild.gates
+```
+
+Observed on the WAVE 21 tree: `sh proof/smt/run.sh` -> `files=25 checks=188 failed=0`
+(`wer28_anchor.smt2` 10 checks, all `unsat`); API coverage `OK (162/162 public functions
+mapped, 162 entries, 0 uncovered, 0 stale)`; INV-id gate `OK (678 tests scanned)`.
