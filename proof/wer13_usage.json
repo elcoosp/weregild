@@ -1,0 +1,10 @@
+{
+  "inv": "WER-13",
+  "tier": "T2",
+  "method": "exhaustive small-sequence model: all 4^1 + 4^2 + 4^3 + 4^4 = 340 sequences over event ids {a,b} and quantities {1,2}; for every sequence the ingest outcomes are checked against the reference rule (first id Accepted, same payload Duplicate, same id different payload Conflict), accepted+duplicate+conflict counts match, UsageLedger.len equals distinct accepted ids, total equals the sum of distinct accepted event quantities, and re-ingesting the whole sequence is idempotent (no Accepted, same length, same total)",
+  "domain": "event ids {a,b}, quantities {1,2}, metric 'm', at 100; sequence lengths 1..4",
+  "checks": 340,
+  "failures": 0,
+  "test_files": ["weregild/usage_model_tests.blood"],
+  "generated": "2026-12-28"
+}

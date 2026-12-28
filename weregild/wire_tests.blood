@@ -1,0 +1,500 @@
+namespace weregild
+
+// W3-B — JSON wire codec tests. Golden strings are exact compact RFC 8259 JSON.
+
+priv fn w3b_eur(minor: i64) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn w3b_jpy(minor: i64) -> weregild.money.Money<weregild.currency.JPY> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+}
+
+priv fn w3b_kwd(minor: i64) -> weregild.money.Money<weregild.currency.KWD> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.KWD {}) ?? weregild.money.Money.zero(move weregild.currency.KWD {})
+}
+
+priv fn w3b_eur_zero() -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn w3b_eur_parse(text: str) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {}) ?? w3b_eur_zero()
+}
+
+priv fn w3b_line() -> weregild.invoice.LineItem<weregild.currency.EUR> {
+    let q: decimal.Decimal = decimal.Decimal.parse("2.5") ?? decimal.Decimal.ZERO
+    weregild.invoice.LineItem.new("Widget", q, w3b_eur(1000i64), 2000u32)
+}
+
+priv fn w3b_digest_ab() -> merkle.Digest {
+    merkle.Digest.from_hex("abababababababababababababababababababababababababababababababab") ?? merkle.Digest.zero()
+}
+
+priv fn w3b_digest_cd() -> merkle.Digest {
+    merkle.Digest.from_hex("cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd") ?? merkle.Digest.zero()
+}
+
+priv fn w3b_digest_ef() -> merkle.Digest {
+    merkle.Digest.from_hex("efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef") ?? merkle.Digest.zero()
+}
+
+test "wire money golden encodings" {
+    let eur = w3b_eur(1234i64)
+    assert weregild.wire.encode_money(eur) == "{\"currency\":\"EUR\",\"amount\":\"12.34\"}"
+    let jpy = w3b_jpy(1500i64)
+    assert weregild.wire.encode_money(jpy) == "{\"currency\":\"JPY\",\"amount\":\"1500\"}"
+    let kwd = w3b_kwd(1234i64)
+    assert weregild.wire.encode_money(kwd) == "{\"currency\":\"KWD\",\"amount\":\"1.234\"}"
+    let neg = w3b_eur(-5i64)
+    assert weregild.wire.encode_money(neg) == "{\"currency\":\"EUR\",\"amount\":\"-0.05\"}"
+    let zero = w3b_eur_zero()
+    assert weregild.wire.encode_money(zero) == "{\"currency\":\"EUR\",\"amount\":\"0.00\"}"
+}
+
+test "wire money decode round-trip across minor units" {
+    let eur = w3b_eur(1234i64)
+    let eur_back = weregild.wire.decode_money(weregild.wire.encode_money(eur), move weregild.currency.EUR {}) ?? w3b_eur_zero()
+    assert weregild.money.Money.exact_eq(eur, eur_back)
+    assert (weregild.money.Money.minor(eur_back) ?? 0i64) == 1234i64
+
+    let jpy = w3b_jpy(1500i64)
+    let jpy_back = weregild.wire.decode_money(weregild.wire.encode_money(jpy), move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+    assert weregild.money.Money.exact_eq(jpy, jpy_back)
+
+    let kwd = w3b_kwd(-1234i64)
+    let kwd_back = weregild.wire.decode_money(weregild.wire.encode_money(kwd), move weregild.currency.KWD {}) ?? weregild.money.Money.zero(move weregild.currency.KWD {})
+    assert weregild.money.Money.exact_eq(kwd, kwd_back)
+    assert weregild.money.Money.format(kwd_back) == "KWD -1.234"
+}
+
+test "wire money decode refuses wrong or unknown currency" {
+    let eur_json = "{\"currency\":\"EUR\",\"amount\":\"12.34\"}"
+    try {
+        let _ = weregild.wire.decode_money(eur_json, move weregild.currency.USD {})?
+        assert false
+    } catch {
+        weregild.wire.WireError.CurrencyMismatch { .. } => assert true
+        _ => assert false
+    }
+    let unknown_json = "{\"currency\":\"XXX\",\"amount\":\"12.34\"}"
+    try {
+        let _ = weregild.wire.decode_money(unknown_json, move weregild.currency.EUR {})?
+        assert false
+    } catch {
+        weregild.wire.WireError.CurrencyMismatch { .. } => assert true
+        _ => assert false
+    }
+}
+
+test "wire money decode scale validation is exact" {
+    // Fewer fractional digits pad exactly.
+    let short = weregild.wire.decode_money("{\"currency\":\"EUR\",\"amount\":\"12.3\"}", move weregild.currency.EUR {}) ?? w3b_eur_zero()
+    assert weregild.money.Money.format(short) == "EUR 12.30"
+    // Digits beyond the minor unit are refused, never rounded.
+    try {
+        let _ = weregild.wire.decode_money("{\"currency\":\"EUR\",\"amount\":\"1.234\"}", move weregild.currency.EUR {})?
+        assert false
+    } catch {
+        decimal.Inexact { .. } => assert true
+        _ => assert false
+    }
+    try {
+        let _ = weregild.wire.decode_money("{\"currency\":\"JPY\",\"amount\":\"1.5\"}", move weregild.currency.JPY {})?
+        assert false
+    } catch {
+        decimal.Inexact { .. } => assert true
+        _ => assert false
+    }
+    // Non-numeric and empty amounts are malformed.
+    try {
+        let _ = weregild.wire.decode_money("{\"currency\":\"EUR\",\"amount\":\"abc\"}", move weregild.currency.EUR {})?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    try {
+        let _ = weregild.wire.decode_money("{\"currency\":\"EUR\",\"amount\":\"\"}", move weregild.currency.EUR {})?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+}
+
+test "wire money decode invalid json fails std.json.Bad" {
+    let bad: [str] = [
+        "",
+        "{",
+        "not json",
+        "[]",
+        "{\"currency\":\"EUR\"}",
+        "{\"currency\":\"EUR\",\"amount\":12.34}",
+        "{\"currency\":\"EUR\",\"amount\":\"12.34\"} trailing",
+    ]
+    for text in bad {
+        try {
+            let _ = weregild.wire.decode_money(text, move weregild.currency.EUR {})?
+            assert false
+        } catch {
+            std.json.Bad { .. } => assert true
+            _ => assert false
+        }
+    }
+}
+
+test "wire line item golden and round-trip" {
+    let item = w3b_line()
+    let json = weregild.wire.encode_line_item(item)
+    assert json == "{\"description\":\"Widget\",\"quantity\":\"2.5\",\"unit_price\":{\"currency\":\"EUR\",\"amount\":\"10.00\"},\"vat_bps\":2000}"
+    let back = weregild.wire.decode_line_item(json, move weregild.currency.EUR {}) ?? item
+    assert back.description == "Widget"
+    assert back.vat_bps == 2000u32
+    assert decimal.Decimal.exact_eq(back.quantity, item.quantity)
+    assert weregild.money.Money.exact_eq(back.unit_price, item.unit_price)
+}
+
+test "wire totals golden and round-trip" {
+    let totals = weregild.invoice.Totals {
+        subtotal: w3b_eur_parse("12.34"),
+        tax: w3b_eur_parse("2.47"),
+        total: w3b_eur_parse("14.81"),
+    }
+    let json = weregild.wire.encode_totals(totals)
+    assert json == "{\"currency\":\"EUR\",\"subtotal\":\"12.34\",\"tax\":\"2.47\",\"total\":\"14.81\"}"
+    let back = weregild.wire.decode_totals(json, move weregild.currency.EUR {}) ?? totals
+    assert weregild.money.Money.exact_eq(back.subtotal, totals.subtotal)
+    assert weregild.money.Money.exact_eq(back.tax, totals.tax)
+    assert weregild.money.Money.exact_eq(back.total, totals.total)
+    try {
+        let _ = weregild.wire.decode_totals(json, move weregild.currency.USD {})?
+        assert false
+    } catch {
+        weregild.wire.WireError.CurrencyMismatch { .. } => assert true
+        _ => assert false
+    }
+}
+
+test "wire invoice draft golden and round-trip" {
+    let inv = weregild.invoice.Invoice.new("INV-000001", move weregild.currency.EUR {})
+    let with_line = inv.add_line(w3b_line()) ?? inv
+    let json = weregild.wire.encode_invoice(with_line)
+    assert json == "{\"number\":\"INV-000001\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[{\"description\":\"Widget\",\"quantity\":\"2.5\",\"unit_price\":{\"currency\":\"EUR\",\"amount\":\"10.00\"},\"vat_bps\":2000}]}"
+    let back = weregild.wire.decode_invoice(json, move weregild.currency.EUR {}) ?? inv
+    assert back.number == "INV-000001"
+    assert back.status is .Draft
+    assert back.lines.len() == 1u64
+    assert back.lines[0u64].description == "Widget"
+    assert weregild.money.Money.exact_eq(back.lines[0u64].unit_price, with_line.lines[0u64].unit_price)
+}
+
+test "wire invoice issued round-trip multiple lines" {
+    let draft = weregild.invoice.Invoice.new("INV-2026-7", move weregild.currency.EUR {})
+    let q2: decimal.Decimal = decimal.Decimal.parse("2.50") ?? decimal.Decimal.ZERO
+    let line2 = weregild.invoice.LineItem.new("Support", q2, w3b_eur_parse("40.00"), 1000u32)
+    let with_a = draft.add_line(w3b_line()) ?? draft
+    let with_b = with_a.add_line(line2) ?? with_a
+    let issued = with_b.issue() ?? with_b
+    let json = weregild.wire.encode_invoice(issued)
+    let back = weregild.wire.decode_invoice(json, move weregild.currency.EUR {}) ?? issued
+    assert back.status is .Issued
+    assert back.number == "INV-2026-7"
+    assert back.lines.len() == 2u64
+    assert back.lines[1u64].description == "Support"
+    assert back.lines[1u64].vat_bps == 1000u32
+    assert decimal.Decimal.exact_eq(back.lines[1u64].quantity, q2)
+    assert weregild.money.Money.exact_eq(back.lines[1u64].unit_price, issued.lines[1u64].unit_price)
+}
+
+test "wire invoice decode refuses unknown status and currency mismatch" {
+    let bad_status = "{\"number\":\"INV-1\",\"status\":\"Bogus\",\"currency\":\"EUR\",\"lines\":[]}"
+    try {
+        let _ = weregild.wire.decode_invoice(bad_status, move weregild.currency.EUR {})?
+        assert false
+    } catch {
+        weregild.wire.WireError.InvalidStatus { .. } => assert true
+        _ => assert false
+    }
+    let bad_currency = "{\"number\":\"INV-1\",\"status\":\"Draft\",\"currency\":\"USD\",\"lines\":[]}"
+    try {
+        let _ = weregild.wire.decode_invoice(bad_currency, move weregild.currency.EUR {})?
+        assert false
+    } catch {
+        weregild.wire.WireError.CurrencyMismatch { .. } => assert true
+        _ => assert false
+    }
+    let line_currency = "{\"number\":\"INV-1\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[{\"description\":\"x\",\"quantity\":\"1\",\"unit_price\":{\"currency\":\"USD\",\"amount\":\"1.00\"},\"vat_bps\":0}]}"
+    try {
+        let _ = weregild.wire.decode_invoice(line_currency, move weregild.currency.EUR {})?
+        assert false
+    } catch {
+        weregild.wire.WireError.CurrencyMismatch { .. } => assert true
+        _ => assert false
+    }
+}
+
+test "wire usage event golden and round-trip" {
+    let qty: decimal.Decimal = decimal.Decimal.parse("3.50") ?? decimal.Decimal.ZERO
+    let ev = weregild.usage.UsageEvent.new("evt-1", "api_calls", qty, 1700000000u64) ?? weregild.usage.UsageEvent {
+        id: "fallback",
+        metric: "fallback",
+        quantity: decimal.Decimal.ONE,
+        at: 0u64,
+    }
+    let json = weregild.wire.encode_usage_event(ev)
+    assert json == "{\"id\":\"evt-1\",\"metric\":\"api_calls\",\"quantity\":\"3.50\",\"at\":1700000000}"
+    let back = weregild.wire.decode_usage_event(json) ?? ev
+    assert back.id == "evt-1"
+    assert back.metric == "api_calls"
+    assert back.at == 1700000000u64
+    assert decimal.Decimal.exact_eq(back.quantity, qty)
+}
+
+test "wire usage event decode validates the event" {
+    let zero_qty = "{\"id\":\"evt-1\",\"metric\":\"api_calls\",\"quantity\":\"0\",\"at\":1}"
+    try {
+        let _ = weregild.wire.decode_usage_event(zero_qty)?
+        assert false
+    } catch {
+        weregild.usage.UsageError.NonPositiveQuantity { .. } => assert true
+        _ => assert false
+    }
+    let empty_id = "{\"id\":\"\",\"metric\":\"api_calls\",\"quantity\":\"1\",\"at\":1}"
+    try {
+        let _ = weregild.wire.decode_usage_event(empty_id)?
+        assert false
+    } catch {
+        weregild.usage.UsageError.EmptyId { .. } => assert true
+        _ => assert false
+    }
+    let empty_metric = "{\"id\":\"evt-1\",\"metric\":\"\",\"quantity\":\"1\",\"at\":1}"
+    try {
+        let _ = weregild.wire.decode_usage_event(empty_metric)?
+        assert false
+    } catch {
+        weregild.usage.UsageError.EmptyMetric { .. } => assert true
+        _ => assert false
+    }
+}
+
+test "wire audit entry golden and round-trip" {
+    let entry = weregild.AuditEntry {
+        seq: 7u64,
+        prev: w3b_digest_ab(),
+        hash: w3b_digest_cd(),
+        payload_hash: w3b_digest_ef(),
+    }
+    let json = weregild.wire.encode_audit_entry(entry)
+    assert json == "{\"seq\":7,\"prev\":\"abababababababababababababababababababababababababababababababab\",\"hash\":\"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\",\"payload_hash\":\"efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef\"}"
+    let back = weregild.wire.decode_audit_entry(json) ?? entry
+    assert back.seq == 7u64
+    assert back.prev == entry.prev
+    assert back.hash == entry.hash
+    assert back.payload_hash == entry.payload_hash
+}
+
+test "wire audit entry round-trips a real chain link" {
+    let log = weregild.AuditLog.new()
+    let e0 = weregild.AuditLog.append(mut log, "first payload")
+    let e1 = weregild.AuditLog.append(mut log, "second payload")
+    let json0 = weregild.wire.encode_audit_entry(e0)
+    let json1 = weregild.wire.encode_audit_entry(e1)
+    let back0 = weregild.wire.decode_audit_entry(json0) ?? e0
+    let back1 = weregild.wire.decode_audit_entry(json1) ?? e1
+    assert back0.seq == 0u64
+    assert back1.seq == 1u64
+    assert back0.prev == merkle.Digest.zero()
+    assert back1.prev == e0.hash
+    assert back0.hash == e0.hash
+    assert back1.hash == e1.hash
+    // A truncated or non-hex digest is rejected.
+    try {
+        let _ = weregild.wire.decode_audit_entry("{\"seq\":0,\"prev\":\"zz\",\"hash\":\"00\",\"payload_hash\":\"00\"}")?
+        assert false
+    } catch {
+        merkle.Error.InvalidHex { .. } => assert true
+        _ => assert false
+    }
+}
+
+test "wire strings with quotes backslashes unicode escape and round-trip" {
+    let tricky = "quote \" back \\ newline \n tab \t café 日本 €"
+    let qty: decimal.Decimal = decimal.Decimal.ONE
+    let item = weregild.invoice.LineItem.new(tricky, qty, w3b_eur(100i64), 1700u32)
+    let item_json = weregild.wire.encode_line_item(item)
+    assert item_json.contains("\\\"")
+    assert item_json.contains("\\\\")
+    assert item_json.contains("\\n")
+    assert item_json.contains("\\t")
+    let item_back = weregild.wire.decode_line_item(item_json, move weregild.currency.EUR {}) ?? item
+    assert item_back.description == tricky
+
+    let ev = weregild.usage.UsageEvent.new(tricky, "metric \"x\" \\ y", qty, 42u64) ?? weregild.usage.UsageEvent {
+        id: "fallback",
+        metric: "fallback",
+        quantity: decimal.Decimal.ONE,
+        at: 0u64,
+    }
+    let ev_json = weregild.wire.encode_usage_event(ev)
+    assert ev_json.contains("\\\"")
+    assert ev_json.contains("\\\\")
+    let ev_back = weregild.wire.decode_usage_event(ev_json) ?? ev
+    assert ev_back.id == tricky
+    assert ev_back.metric == "metric \"x\" \\ y"
+
+    let inv = weregild.invoice.Invoice.new(tricky, move weregild.currency.EUR {})
+    let inv_with = inv.add_line(item) ?? inv
+    let inv_json = weregild.wire.encode_invoice(inv_with)
+    let inv_back = weregild.wire.decode_invoice(inv_json, move weregild.currency.EUR {}) ?? inv
+    assert inv_back.number == tricky
+    assert inv_back.lines[0u64].description == tricky
+}
+
+test "wire encoding is deterministic" {
+    let item = w3b_line()
+    assert weregild.wire.encode_line_item(item) == weregild.wire.encode_line_item(item)
+    assert weregild.wire.encode_money(w3b_eur(1234i64)) == weregild.wire.encode_money(w3b_eur(1234i64))
+    let inv = weregild.invoice.Invoice.new("INV-9", move weregild.currency.EUR {})
+    let inv_with = inv.add_line(item) ?? inv
+    assert weregild.wire.encode_invoice(inv_with) == weregild.wire.encode_invoice(inv_with)
+    let qty: decimal.Decimal = decimal.Decimal.parse("2.50") ?? decimal.Decimal.ZERO
+    let ev = weregild.usage.UsageEvent.new("evt-9", "m", qty, 5u64) ?? weregild.usage.UsageEvent {
+        id: "fallback",
+        metric: "fallback",
+        quantity: decimal.Decimal.ONE,
+        at: 0u64,
+    }
+    assert weregild.wire.encode_usage_event(ev) == weregild.wire.encode_usage_event(ev)
+    let entry = weregild.AuditEntry {
+        seq: 1u64,
+        prev: w3b_digest_ab(),
+        hash: w3b_digest_cd(),
+        payload_hash: w3b_digest_ef(),
+    }
+    assert weregild.wire.encode_audit_entry(entry) == weregild.wire.encode_audit_entry(entry)
+}
+
+priv fn w3b_money_roundtrip(minor: i64, kind: u64) -> bool {
+    try {
+        if kind == 0u64 {
+            let m = w3b_eur(minor)
+            let back = weregild.wire.decode_money(weregild.wire.encode_money(m), move weregild.currency.EUR {})?
+            weregild.money.Money.exact_eq(m, back)
+        } else if kind == 1u64 {
+            let m = w3b_jpy(minor)
+            let back = weregild.wire.decode_money(weregild.wire.encode_money(m), move weregild.currency.JPY {})?
+            weregild.money.Money.exact_eq(m, back)
+        } else {
+            let m = w3b_kwd(minor)
+            let back = weregild.wire.decode_money(weregild.wire.encode_money(m), move weregild.currency.KWD {})?
+            weregild.money.Money.exact_eq(m, back)
+        }
+    } catch {
+        std.json.Bad { .. } => false,
+        weregild.wire.WireError.CurrencyMismatch { .. } => false,
+        weregild.wire.WireError.InvalidStatus { .. } => false,
+        std.Malformed { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        decimal.Inexact { .. } => false,
+    }
+}
+
+test "fuzz wire money encode decode round-trip" (seed: u64, mut t: std.Tape) {
+    let rounds: u64 = t.pick(48u64) + 1u64
+    assert rounds > 0u64
+    let k: u64 = 0u64
+    while k < rounds {
+        let minor: i64 = t.int_span(-5_000_000_000i64, 5_000_000_000i64)
+        let kind: u64 = t.pick(3u64)
+        assert w3b_money_roundtrip(minor, kind)
+        k += 1u64
+    }
+}
+
+priv fn w3b_invoice_roundtrip(mut t: std.Tape) -> bool {
+    try {
+        let n: u64 = t.pick(6u64)
+        let lines: Vec<weregild.invoice.LineItem<weregild.currency.EUR>> = Vec.new<weregild.invoice.LineItem<weregild.currency.EUR>>()
+        let k: u64 = 0u64
+        while k < n {
+            let qty_scaled: i64 = t.int_span(-1_000_000i64, 1_000_000i64)
+            let qty: decimal.Decimal = decimal.Decimal.from_i64_scale(qty_scaled, 3u8) ?? decimal.Decimal.ZERO
+            let price_minor: i64 = t.int_span(-100_000_000i64, 100_000_000i64)
+            let bps: u32 = t.pick(4001u64).to_u32()
+            let mode: u64 = t.pick(3u64)
+            let desc: str = if mode == 0u64 {
+                t.ascii(12u64)
+            } else if mode == 1u64 {
+                t.utf8(8u64)
+            } else {
+                "line \"${k}\" \\ café"
+            }
+            lines.push(weregild.invoice.LineItem.new(desc, qty, w3b_eur(price_minor), bps))
+            k += 1u64
+        }
+        let inv = weregild.invoice.Invoice {
+            number: "INV-FUZZ",
+            status: weregild.invoice.InvoiceStatus.Draft,
+            lines,
+            cur: weregild.currency.EUR {},
+        }
+        let json: str = weregild.wire.encode_invoice(inv)
+        let back = weregild.wire.decode_invoice(json, move weregild.currency.EUR {})?
+        let ok: bool = back.lines.len() == inv.lines.len()
+            && back.number == inv.number
+            && (back.status is .Draft)
+        let i: u64 = 0u64
+        while i < inv.lines.len() {
+            let a = inv.lines[i]
+            let b = back.lines[i]
+            if !(a.description == b.description
+                && a.vat_bps == b.vat_bps
+                && decimal.Decimal.exact_eq(a.quantity, b.quantity)
+                && weregild.money.Money.exact_eq(a.unit_price, b.unit_price)) {
+                ok = false
+            }
+            i += 1u64
+        }
+        ok
+    } catch {
+        std.json.Bad { .. } => false,
+        weregild.wire.WireError.CurrencyMismatch { .. } => false,
+        weregild.wire.WireError.InvalidStatus { .. } => false,
+        std.Malformed { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        decimal.Inexact { .. } => false,
+    }
+}
+
+test "fuzz wire invoice and line item encode decode round-trip" (seed: u64, mut t: std.Tape) {
+    assert w3b_invoice_roundtrip(mut t)
+}
+
+priv fn w3b_usage_roundtrip(mut t: std.Tape) -> bool {
+    try {
+        let qty_minor: i64 = t.int_span(1i64, 100_000i64)
+        let qty: decimal.Decimal = decimal.Decimal.from_i64_scale(qty_minor, 2u8) ?? decimal.Decimal.ONE
+        let at: u64 = t.pick(1_000_000u64)
+        let ev = weregild.usage.UsageEvent.new("evt-fuzz", "api_calls", qty, at)?
+        let back = weregild.wire.decode_usage_event(weregild.wire.encode_usage_event(ev))?
+        back.id == ev.id
+            && back.metric == ev.metric
+            && back.at == ev.at
+            && decimal.Decimal.exact_eq(back.quantity, qty)
+    } catch {
+        weregild.usage.UsageError.EmptyId { .. } => false,
+        weregild.usage.UsageError.EmptyMetric { .. } => false,
+        weregild.usage.UsageError.NonPositiveQuantity { .. } => false,
+        std.json.Bad { .. } => false,
+        std.Malformed { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.Inexact { .. } => false,
+    }
+}
+
+test "fuzz wire usage event encode decode round-trip" (seed: u64, mut t: std.Tape) {
+    assert w3b_usage_roundtrip(mut t)
+}

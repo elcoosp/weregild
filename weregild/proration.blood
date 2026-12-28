@@ -16,7 +16,8 @@ pub struct Proration<C> {
 /// The integer multiplication is exact, and the division rounds once directly into the
 /// minor unit (no intermediate ratio, so no double rounding). Negative day counts fail
 /// `std.Malformed`; a zero `total_days` fails `std.DivByZero`.
-pub fn prorate<C: weregild.currency.Currency + std.Copy>(amount: weregild.money.Money<C>, kept_days: i64, total_days: i64, rounding: decimal.Rounding) -> weregild.money.Money<C> fails { std.Malformed, std.DivByZero, decimal.InvalidScale, std.Overflow } {
+pub fn prorate<C: weregild.currency.Currency + std.Copy>(amount: weregild.money.Money<C>, kept_days: i64, total_days: i64, rounding: decimal.Rounding) -> weregild.money.Money<C> fails { std.Malformed, std.DivByZero, decimal.InvalidScale, std.Overflow }
+    ensures { r => weregild.money.Money.minor_units(r) == weregild.money.Money.minor_units(amount) && (kept_days < 0i64 || total_days <= 0i64 || kept_days > total_days || weregild.money.Money.is_negative(amount) || (!weregild.money.Money.is_negative(r) && weregild.money.Money.le(r, amount))) && (kept_days != total_days || total_days <= 0i64 || weregild.money.Money.exact_eq(r, amount)) } {
     if kept_days < 0i64 || total_days < 0i64 { fail std.Malformed { at: 0u64 } }
     if total_days == 0i64 { fail std.DivByZero {} }
     let numerator: weregild.money.Money<C> = weregild.money.Money.scale_by(amount, kept_days)?

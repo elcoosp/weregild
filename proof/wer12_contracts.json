@@ -1,0 +1,22 @@
+{
+  "inv": "WER-12",
+  "tier": "T1",
+  "method": "compiled runtime ensures contract on proration.prorate: minor units preserved; for amount >= 0 and 0 <= kept <= total it yields 0 <= r <= amount; kept == total yields r == amount exactly; parameters kept_days/total_days are in scope in the ensures clause",
+  "domain": "all successful calls of weregild.proration.prorate exercised by the weregild test suite (262 tests), including full-period identity and bounded monotonic cases",
+  "checks": 262,
+  "failures": 0,
+  "clauses_compiled": 1,
+  "functions": {
+    "weregild.proration.prorate": "ensures: minor units preserved; amount >= 0 and 0 <= kept_days <= total_days => 0 <= r <= amount; kept_days == total_days (and total_days > 0) => r == amount"
+  },
+  "not_applicable": [
+    "No requires clause was added: negative days and total_days == 0 already return declared failures (std.Malformed / std.DivByZero) and adding requires would change observable failure behavior."
+  ],
+  "test_files": [
+    "weregild/subscription_tests.blood",
+    "weregild/subscription_edge_tests.blood",
+    "weregild/fuzz_tests.blood",
+    "weregild/integration_tests.blood"
+  ],
+  "generated": "2026-12-28"
+}

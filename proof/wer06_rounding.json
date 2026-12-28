@@ -1,0 +1,12 @@
+{
+  "inv": "WER-06",
+  "tier": "T2",
+  "method": "bounded exhaustive differential of tax_on/tax_from_gross/Money.mul against ref_div_round integer model over 7 decimal.Rounding modes plus hand-checked ties",
+  "domain": "bounded exhaustive: net/gross -500..=500 minor x 8 bps x 7 roundings (56056 each); Money.mul amounts -200..=200 x 7 quantities x 7 roundings (19649); 44 tie/model asserts",
+  "checks": 131805,
+  "failures": 0,
+  "test_files": [
+    "weregild.model/model_tests.blood"
+  ],
+  "generated": "2026-12-28"
+}

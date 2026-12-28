@@ -1,0 +1,27 @@
+{
+  "inv": "WER-16",
+  "tier": "T2",
+  "method": "self-output translation validation: every generated invoice PDF is parsed and structurally validated through pkg/pdf, twice-rendered for byte determinism, and its extracted text must contain subtotal, tax and total",
+  "domain": "8 row counts {0,1,5,31,32,33,64,65} x 3 description lengths {0,10,40} x 5 amount shapes {positive, negative, zero, JPY, KWD} = 120 documents",
+  "checks": 1585,
+  "failures": 0,
+  "test_files": [
+    "weregild.pdf/pdf_validation_tests.blood"
+  ],
+  "generated": "2026-12-28",
+  "cells": 120,
+  "checks_breakdown": {
+    "exhaustive_cells": 120,
+    "exhaustive_assertions": 1560,
+    "pagination_formula_assertions": 16,
+    "empty_document_assertions": 5,
+    "multi_page_assertions": 4
+  },
+  "assertions": [
+    "bytes start with %PDF-1.7 and end with %%EOF",
+    "pkg/pdf parse_doc and check_doc succeed with version 1.7 and page count = ceil(rows / ROWS_PER_PAGE), minimum 1",
+    "collect_pages returns the expected count and every page has /MediaBox and /Resources",
+    "two renders of the same document are byte-identical",
+    "extracted text contains Subtotal, Tax and Total with the exact amount shape"
+  ]
+}

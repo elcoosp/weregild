@@ -4,7 +4,7 @@
 
 **Status:** R0–R6 implemented, all gates G0–G8 green (119 tests). The design contract is
 [ARCHITECTURE.md](ARCHITECTURE.md); per-phase ledgers are in [docs/STATUS.md](docs/STATUS.md)
-and [CLAIMS.md](CLAIMS.md).
+[CLAIMS.md](CLAIMS.md), and the invariant registry [inv.toml](inv.toml) (proof-first: SPEC.md, reference model `weregild.model`, PROOF_HOLES.md).
 
 ## Modules
 
@@ -21,7 +21,11 @@ and [CLAIMS.md](CLAIMS.md).
 | `weregild.pdf` | `weregild.pdf` (pure) | minimal PDF 1.7 writer: text pages and invoice documents, verified through `pkg/pdf` |
 | `weregild.gates` | `weregild.gates` | G0 no-float token scanner (gate binary) |
 | `weregild.cli` | `weregild.cli` | aorte CLI: `version`, `tax`, `fx`, `invoice` |
-| benchmarks | `weregild.bench` | money microbenchmarks |
+| `weregild.wire` | `weregild` | validated JSON wire codecs (money, lines, invoices, events, audit entries) |
+| `weregild.model` | `weregild.model` (pure) | slow integer executable reference model; exhaustive differential oracle |
+| `weregild.billing` | `weregild.billing` (pure) | end-to-end billing run: invoice + audit + PDF |
+| `weregild.store` | `weregild.store` (caps .Fs) | atomic file persistence for invoices, events, audit chain |
+| benchmarks | `weregild.bench` | money/tax/invoice/usage/audit/fx/pdf microbenchmarks |
 
 Dependencies are pinned: `decimal` and `merkle` and `pdf` from the Blood 0.0.25 std packages,
 `glotte` (`elcoosp/glotte` v0.3.0) and `aorte` (`elcoosp/aorte` v0.1.1) by GitHub tag.

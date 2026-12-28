@@ -1,0 +1,263 @@
+namespace weregild.wire
+
+// Stable JSON wire format (W3-B). Every document is compact RFC 8259 JSON with a fixed
+// field order and string-encoded exact decimals (never binary float). Strings are escaped
+// by `std.json`; no caller text is ever concatenated into JSON by hand.
+//
+// Canonical forms:
+//   money:       {"currency":"EUR","amount":"12.34"}
+//   line item:   {"description":"...","quantity":"2.5","unit_price":<money>,"vat_bps":2000}
+//   totals:      {"currency":"EUR","subtotal":"12.34","tax":"2.47","total":"14.81"}
+//   invoice:     {"number":"INV-000001","status":"Draft","currency":"EUR","lines":[...]}
+//   usage event: {"id":"...","metric":"...","quantity":"3.50","at":1700000000}
+//   audit entry: {"seq":0,"prev":"<64 hex>","hash":"<64 hex>","payload_hash":"<64 hex>"}
+//
+// `amount` always carries exactly the currency's minor-unit digits when encoded. Decoding
+// accepts a shorter exact fractional part (padded with zeros) and refuses digits beyond the
+// minor unit (`decimal.Inexact`), never rounding. A currency code that does not match the
+// marker `C` supplied to the decoder fails `WireError.CurrencyMismatch`.
+
+/// Semantic validation failure of a wire payload. JSON syntax errors surface as
+/// `std.json.Bad`, decimal validation errors as `decimal.*` / `std.Malformed` / `std.Overflow`.
+@derive(Copy, Eq, Show)
+pub enum WireError {
+    CurrencyMismatch
+    InvalidStatus
+}
+
+@derive(std.Json)
+priv struct MoneyJson {
+    currency: str
+    amount: str
+}
+
+@derive(std.Json)
+priv struct LineItemJson {
+    description: str
+    quantity: str
+    unit_price: MoneyJson
+    vat_bps: u64
+}
+
+@derive(std.Json)
+priv struct TotalsJson {
+    currency: str
+    subtotal: str
+    tax: str
+    total: str
+}
+
+@derive(std.Json)
+priv struct InvoiceJson {
+    number: str
+    status: str
+    currency: str
+    lines: Vec<LineItemJson>
+}
+
+@derive(std.Json)
+priv struct UsageEventJson {
+    id: str
+    metric: str
+    quantity: str
+    at: u64
+}
+
+@derive(std.Json)
+priv struct AuditEntryJson {
+    seq: u64
+    prev: str
+    hash: str
+    payload_hash: str
+}
+
+priv fn money_json<C: weregild.currency.Currency + std.Copy>(m: weregild.money.Money<C>) -> MoneyJson {
+    let body = MoneyJson {
+        currency: weregild.money.Money.currency_code(m),
+        amount: decimal.Decimal.to_str(weregild.money.Money.amount(m)),
+    }
+    body
+}
+
+priv fn money_from_json<C: weregild.currency.Currency + std.Copy>(mj: MoneyJson, move cur: C) -> weregild.money.Money<C> fails { WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact } {
+    if !(mj.currency == cur.code()) {
+        fail WireError.CurrencyMismatch
+    }
+    let c: C = cur
+    weregild.money.Money.parse(mj.amount, move c)?
+}
+
+/// Encodes `m` as `{"currency":"EUR","amount":"12.34"}` (amount at the currency's exact
+/// minor-unit scale).
+pub fn encode_money<C: weregild.currency.Currency + std.Copy>(m: weregild.money.Money<C>) -> str {
+    let body: MoneyJson = money_json(m)
+    std.json.encode(body)
+}
+
+/// Decodes a money object into `Money<C>`. The JSON `currency` must equal `cur.code()`;
+/// more fractional digits than the currency's minor unit fail `decimal.Inexact`.
+pub fn decode_money<C: weregild.currency.Currency + std.Copy>(json: str, move cur: C) -> weregild.money.Money<C> fails { std.json.Bad, WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact } {
+    let parsed: MoneyJson = std.json.decode<MoneyJson>(json)?
+    money_from_json(parsed, move cur)?
+}
+
+priv fn line_item_json<C: weregild.currency.Currency + std.Copy>(item: weregild.invoice.LineItem<C>) -> LineItemJson {
+    let body = LineItemJson {
+        description: item.description.clone(),
+        quantity: decimal.Decimal.to_str(item.quantity),
+        unit_price: money_json(item.unit_price),
+        vat_bps: item.vat_bps.to_u64(),
+    }
+    body
+}
+
+priv fn line_item_from_json<C: weregild.currency.Currency + std.Copy>(jl: LineItemJson, move cur: C) -> weregild.invoice.LineItem<C> fails { WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact } {
+    if jl.vat_bps > 4294967295u64 {
+        fail std.Malformed { at: 0u64 }
+    }
+    let quantity: decimal.Decimal = decimal.Decimal.parse_exact(jl.quantity)?
+    let c: C = cur
+    let price: weregild.money.Money<C> = money_from_json(jl.unit_price, move c)?
+    weregild.invoice.LineItem.new(jl.description, quantity, price, jl.vat_bps.to_u32())
+}
+
+/// Encodes a line item as
+/// `{"description":"...","quantity":"2.5","unit_price":<money>,"vat_bps":2000}`.
+pub fn encode_line_item<C: weregild.currency.Currency + std.Copy>(item: weregild.invoice.LineItem<C>) -> str {
+    let body: LineItemJson = line_item_json(item)
+    std.json.encode(body)
+}
+
+/// Decodes a line item into `C`; the unit price currency must equal `cur.code()`.
+pub fn decode_line_item<C: weregild.currency.Currency + std.Copy>(json: str, move cur: C) -> weregild.invoice.LineItem<C> fails { std.json.Bad, WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact } {
+    let parsed: LineItemJson = std.json.decode<LineItemJson>(json)?
+    line_item_from_json(parsed, move cur)?
+}
+
+/// Encodes totals as
+/// `{"currency":"EUR","subtotal":"12.34","tax":"2.47","total":"14.81"}`.
+pub fn encode_totals<C: weregild.currency.Currency + std.Copy>(t: weregild.invoice.Totals<C>) -> str {
+    let body = TotalsJson {
+        currency: weregild.money.Money.currency_code(t.subtotal),
+        subtotal: decimal.Decimal.to_str(weregild.money.Money.amount(t.subtotal)),
+        tax: decimal.Decimal.to_str(weregild.money.Money.amount(t.tax)),
+        total: decimal.Decimal.to_str(weregild.money.Money.amount(t.total)),
+    }
+    std.json.encode(body)
+}
+
+/// Decodes totals into `C`; the JSON `currency` must equal `cur.code()`.
+pub fn decode_totals<C: weregild.currency.Currency + std.Copy>(json: str, move cur: C) -> weregild.invoice.Totals<C> fails { std.json.Bad, WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact } {
+    let parsed: TotalsJson = std.json.decode<TotalsJson>(json)?
+    if !(parsed.currency == cur.code()) {
+        fail WireError.CurrencyMismatch
+    }
+    let c1: C = cur
+    let c2: C = cur
+    let c3: C = cur
+    let subtotal: weregild.money.Money<C> = weregild.money.Money.parse(parsed.subtotal, move c1)?
+    let tax: weregild.money.Money<C> = weregild.money.Money.parse(parsed.tax, move c2)?
+    let total: weregild.money.Money<C> = weregild.money.Money.parse(parsed.total, move c3)?
+    weregild.invoice.Totals { subtotal, tax, total }
+}
+
+priv fn status_text(status: weregild.invoice.InvoiceStatus) -> str {
+    match status {
+        weregild.invoice.InvoiceStatus.Draft => "Draft",
+        weregild.invoice.InvoiceStatus.Issued => "Issued",
+        weregild.invoice.InvoiceStatus.Paid => "Paid",
+        weregild.invoice.InvoiceStatus.Void => "Void",
+    }
+}
+
+priv fn status_from_text(text: str) -> weregild.invoice.InvoiceStatus fails { WireError } {
+    if text == "Draft" {
+        return weregild.invoice.InvoiceStatus.Draft
+    }
+    if text == "Issued" {
+        return weregild.invoice.InvoiceStatus.Issued
+    }
+    if text == "Paid" {
+        return weregild.invoice.InvoiceStatus.Paid
+    }
+    if text == "Void" {
+        return weregild.invoice.InvoiceStatus.Void
+    }
+    fail WireError.InvalidStatus
+}
+
+/// Encodes an invoice as
+/// `{"number":"INV-000001","status":"Issued","currency":"EUR","lines":[...]}`.
+pub fn encode_invoice<C: weregild.currency.Currency + std.Copy>(inv: weregild.invoice.Invoice<C>) -> str {
+    let lines: Vec<LineItemJson> = Vec.with_capacity<LineItemJson>(inv.lines.len())
+    for item in inv.lines {
+        lines.push(line_item_json(item))
+    }
+    let body = InvoiceJson {
+        number: inv.number.clone(),
+        status: status_text(inv.status),
+        currency: inv.cur.code(),
+        lines,
+    }
+    std.json.encode(body)
+}
+
+/// Decodes an invoice into `C`. The top-level `currency` and every line's unit-price
+/// currency must equal `cur.code()`; an unknown status fails `WireError.InvalidStatus`.
+pub fn decode_invoice<C: weregild.currency.Currency + std.Copy>(json: str, move cur: C) -> weregild.invoice.Invoice<C> fails { std.json.Bad, WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact } {
+    let parsed: InvoiceJson = std.json.decode<InvoiceJson>(json)?
+    if !(parsed.currency == cur.code()) {
+        fail WireError.CurrencyMismatch
+    }
+    let status: weregild.invoice.InvoiceStatus = status_from_text(parsed.status)?
+    let lines: Vec<weregild.invoice.LineItem<C>> = Vec.with_capacity<weregild.invoice.LineItem<C>>(parsed.lines.len())
+    for jl in parsed.lines {
+        let c: C = cur
+        lines.push(line_item_from_json(jl, move c)?)
+    }
+    weregild.invoice.Invoice { number: parsed.number, status, lines, cur }
+}
+
+/// Encodes a usage event as
+/// `{"id":"...","metric":"...","quantity":"3.50","at":1700000000}`.
+pub fn encode_usage_event(event: weregild.usage.UsageEvent) -> str {
+    let body = UsageEventJson {
+        id: event.id.clone(),
+        metric: event.metric.clone(),
+        quantity: decimal.Decimal.to_str(event.quantity),
+        at: event.at,
+    }
+    std.json.encode(body)
+}
+
+/// Decodes a usage event and validates it (`UsageEvent.new`): non-empty id and metric and a
+/// strictly positive quantity.
+pub fn decode_usage_event(json: str) -> weregild.usage.UsageEvent fails { std.json.Bad, std.Malformed, std.Overflow, decimal.Inexact, weregild.usage.UsageError } {
+    let parsed: UsageEventJson = std.json.decode<UsageEventJson>(json)?
+    let quantity: decimal.Decimal = decimal.Decimal.parse_exact(parsed.quantity)?
+    weregild.usage.UsageEvent.new(parsed.id, parsed.metric, quantity, parsed.at)?
+}
+
+/// Encodes an audit entry as
+/// `{"seq":0,"prev":"<64 hex>","hash":"<64 hex>","payload_hash":"<64 hex>"}` (lowercase hex).
+pub fn encode_audit_entry(entry: weregild.AuditEntry) -> str {
+    let body = AuditEntryJson {
+        seq: entry.seq,
+        prev: merkle.Digest.to_hex(entry.prev),
+        hash: merkle.Digest.to_hex(entry.hash),
+        payload_hash: merkle.Digest.to_hex(entry.payload_hash),
+    }
+    std.json.encode(body)
+}
+
+/// Decodes an audit entry; every digest field must be 64 lowercase/uppercase hex digits
+/// (`merkle.Digest.from_hex` rejects anything else with `merkle.Error`).
+pub fn decode_audit_entry(json: str) -> weregild.AuditEntry fails { std.json.Bad, merkle.Error } {
+    let parsed: AuditEntryJson = std.json.decode<AuditEntryJson>(json)?
+    weregild.AuditEntry {
+        seq: parsed.seq,
+        prev: merkle.Digest.from_hex(parsed.prev)?,
+        hash: merkle.Digest.from_hex(parsed.hash)?,
+        payload_hash: merkle.Digest.from_hex(parsed.payload_hash)?,
+    }
+}

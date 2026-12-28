@@ -1,0 +1,36 @@
+{
+  "inv": "WER-02",
+  "tier": "T2",
+  "method": "exhaustive FSM model-check of InvoiceBook over reachable states x commands x keys and over every (command, key) history of length 1..2, comparing Money.format invoice snapshots",
+  "domain": "10 reachable invoice states x 3 book commands {Issue, Pay, Void} x 2 keys {k1,k2} = 60 double-apply cases; 6^1 + 6^2 = 42 key histories spanning 78 steps",
+  "checks": 170,
+  "failures": 0,
+  "test_files": [
+    "weregild/fsm_model_tests.blood"
+  ],
+  "generated": "2026-12-28",
+  "states_reachable": 10,
+  "commands": 3,
+  "keys": 2,
+  "state_command_key_cases": 60,
+  "applied_cases": 14,
+  "failed_cases": 46,
+  "key_histories": 42,
+  "key_history_length_1": 6,
+  "key_history_length_2": 36,
+  "history_steps": 78,
+  "same_key_after_failure_probes": 16,
+  "fresh_key_after_failure_probes": 16,
+  "paths_explored": 42,
+  "checks_breakdown": {
+    "state_command_key_cases": 60,
+    "history_steps": 78,
+    "key_after_failure_probes": 32
+  },
+  "assertions": [
+    "second apply with the same recorded key returns Replayed with a Money.format invoice snapshot equal to the first apply",
+    "state, journal size, invoice snapshot and sequence counter are unchanged by a replay",
+    "a failed command records nothing: journal size, sequence and invoice snapshot are unchanged and the failed key stays reusable",
+    "after a failed command, both the same key and a fresh key apply a valid command as Applied"
+  ]
+}

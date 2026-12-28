@@ -1,0 +1,35 @@
+{
+  "inv": "WER-04",
+  "tier": "T2",
+  "method": "exhaustive FSM BFS over the abstract invoice lifecycle transition relation (comptime 64-row table) plus kernel differential on every reachable (state, command)",
+  "domain": "16 abstract states = InvoiceStatus {Draft, Issued, Paid, Void} x has_lines {false,true} x has_number {false,true}; commands {AddLine, Issue, Pay, Void}; 2 roots (empty unnumbered Draft and empty numbered Draft)",
+  "checks": 180,
+  "failures": 0,
+  "test_files": [
+    "weregild/fsm_model_tests.blood"
+  ],
+  "generated": "2026-12-28",
+  "states_total": 16,
+  "states_reachable": 10,
+  "states_unreachable": 6,
+  "transitions_total": 64,
+  "transitions_allowed_total": 17,
+  "transitions_allowed_reachable": 11,
+  "transitions_refused_reachable": 29,
+  "kernel_differential_checks": 40,
+  "absorbing_error_checks": 20,
+  "paths_explored": 40,
+  "checks_breakdown": {
+    "table_cells": 64,
+    "bfs_transitions_explored": 40,
+    "reachable_membership": 16,
+    "kernel_differential": 40,
+    "absorbing_error_table": 20
+  },
+  "assertions": [
+    "reachable states are exactly the 10 allowed states; no unreachable state is entered",
+    "Paid and Void are absorbing: Paid AddLine/Issue/Void -> InvalidTransition, Pay -> AlreadyPaid; every command from Void -> InvalidTransition {from: Void, to: attempted target}",
+    "no transition from a non-Draft state returns to Draft",
+    "every table cell matches the kernel when run on a constructed invoice in each reachable state"
+  ]
+}

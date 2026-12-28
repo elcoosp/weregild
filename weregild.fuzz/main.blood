@@ -1,0 +1,5 @@
+namespace weregild.fuzz
+
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {}
+}

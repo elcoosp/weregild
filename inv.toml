@@ -1,0 +1,219 @@
+# weregild invariant registry — the source of truth for what weregild promises.
+# Tier ladder: T0 construction/compiler theorem, T1 contracts, T2 bounded exhaustive /
+# FSM model-check, T3 kernel / algebraic lemma, T4 justified residue.
+# Ratchet: tier and target only ever lower with a mechanism change. No test without an INV-id.
+
+version = 1
+project = "weregild"
+toolchain = "0.0.25"
+
+[[inv]]
+id = "WER-01"
+statement = "Conservation: invoice subtotal = sum(line net), tax = sum(line tax), total = sum(line gross) = subtotal + tax, exactly in minor units."
+tier = "T2"
+target = "T3"
+mechanism = "exact single-rounding decimal arithmetic + T1 ensures on totals + exhaustive small-domain differential against weregild.model"
+artifact = "proof/wer01_conservation.json"
+artifact_hash = "sha256:ae414f66b0329d94ebf520d5dc36d6f6d1b1b0444724bbfa16f9d21bf078edf0"
+gate = "G2"
+status = "modeled"
+extra_artifacts = ["proof/wer01_contracts.json"]
+
+[[inv]]
+id = "WER-02"
+statement = "Idempotency: applying a command under an already-recorded IdempotencyKey returns the recorded invoice and mutates no state, numbering or journal; a failed command records nothing."
+tier = "T2"
+target = "T0"
+mechanism = "exhaustive FSM model-check of InvoiceBook over (state x command x key history) + linear IdempotencyKey newtype"
+artifact = "proof/wer02_idempotency.json"
+artifact_hash = "sha256:928f2d4942c7d919aed1d019b5a1c44f7b1febbfadb8a5532459fa8323ddf629"
+gate = "G2"
+status = "modeled"
+
+[[inv]]
+id = "WER-03"
+statement = "Currency separation: Money<A> and Money<B> cannot be combined unless A = B; no arithmetic crosses currencies."
+tier = "T0"
+target = "T0"
+mechanism = "compile-time currency type parameter (Money<C: Currency>); mixing is a type error"
+artifact = ""
+artifact_hash = ""
+gate = "G0"
+status = "enforced"
+
+[[inv]]
+id = "WER-04"
+statement = "Invoice lifecycle stays within the allowed transition relation; Paid and Void are absorbing (terminal)."
+tier = "T2"
+target = "T0"
+mechanism = "exhaustive FSM BFS over (state x command) + T0 type-state target"
+artifact = "proof/wer04_lifecycle.json"
+artifact_hash = "sha256:5e28f7d73a80a335cf9ad28f3cf708970fc24ac0232014f00c1f67a8913fa381"
+gate = "G2"
+status = "modeled"
+
+[[inv]]
+id = "WER-05"
+statement = "Audit trail: every mutation is chained (entry hash commits seq + previous hash + payload hash) and append-only; altering, reordering or dropping an entry breaks verify()."
+tier = "T2"
+target = "T3"
+mechanism = "pkg/merkle SHA-256 hash chain (domain separated) + T2 tamper model (payload/seq/hash drop/reorder) + T3 algebraic append-only lemma"
+artifact = "proof/wer05_audit_chain.json"
+artifact_hash = "sha256:6feca7065ff859baceaa92bbc332b747f58224db7fe726355f5784ba816d0175"
+gate = "G7"
+status = "modeled"
+
+[[inv]]
+id = "WER-06"
+statement = "Single rounding: every money operation rounds once directly into the currency's minor unit with the declared Rounding mode; ties and half-cases are exact; parse is exact (no silent rounding)."
+tier = "T2"
+target = "T3"
+mechanism = "pkg/decimal mul_rounded/div_rounded + exhaustive small-domain differential against weregild.model integer rounding"
+artifact = "proof/wer06_rounding.json"
+artifact_hash = "sha256:9e1100970c47b4974f690a2c3a8b3692dc993ff16d41dcebc0bec72d4ba8ef70"
+gate = "G0"
+status = "modeled"
+
+[[inv]]
+id = "WER-07"
+statement = "Allocation conservation: the shares of allocate(amount, weights) always sum exactly to amount."
+tier = "T2"
+target = "T3"
+mechanism = "largest-remainder allocation in pkg/decimal + exhaustive small-domain differential against weregild.model + decimal conservation lemma"
+artifact = "proof/wer07_allocate.json"
+artifact_hash = "sha256:542755e0994f3a10b9eecdc5f7ebe36ea0139be3ea988d36f700914db77819ea"
+gate = "G0"
+status = "modeled"
+
+[[inv]]
+id = "WER-08"
+statement = "Money.parse is total and exact: every input either fails a declared error or yields a Money whose format re-parses to the same value."
+tier = "T2"
+target = "T0"
+mechanism = "declared fails surface + exact parse_exact + bounded exhaustive over a generated grammar"
+artifact = "proof/wer08_parse.json"
+artifact_hash = "sha256:6e019f7c7ce0c306f0e760c24d8cdb5c44b8b44f7792fe37a20cf8835c78df1d"
+gate = "G0"
+status = "modeled"
+
+[[inv]]
+id = "WER-09"
+statement = "No wrap or saturation: every arithmetic overflow on Money fails std.Overflow."
+tier = "T0"
+target = "T0"
+mechanism = "checked pkg/decimal operations (checked_add/checked_sub/checked_mul/div_rounded) wrapped in declared std.Overflow"
+artifact = ""
+artifact_hash = ""
+gate = "G0"
+status = "enforced"
+
+[[inv]]
+id = "WER-10"
+statement = "No binary floating point appears in library source (f32, f64, to_f64, from_f64, to_f32, from_f32)."
+tier = "T0"
+target = "T0"
+mechanism = "token-level gate scanner weregild.gates (comments and string literals skipped)"
+artifact = ""
+artifact_hash = ""
+gate = "G0"
+status = "enforced"
+
+[[inv]]
+id = "WER-11"
+statement = "VAT table validity: EU-27 rows have unique codes and in-range basis points; for every row tax_on(net) yields gross = net + tax; reverse charge/export/exempt yield zero tax with the treatment tag."
+tier = "T2"
+target = "T1"
+mechanism = "comptime table + exhaustive 27-state x category x treatment differential against weregild.model + T1 ensures on breakdown"
+artifact = "proof/wer11_vat.json"
+artifact_hash = "sha256:03d3127ba42c99e129fcca48b249d821560cf93f3f4f7385cc932af6114033b3"
+gate = "G1"
+status = "modeled"
+
+[[inv]]
+id = "WER-12"
+statement = "Proration bounds: for amount >= 0 and 0 <= kept <= total, 0 <= prorate(amount, kept, total) <= amount; prorate(amount, total, total) = amount exactly; total = 0 fails std.DivByZero."
+tier = "T2"
+target = "T3"
+mechanism = "single-rounding integer scaling + exhaustive small-domain differential against weregild.model + monotonic bound check"
+artifact = "proof/wer12_proration.json"
+artifact_hash = "sha256:632a8da9564d43e9671c743ed079a71c7752622ea106f827925a303272d15e6a"
+gate = "G3"
+status = "modeled"
+extra_artifacts = ["proof/wer12_contracts.json"]
+
+[[inv]]
+id = "WER-13"
+statement = "Usage idempotency: ingesting the same event twice counts it once; a same-id different-payload event is Conflict and changes nothing."
+tier = "T2"
+target = "T0"
+mechanism = "event-id journal + exhaustive small-sequence model over ingest outcomes"
+artifact = "proof/wer13_usage.json"
+artifact_hash = "sha256:17a56927690b2aa1850dcff1ea14618427a110e011a11448071f1d0efb09eb71"
+gate = "G4"
+status = "modeled"
+
+[[inv]]
+id = "WER-14"
+statement = "FX single rounding: conversions round once into the target minor unit; EUR -> EUR is the identity exactly; an absent currency fails std.Malformed."
+tier = "T2"
+target = "T1"
+mechanism = "cross-rate through EUR with one rounding + T1 ensures on identity + bounded exhaustive against weregild.model integer conversion"
+artifact = "proof/wer14_fx.json"
+artifact_hash = "sha256:983b21ec8a6c4a31250cf2accede73981b696a34054af384608a5a14e2c8cec3"
+gate = "G5"
+status = "modeled"
+
+[[inv]]
+id = "WER-15"
+statement = "Wire round-trip: decode(encode(x)) = x exactly for money, line items, totals, invoices, usage events and audit entries; mismatched currency and sub-minor digits fail."
+tier = "T2"
+target = "T1"
+mechanism = "canonical JSON codecs + T1 ensures + bounded exhaustive round-trip over the value domain"
+artifact = "proof/wer15_wire.json"
+artifact_hash = "sha256:75e37092c8e5e84b56365ffebb3824773f61b18048ef353a8aed6ac21d14fe70"
+gate = "G8"
+status = "modeled"
+
+[[inv]]
+id = "WER-16"
+statement = "PDF well-formedness: every emitted document starts with %PDF-1.7, ends with %%EOF, carries a byte-accurate xref, validates through pkg/pdf with the expected page count, and is deterministic for identical inputs."
+tier = "T2"
+target = "T2"
+mechanism = "self-output translation validation through pkg/pdf (parse + page count) over exhaustive small layouts + determinism check; external oracle residue T4"
+artifact = "proof/wer16_pdf.json"
+artifact_hash = "sha256:30cd5671fe2baf6b3efd15678634fb3bff03ea528ccb2e12b3c90b9677f6e6cf"
+gate = "G6"
+status = "modeled"
+
+[[inv]]
+id = "WER-17"
+statement = "Totality: no public API traps on bad input; every failure is a declared error; no unchecked indexing or division by zero on a reachable path."
+tier = "T2"
+target = "T0"
+mechanism = "trap-site audit over the library (docs/TRAP_AUDIT.md) + exhaustive bad-input table + declared fails surfaces"
+artifact = "proof/wer17_trap_audit.json"
+artifact_hash = "sha256:9ad5cb0d67928efac36e527974690dcbd41946ee0aa12f9a3f13bfead543cc7b"
+gate = "G0"
+status = "modeled"
+
+[[inv]]
+id = "WER-18"
+statement = "Money invariant: every stored Money amount carries scale == currency minor units; currencies with 0, 2 and 3 minor units behave accordingly."
+tier = "T0"
+target = "T0"
+mechanism = "private amount field + smart constructors restoring the scale after every operation + exhaustive 27-currency check"
+artifact = ""
+artifact_hash = ""
+gate = "G0"
+status = "enforced"
+
+[[inv]]
+id = "WER-19"
+statement = "Billing run conservation and replay: run() totals equal the sum of line nets/taxes, and a replayed key returns the identical invoice, totals and PDF bytes."
+tier = "T2"
+target = "T1"
+mechanism = "orchestrator built only from conserving kernels + exhaustive replay differential + T1 ensures on totals"
+artifact = "proof/wer19_billing.json"
+artifact_hash = "sha256:fc287dabad571f90be3e7fa654a6dde90685ee5ee385e8a3f8bfd43cf9efb2c5"
+gate = "G2"
+status = "modeled"

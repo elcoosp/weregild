@@ -1,0 +1,12 @@
+{
+  "inv": "WER-01",
+  "tier": "T2",
+  "method": "bounded exhaustive differential against weregild.model integer sums; Invoice.totals vs model subtotal/tax/total and total == subtotal + tax",
+  "domain": "bounded exhaustive invoice line sets: 1-line over 8 unit prices x 6 quantities x 4 bps (192), 2-line deterministic stride (96), 3-line deterministic stride (28) = 316 invoices x 5 asserts",
+  "checks": 1580,
+  "failures": 0,
+  "test_files": [
+    "weregild.model/model_tests.blood"
+  ],
+  "generated": "2026-12-28"
+}

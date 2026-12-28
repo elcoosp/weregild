@@ -1,0 +1,10 @@
+{
+  "inv": "WER-15",
+  "tier": "T2",
+  "method": "bounded exhaustive wire round-trip: money over EUR/JPY/KWD with minor in {-105,-1,0,1,105,123456} (18 round-trips + 18 wrong-currency mismatches); line items over 6 minors x 3 quantities x 2 vat_bps x 3 currencies (108 round-trips + 1 mismatch); totals over 6 x 6 (subtotal, tax) x 3 currencies (108 round-trips + 1 mismatch); Draft/Issued invoices over 13 line selections x 2 statuses x 3 currencies (78 round-trips + 3 mismatches); decode(encode(x)) == x exact and wrong currency fails WireError.CurrencyMismatch",
+  "domain": "EUR/JPY/KWD money minor values {-105,-1,0,1,105,123456}; quantities {0,1,2.5}; vat_bps {0,2000}; invoice statuses Draft and Issued with 0, 1 or 2 lines",
+  "checks": 335,
+  "failures": 0,
+  "test_files": ["weregild/wire_model_tests.blood"],
+  "generated": "2026-12-28"
+}

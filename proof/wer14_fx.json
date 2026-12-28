@@ -1,0 +1,12 @@
+{
+  "inv": "WER-14",
+  "tier": "T2",
+  "method": "bounded exhaustive differential of eur_to/to_eur on the 14-currency bundled table against ref_fx_convert integer model; EUR->EUR exact identity over all 7 roundings",
+  "domain": "bounded exhaustive: 14 currencies x 6 minor amounts {0,1,5,100,1234,10000} x 2 roundings x 2 directions (336) + EUR->EUR identity 6 x 7 x 3 (126)",
+  "checks": 462,
+  "failures": 0,
+  "test_files": [
+    "weregild.model/model_tests.blood"
+  ],
+  "generated": "2026-12-28"
+}

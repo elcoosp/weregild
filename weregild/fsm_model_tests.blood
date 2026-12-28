@@ -1,0 +1,716 @@
+namespace weregild
+
+// P2 - exhaustive FSM model-check of the invoice lifecycle (WER-04) and the
+// InvoiceBook idempotency journal (WER-02). Deterministic: no wall clock, no randomness.
+//
+// Abstract state space: InvoiceStatus {Draft, Issued, Paid, Void} x has_lines {false, true}
+// x has_number {false, true} = 16 states, crossed with commands {AddLine, Issue, Pay, Void}.
+// FSM_TRANSITIONS is the compile-time transition relation: each (state, command) maps to the
+// next status (a successful command) or to the exact InvoiceError the kernel must raise.
+
+priv fn fsm_eur_zero() -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn fsm_line() -> weregild.invoice.LineItem<weregild.currency.EUR> {
+    let q: decimal.Decimal = decimal.Decimal.parse("1") ?? decimal.Decimal.ZERO
+    let price: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.parse("100.00", move weregild.currency.EUR {}) ?? fsm_eur_zero()
+    weregild.invoice.LineItem.new("Model line", q, price, 2000u32)
+}
+
+priv fn fsm_zero_totals() -> weregild.invoice.Totals<weregild.currency.EUR> {
+    let z: weregild.money.Money<weregild.currency.EUR> = fsm_eur_zero()
+    weregild.invoice.Totals { subtotal: z, tax: z, total: z }
+}
+
+priv fn fsm_status_name(s: weregild.invoice.InvoiceStatus) -> str {
+    match s {
+        weregild.invoice.InvoiceStatus.Draft => "Draft",
+        weregild.invoice.InvoiceStatus.Issued => "Issued",
+        weregild.invoice.InvoiceStatus.Paid => "Paid",
+        weregild.invoice.InvoiceStatus.Void => "Void"
+    }
+}
+
+@derive(Copy, Eq)
+priv struct AbsState {
+    status: weregild.invoice.InvoiceStatus
+    has_lines: bool
+    has_number: bool
+}
+
+@derive(Copy, Eq)
+priv enum Cmd {
+    AddLine
+    Issue
+    Pay
+    Void
+}
+
+@derive(Copy, Eq)
+priv enum Expect {
+    Next { status: weregild.invoice.InvoiceStatus }
+    Refuse { err: weregild.invoice.InvoiceError }
+}
+
+@derive(Copy)
+priv struct TransitionRow {
+    status: weregild.invoice.InvoiceStatus
+    has_lines: bool
+    has_number: bool
+    cmd: Cmd
+    expect: Expect
+}
+
+const FSM_ALL_COMMANDS: [Cmd; 4] = [Cmd.AddLine, Cmd.Issue, Cmd.Pay, Cmd.Void]
+
+const FSM_BOOK_COMMANDS: [weregild.invoice.InvoiceCommand; 3] = [
+    weregild.invoice.InvoiceCommand.Issue,
+    weregild.invoice.InvoiceCommand.Pay,
+    weregild.invoice.InvoiceCommand.Void,
+]
+
+const FSM_KEYS: [str; 2] = ["k1", "k2"]
+
+// 16 abstract states: index = status_order * 4 + has_lines * 2 + has_number.
+const FSM_ALL_STATES: [AbsState; 16] = [
+    AbsState { status: weregild.invoice.InvoiceStatus.Draft, has_lines: false, has_number: false },
+    AbsState { status: weregild.invoice.InvoiceStatus.Draft, has_lines: false, has_number: true },
+    AbsState { status: weregild.invoice.InvoiceStatus.Draft, has_lines: true, has_number: false },
+    AbsState { status: weregild.invoice.InvoiceStatus.Draft, has_lines: true, has_number: true },
+    AbsState { status: weregild.invoice.InvoiceStatus.Issued, has_lines: false, has_number: false },
+    AbsState { status: weregild.invoice.InvoiceStatus.Issued, has_lines: false, has_number: true },
+    AbsState { status: weregild.invoice.InvoiceStatus.Issued, has_lines: true, has_number: false },
+    AbsState { status: weregild.invoice.InvoiceStatus.Issued, has_lines: true, has_number: true },
+    AbsState { status: weregild.invoice.InvoiceStatus.Paid, has_lines: false, has_number: false },
+    AbsState { status: weregild.invoice.InvoiceStatus.Paid, has_lines: false, has_number: true },
+    AbsState { status: weregild.invoice.InvoiceStatus.Paid, has_lines: true, has_number: false },
+    AbsState { status: weregild.invoice.InvoiceStatus.Paid, has_lines: true, has_number: true },
+    AbsState { status: weregild.invoice.InvoiceStatus.Void, has_lines: false, has_number: false },
+    AbsState { status: weregild.invoice.InvoiceStatus.Void, has_lines: false, has_number: true },
+    AbsState { status: weregild.invoice.InvoiceStatus.Void, has_lines: true, has_number: false },
+    AbsState { status: weregild.invoice.InvoiceStatus.Void, has_lines: true, has_number: true },
+]
+
+// 64-row transition relation: every (state, command) cell exactly once.
+const FSM_TRANSITIONS: [TransitionRow; 64] = [
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Draft, has_lines: false, has_number: false, cmd: Cmd.AddLine, expect: Expect.Next { status: weregild.invoice.InvoiceStatus.Draft } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Draft, has_lines: false, has_number: false, cmd: Cmd.Issue, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.EmptyInvoice } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Draft, has_lines: false, has_number: false, cmd: Cmd.Pay, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.NotIssued } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Draft, has_lines: false, has_number: false, cmd: Cmd.Void, expect: Expect.Next { status: weregild.invoice.InvoiceStatus.Void } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Draft, has_lines: false, has_number: true, cmd: Cmd.AddLine, expect: Expect.Next { status: weregild.invoice.InvoiceStatus.Draft } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Draft, has_lines: false, has_number: true, cmd: Cmd.Issue, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.EmptyInvoice } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Draft, has_lines: false, has_number: true, cmd: Cmd.Pay, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.NotIssued } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Draft, has_lines: false, has_number: true, cmd: Cmd.Void, expect: Expect.Next { status: weregild.invoice.InvoiceStatus.Void } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Draft, has_lines: true, has_number: false, cmd: Cmd.AddLine, expect: Expect.Next { status: weregild.invoice.InvoiceStatus.Draft } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Draft, has_lines: true, has_number: false, cmd: Cmd.Issue, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.MissingNumber } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Draft, has_lines: true, has_number: false, cmd: Cmd.Pay, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.NotIssued } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Draft, has_lines: true, has_number: false, cmd: Cmd.Void, expect: Expect.Next { status: weregild.invoice.InvoiceStatus.Void } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Draft, has_lines: true, has_number: true, cmd: Cmd.AddLine, expect: Expect.Next { status: weregild.invoice.InvoiceStatus.Draft } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Draft, has_lines: true, has_number: true, cmd: Cmd.Issue, expect: Expect.Next { status: weregild.invoice.InvoiceStatus.Issued } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Draft, has_lines: true, has_number: true, cmd: Cmd.Pay, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.NotIssued } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Draft, has_lines: true, has_number: true, cmd: Cmd.Void, expect: Expect.Next { status: weregild.invoice.InvoiceStatus.Void } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Issued, has_lines: false, has_number: false, cmd: Cmd.AddLine, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Issued, to: weregild.invoice.InvoiceStatus.Draft } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Issued, has_lines: false, has_number: false, cmd: Cmd.Issue, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Issued, to: weregild.invoice.InvoiceStatus.Issued } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Issued, has_lines: false, has_number: false, cmd: Cmd.Pay, expect: Expect.Next { status: weregild.invoice.InvoiceStatus.Paid } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Issued, has_lines: false, has_number: false, cmd: Cmd.Void, expect: Expect.Next { status: weregild.invoice.InvoiceStatus.Void } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Issued, has_lines: false, has_number: true, cmd: Cmd.AddLine, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Issued, to: weregild.invoice.InvoiceStatus.Draft } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Issued, has_lines: false, has_number: true, cmd: Cmd.Issue, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Issued, to: weregild.invoice.InvoiceStatus.Issued } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Issued, has_lines: false, has_number: true, cmd: Cmd.Pay, expect: Expect.Next { status: weregild.invoice.InvoiceStatus.Paid } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Issued, has_lines: false, has_number: true, cmd: Cmd.Void, expect: Expect.Next { status: weregild.invoice.InvoiceStatus.Void } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Issued, has_lines: true, has_number: false, cmd: Cmd.AddLine, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Issued, to: weregild.invoice.InvoiceStatus.Draft } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Issued, has_lines: true, has_number: false, cmd: Cmd.Issue, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Issued, to: weregild.invoice.InvoiceStatus.Issued } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Issued, has_lines: true, has_number: false, cmd: Cmd.Pay, expect: Expect.Next { status: weregild.invoice.InvoiceStatus.Paid } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Issued, has_lines: true, has_number: false, cmd: Cmd.Void, expect: Expect.Next { status: weregild.invoice.InvoiceStatus.Void } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Issued, has_lines: true, has_number: true, cmd: Cmd.AddLine, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Issued, to: weregild.invoice.InvoiceStatus.Draft } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Issued, has_lines: true, has_number: true, cmd: Cmd.Issue, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Issued, to: weregild.invoice.InvoiceStatus.Issued } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Issued, has_lines: true, has_number: true, cmd: Cmd.Pay, expect: Expect.Next { status: weregild.invoice.InvoiceStatus.Paid } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Issued, has_lines: true, has_number: true, cmd: Cmd.Void, expect: Expect.Next { status: weregild.invoice.InvoiceStatus.Void } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Paid, has_lines: false, has_number: false, cmd: Cmd.AddLine, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Paid, to: weregild.invoice.InvoiceStatus.Draft } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Paid, has_lines: false, has_number: false, cmd: Cmd.Issue, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Paid, to: weregild.invoice.InvoiceStatus.Issued } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Paid, has_lines: false, has_number: false, cmd: Cmd.Pay, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.AlreadyPaid } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Paid, has_lines: false, has_number: false, cmd: Cmd.Void, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Paid, to: weregild.invoice.InvoiceStatus.Void } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Paid, has_lines: false, has_number: true, cmd: Cmd.AddLine, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Paid, to: weregild.invoice.InvoiceStatus.Draft } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Paid, has_lines: false, has_number: true, cmd: Cmd.Issue, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Paid, to: weregild.invoice.InvoiceStatus.Issued } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Paid, has_lines: false, has_number: true, cmd: Cmd.Pay, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.AlreadyPaid } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Paid, has_lines: false, has_number: true, cmd: Cmd.Void, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Paid, to: weregild.invoice.InvoiceStatus.Void } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Paid, has_lines: true, has_number: false, cmd: Cmd.AddLine, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Paid, to: weregild.invoice.InvoiceStatus.Draft } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Paid, has_lines: true, has_number: false, cmd: Cmd.Issue, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Paid, to: weregild.invoice.InvoiceStatus.Issued } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Paid, has_lines: true, has_number: false, cmd: Cmd.Pay, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.AlreadyPaid } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Paid, has_lines: true, has_number: false, cmd: Cmd.Void, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Paid, to: weregild.invoice.InvoiceStatus.Void } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Paid, has_lines: true, has_number: true, cmd: Cmd.AddLine, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Paid, to: weregild.invoice.InvoiceStatus.Draft } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Paid, has_lines: true, has_number: true, cmd: Cmd.Issue, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Paid, to: weregild.invoice.InvoiceStatus.Issued } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Paid, has_lines: true, has_number: true, cmd: Cmd.Pay, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.AlreadyPaid } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Paid, has_lines: true, has_number: true, cmd: Cmd.Void, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Paid, to: weregild.invoice.InvoiceStatus.Void } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Void, has_lines: false, has_number: false, cmd: Cmd.AddLine, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Void, to: weregild.invoice.InvoiceStatus.Draft } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Void, has_lines: false, has_number: false, cmd: Cmd.Issue, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Void, to: weregild.invoice.InvoiceStatus.Issued } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Void, has_lines: false, has_number: false, cmd: Cmd.Pay, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Void, to: weregild.invoice.InvoiceStatus.Paid } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Void, has_lines: false, has_number: false, cmd: Cmd.Void, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Void, to: weregild.invoice.InvoiceStatus.Void } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Void, has_lines: false, has_number: true, cmd: Cmd.AddLine, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Void, to: weregild.invoice.InvoiceStatus.Draft } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Void, has_lines: false, has_number: true, cmd: Cmd.Issue, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Void, to: weregild.invoice.InvoiceStatus.Issued } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Void, has_lines: false, has_number: true, cmd: Cmd.Pay, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Void, to: weregild.invoice.InvoiceStatus.Paid } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Void, has_lines: false, has_number: true, cmd: Cmd.Void, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Void, to: weregild.invoice.InvoiceStatus.Void } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Void, has_lines: true, has_number: false, cmd: Cmd.AddLine, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Void, to: weregild.invoice.InvoiceStatus.Draft } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Void, has_lines: true, has_number: false, cmd: Cmd.Issue, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Void, to: weregild.invoice.InvoiceStatus.Issued } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Void, has_lines: true, has_number: false, cmd: Cmd.Pay, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Void, to: weregild.invoice.InvoiceStatus.Paid } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Void, has_lines: true, has_number: false, cmd: Cmd.Void, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Void, to: weregild.invoice.InvoiceStatus.Void } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Void, has_lines: true, has_number: true, cmd: Cmd.AddLine, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Void, to: weregild.invoice.InvoiceStatus.Draft } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Void, has_lines: true, has_number: true, cmd: Cmd.Issue, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Void, to: weregild.invoice.InvoiceStatus.Issued } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Void, has_lines: true, has_number: true, cmd: Cmd.Pay, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Void, to: weregild.invoice.InvoiceStatus.Paid } } },
+    TransitionRow { status: weregild.invoice.InvoiceStatus.Void, has_lines: true, has_number: true, cmd: Cmd.Void, expect: Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Void, to: weregild.invoice.InvoiceStatus.Void } } },
+]
+
+priv fn fsm_state_id(st: AbsState) -> u64 {
+    let i: u64 = 0u64
+    while i < 16u64 {
+        let s: AbsState = FSM_ALL_STATES[i]
+        if s.status == st.status && s.has_lines == st.has_lines && s.has_number == st.has_number {
+            return i
+        }
+        i += 1u64
+    }
+    16u64
+}
+
+priv fn fsm_lookup(st: AbsState, cmd: Cmd) -> Expect {
+    let i: u64 = 0u64
+    while i < FSM_TRANSITIONS.len() {
+        let row: TransitionRow = FSM_TRANSITIONS[i]
+        if row.status == st.status && row.has_lines == st.has_lines && row.has_number == st.has_number && row.cmd == cmd {
+            return row.expect
+        }
+        i += 1u64
+    }
+    Expect.Refuse { err: weregild.invoice.InvoiceError.EmptyInvoice }
+}
+
+priv fn fsm_next_state(st: AbsState, cmd: Cmd, next_status: weregild.invoice.InvoiceStatus) -> AbsState {
+    let has_lines: bool = st.has_lines
+    if cmd == Cmd.AddLine {
+        has_lines = true
+    }
+    AbsState { status: next_status, has_lines, has_number: st.has_number }
+}
+
+priv fn fsm_vec_has(xs: Vec<u64>, v: u64) -> bool {
+    for x in xs {
+        if x == v {
+            return true
+        }
+    }
+    false
+}
+
+// Exhaustive BFS over the abstract transition relation from the initial states.
+// Invoice.new takes its number from the caller, so the caller-supplied number is a root
+// parameter: the specified initial state is (Draft, no lines, no number) = 0, and the
+// numbered empty Draft = 1 covers an invoice that can actually reach Issued/Paid (Issue
+// requires a non-empty number). Together they cover every kernel-reachable state.
+priv fn fsm_reachable() -> Vec<u64> {
+    let seen: Vec<u64> = Vec.new<u64>()
+    let queue: Vec<u64> = Vec.new<u64>()
+    queue.push(fsm_state_id(AbsState { status: weregild.invoice.InvoiceStatus.Draft, has_lines: false, has_number: false }))
+    queue.push(fsm_state_id(AbsState { status: weregild.invoice.InvoiceStatus.Draft, has_lines: false, has_number: true }))
+    let head: u64 = 0u64
+    while head < queue.len() {
+        let id: u64 = queue[head]
+        head += 1u64
+        let present: bool = false
+        for x in seen {
+            if x == id {
+                present = true
+            }
+        }
+        if !present {
+            seen.push(id)
+            let st: AbsState = FSM_ALL_STATES[id]
+            for cmd in FSM_ALL_COMMANDS {
+                let exp: Expect = fsm_lookup(st, cmd)
+                match exp {
+                    Expect.Next { status } => {
+                        let ns: AbsState = fsm_next_state(st, cmd, status)
+                        let nid: u64 = fsm_state_id(ns)
+                        let queued: bool = false
+                        for x in queue {
+                            if x == nid {
+                                queued = true
+                            }
+                        }
+                        if !queued {
+                            queue.push(nid)
+                        }
+                    }
+                    Expect.Refuse { .. } => {}
+                }
+            }
+        }
+    }
+    seen
+}
+
+// Concrete EUR invoice in the abstract state, built only with the public kernel API.
+priv fn fsm_build_inv(st: AbsState) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    let number: str = ""
+    if st.has_number {
+        number = "INV-MODEL-000001"
+    }
+    let draft: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new(number, move weregild.currency.EUR {})
+    let filled: weregild.invoice.Invoice<weregild.currency.EUR> = draft.clone()
+    if st.has_lines {
+        filled = draft.clone().add_line(fsm_line()) ?? draft.clone()
+    }
+    match st.status {
+        weregild.invoice.InvoiceStatus.Draft => filled.clone(),
+        weregild.invoice.InvoiceStatus.Issued => filled.clone().issue() ?? filled.clone(),
+        weregild.invoice.InvoiceStatus.Paid => {
+            let issued: weregild.invoice.Invoice<weregild.currency.EUR> = filled.clone().issue() ?? filled.clone()
+            issued.clone().pay() ?? issued.clone()
+        },
+        weregild.invoice.InvoiceStatus.Void => filled.clone().void() ?? filled.clone()
+    }
+}
+
+@derive(Copy)
+priv enum FsmKernelResult {
+    Applied { status: weregild.invoice.InvoiceStatus }
+    Failed { err: weregild.invoice.InvoiceError }
+}
+
+priv fn fsm_run_addline(inv: weregild.invoice.Invoice<weregild.currency.EUR>) -> FsmKernelResult {
+    try {
+        let out: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(fsm_line())?
+        FsmKernelResult.Applied { status: out.status }
+    } catch {
+        e => FsmKernelResult.Failed { err: e }
+    }
+}
+
+priv fn fsm_run_issue(inv: weregild.invoice.Invoice<weregild.currency.EUR>) -> FsmKernelResult {
+    try {
+        let out: weregild.invoice.Invoice<weregild.currency.EUR> = inv.issue()?
+        FsmKernelResult.Applied { status: out.status }
+    } catch {
+        e => FsmKernelResult.Failed { err: e }
+    }
+}
+
+priv fn fsm_run_pay(inv: weregild.invoice.Invoice<weregild.currency.EUR>) -> FsmKernelResult {
+    try {
+        let out: weregild.invoice.Invoice<weregild.currency.EUR> = inv.pay()?
+        FsmKernelResult.Applied { status: out.status }
+    } catch {
+        e => FsmKernelResult.Failed { err: e }
+    }
+}
+
+priv fn fsm_run_void(inv: weregild.invoice.Invoice<weregild.currency.EUR>) -> FsmKernelResult {
+    try {
+        let out: weregild.invoice.Invoice<weregild.currency.EUR> = inv.void()?
+        FsmKernelResult.Applied { status: out.status }
+    } catch {
+        e => FsmKernelResult.Failed { err: e }
+    }
+}
+
+priv fn fsm_run_cmd(inv: weregild.invoice.Invoice<weregild.currency.EUR>, cmd: Cmd) -> FsmKernelResult {
+    match cmd {
+        Cmd.AddLine => fsm_run_addline(inv),
+        Cmd.Issue => fsm_run_issue(inv),
+        Cmd.Pay => fsm_run_pay(inv),
+        Cmd.Void => fsm_run_void(inv)
+    }
+}
+
+priv fn fsm_kernel_matches(exp: Expect, got: FsmKernelResult) -> bool {
+    match exp {
+        Expect.Next { status } => match got {
+            FsmKernelResult.Applied { status: got_status } => got_status == status,
+            FsmKernelResult.Failed { .. } => false
+        },
+        Expect.Refuse { err } => match got {
+            FsmKernelResult.Applied { .. } => false,
+            FsmKernelResult.Failed { err: got_err } => got_err == err
+        }
+    }
+}
+
+priv fn fsm_is_error(got: FsmKernelResult, err: weregild.invoice.InvoiceError) -> bool {
+    match got {
+        FsmKernelResult.Failed { err: got_err } => got_err == err,
+        FsmKernelResult.Applied { .. } => false
+    }
+}
+
+priv fn fsm_error_target(cmd: Cmd) -> weregild.invoice.InvoiceStatus {
+    match cmd {
+        Cmd.AddLine => weregild.invoice.InvoiceStatus.Draft,
+        Cmd.Issue => weregild.invoice.InvoiceStatus.Issued,
+        Cmd.Pay => weregild.invoice.InvoiceStatus.Paid,
+        Cmd.Void => weregild.invoice.InvoiceStatus.Void
+    }
+}
+
+priv fn fsm_inv_snapshot(inv: weregild.invoice.Invoice<weregild.currency.EUR>) -> str {
+    let t: weregild.invoice.Totals<weregild.currency.EUR> = inv.totals() ?? fsm_zero_totals()
+    "status=${fsm_status_name(inv.status)}|number=${inv.number}|lines=${inv.line_count()}|subtotal=${weregild.money.Money.format(t.subtotal)}|tax=${weregild.money.Money.format(t.tax)}|total=${weregild.money.Money.format(t.total)}"
+}
+
+priv fn fsm_book_snapshot(book: weregild.invoice.InvoiceBook<weregild.currency.EUR>) -> str {
+    let cur: weregild.invoice.Invoice<weregild.currency.EUR> = book.current()
+    "seq=${book.sequence()}|applied=${book.applied_count()}|current=${fsm_inv_snapshot(cur)}"
+}
+
+priv enum FsmBookResult {
+    Applied { snap: str }
+    Replayed { snap: str }
+    Failed { err: weregild.invoice.InvoiceError }
+}
+
+priv fn fsm_book_apply(mut book: weregild.invoice.InvoiceBook<weregild.currency.EUR>, key_text: str, cmd: weregild.invoice.InvoiceCommand) -> FsmBookResult {
+    let key: weregild.invoice.IdempotencyKey = weregild.invoice.IdempotencyKey.from(key_text)
+    try {
+        let out: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply(key, cmd)?
+        let snap: str = fsm_inv_snapshot(out.invoice())
+        let applied: bool = out.is_applied()
+        if applied {
+            FsmBookResult.Applied { snap }
+        } else {
+            FsmBookResult.Replayed { snap }
+        }
+    } catch {
+        e => FsmBookResult.Failed { err: e }
+    }
+}
+
+priv fn fsm_valid_book_cmd(st: AbsState) -> Option<weregild.invoice.InvoiceCommand> {
+    match st.status {
+        weregild.invoice.InvoiceStatus.Draft => .Some(weregild.invoice.InvoiceCommand.Void),
+        weregild.invoice.InvoiceStatus.Issued => .Some(weregild.invoice.InvoiceCommand.Pay),
+        weregild.invoice.InvoiceStatus.Paid => .None,
+        weregild.invoice.InvoiceStatus.Void => .None
+    }
+}
+
+priv fn fsm_other_key(key: str) -> str {
+    if key == "k1" {
+        "k2"
+    } else {
+        "k1"
+    }
+}
+
+@derive(Copy)
+priv struct FsmSweepCounts {
+    cases: u64
+    applied_cases: u64
+    failed_cases: u64
+    same_key_probes: u64
+    fresh_key_probes: u64
+}
+
+// Every reachable (state, command, key) double-apply: a successful command returns the
+// same invoice as Replayed with no state/journal/numbering change; a failed command leaves
+// the journal and numbering untouched and does not record the key.
+priv fn fsm_sweep() -> FsmSweepCounts {
+    let cases: u64 = 0u64
+    let applied_cases: u64 = 0u64
+    let failed_cases: u64 = 0u64
+    let same_key_probes: u64 = 0u64
+    let fresh_key_probes: u64 = 0u64
+    let reachable: Vec<u64> = fsm_reachable()
+    for id in reachable {
+        let st: AbsState = FSM_ALL_STATES[id]
+        for cmd in FSM_BOOK_COMMANDS {
+            for key in FSM_KEYS {
+                cases += 1u64
+                let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = weregild.invoice.InvoiceBook.new(fsm_build_inv(st))
+                let num: str = book.next_number("INV")
+                assert num == "INV-000001"
+                let before: str = fsm_book_snapshot(book)
+                let res1: FsmBookResult = fsm_book_apply(mut book, key, cmd)
+                match res1 {
+                    FsmBookResult.Applied { snap } => {
+                        applied_cases += 1u64
+                        let after_first: str = fsm_book_snapshot(book)
+                        assert book.applied_count() == 1u64
+                        assert book.sequence() == 1u64
+                        let res2: FsmBookResult = fsm_book_apply(mut book, key, cmd)
+                        match res2 {
+                            FsmBookResult.Replayed { snap: snap2 } => {
+                                assert snap2 == snap
+                                assert fsm_book_snapshot(book) == after_first
+                                assert book.sequence() == 1u64
+                                assert book.applied_count() == 1u64
+                            }
+                            _ => assert false
+                        }
+                    }
+                    FsmBookResult.Failed { err } => {
+                        failed_cases += 1u64
+                        assert book.applied_count() == 0u64
+                        assert book.sequence() == 1u64
+                        assert fsm_book_snapshot(book) == before
+                        let res2: FsmBookResult = fsm_book_apply(mut book, key, cmd)
+                        match res2 {
+                            FsmBookResult.Failed { err: err2 } => assert err2 == err,
+                            _ => assert false
+                        }
+                        assert book.applied_count() == 0u64
+                        assert book.sequence() == 1u64
+                        assert fsm_book_snapshot(book) == before
+                        let next_cmd: Option<weregild.invoice.InvoiceCommand> = fsm_valid_book_cmd(st)
+                        match next_cmd {
+                            .Some(vcmd) => {
+                                let res3: FsmBookResult = fsm_book_apply(mut book, key, vcmd)
+                                match res3 {
+                                    FsmBookResult.Applied { .. } => {
+                                        assert book.applied_count() == 1u64
+                                        same_key_probes += 1u64
+                                    }
+                                    _ => assert false
+                                }
+                                let book2: weregild.invoice.InvoiceBook<weregild.currency.EUR> = weregild.invoice.InvoiceBook.new(fsm_build_inv(st))
+                                let num2: str = book2.next_number("INV")
+                                assert num2 == "INV-000001"
+                                let fail2: FsmBookResult = fsm_book_apply(mut book2, key, cmd)
+                                match fail2 {
+                                    FsmBookResult.Failed { .. } => {}
+                                    _ => assert false
+                                }
+                                let fresh: str = fsm_other_key(key)
+                                let res4: FsmBookResult = fsm_book_apply(mut book2, fresh, vcmd)
+                                match res4 {
+                                    FsmBookResult.Applied { .. } => {
+                                        assert book2.applied_count() == 1u64
+                                        fresh_key_probes += 1u64
+                                    }
+                                    _ => assert false
+                                }
+                            }
+                            .None => {}
+                        }
+                    }
+                    FsmBookResult.Replayed { .. } => assert false
+                }
+            }
+        }
+    }
+    FsmSweepCounts { cases, applied_cases, failed_cases, same_key_probes, fresh_key_probes }
+}
+
+// Executes one (command, key) history of length 1 or 2 from the numbered one-line Draft
+// (state 3). Tracks the journal model: a key is recorded only after a successful apply.
+priv fn fsm_run_history(cmds: [weregild.invoice.InvoiceCommand; 2], keys: [str; 2], len: u64) -> u64 {
+    let start: AbsState = FSM_ALL_STATES[3u64]
+    let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = weregild.invoice.InvoiceBook.new(fsm_build_inv(start))
+    let num: str = book.next_number("INV")
+    assert num == "INV-000001"
+    let k1_recorded: bool = false
+    let k1_snap: str = ""
+    let k2_recorded: bool = false
+    let k2_snap: str = ""
+    let steps: u64 = 0u64
+    let i: u64 = 0u64
+    while i < len {
+        let key: str = keys[i]
+        let cmd: weregild.invoice.InvoiceCommand = cmds[i]
+        let before: str = fsm_book_snapshot(book)
+        let count_before: u64 = book.applied_count()
+        let seq_before: u64 = book.sequence()
+        let recorded: bool = k1_recorded
+        let expected_snap: str = k1_snap
+        if key == "k2" {
+            recorded = k2_recorded
+            expected_snap = k2_snap
+        }
+        let res: FsmBookResult = fsm_book_apply(mut book, key, cmd)
+        if recorded {
+            match res {
+                FsmBookResult.Replayed { snap } => {
+                    assert snap == expected_snap
+                    assert fsm_book_snapshot(book) == before
+                    assert book.applied_count() == count_before
+                    assert book.sequence() == seq_before
+                }
+                _ => assert false
+            }
+        } else {
+            match res {
+                FsmBookResult.Applied { snap } => {
+                    assert book.applied_count() == count_before + 1u64
+                    assert book.sequence() == seq_before
+                    if key == "k1" {
+                        k1_recorded = true
+                        k1_snap = snap
+                    } else {
+                        k2_recorded = true
+                        k2_snap = snap
+                    }
+                }
+                FsmBookResult.Failed { .. } => {
+                    assert book.applied_count() == count_before
+                    assert book.sequence() == seq_before
+                    assert fsm_book_snapshot(book) == before
+                }
+                FsmBookResult.Replayed { .. } => assert false
+            }
+        }
+        steps += 1u64
+        i += 1u64
+    }
+    steps
+}
+
+test "WER-04 transition table covers every abstract state and command exactly once" {
+    // INV-id: WER-04
+    assert FSM_TRANSITIONS.len() == 64u64
+    let cells: u64 = 0u64
+    let next_rows: u64 = 0u64
+    for st in FSM_ALL_STATES {
+        for cmd in FSM_ALL_COMMANDS {
+            cells += 1u64
+            let hits: u64 = 0u64
+            for row in FSM_TRANSITIONS {
+                if row.status == st.status && row.has_lines == st.has_lines && row.has_number == st.has_number && row.cmd == cmd {
+                    hits += 1u64
+                    match row.expect {
+                        Expect.Next { .. } => { next_rows += 1u64 }
+                        Expect.Refuse { .. } => {}
+                    }
+                }
+            }
+            assert hits == 1u64
+        }
+    }
+    assert cells == 64u64
+    assert next_rows == 17u64
+}
+
+test "WER-04 exhaustive BFS stays in the allowed state set and never returns to Draft" {
+    // INV-id: WER-04
+    let reachable: Vec<u64> = fsm_reachable()
+    assert reachable.len() == 10u64
+    let allowed: [u64; 10] = [0u64, 1u64, 2u64, 3u64, 7u64, 11u64, 12u64, 13u64, 14u64, 15u64]
+    for a in allowed {
+        assert fsm_vec_has(reachable, a)
+    }
+    let excluded: [u64; 6] = [4u64, 5u64, 6u64, 8u64, 9u64, 10u64]
+    for x in excluded {
+        assert !fsm_vec_has(reachable, x)
+    }
+    let explored: u64 = 0u64
+    let allowed_reachable: u64 = 0u64
+    let back_to_draft: u64 = 0u64
+    for id in reachable {
+        let st: AbsState = FSM_ALL_STATES[id]
+        for cmd in FSM_ALL_COMMANDS {
+            let exp: Expect = fsm_lookup(st, cmd)
+            explored += 1u64
+            match exp {
+                Expect.Next { status } => {
+                    allowed_reachable += 1u64
+                    let ns: AbsState = fsm_next_state(st, cmd, status)
+                    let nid: u64 = fsm_state_id(ns)
+                    assert fsm_vec_has(reachable, nid)
+                    if st.status != weregild.invoice.InvoiceStatus.Draft && ns.status == weregild.invoice.InvoiceStatus.Draft {
+                        back_to_draft += 1u64
+                    }
+                }
+                Expect.Refuse { .. } => {}
+            }
+        }
+    }
+    assert explored == 40u64
+    assert allowed_reachable == 11u64
+    assert back_to_draft == 0u64
+}
+
+test "WER-04 Paid and Void are absorbing with the exact error table" {
+    // INV-id: WER-04
+    let st_paid: AbsState = FSM_ALL_STATES[11u64]
+    assert fsm_lookup(st_paid, Cmd.AddLine) == Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Paid, to: weregild.invoice.InvoiceStatus.Draft } }
+    assert fsm_lookup(st_paid, Cmd.Issue) == Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Paid, to: weregild.invoice.InvoiceStatus.Issued } }
+    assert fsm_lookup(st_paid, Cmd.Pay) == Expect.Refuse { err: weregild.invoice.InvoiceError.AlreadyPaid }
+    assert fsm_lookup(st_paid, Cmd.Void) == Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Paid, to: weregild.invoice.InvoiceStatus.Void } }
+    let void_ids: [u64; 4] = [12u64, 13u64, 14u64, 15u64]
+    let checked: u64 = 4u64
+    for id in void_ids {
+        let st: AbsState = FSM_ALL_STATES[id]
+        for cmd in FSM_ALL_COMMANDS {
+            checked += 1u64
+            match fsm_lookup(st, cmd) {
+                Expect.Refuse { err: weregild.invoice.InvoiceError.InvalidTransition { from, to } } => {
+                    assert from == weregild.invoice.InvoiceStatus.Void
+                    assert to == fsm_error_target(cmd)
+                }
+                _ => assert false
+            }
+        }
+    }
+    assert checked == 20u64
+}
+
+test "WER-04 kernel matches the transition table on every reachable state" {
+    // INV-id: WER-04
+    let reachable: Vec<u64> = fsm_reachable()
+    let checked: u64 = 0u64
+    for id in reachable {
+        let st: AbsState = FSM_ALL_STATES[id]
+        let inv: weregild.invoice.Invoice<weregild.currency.EUR> = fsm_build_inv(st)
+        assert inv.status == st.status
+        assert (inv.line_count() == 1u64) == st.has_lines
+        assert inv.number.is_empty() == !st.has_number
+        for cmd in FSM_ALL_COMMANDS {
+            let exp: Expect = fsm_lookup(st, cmd)
+            let got: FsmKernelResult = fsm_run_cmd(inv, cmd)
+            assert fsm_kernel_matches(exp, got)
+            checked += 1u64
+        }
+    }
+    assert checked == 40u64
+    // Absorbing kernels, checked directly on concrete invoices.
+    let paid: weregild.invoice.Invoice<weregild.currency.EUR> = fsm_build_inv(FSM_ALL_STATES[11u64])
+    assert fsm_is_error(fsm_run_cmd(paid, Cmd.Pay), weregild.invoice.InvoiceError.AlreadyPaid)
+    assert fsm_is_error(fsm_run_cmd(paid, Cmd.Void), weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Paid, to: weregild.invoice.InvoiceStatus.Void })
+    assert fsm_is_error(fsm_run_cmd(paid, Cmd.Issue), weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Paid, to: weregild.invoice.InvoiceStatus.Issued })
+    assert fsm_is_error(fsm_run_cmd(paid, Cmd.AddLine), weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Paid, to: weregild.invoice.InvoiceStatus.Draft })
+    let voided: weregild.invoice.Invoice<weregild.currency.EUR> = fsm_build_inv(FSM_ALL_STATES[15u64])
+    assert fsm_is_error(fsm_run_cmd(voided, Cmd.Void), weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Void, to: weregild.invoice.InvoiceStatus.Void })
+    assert fsm_is_error(fsm_run_cmd(voided, Cmd.Pay), weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Void, to: weregild.invoice.InvoiceStatus.Paid })
+    assert fsm_is_error(fsm_run_cmd(voided, Cmd.Issue), weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Void, to: weregild.invoice.InvoiceStatus.Issued })
+    assert fsm_is_error(fsm_run_cmd(voided, Cmd.AddLine), weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Void, to: weregild.invoice.InvoiceStatus.Draft })
+}
+
+test "WER-02 idempotency holds for every reachable state, command and key" {
+    // INV-id: WER-02
+    let c: FsmSweepCounts = fsm_sweep()
+    assert c.cases == 60u64
+    assert c.applied_cases == 14u64
+    assert c.failed_cases == 46u64
+    assert c.same_key_probes == 16u64
+    assert c.fresh_key_probes == 16u64
+}
+
+test "WER-02 idempotency holds over every key history of length 1 and 2" {
+    // INV-id: WER-02
+    let histories: u64 = 0u64
+    let steps: u64 = 0u64
+    for cmd1 in FSM_BOOK_COMMANDS {
+        for key1 in FSM_KEYS {
+            let one_cmds: [weregild.invoice.InvoiceCommand; 2] = [cmd1, cmd1]
+            let one_keys: [str; 2] = [key1.clone(), key1.clone()]
+            steps += fsm_run_history(one_cmds, one_keys, 1u64)
+            histories += 1u64
+            for cmd2 in FSM_BOOK_COMMANDS {
+                for key2 in FSM_KEYS {
+                    let two_cmds: [weregild.invoice.InvoiceCommand; 2] = [cmd1, cmd2]
+                    let two_keys: [str; 2] = [key1.clone(), key2.clone()]
+                    steps += fsm_run_history(two_cmds, two_keys, 2u64)
+                    histories += 1u64
+                }
+            }
+        }
+    }
+    assert histories == 42u64
+    assert steps == 78u64
+}

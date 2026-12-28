@@ -1,0 +1,332 @@
+namespace weregild.pdf
+
+// W3-C — structured invoice layout, table columns, pagination, totals placement and
+// deterministic clipping tests. Every generated document is checked with pkg/pdf.
+
+priv fn layout_all_text(bytes: [u8]) -> str fails { pdf.Error } {
+    let doc = pdf.parse_doc(bytes)?
+    let pages = pdf.collect_pages(bytes, mut doc)?
+    let out = std.bytes.Bytes.new()
+    pdf.extract_all_text(bytes, mut doc, pages.view_of(), mut out)?
+    out.to_str() ?? ""
+}
+
+priv fn layout_check_pages(bytes: [u8], expected: u64) fails { pdf.Error } {
+    let doc = pdf.parse_doc(bytes)?
+    let summary = pdf.check_doc(bytes, mut doc)?
+    assert summary.pages == expected
+    assert summary.version.major == 1u8
+    assert summary.version.minor == 7u8
+    let pages = pdf.collect_pages(bytes, mut doc)?
+    assert pages.len() == expected
+    for i in 0..pages.len() {
+        assert pages[i].has_mediabox
+        assert pages[i].has_resources
+    }
+}
+
+priv fn layout_page_text(bytes: [u8], index: u64) -> str fails { pdf.Error } {
+    let doc = pdf.parse_doc(bytes)?
+    let pages = pdf.collect_pages(bytes, mut doc)?
+    let one = pages.slice(index, index + 1u64)
+    let out = std.bytes.Bytes.new()
+    pdf.extract_all_text(bytes, mut doc, one.view_of(), mut out)?
+    out.to_str() ?? ""
+}
+
+priv fn layout_lines(count: u64) -> Vec<str> {
+    let lines: Vec<str> = Vec.with_capacity(count)
+    for i in 0..count {
+        let b = std.bytes.Bytes.new()
+        b.push_str("Item line ")
+        b.push_u64(i)
+        lines.push(b.to_str() ?? "")
+    }
+    lines
+}
+
+priv fn layout_invoice_with_lines(count: u64) -> weregild.pdf.InvoiceDoc {
+    weregild.pdf.InvoiceDoc {
+        number: "INV-LAYOUT",
+        seller: "Acme Ltd",
+        buyer: "Globex SA",
+        currency: "EUR",
+        lines: layout_lines(count),
+        subtotal: "144.00",
+        tax: "28.80",
+        total: "172.80",
+    }
+}
+
+priv fn layout_item(description: str, qty: str, unit_price: str, amount: str) -> weregild.pdf.InvoiceLine {
+    weregild.pdf.InvoiceLine {
+        description: description.clone(),
+        qty: qty.clone(),
+        unit_price: unit_price.clone(),
+        amount: amount.clone(),
+    }
+}
+
+priv fn layout_items_invoice(move items: Vec<weregild.pdf.InvoiceLine>) -> weregild.pdf.InvoiceDoc {
+    weregild.pdf.InvoiceDoc {
+        number: "INV-ITEMS",
+        seller: "Seller SA",
+        buyer: "Buyer BV",
+        currency: "EUR",
+        lines: [],
+        subtotal: "300.00",
+        tax: "60.00",
+        total: "360.00",
+        items: items,
+    }
+}
+
+test "pdf layout five lines fit on one page" {
+    let bytes = weregild.pdf.render_invoice(layout_invoice_with_lines(5u64))
+    let _ = layout_check_pages(bytes.view_of(), 1u64)?
+    let text = layout_all_text(bytes.view_of())?
+    assert text.contains("Item line 0")
+    assert text.contains("Item line 4")
+    assert text.contains("Page 1 of 1")
+    assert text.contains("Invoice: INV-LAYOUT")
+    assert text.contains("Seller: Acme Ltd")
+    assert text.contains("Buyer: Globex SA")
+    assert text.contains("Subtotal: 144.00")
+    assert text.contains("Tax: 28.80")
+    assert text.contains("Total: 172.80")
+}
+
+test "pdf layout sixty lines paginate to two pages with totals on the last" {
+    let bytes = weregild.pdf.render_invoice(layout_invoice_with_lines(60u64))
+    let _ = layout_check_pages(bytes.view_of(), 2u64)?
+    let first = layout_page_text(bytes.view_of(), 0u64)?
+    assert first.contains("Item line 0")
+    assert first.contains("Item line 31")
+    assert !first.contains("Item line 32")
+    assert !first.contains("Subtotal:")
+    assert !first.contains("Total:")
+    assert first.contains("Page 1 of 2")
+    let second = layout_page_text(bytes.view_of(), 1u64)?
+    assert second.contains("Item line 32")
+    assert second.contains("Item line 59")
+    assert second.contains("(continued)")
+    assert second.contains("Subtotal: 144.00")
+    assert second.contains("Tax: 28.80")
+    assert second.contains("Total: 172.80")
+    assert second.contains("Page 2 of 2")
+}
+
+test "pdf layout 140 lines paginate to five pages" {
+    let bytes = weregild.pdf.render_invoice(layout_invoice_with_lines(140u64))
+    let _ = layout_check_pages(bytes.view_of(), 5u64)?
+    let text = layout_all_text(bytes.view_of())?
+    assert text.contains("Item line 0")
+    assert text.contains("Item line 139")
+    assert text.contains("Page 1 of 5")
+    assert text.contains("Page 5 of 5")
+    let fourth = layout_page_text(bytes.view_of(), 3u64)?
+    assert fourth.contains("Item line 96")
+    assert fourth.contains("Item line 127")
+    assert !fourth.contains("Total:")
+    let last = layout_page_text(bytes.view_of(), 4u64)?
+    assert last.contains("Item line 128")
+    assert last.contains("Item line 139")
+    assert last.contains("Total: 172.80")
+}
+
+test "pdf layout item table renders columns descriptions and amounts" {
+    let items: Vec<weregild.pdf.InvoiceLine> = Vec.with_capacity(3u64)
+    items.push(layout_item("Consulting", "1", "EUR 120.00", "EUR 120.00"))
+    items.push(layout_item("Support", "2", "EUR 60.00", "EUR 120.00"))
+    items.push(layout_item("Hosting", "3", "EUR 20.00", "EUR 60.00"))
+    let bytes = weregild.pdf.render_invoice(layout_items_invoice(items))
+    let _ = layout_check_pages(bytes.view_of(), 1u64)?
+    let text = layout_all_text(bytes.view_of())?
+    assert text.contains("Description")
+    assert text.contains("Qty")
+    assert text.contains("Unit Price")
+    assert text.contains("Amount")
+    let descriptions: [str] = ["Consulting", "Support", "Hosting"]
+    for description in descriptions {
+        assert text.contains(description)
+    }
+    let values: [str] = ["EUR 120.00", "EUR 60.00", "EUR 20.00"]
+    for value in values {
+        assert text.contains(value)
+    }
+    assert text.contains("Subtotal: 300.00")
+    assert text.contains("Tax: 60.00")
+    assert text.contains("Total: 360.00")
+    assert text.contains("Page 1 of 1")
+}
+
+test "pdf layout header date and footer appear on every page" {
+    let doc = weregild.pdf.InvoiceDoc {
+        number: "INV-HEAD",
+        seller: "Weregild Seller Ltd",
+        buyer: "Example Buyer SA",
+        currency: "EUR",
+        lines: layout_lines(60u64),
+        subtotal: "144.00",
+        tax: "28.80",
+        total: "172.80",
+        date: "2026-12-28",
+        footer: "Payment due within 30 days",
+    }
+    let bytes = weregild.pdf.render_invoice(doc)
+    let _ = layout_check_pages(bytes.view_of(), 2u64)?
+    let first = layout_page_text(bytes.view_of(), 0u64)?
+    assert first.contains("INVOICE")
+    assert first.contains("Invoice: INV-HEAD")
+    assert first.contains("Date: 2026-12-28")
+    assert first.contains("Seller: Weregild Seller Ltd")
+    assert first.contains("Buyer: Example Buyer SA")
+    assert first.contains("Currency: EUR")
+    assert first.contains("Payment due within 30 days")
+    assert first.contains("Page 1 of 2")
+    let second = layout_page_text(bytes.view_of(), 1u64)?
+    assert second.contains("Invoice INV-HEAD (continued)")
+    assert second.contains("Payment due within 30 days")
+    assert second.contains("Page 2 of 2")
+    assert !second.contains("Date:")
+}
+
+test "pdf layout output is byte deterministic" {
+    let a = weregild.pdf.render_invoice(layout_invoice_with_lines(60u64))
+    let b = weregild.pdf.render_invoice(layout_invoice_with_lines(60u64))
+    let sa = weregild.pdf.bytes_to_str(a.view_of()) ?? ""
+    let sb = weregild.pdf.bytes_to_str(b.view_of()) ?? ""
+    assert sa == sb
+    let c = weregild.pdf.render_invoice(layout_invoice_with_lines(5u64))
+    let sc = weregild.pdf.bytes_to_str(c.view_of()) ?? ""
+    assert sa != sc
+}
+
+test "pdf layout empty lines produce one valid page with totals" {
+    let doc = weregild.pdf.InvoiceDoc {
+        number: "INV-EMPTY",
+        seller: "Seller",
+        buyer: "Buyer",
+        currency: "EUR",
+        lines: [],
+        subtotal: "0.00",
+        tax: "0.00",
+        total: "0.00",
+    }
+    let bytes = weregild.pdf.render_invoice(doc)
+    let _ = layout_check_pages(bytes.view_of(), 1u64)?
+    let text = layout_all_text(bytes.view_of())?
+    assert text.contains("INV-EMPTY")
+    assert text.contains("Page 1 of 1")
+    assert text.contains("Subtotal: 0.00")
+    assert text.contains("Tax: 0.00")
+    assert text.contains("Total: 0.00")
+}
+
+test "pdf layout long description is clipped to the column width" {
+    let long = std.bytes.Bytes.new()
+    for _ in 0..100u64 {
+        long.push_byte('x')
+    }
+    let long_text = long.to_str() ?? ""
+    let clipped = weregild.pdf.clip_text(long_text, 31u64)
+    assert clipped.len() == 31u64
+    assert clipped.ends_with("...")
+    assert clipped.starts_with("xxxxxxxx")
+    assert weregild.pdf.clip_text("short", 31u64) == "short"
+    let ones = std.bytes.Bytes.new()
+    for _ in 0..100u64 {
+        ones.push_byte('1')
+    }
+    let ones_text = ones.to_str() ?? ""
+    assert weregild.pdf.clip_text(ones_text, 17u64).len() == 17u64
+    let items: Vec<weregild.pdf.InvoiceLine> = Vec.with_capacity(1u64)
+    items.push(layout_item(long_text, "1", "EUR 1.00", "EUR 1.00"))
+    let bytes = weregild.pdf.render_invoice(layout_items_invoice(items))
+    let _ = layout_check_pages(bytes.view_of(), 1u64)?
+    let text = layout_all_text(bytes.view_of())?
+    assert text.contains(clipped)
+    assert !text.contains(long_text)
+    assert text.contains("EUR 1.00")
+}
+
+test "pdf layout special characters and utf8 round trip through the table" {
+    let items: Vec<weregild.pdf.InvoiceLine> = Vec.with_capacity(3u64)
+    items.push(layout_item("Consulting (120.00) \\ net", "1", "EUR 120.00", "EUR 120.00"))
+    items.push(layout_item("Café €", "1", "EUR 10.00", "EUR 10.00"))
+    items.push(layout_item("Tab\there\nline", "1", "EUR 1.00", "EUR 1.00"))
+    let bytes = weregild.pdf.render_invoice(layout_items_invoice(items))
+    let _ = layout_check_pages(bytes.view_of(), 1u64)?
+    let text = layout_all_text(bytes.view_of())?
+    assert text.contains("Consulting (120.00) \\ net")
+    assert text.contains("Café €")
+    assert text.contains("Tab\there\nline")
+}
+
+test "pdf layout renders jpy kwd and negative amounts" {
+    let items: Vec<weregild.pdf.InvoiceLine> = Vec.with_capacity(3u64)
+    items.push(layout_item("JPY item", "1", "JPY 120000", "JPY 120000"))
+    items.push(layout_item("KWD item", "1", "KWD 12.345", "KWD 12.345"))
+    items.push(layout_item("Credit", "1", "-EUR 12.34", "-EUR 12.34"))
+    let doc = weregild.pdf.InvoiceDoc {
+        number: "INV-MULTI",
+        seller: "S",
+        buyer: "B",
+        currency: "EUR",
+        lines: [],
+        subtotal: "JPY 120000",
+        tax: "KWD 12.345",
+        total: "-EUR 12.34",
+        items: items,
+    }
+    let bytes = weregild.pdf.render_invoice(doc)
+    let _ = layout_check_pages(bytes.view_of(), 1u64)?
+    let text = layout_all_text(bytes.view_of())?
+    assert text.contains("JPY 120000")
+    assert text.contains("KWD 12.345")
+    assert text.contains("-EUR 12.34")
+    assert text.contains("Subtotal: JPY 120000")
+    assert text.contains("Tax: KWD 12.345")
+    assert text.contains("Total: -EUR 12.34")
+}
+
+test "pdf layout xref and page tree structure match page count" {
+    let one = weregild.pdf.render_invoice(layout_invoice_with_lines(5u64))
+    let r1 = weregild.pdf.bytes_to_str(one.view_of()) ?? ""
+    assert r1.contains("/Kids [3 0 R] /Count 1")
+    assert r1.contains("xref\n0 6\n")
+    assert r1.contains("5 0 obj\n<< /Type /Font")
+    assert r1.contains("/Size 6")
+    let two = weregild.pdf.render_invoice(layout_invoice_with_lines(60u64))
+    let r2 = weregild.pdf.bytes_to_str(two.view_of()) ?? ""
+    assert r2.contains("/Kids [3 0 R 5 0 R] /Count 2")
+    assert r2.contains("xref\n0 8\n")
+    assert r2.contains("7 0 obj\n<< /Type /Font")
+    assert r2.contains("/Size 8")
+    assert r2.contains("/Contents 4 0 R")
+    assert r2.contains("/Contents 6 0 R")
+    let _ = layout_check_pages(two.view_of(), 2u64)?
+}
+
+test "pdf layout page capacity math" {
+    assert weregild.pdf.page_count_for_rows(0u64) == 1u64
+    assert weregild.pdf.page_count_for_rows(1u64) == 1u64
+    assert weregild.pdf.page_count_for_rows(32u64) == 1u64
+    assert weregild.pdf.page_count_for_rows(33u64) == 2u64
+    assert weregild.pdf.page_count_for_rows(60u64) == 2u64
+    assert weregild.pdf.page_count_for_rows(140u64) == 5u64
+    assert weregild.pdf.text_width("abc", 10u64) == 21u64
+}
+
+test "pdf layout every legacy line description survives pagination" {
+    let bytes = weregild.pdf.render_invoice(layout_invoice_with_lines(60u64))
+    let _ = layout_check_pages(bytes.view_of(), 2u64)?
+    let text = layout_all_text(bytes.view_of())?
+    for i in 0..60u64 {
+        let b = std.bytes.Bytes.new()
+        b.push_str("Item line ")
+        b.push_u64(i)
+        let needle = b.to_str() ?? ""
+        assert text.contains(needle)
+    }
+}

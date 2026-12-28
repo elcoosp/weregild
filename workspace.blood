@@ -1,7 +1,10 @@
 Workspace {
     toolchain: "0.0.25"
-    members: ["weregild", "weregild.bench", "weregild.gates", "weregild.pdf", "weregild.cli", "weregild.billing", "weregild.store"]
+    members: ["weregild", "weregild.model", "weregild.bench", "weregild.gates", "weregild.pdf", "weregild.cli", "weregild.billing", "weregild.store", "weregild.fuzz"]
     grants: [
         Grant { via: ["aorte", "config"], caps: [.Env, .Fs] }
+        Grant { via: ["coag.campaign", "coag.corpus"], caps: [.Fs] }
+        Grant { via: ["coag.campaign", "coag.fit"], caps: [.Fs] }
+        Grant { via: ["coag.campaign", "coag.report"], caps: [.Fs] }
     ]
 }

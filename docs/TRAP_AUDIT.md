@@ -1,0 +1,173 @@
+# weregild — totality / trap audit (WER-17)
+
+Audit snapshot: 2026-12-28 (Blood 0.0.25). Scope: every public function of the pure
+library (`weregild/*.blood`, non-test files). Private helpers are listed when a public
+function reaches them (notably the `dec_add_eq` contract helpers used by T1 `ensures`).
+
+Method: token-level scan of the library source for indexing, division, integer
+conversions, `??` fallbacks, `assert`, and arithmetic operators; every hit was read and
+classified as guarded, unreachable, checked (declared failure), or open.
+
+## Summary
+
+| Category | Sites | Guarded / unreachable / checked | Open caveats |
+|---|---:|---:|---:|
+| Indexing (`x[i]`, `[0]`) | 20 | 20 | 0 |
+| Division / checked decimal operations | 20 | 20 | 0 |
+| Integer conversions + wrapping arithmetic (private contract helper) | 2 | 2 | 0 |
+| Integer conversions | 7 | 7 | 0 |
+| `??` fallbacks | 5 | 5 | 0 |
+| Arithmetic that could trap | 16 | 13 | 3 |
+| T1 `ensures` contract checks | 13 | 13 | 0 |
+| **Total** | **83** | **80** | **3** |
+
+- `assert` sites in library source: **0** (grep-verified).
+- Native `/` operator sites in library source: **0**; every division is a `decimal.Decimal`
+  `div_with` / `div_rounded` call whose zero-divisor failure is declared (`std.DivByZero`).
+- Every `fails { ... }` row is the declared error surface; guarded checks convert bad
+  input into one of those failures rather than a runtime trap.
+
+Open caveats (3 arithmetic sites, one root cause): `Cycle` is a `pub` struct with `pub`
+fields, so a caller may bypass `Cycle.new` and build an invalid range whose
+`end_day - start_day` / `end_day - at_day` overflows `i64`. `Cycle.days`, `Cycle.overlap`
+and `proration.unused_days` are the three sites. Proposed mitigation (for the
+subscription/proration lane): make `Cycle` fields private behind `Cycle.new` and
+accessors, or use checked subtraction with a declared failure. The builder path is
+guarded by `Cycle.new` (`end_day < start_day` -> `std.Malformed`; length <= `i64::MAX`).
+
+All other rows are guarded by a dominating check, unreachable for the built-in
+currency markers/constant tables, or use checked decimal operations whose overflow is
+part of the declared `fails` set.
+
+## Indexing (`x[i]`, `[0]`)
+
+| # | file:line | Site | Status / guard | Mitigation |
+|---:|---|---|---|---|
+| 1 | `weregild/money.blood:202` | Money.allocate: `parts[i]` | guarded: i in 0..n, n = parts.len() | — |
+| 2 | `weregild/money.blood:211` | Money.sum: `xs[0]` | guarded: empty slice returns Money.zero before the read | — |
+| 3 | `weregild/money.blood:214` | Money.sum: `xs[i]` | guarded: i starts at 1 and loops while i < xs.len() | — |
+| 4 | `weregild/invoice.blood:270` | InvoiceBook.apply: `book.journal[i]` | guarded: i < n = journal.len() | — |
+| 5 | `weregild/invoice.blood:271` | InvoiceBook.apply: `book.journal[i]` replay | guarded: same loop, i < journal.len() | — |
+| 6 | `weregild/usage.blood:159` | rate (Volume): `plan.tiers[i]` cap | guarded: i < n = tiers.len() | — |
+| 7 | `weregild/usage.blood:160` | rate (Volume): `plan.tiers[i]` price | guarded: i < n = tiers.len() | — |
+| 8 | `weregild/usage.blood:173` | rate (Volume): `plan.tiers[n - 1]` | guarded: n > 0 and empty tiers rejected at entry | — |
+| 9 | `weregild/usage.blood:186` | rate (Graduated): `plan.tiers[i]` price | guarded: i < n = tiers.len() | — |
+| 10 | `weregild/usage.blood:187` | rate (Graduated): `plan.tiers[i]` bound | guarded: i < n = tiers.len() | — |
+| 11 | `weregild/usage.blood:208` | sum_lines: `plan.tiers[0]` | guarded: empty tiers fail std.Malformed at entry | — |
+| 12 | `weregild/usage.blood:211` | sum_lines: `lines[0]` | guarded: empty lines returns early | — |
+| 13 | `weregild/usage.blood:214` | sum_lines: `lines[i]` | guarded: i starts at 1 and loops while i < lines.len() | — |
+| 14 | `weregild/fx.blood:77` | FxTable.lookup: `FX_CODES[i]` | guarded: i < RATE_COUNT = 14 = array length | — |
+| 15 | `weregild/fx.blood:78` | FxTable.lookup: `FX_PER_EUR[i]` | guarded: i < RATE_COUNT = 14 = array length | — |
+| 16 | `weregild/fx.blood:79` | FxTable.lookup: `FX_CODES[i]` clone | guarded: i < RATE_COUNT = 14 = array length | — |
+| 17 | `weregild/audit.blood:45` | AuditLog.append: `entries[seq - 1]` | guarded: else branch of seq == 0; seq = entries.len() > 0 | — |
+| 18 | `weregild/audit.blood:89` | AuditLog.head: `entries[len - 1]` | guarded: len == 0 returns .None first | — |
+| 19 | `weregild/audit.blood:101` | verify_chain: `entries[i]` | guarded: for i in 0..n, n = entries.len() | — |
+| 20 | `weregild/audit.blood:108` | verify_chain: `payloads[i]` | guarded: payloads.len() == n checked before loop | — |
+
+## Division / checked decimal operations
+
+| # | file:line | Site | Status / guard | Mitigation |
+|---:|---|---|---|---|
+| 1 | `weregild/money.blood:148` | Money.add: checked_add | checked: fails std.Overflow, declared | — |
+| 2 | `weregild/money.blood:155` | Money.sub: checked_sub | checked: fails std.Overflow, declared | — |
+| 3 | `weregild/money.blood:174` | Money.scale_by: checked_mul | checked: fails std.Overflow, declared | — |
+| 4 | `weregild/money.blood:183` | Money.mul: mul_rounded | single rounding; fails declared InvalidScale/Overflow | — |
+| 5 | `weregild/money.blood:191` | Money.div: div_rounded | zero divisor fails declared std.DivByZero; Overflow declared | — |
+| 6 | `weregild/money.blood:198` | Money.allocate: Decimal.allocate | fails declared Malformed/Inexact/Overflow | — |
+| 7 | `weregild/fx.blood:88` | FxRate.eur_per_unit: div_with | per_eur == 0 fails declared std.DivByZero | — |
+| 8 | `weregild/fx.blood:109` | fx.to_target: checked_mul | checked: fails declared std.Overflow | — |
+| 9 | `weregild/fx.blood:110` | fx.to_target: div_rounded | zero rate fails declared std.DivByZero | — |
+| 10 | `weregild/tax.blood:91` | tax.tax_on: Money.mul | fails declared InvalidScale/Overflow | — |
+| 11 | `weregild/tax.blood:98` | tax.tax_from_gross: scale_by | fails declared InvalidScale/Overflow | — |
+| 12 | `weregild/tax.blood:100` | tax.tax_from_gross: Money.div catch | DivByZero mapped to declared std.Overflow; divisor 10000+bps > 0 | — |
+| 13 | `weregild/proration.blood:23` | proration.prorate: scale_by | fails declared InvalidScale/Overflow | — |
+| 14 | `weregild/proration.blood:24` | proration.prorate: Money.div | total_days == 0 fails declared std.DivByZero; negative days fail Malformed before | — |
+| 15 | `weregild/invoice.blood:136` | Invoice.totals: checked_add subtotal | checked: fails declared std.Overflow | — |
+| 16 | `weregild/invoice.blood:137` | Invoice.totals: checked_add tax | checked: fails declared std.Overflow | — |
+| 17 | `weregild/usage.blood:105` | sum_metric: Decimal.sum | fails declared std.Overflow | — |
+| 18 | `weregild/usage.blood:189` | rate (Graduated): cap.checked_sub(floor) | checked: fails declared std.Overflow | — |
+| 19 | `weregild/usage.blood:193` | rate (Graduated): remaining.checked_sub | checked: fails declared std.Overflow | — |
+| 20 | `weregild/usage.blood:214` | sum_lines: Money.add | checked: fails declared Overflow/InvalidScale | — |
+
+## Integer conversions + wrapping arithmetic (private contract helper)
+
+| # | file:line | Site | Status / guard | Mitigation |
+|---:|---|---|---|---|
+| 1 | `weregild/money.blood:12-73` | private dec_add_eq helper: mantissa limb extraction (`to_u64` widening, shifts, masks) and wrapping limb arithmetic | wrapped: @overflow(wrap); explicit 64-bit limb masks; reached only from ensures clauses, no trap | — |
+| 2 | `weregild/tax.blood:3-64` | private dec_add_eq helper: mantissa limb extraction (`to_u64` widening, shifts, masks) and wrapping limb arithmetic | wrapped: @overflow(wrap); explicit 64-bit limb masks; reached only from ensures clauses, no trap | — |
+
+## Integer conversions
+
+| # | file:line | Site | Status / guard | Mitigation |
+|---:|---|---|---|---|
+| 1 | `weregild/money.blood:136` | Money.minor: lo.to_i64() | guarded: hi != 0 and lo > 2^63 fail std.Overflow; lo == 2^63 handled; so lo < 2^63 | T2 exhaustive edges in money_edge_tests.blood |
+| 2 | `weregild/vat.blood:53` | VatRate.decimal: bps.to_u64() | widening: u32 -> u64 holds every value; no trap | — |
+| 3 | `weregild/tax.blood:90` | tax.tax_on: rate.bps.to_u64() | widening: u32 -> u64 holds every value; no trap | — |
+| 4 | `weregild/tax.blood:98` | tax.tax_from_gross: rate.bps.to_i64() | widening: u32 -> i64 holds every value; no trap | — |
+| 5 | `weregild/invoice.blood:45` | LineItem.tax: item.vat_bps.to_i64() | widening: u32 -> i64 holds every value; no trap | — |
+| 6 | `weregild/wire.blood:109` | line_item_json: item.vat_bps.to_u64() | widening: u32 -> u64 holds every value; no trap | — |
+| 7 | `weregild/wire.blood:121` | line_item_from_json: jl.vat_bps.to_u32() | guarded: line 115 rejects vat_bps > 4294967295 as std.Malformed first | — |
+
+## `??` fallbacks
+
+| # | file:line | Site | Status / guard | Mitigation |
+|---:|---|---|---|---|
+| 1 | `weregild/money.blood:85` | Money.zero: `?? Decimal.ZERO` fallback | unreachable for built-in markers (minor_units 0-3); custom Currency > 28 could fall back silently | PROOF_HOLES H-07; T2 all 27 markers tested; scale invariant checked by tests |
+| 2 | `weregild/vat.blood:53` | VatRate.decimal: `?? Decimal.ZERO` | unreachable: u32 bps at scale 2 fits decimal 96-bit range | value is computed from integer bps, no user string |
+| 3 | `weregild/tax.blood:90` | tax.tax_on: `?? Decimal.ZERO` | unreachable: u32 bps at scale 4 fits decimal 96-bit range | value is computed from integer bps, no user string |
+| 4 | `weregild/invoice.blood:45` | LineItem.tax: `?? Decimal.ZERO` | unreachable: u32 bps at scale 4 fits decimal 96-bit range | value is computed from integer bps, no user string |
+| 5 | `weregild/fx.blood:78` | FxTable.lookup: `?? Decimal.ZERO` on constant table | unreachable: compile-time FX_PER_EUR literals all parse; a future typo would collapse to zero | table-driven tests validate every rate; constant literal table |
+
+## Arithmetic that could trap
+
+| # | file:line | Site | Status / guard | Mitigation |
+|---:|---|---|---|---|
+| 1 | `weregild/money.blood:137` | Money.minor: `0 - mag` | guarded: earlier checks keep 0 <= mag < 2^63, negation cannot overflow | — |
+| 2 | `weregild/money.blood:174` | Money.scale_by: checked_mul | checked: fails declared std.Overflow, no wrap | — |
+| 3 | `weregild/tax.blood:99` | tax.tax_from_gross: `10000 + bps` | guarded: max 4294967295 + 10000 = 4294977295 < u64::MAX | — |
+| 4 | `weregild/invoice.blood:245` | InvoiceBook.next_number: `seq += 1` | potential overflow only after 2^64 - 1 numberings; unreachable in practice | documented accepted; signature is infallible by API contract |
+| 5 | `weregild/invoice.blood:252` | InvoiceBook.next_number: `6 - width` | guarded: early return when width >= 6, so k in 0..6 | — |
+| 6 | `weregild/invoice.blood:256` | InvoiceBook.next_number: padding loop counter | bounded by k <= 6 | — |
+| 7 | `weregild/invoice.blood:273` | InvoiceBook.apply: journal loop counter | bounded by journal.len() | — |
+| 8 | `weregild/subscription.blood:15` | Cycle.new: `start_day + i64::MAX` | guarded: only evaluated inside start_day < 0 branch; result in [-1, MAX-1] | — |
+| 9 | `weregild/subscription.blood:21` | Cycle.days: `end_day - start_day` | validated by Cycle.new (end - start <= i64::MAX); direct struct literal with public fields can bypass the constructor | OPEN caveat for subscription lane: make Cycle fields private or use checked subtraction |
+| 10 | `weregild/subscription.blood:27` | Cycle.overlap: `end - start` | validated by Cycle.new; direct literal bypass can overflow | OPEN caveat for subscription lane: make Cycle fields private or use checked subtraction |
+| 11 | `weregild/proration.blood:35` | proration.unused_days: `end_day - at_day` | branch ensures start_day < at_day < end_day; validated by Cycle.new; direct literal bypass can overflow | OPEN caveat for subscription lane: checked arithmetic or private Cycle fields |
+| 12 | `weregild/usage.blood:170` | rate (Volume): loop counter | bounded by n = tiers.len() | — |
+| 13 | `weregild/usage.blood:200` | rate (Graduated): loop counter | bounded by n = tiers.len() | — |
+| 14 | `weregild/usage.blood:215` | sum_lines: loop counter | bounded by lines.len() | — |
+| 15 | `weregild/fx.blood:81` | FxTable.lookup: loop counter | bounded by RATE_COUNT = 14 | — |
+| 16 | `weregild/money.blood:215` | Money.sum: loop counter | bounded by n = xs.len() | — |
+
+## T1 `ensures` contract checks
+
+| # | file:line | Site | Status / guard | Mitigation |
+|---:|---|---|---|---|
+| 1 | `weregild/money.blood:128` | Money.minor: ensures clause (T1 contract) | runtime EnsuresViolation trap only if contract false; no bad-input dependency | differential/model tests validate the clause; not a totality hole |
+| 2 | `weregild/money.blood:147` | Money.add: ensures clause (T1 contract) | runtime EnsuresViolation trap only if contract false; no bad-input dependency | differential/model tests validate the clause; not a totality hole |
+| 3 | `weregild/money.blood:154` | Money.sub: ensures clause (T1 contract) | runtime EnsuresViolation trap only if contract false; no bad-input dependency | differential/model tests validate the clause; not a totality hole |
+| 4 | `weregild/money.blood:161` | Money.neg: ensures clause (T1 contract) | runtime EnsuresViolation trap only if contract false; no bad-input dependency | differential/model tests validate the clause; not a totality hole |
+| 5 | `weregild/money.blood:167` | Money.abs: ensures clause (T1 contract) | runtime EnsuresViolation trap only if contract false; no bad-input dependency | differential/model tests validate the clause; not a totality hole |
+| 6 | `weregild/money.blood:173` | Money.scale_by: ensures clause (T1 contract) | runtime EnsuresViolation trap only if contract false; no bad-input dependency | differential/model tests validate the clause; not a totality hole |
+| 7 | `weregild/money.blood:181` | Money.mul: ensures clause (T1 contract) | runtime EnsuresViolation trap only if contract false; no bad-input dependency | differential/model tests validate the clause; not a totality hole |
+| 8 | `weregild/money.blood:189` | Money.div: ensures clause (T1 contract) | runtime EnsuresViolation trap only if contract false; no bad-input dependency | differential/model tests validate the clause; not a totality hole |
+| 9 | `weregild/tax.blood:89` | tax_on: ensures clause (T1 contract) | runtime EnsuresViolation trap only if contract false; no bad-input dependency | differential/model tests validate the clause; not a totality hole |
+| 10 | `weregild/tax.blood:97` | tax_from_gross: ensures clause (T1 contract) | runtime EnsuresViolation trap only if contract false; no bad-input dependency | differential/model tests validate the clause; not a totality hole |
+| 11 | `weregild/tax.blood:108` | breakdown: ensures clause (T1 contract) | runtime EnsuresViolation trap only if contract false; no bad-input dependency | differential/model tests validate the clause; not a totality hole |
+| 12 | `weregild/tax.blood:119` | apply: ensures clause (T1 contract) | runtime EnsuresViolation trap only if contract false; no bad-input dependency | differential/model tests validate the clause; not a totality hole |
+| 13 | `weregild/proration.blood:20` | prorate: ensures clause (T1 contract) | runtime EnsuresViolation trap only if contract false; no bad-input dependency | differential/model tests validate the clause; not a totality hole |
+
+## Notes on the T1 contract helpers
+
+`money.blood` and `tax.blood` carry private `dec_add_eq` helpers annotated
+`@overflow(wrap)`; they compare decimal limb sums for `ensures` clauses using
+`mantissa_lo`/`mantissa_hi` extraction (`to_u64` widening), 32-bit limb masks, shifts and
+wrapping limb arithmetic. Wrapping arithmetic is deliberate
+(`@overflow(wrap)`) and the helpers are total boolean pure functions; they cannot trap.
+The 13 `ensures` clauses are runtime `EnsuresViolation` traps only if a contract is
+false; they depend on valid inputs and are exercised by the T2 differential tests.
+
+WER-17 is implemented at T2 by this audited inventory plus the bounded bad-input model
+tests: `weregild/parse_model_tests.blood` (WER-08), `weregild/usage_model_tests.blood`
+(WER-13) and `weregild/wire_model_tests.blood` (WER-15); the G0 no-float scanner is
+clean. No library public function traps on bad input in the audited snapshot.

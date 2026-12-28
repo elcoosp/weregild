@@ -71,3 +71,22 @@ weregild/
 ## 6. Non-goals
 
 Not a PSP (no card processing) — billing and invoicing only.
+
+## 7. Proof-first delta (2026-12-28)
+
+weregild adopts the proof-first doctrine (`~/.capy/drive/captain-bloody/specs/proof-first-doctrine.md`).
+The library is now defined by `inv.toml`: every invariant has a declared tier (T0 construction /
+compiler theorem, T1 contracts, T2 bounded exhaustive / FSM model-check, T3 kernel or algebraic
+lemma, T4 justified residue) and a target tier, and the tier ratchet only lowers.
+
+- **Spec first**: `SPEC.md` is frozen semantics; `weregild.model` is the slow, pure, empty-`needs`
+  executable reference; `PROOF_HOLES.md` lists every dependency assumption.
+- **R0 (revised)**: SPEC + reference model + `inv.toml` + `PROOF_HOLES.md`; G0 = spec frozen,
+  model runs, every public API has at least one invariant.
+- **Phase gates**: keyed on INV-ids and artifact hashes under `proof/`, never on activity.
+  T4 residue (fuzz, corpora, external oracles such as pkg/pdf) is justified per entry.
+- **Final phase**: tier-lowering sweep — T2 artifacts for conservation, rounding, allocation,
+  proration, FX, lifecycle, idempotency, audit chain, wire round-trip, PDF well-formedness;
+  T0/T1 where construction or contracts can carry the property; the residue shrinks.
+- **Reference model as oracle**: fast kernels are validated against `weregild.model` by
+  exhaustive small-domain differentials (translation validation), not by external expectations.

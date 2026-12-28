@@ -1,0 +1,10 @@
+{
+  "inv": "WER-05",
+  "tier": "T2",
+  "method": "exhaustive small tamper model over a 4-entry hash-chained audit log: 36 payload-byte flips (4 x 9 bytes), 4 seq changes, 128 entry-hash byte flips (4 x 32), 128 prev-hash byte flips (4 x 32), 4 entry+payload drops, 4 payload-only drops, 6 pair swaps, 2 reorderings (reverse, rotate-left), 1 forged append = 313 mutations; verify_chain must be false for every mutation except the consistent 3-entry tail prefix (detected by root/head change), verify true for the original, and the Merkle root changes whenever the stored entry-hash sequence changes; genuine append keeps verify true and changes root and head",
+  "domain": "4-entry AuditLog with distinct payloads payload-a..payload-d; mutation of every authenticated field and every small structural reordering",
+  "checks": 314,
+  "failures": 0,
+  "test_files": ["weregild/audit_model_tests.blood"],
+  "generated": "2026-12-28"
+}

@@ -1,4 +1,207 @@
 namespace weregild.billing
 
-/// Facade placeholder for the billing run orchestrator.
+/// Facade version of the billing run orchestrator.
 pub const weregild.billing.VERSION: str = "0.1.0"
+
+/// Seller name written to the rendered invoice document.
+pub const SELLER: str = "Weregild Seller Ltd"
+
+/// Half-open billing window, in days since the epoch: `[start_day, end_day)`.
+@derive(Copy, Eq)
+pub struct BillingPeriod {
+    pub start_day: i64
+    pub end_day: i64
+}
+
+/// Customer identity and the VAT treatment that governs their invoice.
+pub struct BillingCustomer {
+    pub name: str
+    pub vat_country: weregild.vat.EuCountry
+    pub treatment: weregild.vat.VatTreatment
+}
+
+/// One billing run request: the invoice number, customer, lines and billing window.
+pub struct BillingRequest<C: weregild.currency.Currency + std.Copy> {
+    pub number: str
+    pub customer: BillingCustomer
+    pub subscription_line: Option<weregild.invoice.LineItem<C>>
+    pub usage_lines: Vec<weregild.invoice.LineItem<C>>
+    pub period: BillingPeriod
+}
+
+/// Result of one billing run: the idempotent outcome, exact totals, the audit log and
+/// the rendered PDF 1.7 bytes.
+pub struct BillingOutcome<C: weregild.currency.Currency + std.Copy> {
+    pub outcome: weregild.invoice.Outcome<C>
+    pub totals: weregild.invoice.Totals<C>
+    pub audit: weregild.AuditLog
+    pub pdf: Vec<u8>
+}
+
+/// Effective VAT rate in basis points for a line under the customer's treatment.
+/// Reverse charge, export and exemption charge zero; domestic and intra-EU B2C keep the
+/// line's own rate.
+priv fn effective_bps(customer: BillingCustomer, line_bps: u32) -> u32 {
+    match customer.treatment {
+        weregild.vat.VatTreatment.DomesticTaxable => line_bps,
+        weregild.vat.VatTreatment.IntraEuB2C => line_bps,
+        weregild.vat.VatTreatment.IntraEuB2BReverseCharge => 0u32,
+        weregild.vat.VatTreatment.ExportZeroRated => 0u32,
+        weregild.vat.VatTreatment.Exempt => 0u32
+    }
+}
+
+priv fn normalize_line<C: weregild.currency.Currency + std.Copy>(
+    item: weregild.invoice.LineItem<C>,
+    customer: BillingCustomer
+) -> weregild.invoice.LineItem<C> {
+    weregild.invoice.LineItem.new(
+        item.description.clone(),
+        item.quantity,
+        item.unit_price,
+        effective_bps(customer, item.vat_bps)
+    )
+}
+
+/// Builds the Draft invoice for a request: subscription line first (when present), then
+/// the usage lines in order, each with its VAT rate normalised by the customer treatment.
+pub fn draft_invoice<C: weregild.currency.Currency + std.Copy>(
+    request: BillingRequest<C>,
+    move cur: C
+) -> weregild.invoice.Invoice<C> fails { weregild.invoice.InvoiceError } {
+    let customer: BillingCustomer = BillingCustomer {
+        name: request.customer.name.clone(),
+        vat_country: request.customer.vat_country,
+        treatment: request.customer.treatment
+    }
+    let inv: weregild.invoice.Invoice<C> = weregild.invoice.Invoice.new(request.number, move cur)
+    match request.subscription_line {
+        .Some(line) => {
+            inv = inv.add_line(normalize_line(line, customer))?
+        }
+        .None => {}
+    }
+    let n: u64 = request.usage_lines.len()
+    let i: u64 = 0u64
+    while i < n {
+        inv = inv.add_line(normalize_line(request.usage_lines[i].clone(), customer))?
+        i += 1u64
+    }
+    inv
+}
+
+/// Deterministic idempotency key for an empty caller key: customer name plus period.
+pub fn derive_key(customer: BillingCustomer, period: BillingPeriod) -> weregild.invoice.IdempotencyKey {
+    let text: str = "billing:"
+    text.push(customer.name)
+    text.push(":")
+    std.text.push_i64(mut text, period.start_day)
+    text.push(":")
+    std.text.push_i64(mut text, period.end_day)
+    weregild.invoice.IdempotencyKey.from(text)
+}
+
+/// Maps an invoice to the PDF document struct: one text line per invoice line and the
+/// exact formatted totals.
+pub fn invoice_doc<C: weregild.currency.Currency + std.Copy>(
+    invoice: weregild.invoice.Invoice<C>,
+    seller: str,
+    buyer: str
+) -> weregild.pdf.InvoiceDoc fails { decimal.InvalidScale, std.Overflow } {
+    let totals: weregild.invoice.Totals<C> = invoice.totals()?
+    let lines: Vec<str> = Vec.new<str>()
+    let n: u64 = invoice.lines.len()
+    let i: u64 = 0u64
+    while i < n {
+        let line: weregild.invoice.LineItem<C> = invoice.lines[i]
+        let net: weregild.money.Money<C> = weregild.invoice.LineItem.net(line)?
+        lines.push("${line.description} ${decimal.Decimal.to_str(line.quantity)} x ${weregild.money.Money.format(line.unit_price)} = ${weregild.money.Money.format(net)}")
+        i += 1u64
+    }
+    weregild.pdf.InvoiceDoc {
+        number: invoice.number.clone(),
+        seller: seller.clone(),
+        buyer: buyer.clone(),
+        currency: weregild.money.Money.currency_code(totals.total),
+        lines: lines,
+        subtotal: weregild.money.Money.format(totals.subtotal),
+        tax: weregild.money.Money.format(totals.tax),
+        total: weregild.money.Money.format(totals.total)
+    }
+}
+
+/// Runs one complete billing cycle: build the Draft invoice, issue it under the
+/// idempotency book, compute exact totals, append audit entries and render the PDF.
+///
+/// An empty `key` is replaced by `derive_key(customer, period)`. A replay (same key)
+/// returns the recorded invoice as `Outcome.Replayed` and leaves the book untouched;
+/// the audit log and PDF are rebuilt deterministically from that invoice, so a replay
+/// returns byte-identical audit and PDF content.
+///
+/// The run owns the book's current invoice: when the book does not already hold the
+/// requested Draft, the book is rebound to it (preserving the number sequence counter),
+/// then the `Issue` command is applied.
+pub fn run<C: weregild.currency.Currency + std.Copy>(
+    mut book: weregild.invoice.InvoiceBook<C>,
+    request: BillingRequest<C>,
+    key: weregild.invoice.IdempotencyKey
+) -> BillingOutcome<C> fails { weregild.invoice.InvoiceError, decimal.InvalidScale, std.Overflow } {
+    let customer: BillingCustomer = BillingCustomer {
+        name: request.customer.name.clone(),
+        vat_country: request.customer.vat_country,
+        treatment: request.customer.treatment
+    }
+    let period: BillingPeriod = request.period
+    let effective_key: weregild.invoice.IdempotencyKey = if weregild.invoice.IdempotencyKey.is_empty(key) {
+        derive_key(customer, period)
+    } else {
+        key.clone()
+    }
+    let cur: C = book.current().cur
+    let draft: weregild.invoice.Invoice<C> = draft_invoice(request, move cur)?
+
+    // Probe a clone so a replay never mutates the caller's book.
+    let probe: weregild.invoice.InvoiceBook<C> = book.clone()
+    let recorded: Option<weregild.invoice.Outcome<C>> = try {
+        let probed: weregild.invoice.Outcome<C> = probe.apply(effective_key.clone(), weregild.invoice.InvoiceCommand.Issue)?
+        if probed.is_replayed() {
+            .Some(probed)
+        } else {
+            .None
+        }
+    } catch {
+        weregild.invoice.InvoiceError.InvalidTransition { .. } => .None,
+        weregild.invoice.InvoiceError.NotIssued => .None,
+        weregild.invoice.InvoiceError.AlreadyPaid => .None,
+        weregild.invoice.InvoiceError.EmptyInvoice => .None,
+        weregild.invoice.InvoiceError.MissingNumber => .None
+    }
+
+    let outcome: weregild.invoice.Outcome<C> = match recorded {
+        .Some(replayed) => replayed,
+        .None => {
+            let seq: u64 = book.sequence()
+            let fresh: weregild.invoice.InvoiceBook<C> = weregild.invoice.InvoiceBook.new(draft)
+            let j: u64 = 0u64
+            while j < seq {
+                let _ = fresh.next_number("INV")
+                j += 1u64
+            }
+            let applied: weregild.invoice.Outcome<C> = fresh.apply(effective_key.clone(), weregild.invoice.InvoiceCommand.Issue)?
+            book = fresh
+            applied
+        }
+    }
+
+    let invoice: weregild.invoice.Invoice<C> = outcome.invoice()
+    let totals: weregild.invoice.Totals<C> = invoice.totals()?
+
+    let audit: weregild.AuditLog = weregild.AuditLog.new()
+    let _ = audit.append("invoice ${invoice.number} created")
+    let _ = audit.append("invoice ${invoice.number} issued ${weregild.money.Money.format(totals.total)}")
+
+    let doc: weregild.pdf.InvoiceDoc = invoice_doc(invoice, SELLER, customer.name.clone())?
+    let pdf: Vec<u8> = weregild.pdf.render_invoice(doc)
+
+    BillingOutcome { outcome, totals, audit, pdf }
+}

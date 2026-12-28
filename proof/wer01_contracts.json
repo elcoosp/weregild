@@ -1,0 +1,35 @@
+{
+  "inv": "WER-01",
+  "tier": "T1",
+  "method": "compiled runtime requires/ensures contracts on the pure money/tax kernels; conservation clauses compare exact decimal mantissas via a total 96-bit limb helper (Decimal.saturating_add and to_parts are refused by the contract totality checker); tax clauses state gross = net + tax and non-negative tax for bps <= 10000; minor-unit preservation on each operation",
+  "domain": "all successful calls of Money.add, Money.sub, Money.neg, Money.abs, Money.scale_by, Money.mul, Money.div, Money.minor, tax.tax_on, tax.tax_from_gross, tax.breakdown, tax.apply exercised by the weregild test suite (262 tests)",
+  "checks": 262,
+  "failures": 0,
+  "clauses_compiled": 12,
+  "functions": {
+    "weregild.money.Money.add": "ensures: result.amount == a.amount + b.amount (exact 96-bit mantissa check) and minor units preserved",
+    "weregild.money.Money.sub": "ensures: a.amount == result.amount + b.amount (exact) and minor units preserved",
+    "weregild.money.Money.neg": "ensures: result.amount == -a.amount and minor units preserved",
+    "weregild.money.Money.abs": "ensures: result.amount == abs(a.amount), result >= 0, minor units preserved",
+    "weregild.money.Money.scale_by": "ensures: factor 0 => result zero; factor 1 => result == a; factor -1 => result == -a; minor units preserved",
+    "weregild.money.Money.mul": "ensures: quantity == Decimal.ONE => result == a; minor units preserved",
+    "weregild.money.Money.div": "ensures: divisor == Decimal.ONE => result == a; minor units preserved",
+    "weregild.money.Money.minor": "ensures: result zero iff amount zero; otherwise result sign matches amount sign (magnitude round-trip deferred to T2)",
+    "weregild.tax.tax_on": "ensures: minor units preserved; 0 < bps <= 10000 and net >= 0 => tax >= 0",
+    "weregild.tax.tax_from_gross": "ensures: minor units preserved; 0 < bps <= 10000 and gross >= 0 => tax >= 0",
+    "weregild.tax.breakdown": "ensures: gross == net + tax (exact); minor units preserved; 0 < bps <= 10000 and net >= 0 => tax >= 0",
+    "weregild.tax.apply": "ensures: gross == net + tax (exact); minor units preserved; 0 < rate.bps <= 10000 and net >= 0 => tax >= 0"
+  },
+  "not_expressible_in_contract_surface": [
+    "Money.allocate shares-sum == input: Vec return and loop/slice summing rejected by the contract totality checker; remains a T2 obligation in proof/wer07_allocate.json.",
+    "Money.minor magnitude round-trip from_minor(minor(m)) == m: requires calling the failing constructor from_minor or converting i64 to u64 inside a clause, both refused; only sign/zero correspondence is expressed; full round-trip remains T2."
+  ],
+  "test_files": [
+    "weregild/money_tests.blood",
+    "weregild/money_edge_tests.blood",
+    "weregild/tax_tests.blood",
+    "weregild/tax_edge_tests.blood",
+    "weregild/fuzz_tests.blood"
+  ],
+  "generated": "2026-12-28"
+}

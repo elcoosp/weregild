@@ -1,0 +1,504 @@
+namespace weregild.store
+
+// W3-D — persistence adapter tests: round trips, escaping, atomic overwrite,
+// determinism, malformed input and audit tamper detection.
+
+priv fn t_dec(text: str) -> decimal.Decimal {
+    decimal.Decimal.parse(text) ?? decimal.Decimal.ZERO
+}
+
+priv fn t_eur(text: str) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn t_jpy(text: str) -> weregild.money.Money<weregild.currency.JPY> {
+    weregild.money.Money.parse(text, move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+}
+
+priv fn t_kwd(text: str) -> weregild.money.Money<weregild.currency.KWD> {
+    weregild.money.Money.parse(text, move weregild.currency.KWD {}) ?? weregild.money.Money.zero(move weregild.currency.KWD {})
+}
+
+priv fn t_inv_eur(number: str) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    let inv = weregild.invoice.Invoice.new(number, move weregild.currency.EUR {})
+    let a = weregild.invoice.LineItem.new("Consulting", t_dec("2.5"), t_eur("120.00"), 2000u32)
+    let b = weregild.invoice.LineItem.new("Hosting", t_dec("1"), t_eur("9.99"), 500u32)
+    let inv1: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(a) ?? inv.clone()
+    let inv2: weregild.invoice.Invoice<weregild.currency.EUR> = inv1.add_line(b) ?? inv1.clone()
+    inv2.issue() ?? inv2.clone()
+}
+
+priv fn t_inv_jpy() -> weregild.invoice.Invoice<weregild.currency.JPY> {
+    let inv = weregild.invoice.Invoice.new("INV-JPY-1", move weregild.currency.JPY {})
+    let a = weregild.invoice.LineItem.new("Unit", t_dec("3"), t_jpy("450"), 1000u32)
+    let inv1: weregild.invoice.Invoice<weregild.currency.JPY> = inv.add_line(a) ?? inv.clone()
+    inv1.issue() ?? inv1.clone()
+}
+
+priv fn t_inv_kwd() -> weregild.invoice.Invoice<weregild.currency.KWD> {
+    let inv = weregild.invoice.Invoice.new("INV-KWD-1", move weregild.currency.KWD {})
+    let a = weregild.invoice.LineItem.new("Fine assay", t_dec("2"), t_kwd("12.345"), 500u32)
+    let inv1: weregild.invoice.Invoice<weregild.currency.KWD> = inv.add_line(a) ?? inv.clone()
+    inv1.issue() ?? inv1.clone()
+}
+
+priv fn t_events() -> Vec<weregild.usage.UsageEvent> {
+    let out: Vec<weregild.usage.UsageEvent> = Vec.new<weregild.usage.UsageEvent>()
+    out.push(weregild.usage.UsageEvent { id: "evt-1", metric: "api_calls", quantity: t_dec("2.5"), at: 100u64 })
+    out.push(weregild.usage.UsageEvent { id: "evt-2", metric: "storage_gb", quantity: t_dec("0.125"), at: 200u64 })
+    out
+}
+
+priv fn t_log() -> weregild.AuditLog {
+    let log = weregild.AuditLog.new()
+    let _ = log.append("invoice INV-1 issued")
+    let _ = log.append("note: line\twith\ncontrol and \\ slash")
+    let _ = log.append("paid INV-1")
+    log
+}
+
+priv fn t_read(path: str) -> str needs { std.sys.Fs } {
+    std.sys.Fs.read_text(path) ?? ""
+}
+
+priv fn t_write(path: str, text: str) needs { std.sys.Fs } {
+    let _ = std.sys.Fs.write_atomic(path, std.bytes.of_str(text)) catch {
+        _ => assert false
+    }
+}
+
+test "
+store invoice round trip EUR" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-store-eur")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/invoice.wg"
+        let inv = t_inv_eur("INV-EUR-1")
+        weregild.store.save_invoice(path, inv)?
+        let back: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.store.load_invoice(path, move weregild.currency.EUR {})?
+        assert back.number == "INV-EUR-1"
+        assert back.status == weregild.invoice.InvoiceStatus.Issued
+        assert back.line_count() == 2u64
+        assert back.lines[0].description == "Consulting"
+        assert decimal.Decimal.exact_eq(back.lines[0].quantity, inv.lines[0].quantity)
+        assert weregild.money.Money.exact_eq(back.lines[0].unit_price, inv.lines[0].unit_price)
+        assert back.lines[0].vat_bps == 2000u32
+        assert weregild.money.Money.exact_eq(back.lines[1].unit_price, inv.lines[1].unit_price)
+        let t1 = inv.totals()?
+        let t2 = back.totals()?
+        assert weregild.money.Money.format(t1.subtotal) == weregild.money.Money.format(t2.subtotal)
+        assert weregild.money.Money.format(t1.tax) == weregild.money.Money.format(t2.tax)
+        assert weregild.money.Money.format(t1.total) == weregild.money.Money.format(t2.total)
+    } catch {
+        _ => assert false
+    }
+    }
+}
+test "
+store invoice round trip JPY" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-store-jpy")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/invoice.wg"
+        let inv = t_inv_jpy()
+        weregild.store.save_invoice(path, inv)?
+        let back: weregild.invoice.Invoice<weregild.currency.JPY> = weregild.store.load_invoice(path, move weregild.currency.JPY {})?
+        assert back.number == "INV-JPY-1"
+        assert back.status == weregild.invoice.InvoiceStatus.Issued
+        assert weregild.money.Money.format(back.lines[0].unit_price) == "JPY 450"
+        assert weregild.money.Money.format(back.lines[0].unit_price) == weregild.money.Money.format(inv.lines[0].unit_price)
+        let t1 = inv.totals()?
+        let t2 = back.totals()?
+        assert weregild.money.Money.format(t1.total) == weregild.money.Money.format(t2.total)
+    } catch {
+        _ => assert false
+    }
+    }
+}
+test "
+store invoice round trip KWD" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-store-kwd")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/invoice.wg"
+        let inv = t_inv_kwd()
+        weregild.store.save_invoice(path, inv)?
+        let back: weregild.invoice.Invoice<weregild.currency.KWD> = weregild.store.load_invoice(path, move weregild.currency.KWD {})?
+        assert back.number == "INV-KWD-1"
+        assert back.status == weregild.invoice.InvoiceStatus.Issued
+        assert weregild.money.Money.format(back.lines[0].unit_price) == "KWD 12.345"
+        assert weregild.money.Money.format(back.lines[0].unit_price) == weregild.money.Money.format(inv.lines[0].unit_price)
+    } catch {
+        _ => assert false
+    }
+    }
+}
+test "
+store events round trip" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-store-events")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/events.wg"
+        let events = t_events()
+        weregild.store.save_events(path, events)?
+        let back: Vec<weregild.usage.UsageEvent> = weregild.store.load_events(path)?
+        assert back.len() == 2u64
+        assert back[0].id == "evt-1"
+        assert back[0].metric == "api_calls"
+        assert decimal.Decimal.exact_eq(back[0].quantity, events[0].quantity)
+        assert back[0].at == 100u64
+        assert back[1].id == "evt-2"
+        assert back[1].metric == "storage_gb"
+        assert decimal.Decimal.exact_eq(back[1].quantity, events[1].quantity)
+        assert back[1].at == 200u64
+    } catch {
+        _ => assert false
+    }
+    }
+}
+test "
+store audit append then load and re-verify chain" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-store-audit")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/audit.wg"
+        let log = weregild.AuditLog.new()
+        let _ = log.append("first")
+        let _ = log.append("second")
+        weregild.store.append_audit(path, log)?
+        let entries: Vec<weregild.AuditEntry> = weregild.store.load_audit(path)?
+        let payloads: Vec<str> = weregild.store.load_audit_payloads(path)?
+        assert entries.len() == 2u64
+        assert payloads.len() == 2u64
+        assert payloads[0] == "first"
+        assert payloads[1] == "second"
+        assert weregild.verify_chain(entries.view_of(), payloads.view_of())
+        let _ = log.append("third")
+        weregild.store.append_audit(path, log)?
+        let entries2: Vec<weregild.AuditEntry> = weregild.store.load_audit(path)?
+        let payloads2: Vec<str> = weregild.store.load_audit_payloads(path)?
+        assert entries2.len() == 3u64
+        assert payloads2[2] == "third"
+        assert weregild.verify_chain(entries2.view_of(), payloads2.view_of())
+        assert weregild.store.verify_audit_file(path)?
+    } catch {
+        _ => assert false
+    }
+    }
+}
+test "
+store tampered audit payload fails verification" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-store-tamper-p")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/audit.wg"
+        weregild.store.save_audit(path, t_log())?
+        let original: str = t_read(path)
+        let tampered: str = original.replace("issued", "ISSUED")
+        assert tampered != original
+        t_write(path, tampered)
+        assert !weregild.store.verify_audit_file(path)?
+        try {
+            let _ = weregild.store.load_audit(path)?
+            assert false
+        } catch {
+            weregild.store.StoreError.Tampered { .. } => assert true,
+            _ => assert false
+        }
+    } catch {
+        _ => assert false
+    }
+    }
+}
+test "
+store tampered audit entry fails verification" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-store-tamper-e")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/audit.wg"
+        weregild.store.save_audit(path, t_log())?
+        let original: str = t_read(path)
+        let tampered: str = original.replace("ENTRY\t1\t", "ENTRY\t2\t")
+        assert tampered != original
+        t_write(path, tampered)
+        assert !weregild.store.verify_audit_file(path)?
+    } catch {
+        _ => assert false
+    }
+    }
+}
+test "
+store missing file fails IoError" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-store-missing")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let inv_path = "${dir}/nope-invoice.wg"
+        try {
+            let _ = weregild.store.load_invoice(inv_path, move weregild.currency.EUR {})?
+            assert false
+        } catch {
+            std.sys.IoError { .. } => assert true,
+            _ => assert false
+        }
+        let ev_path = "${dir}/nope-events.wg"
+        try {
+            let _ = weregild.store.load_events(ev_path)?
+            assert false
+        } catch {
+            std.sys.IoError { .. } => assert true,
+            _ => assert false
+        }
+        let aud_path = "${dir}/nope-audit.wg"
+        try {
+            let _ = weregild.store.load_audit(aud_path)?
+            assert false
+        } catch {
+            std.sys.IoError { .. } => assert true,
+            _ => assert false
+        }
+    } catch {
+        _ => assert false
+    }
+    }
+}
+test "
+store malformed file fails Malformed" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-store-malformed")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/garbage.wg"
+        t_write(path, "this is not a store document\n")
+        try {
+            let _ = weregild.store.load_invoice(path, move weregild.currency.EUR {})?
+            assert false
+        } catch {
+            std.Malformed { .. } => assert true,
+            _ => assert false
+        }
+        try {
+            let _ = weregild.store.load_events(path)?
+            assert false
+        } catch {
+            std.Malformed { .. } => assert true,
+            _ => assert false
+        }
+        let bad = "${dir}/bad-invoice.wg"
+        t_write(bad, "WEREGILD-STORE\t1\n@invoice\nCUR\tEUR\nNUMBER\tX\nSTATUS\tBogus\nLINES\t0\n")
+        try {
+            let _ = weregild.store.load_invoice(bad, move weregild.currency.EUR {})?
+            assert false
+        } catch {
+            std.Malformed { .. } => assert true,
+            _ => assert false
+        }
+    } catch {
+        _ => assert false
+    }
+    }
+}
+test "
+store unicode quotes and control chars survive escaping" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-store-esc")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/unicode.wg"
+        let desc = "Ligne café \"quote\" \\ back\nline\ttab\rreturn 日本語"
+        let inv = weregild.invoice.Invoice.new("INV-\"1\"\\x", move weregild.currency.EUR {})
+        let line = weregild.invoice.LineItem.new(desc, t_dec("1"), t_eur("1.00"), 0u32)
+        let built: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(line) ?? inv.clone()
+        weregild.store.save_invoice(path, built)?
+        let back: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.store.load_invoice(path, move weregild.currency.EUR {})?
+        assert back.number == "INV-\"1\"\\x"
+        assert back.lines[0].description == desc
+        let event_path = "${dir}/unicode-events.wg"
+        let events: Vec<weregild.usage.UsageEvent> = Vec.new<weregild.usage.UsageEvent>()
+        events.push(weregild.usage.UsageEvent { id: "id\twith\nnewline\\etc", metric: "metric \"é\"", quantity: t_dec("1.5"), at: 7u64 })
+        weregild.store.save_events(event_path, events)?
+        let ev_back: Vec<weregild.usage.UsageEvent> = weregild.store.load_events(event_path)?
+        assert ev_back[0].id == "id\twith\nnewline\\etc"
+        assert ev_back[0].metric == "metric \"é\""
+        let audit_path = "${dir}/unicode-audit.wg"
+        let log = weregild.AuditLog.new()
+        let _ = log.append("payload\nwith\ttab and \\ and café 日本語")
+        weregild.store.save_audit(audit_path, log)?
+        let payloads: Vec<str> = weregild.store.load_audit_payloads(audit_path)?
+        assert payloads[0] == "payload\nwith\ttab and \\ and café 日本語"
+    } catch {
+        _ => assert false
+    }
+    }
+}
+test "
+store saved bytes are deterministic" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-store-det")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let inv = t_inv_eur("INV-DET")
+        let p1 = "${dir}/a.wg"
+        let p2 = "${dir}/b.wg"
+        weregild.store.save_invoice(p1, inv)?
+        weregild.store.save_invoice(p2, inv)?
+        assert t_read(p1) == t_read(p2)
+        let log = t_log()
+        let a1 = "${dir}/audit-a.wg"
+        let a2 = "${dir}/audit-b.wg"
+        weregild.store.save_audit(a1, log)?
+        weregild.store.save_audit(a2, log)?
+        assert t_read(a1) == t_read(a2)
+        let e1 = "${dir}/events-a.wg"
+        let e2 = "${dir}/events-b.wg"
+        weregild.store.save_events(e1, t_events())?
+        weregild.store.save_events(e2, t_events())?
+        assert t_read(e1) == t_read(e2)
+    } catch {
+        _ => assert false
+    }
+    }
+}
+test "
+store save overwrites atomically and leaves no tmp file" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-store-atomic")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/invoice.wg"
+        weregild.store.save_invoice(path, t_inv_eur("INV-OLD"))?
+        weregild.store.save_invoice(path, t_inv_eur("INV-NEW"))?
+        let back: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.store.load_invoice(path, move weregild.currency.EUR {})?
+        assert back.number == "INV-NEW"
+        assert t_read(path).contains("INV-NEW")
+        assert !std.sys.Fs.exists("${path}.tmp")?
+        let leftovers = std.sys.Fs.list(dir)?
+        assert leftovers.len() == 1u64
+    } catch {
+        _ => assert false
+    }
+    }
+}
+test "
+store save invoice with audit round trips both sections" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-store-both")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/both.wg"
+        let inv = t_inv_eur("INV-BOTH")
+        let log = t_log()
+        weregild.store.save_invoice_with_audit(path, inv, log.entries(), log.payloads())?
+        let back: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.store.load_invoice(path, move weregild.currency.EUR {})?
+        assert back.number == "INV-BOTH"
+        let entries: Vec<weregild.AuditEntry> = weregild.store.load_audit(path)?
+        let payloads: Vec<str> = weregild.store.load_audit_payloads(path)?
+        assert entries.len() == 3u64
+        assert payloads.len() == 3u64
+        assert weregild.verify_chain(entries.view_of(), payloads.view_of())
+        assert weregild.store.verify_audit_file(path)?
+    } catch {
+        _ => assert false
+    }
+    }
+}
+test "
+store currency mismatch on load fails Malformed" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-store-cur")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/invoice.wg"
+        weregild.store.save_invoice(path, t_inv_eur("INV-CUR"))?
+        try {
+            let _ = weregild.store.load_invoice(path, move weregild.currency.USD {})?
+            assert false
+        } catch {
+            std.Malformed { .. } => assert true,
+            _ => assert false
+        }
+    } catch {
+        _ => assert false
+    }
+    }
+}
+test "
+store malformed events fail on save and load" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-store-bad-events")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/events.wg"
+        let events: Vec<weregild.usage.UsageEvent> = Vec.new<weregild.usage.UsageEvent>()
+        events.push(weregild.usage.UsageEvent { id: "", metric: "m", quantity: t_dec("1"), at: 1u64 })
+        try {
+            weregild.store.save_events(path, events)?
+            assert false
+        } catch {
+            std.Malformed { .. } => assert true,
+            _ => assert false
+        }
+        let bad = "${dir}/bad-events.wg"
+        t_write(bad, "WEREGILD-STORE\t1\n@events\nCOUNT\t1\nEVENT\te1\tm\tabc\t1\n")
+        try {
+            let _ = weregild.store.load_events(bad)?
+            assert false
+        } catch {
+            std.Malformed { .. } => assert true,
+            _ => assert false
+        }
+    } catch {
+        _ => assert false
+    }
+    }
+}
+test "
+store append audit rejects a non-extending log" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-store-append-bad")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/audit.wg"
+        let first = weregild.AuditLog.new()
+        let _ = first.append("alpha")
+        weregild.store.save_audit(path, first)?
+        let other = weregild.AuditLog.new()
+        let _ = other.append("beta")
+        try {
+            weregild.store.append_audit(path, other)?
+            assert false
+        } catch {
+            std.Malformed { .. } => assert true,
+            _ => assert false
+        }
+        let still: Vec<str> = weregild.store.load_audit_payloads(path)?
+        assert still.len() == 1u64
+        assert still[0] == "alpha"
+    } catch {
+        _ => assert false
+    }
+    }
+}

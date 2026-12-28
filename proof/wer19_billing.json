@@ -1,0 +1,29 @@
+{
+  "inv": "WER-19",
+  "tier": "T2",
+  "method": "exhaustive differential over billing run requests: totals equal the exact sum of line nets/taxes/grosses, audit log verifies, and a replay under the same key returns the identical invoice, totals and PDF bytes without mutating the book",
+  "domain": "subscription {present, absent} x usage lines {0,1,2,3} x treatments {DomesticTaxable, IntraEuB2BReverseCharge} x currencies {EUR, JPY} = 32 cells (28 applied + replayed, 4 refused EmptyInvoice)",
+  "checks": 639,
+  "failures": 0,
+  "test_files": [
+    "weregild.billing/billing_invariant_tests.blood"
+  ],
+  "generated": "2026-12-28",
+  "cells": 32,
+  "checks_breakdown": {
+    "applied_and_replayed_cells": 28,
+    "applied_and_replayed_assertions": 504,
+    "line_vat_bps_assertions": 64,
+    "reverse_charge_zero_tax_assertions": 28,
+    "empty_invoice_refusal_assertions": 8,
+    "loop_completeness_assertions": 33,
+    "failed_run_records_nothing_assertions": 2
+  },
+  "assertions": [
+    "totals.subtotal = sum(line net), totals.tax = sum(line tax), totals.total = sum(line gross) = subtotal + tax exactly in minor units",
+    "DomesticTaxable keeps every line at its original VAT bps; IntraEuB2BReverseCharge zeroes every line rate and yields zero tax",
+    "audit log verifies and carries two entries",
+    "replay with the same key is Replayed, keeps invoice number, line count and totals identical, and returns byte-identical PDF and audit digest while the book records one applied key",
+    "an empty request (no subscription and no usage) fails EmptyInvoice and records nothing"
+  ]
+}

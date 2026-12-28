@@ -1,0 +1,842 @@
+namespace weregild.model
+
+// Exhaustive bounded differentials: fast kernels in package `weregild` against the
+// integer-only reference model in `model.blood`. Every test names the INV-id it discharges.
+
+const P1_BAD: i64 = 999999999999i64
+
+const P1_FX_CODES: [str; 14] = [
+    "EUR", "USD", "GBP", "CHF", "JPY", "SEK", "NOK",
+    "DKK", "PLN", "CZK", "HUF", "RON", "BGN", "KWD",
+]
+
+priv fn p1_rounding_at(i: u64) -> decimal.Rounding {
+    match i {
+        0u64 => .HalfEven,
+        1u64 => .HalfAwayFromZero,
+        2u64 => .HalfTowardZero,
+        3u64 => .TowardZero,
+        4u64 => .AwayFromZero,
+        5u64 => .Ceiling,
+        _ => .Floor,
+    }
+}
+
+priv fn p1_eur(minor: i64) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn p1_minor<C: weregild.currency.Currency + std.Copy>(m: weregild.money.Money<C>) -> i64 {
+    weregild.money.Money.minor(m) catch {
+        std.Overflow { .. } => P1_BAD,
+    }
+}
+
+priv fn p1_tax_on_minor(net_minor: i64, bps: u32, r: decimal.Rounding) -> i64 {
+    let m = p1_eur(net_minor)
+    let rate = weregild.vat.VatRate.from_bps(bps)
+    let out = weregild.tax.tax_on(m, rate, r) catch {
+        decimal.InvalidScale { .. } => m,
+        std.Overflow { .. } => m,
+    }
+    p1_minor(out)
+}
+
+priv fn p1_tax_from_gross_minor(gross_minor: i64, bps: u32, r: decimal.Rounding) -> i64 {
+    let m = p1_eur(gross_minor)
+    let rate = weregild.vat.VatRate.from_bps(bps)
+    let out = weregild.tax.tax_from_gross(m, rate, r) catch {
+        decimal.InvalidScale { .. } => m,
+        std.Overflow { .. } => m,
+    }
+    p1_minor(out)
+}
+
+priv fn p1_money_mul_minor(amount_minor: i64, qty_mantissa: i64, qty_scale: u8, r: decimal.Rounding) -> i64 {
+    let m = p1_eur(amount_minor)
+    let qty = decimal.Decimal.from_i64_scale(qty_mantissa, qty_scale) ?? decimal.Decimal.ZERO
+    let out = weregild.money.Money.mul(m, qty, r) catch {
+        decimal.InvalidScale { .. } => m,
+        std.Overflow { .. } => m,
+    }
+    p1_minor(out)
+}
+
+priv fn p1_prorate_minor(amount_minor: i64, kept: i64, total: i64, r: decimal.Rounding) -> i64 {
+    let m = p1_eur(amount_minor)
+    let out = weregild.proration.prorate(m, kept, total, r) catch {
+        std.Malformed { .. } => m,
+        std.DivByZero { .. } => m,
+        decimal.InvalidScale { .. } => m,
+        std.Overflow { .. } => m,
+    }
+    p1_minor(out)
+}
+
+priv fn p1_model_tax(net_minor: i64, bps: u32, r: decimal.Rounding) -> i64 {
+    ref_tax_on(net_minor, bps, r) catch {
+        std.Overflow { .. } => P1_BAD,
+        std.DivByZero { .. } => P1_BAD,
+    }
+}
+
+priv fn p1_model_tax_from_gross(gross_minor: i64, bps: u32, r: decimal.Rounding) -> i64 {
+    ref_tax_from_gross(gross_minor, bps, r) catch {
+        std.Overflow { .. } => P1_BAD,
+        std.DivByZero { .. } => P1_BAD,
+    }
+}
+
+priv fn p1_model_mul(amount_minor: i64, qty_mantissa: i64, qty_scale: u8, r: decimal.Rounding) -> i64 {
+    ref_money_mul(amount_minor, qty_mantissa, qty_scale, r) catch {
+        std.Overflow { .. } => P1_BAD,
+        std.DivByZero { .. } => P1_BAD,
+    }
+}
+
+priv fn p1_model_prorate(amount_minor: i64, kept: i64, total: i64, r: decimal.Rounding) -> i64 {
+    ref_prorate(amount_minor, kept, total, r) catch {
+        std.Overflow { .. } => P1_BAD,
+        std.DivByZero { .. } => P1_BAD,
+    }
+}
+
+priv fn p1_bps_at(i: u64) -> u32 {
+    match i {
+        0u64 => 0u32,
+        1u64 => 100u32,
+        2u64 => 500u32,
+        3u64 => 1900u32,
+        4u64 => 2000u32,
+        5u64 => 2500u32,
+        6u64 => 10000u32,
+        _ => 12500u32,
+    }
+}
+
+priv fn p1_qty_m_at(i: u64) -> i64 {
+    match i {
+        0u64 => 0i64,
+        1u64 => 1i64,
+        2u64 => 2i64,
+        3u64 => 3i64,
+        4u64 => 15i64,
+        5u64 => 25i64,
+        _ => 7i64,
+    }
+}
+
+priv fn p1_qty_s_at(i: u64) -> u8 {
+    match i {
+        4u64 => 1u8,
+        5u64 => 1u8,
+        _ => 0u8,
+    }
+}
+
+priv fn p1_price_at(i: u64) -> i64 {
+    match i {
+        0u64 => -200i64,
+        1u64 => -37i64,
+        2u64 => 0i64,
+        3u64 => 1i64,
+        4u64 => 7i64,
+        5u64 => 99i64,
+        6u64 => 100i64,
+        _ => 333i64,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// WER-06: single rounding / exact ties
+// ---------------------------------------------------------------------------
+
+test "WER-06 model integer rounding modes agree with exact half cases" {
+    // 1/2 = 0.5 and -1/2 = -0.5 in every mode.
+    let n1: I128 = i128_from_i64(1i64)
+    let nn1: I128 = i128_from_i64(-1i64)
+    let d2: I128 = i128_from_i64(2i64)
+    let r0: decimal.Rounding = .HalfEven
+    let r1: decimal.Rounding = .HalfAwayFromZero
+    let r2: decimal.Rounding = .HalfTowardZero
+    let r3: decimal.Rounding = .TowardZero
+    let r4: decimal.Rounding = .AwayFromZero
+    let r5: decimal.Rounding = .Ceiling
+    let r6: decimal.Rounding = .Floor
+    assert (ref_div_round(n1, d2, r0) ?? P1_BAD) == 0i64
+    assert (ref_div_round(n1, d2, r1) ?? P1_BAD) == 1i64
+    assert (ref_div_round(n1, d2, r2) ?? P1_BAD) == 0i64
+    assert (ref_div_round(n1, d2, r3) ?? P1_BAD) == 0i64
+    assert (ref_div_round(n1, d2, r4) ?? P1_BAD) == 1i64
+    assert (ref_div_round(n1, d2, r5) ?? P1_BAD) == 1i64
+    assert (ref_div_round(n1, d2, r6) ?? P1_BAD) == 0i64
+    assert (ref_div_round(nn1, d2, r0) ?? P1_BAD) == 0i64
+    assert (ref_div_round(nn1, d2, r1) ?? P1_BAD) == -1i64
+    assert (ref_div_round(nn1, d2, r2) ?? P1_BAD) == 0i64
+    assert (ref_div_round(nn1, d2, r3) ?? P1_BAD) == 0i64
+    assert (ref_div_round(nn1, d2, r4) ?? P1_BAD) == -1i64
+    assert (ref_div_round(nn1, d2, r5) ?? P1_BAD) == 0i64
+    assert (ref_div_round(nn1, d2, r6) ?? P1_BAD) == -1i64
+    // 3/2 = 1.5 ties to the even neighbour 2; 5/2 = 2.5 ties to 2.
+    assert (ref_div_round(i128_from_i64(3i64), d2, r0) ?? P1_BAD) == 2i64
+    assert (ref_div_round(i128_from_i64(5i64), d2, r0) ?? P1_BAD) == 2i64
+    assert (ref_div_round(i128_from_i64(-3i64), d2, r0) ?? P1_BAD) == -2i64
+    assert (ref_div_round(i128_from_i64(-5i64), d2, r0) ?? P1_BAD) == -2i64
+    // 1/3 = 0.333... and -1/3.
+    assert (ref_div_round(n1, i128_from_i64(3i64), r5) ?? P1_BAD) == 1i64
+    assert (ref_div_round(n1, i128_from_i64(3i64), r6) ?? P1_BAD) == 0i64
+    assert (ref_div_round(nn1, i128_from_i64(3i64), r5) ?? P1_BAD) == 0i64
+    assert (ref_div_round(nn1, i128_from_i64(3i64), r6) ?? P1_BAD) == -1i64
+    assert (ref_div_round(nn1, i128_from_i64(3i64), r4) ?? P1_BAD) == -1i64
+    assert (ref_div_round(nn1, i128_from_i64(3i64), r3) ?? P1_BAD) == 0i64
+}
+
+test "WER-06 tax_on exhaustive differential net -500..=500 x 8 bps x 7 roundings" {
+    for k in 0u64..1001u64 {
+        let net: i64 = k.to_i64() - 500i64
+        for bi in 0u64..8u64 {
+            let bps: u32 = p1_bps_at(bi)
+            for ri in 0u64..7u64 {
+                let r: decimal.Rounding = p1_rounding_at(ri)
+                let got: i64 = p1_tax_on_minor(net, bps, r)
+                let want: i64 = p1_model_tax(net, bps, r)
+                assert got == want
+            }
+        }
+    }
+}
+
+test "WER-06 tax_from_gross exhaustive differential -500..=500 x 8 bps x 7 roundings" {
+    for k in 0u64..1001u64 {
+        let gross: i64 = k.to_i64() - 500i64
+        for bi in 0u64..8u64 {
+            let bps: u32 = p1_bps_at(bi)
+            for ri in 0u64..7u64 {
+                let r: decimal.Rounding = p1_rounding_at(ri)
+                let got: i64 = p1_tax_from_gross_minor(gross, bps, r)
+                let want: i64 = p1_model_tax_from_gross(gross, bps, r)
+                assert got == want
+            }
+        }
+    }
+}
+
+test "WER-06 Money.mul bounded differential -200..=200 x 7 quantities x 7 roundings" {
+    for k in 0u64..401u64 {
+        let amount: i64 = k.to_i64() - 200i64
+        for qi in 0u64..7u64 {
+            let qm: i64 = p1_qty_m_at(qi)
+            let qs: u8 = p1_qty_s_at(qi)
+            for ri in 0u64..7u64 {
+                let r: decimal.Rounding = p1_rounding_at(ri)
+                let got: i64 = p1_money_mul_minor(amount, qm, qs, r)
+                let want: i64 = p1_model_mul(amount, qm, qs, r)
+                assert got == want
+            }
+        }
+    }
+}
+
+test "WER-06 exact half ties round once into minor units" {
+    // 1 cent * 0.5 = 0.5 minor units: every mode's tie behaviour is observable.
+    for ri in 0u64..7u64 {
+        let r: decimal.Rounding = p1_rounding_at(ri)
+        let got: i64 = p1_money_mul_minor(1i64, 5i64, 1u8, r)
+        let want: i64 = p1_model_mul(1i64, 5i64, 1u8, r)
+        assert got == want
+        let gotn: i64 = p1_money_mul_minor(-1i64, 5i64, 1u8, r)
+        let wantn: i64 = p1_model_mul(-1i64, 5i64, 1u8, r)
+        assert gotn == wantn
+    }
+    // Explicit half-even / half-away outcomes.
+    assert p1_money_mul_minor(1i64, 5i64, 1u8, .HalfEven) == 0i64
+    assert p1_money_mul_minor(1i64, 5i64, 1u8, .HalfAwayFromZero) == 1i64
+    assert p1_money_mul_minor(-1i64, 5i64, 1u8, .HalfEven) == 0i64
+    assert p1_money_mul_minor(-1i64, 5i64, 1u8, .HalfAwayFromZero) == -1i64
+    assert p1_money_mul_minor(3i64, 5i64, 1u8, .HalfEven) == 2i64
+    assert p1_money_mul_minor(3i64, 5i64, 1u8, .HalfAwayFromZero) == 2i64
+}
+
+// ---------------------------------------------------------------------------
+// WER-07: allocation conservation
+// ---------------------------------------------------------------------------
+
+priv fn p1_weight_at(i: u64) -> u64 {
+    match i {
+        0u64 => 0u64,
+        1u64 => 1u64,
+        2u64 => 2u64,
+        3u64 => 3u64,
+        _ => 5u64,
+    }
+}
+
+priv fn p1_model_allocate(total: i64, weights: [u64]) -> Vec<i64> {
+    ref_allocate(total, weights) catch {
+        std.Malformed { .. } => Vec.new<i64>(),
+        std.Overflow { .. } => Vec.new<i64>(),
+        std.DivByZero { .. } => Vec.new<i64>(),
+    }
+}
+
+priv fn p1_check_allocate(total: i64, weights: [u64]) {
+    let got = weregild.money.Money.allocate(p1_eur(total), weights) catch {
+        decimal.InvalidScale { .. } => Vec.new<weregild.money.Money<weregild.currency.EUR>>(),
+        std.Malformed { .. } => Vec.new<weregild.money.Money<weregild.currency.EUR>>(),
+        decimal.Inexact { .. } => Vec.new<weregild.money.Money<weregild.currency.EUR>>(),
+        std.Overflow { .. } => Vec.new<weregild.money.Money<weregild.currency.EUR>>(),
+    }
+    let want: Vec<i64> = p1_model_allocate(total, weights)
+    let n: u64 = weights.len()
+    assert got.len() == n
+    assert want.len() == n
+    let sum: i64 = 0i64
+    for i in 0u64..n {
+        let g: i64 = if i < got.len() { p1_minor(got[i]) } else { P1_BAD }
+        let w: i64 = if i < want.len() { want[i] } else { P1_BAD }
+        assert g == w
+        sum += w
+    }
+    assert sum == total
+}
+
+test "WER-07 allocate exhaustive totals -200..=200 stride 4 x weights {0,1,2,3,5} over 1..3 weights" {
+    assert p1_weight_at(4u64) == 5u64
+    // Deterministic stride 4 over totals -200..=200: 101 totals covering both signs.
+    for k in 0u64..101u64 {
+        let total: i64 = (k * 4u64).to_i64() - 200i64
+        // 1 weight
+        for a in 0u64..5u64 {
+            let w0: u64 = p1_weight_at(a)
+            if w0 != 0u64 {
+                let ws: [u64; 1] = [w0]
+                p1_check_allocate(total, ws)
+            }
+        }
+        // 2 weights
+        for a in 0u64..5u64 {
+            let w0: u64 = p1_weight_at(a)
+            for b in 0u64..5u64 {
+                let w1: u64 = p1_weight_at(b)
+                if w0 + w1 != 0u64 {
+                    let ws: [u64; 2] = [w0, w1]
+                    p1_check_allocate(total, ws)
+                }
+            }
+        }
+        // 3 weights
+        for a in 0u64..5u64 {
+            let w0: u64 = p1_weight_at(a)
+            for b in 0u64..5u64 {
+                let w1: u64 = p1_weight_at(b)
+                for c in 0u64..5u64 {
+                    let w2: u64 = p1_weight_at(c)
+                    if w0 + w1 + w2 != 0u64 {
+                        let ws: [u64; 3] = [w0, w1, w2]
+                        p1_check_allocate(total, ws)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// WER-01: invoice conservation
+// ---------------------------------------------------------------------------
+
+priv fn p1_add_line(
+    inv: weregild.invoice.Invoice<weregild.currency.EUR>,
+    price: i64,
+    qm: i64,
+    qs: u8,
+    bps: u32,
+) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    let qty = decimal.Decimal.from_i64_scale(qm, qs) ?? decimal.Decimal.ZERO
+    let line = weregild.invoice.LineItem.new("line", qty, p1_eur(price), bps)
+    inv.add_line(line) catch {
+        weregild.invoice.InvoiceError.InvalidTransition { .. } => inv,
+        weregild.invoice.InvoiceError.NotIssued => inv,
+        weregild.invoice.InvoiceError.AlreadyPaid => inv,
+        weregild.invoice.InvoiceError.EmptyInvoice => inv,
+        weregild.invoice.InvoiceError.MissingNumber => inv,
+    }
+}
+
+priv fn p1_inv_totals(inv: weregild.invoice.Invoice<weregild.currency.EUR>) -> weregild.invoice.Totals<weregild.currency.EUR> {
+    inv.totals() catch {
+        decimal.InvalidScale { .. } => weregild.invoice.Totals { subtotal: p1_eur(0), tax: p1_eur(0), total: p1_eur(0) },
+        std.Overflow { .. } => weregild.invoice.Totals { subtotal: p1_eur(0), tax: p1_eur(0), total: p1_eur(0) },
+    }
+}
+
+priv fn p1_combo_price(c: u64) -> i64 {
+    p1_price_at(c % 8u64)
+}
+
+priv fn p1_combo_qm(c: u64) -> i64 {
+    p1_qty_m_at((c / 8u64) % 6u64)
+}
+
+priv fn p1_combo_qs(c: u64) -> u8 {
+    p1_qty_s_at((c / 8u64) % 6u64)
+}
+
+priv fn p1_combo_bps(c: u64) -> u32 {
+    p1_bps_at((c / 48u64) % 4u64)
+}
+
+priv fn p1_check_invoice(c0: u64, c1: u64, c2: u64, nlines: u64) {
+    let inv0 = weregild.invoice.Invoice.new("INV-1", move weregild.currency.EUR {})
+    let inv1 = p1_add_line(inv0, p1_combo_price(c0), p1_combo_qm(c0), p1_combo_qs(c0), p1_combo_bps(c0))
+    let inv2 = if nlines >= 2u64 { p1_add_line(inv1, p1_combo_price(c1), p1_combo_qm(c1), p1_combo_qs(c1), p1_combo_bps(c1)) } else { inv1 }
+    let inv3 = if nlines >= 3u64 { p1_add_line(inv2, p1_combo_price(c2), p1_combo_qm(c2), p1_combo_qs(c2), p1_combo_bps(c2)) } else { inv2 }
+    let totals = p1_inv_totals(inv3)
+    let subtotal_k: i64 = p1_minor(totals.subtotal)
+    let tax_k: i64 = p1_minor(totals.tax)
+    let total_k: i64 = p1_minor(totals.total)
+
+    let sub_m: i64 = 0i64
+    let tax_m: i64 = 0i64
+    let gross_m: i64 = 0i64
+    let n: u64 = inv3.line_count()
+    for i in 0u64..n {
+        let c: u64 = if i == 0u64 { c0 } else if i == 1u64 { c1 } else { c2 }
+        let net: i64 = ref_line_net(p1_combo_price(c), p1_combo_qm(c), p1_combo_qs(c)) catch {
+            std.Overflow { .. } => P1_BAD,
+            std.DivByZero { .. } => P1_BAD,
+        }
+        let tx: i64 = ref_line_tax(net, p1_combo_bps(c)) catch {
+            std.Overflow { .. } => P1_BAD,
+            std.DivByZero { .. } => P1_BAD,
+        }
+        sub_m += net
+        tax_m += tx
+        gross_m += net + tx
+    }
+    assert subtotal_k == sub_m
+    assert tax_k == tax_m
+    assert total_k == gross_m
+    assert total_k == subtotal_k + tax_k
+    assert gross_m == sub_m + tax_m
+}
+
+test "WER-01 invoice conservation over bounded line sets" {
+    // 1-line: all 192 combinations (price x quantity x bps).
+    for c0 in 0u64..192u64 {
+        p1_check_invoice(c0, 0u64, 0u64, 1u64)
+    }
+    // 2-line: deterministic stride through the same combination space.
+    for k in 0u64..96u64 {
+        let c0: u64 = k * 2u64
+        let c1: u64 = (c0 * 53u64 + 11u64) % 192u64
+        p1_check_invoice(c0, c1, 0u64, 2u64)
+    }
+    // 3-line: deterministic stride.
+    for k in 0u64..28u64 {
+        let c0: u64 = k * 7u64
+        let c1: u64 = (c0 * 29u64 + 5u64) % 192u64
+        let c2: u64 = (c0 * 101u64 + 17u64) % 192u64
+        p1_check_invoice(c0, c1, c2, 3u64)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// WER-11: VAT table validity
+// ---------------------------------------------------------------------------
+
+priv fn p1_category_at(i: u64) -> weregild.vat.VatCategory {
+    match i {
+        0u64 => .Standard,
+        1u64 => .Reduced,
+        2u64 => .SuperReduced,
+        3u64 => .Parking,
+        4u64 => .Zero,
+        _ => .Exempt,
+    }
+}
+
+priv fn p1_zero_treatment_at(i: u64) -> weregild.vat.VatTreatment {
+    match i {
+        0u64 => .IntraEuB2BReverseCharge,
+        1u64 => .ExportZeroRated,
+        _ => .Exempt,
+    }
+}
+
+priv fn p1_net_at(i: u64) -> i64 {
+    match i {
+        0u64 => 0i64,
+        1u64 => 99i64,
+        _ => 12345i64,
+    }
+}
+
+test "WER-11 VAT table x category x rounding differential against model" {
+    for row in weregild.vat.EU27 {
+        for ci in 0u64..6u64 {
+            let cat: weregild.vat.VatCategory = p1_category_at(ci)
+            for ri in 0u64..7u64 {
+                let r: decimal.Rounding = p1_rounding_at(ri)
+                match weregild.vat.rule_for(row.country, cat) {
+                    .Some(rate) => {
+                        for ni in 0u64..3u64 {
+                            let net: i64 = p1_net_at(ni)
+                            let m = p1_eur(net)
+                            let got: i64 = p1_tax_on_minor(net, rate.bps, r)
+                            let want: i64 = p1_model_tax(net, rate.bps, r)
+                            assert got == want
+                            let br = weregild.tax.breakdown(m, rate, r) catch {
+                                decimal.InvalidScale { .. } => weregild.tax.TaxBreakdown { net: m, tax: m, gross: m },
+                                std.Overflow { .. } => weregild.tax.TaxBreakdown { net: m, tax: m, gross: m },
+                            }
+                            assert p1_minor(br.gross) == net + p1_minor(br.tax)
+                            let applied = weregild.tax.apply(m, row.country, cat, .DomesticTaxable, r) catch {
+                                weregild.vat.NoSuchRate { .. } => weregild.tax.Taxed { net: m, tax: p1_eur(0), gross: m, rate: weregild.vat.VatRate.ZERO, treatment: .DomesticTaxable },
+                                decimal.InvalidScale { .. } => weregild.tax.Taxed { net: m, tax: p1_eur(0), gross: m, rate: weregild.vat.VatRate.ZERO, treatment: .DomesticTaxable },
+                                std.Overflow { .. } => weregild.tax.Taxed { net: m, tax: p1_eur(0), gross: m, rate: weregild.vat.VatRate.ZERO, treatment: .DomesticTaxable },
+                            }
+                            assert p1_minor(applied.tax) == got
+                            assert p1_minor(applied.gross) == net + got
+                        }
+                    }
+                    .None => {
+                        let m = p1_eur(99i64)
+                        let refused = try {
+                            let _ = weregild.tax.apply(m, row.country, cat, .DomesticTaxable, r)?
+                            false
+                        } catch {
+                            weregild.vat.NoSuchRate { .. } => true,
+                            decimal.InvalidScale { .. } => false,
+                            std.Overflow { .. } => false,
+                        }
+                        assert refused
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "WER-11 reverse charge, export and exempt are zero-rated with the treatment tag" {
+    for row in weregild.vat.EU27 {
+        for ci in 0u64..6u64 {
+            let cat: weregild.vat.VatCategory = p1_category_at(ci)
+            for ti in 0u64..3u64 {
+                let tr: weregild.vat.VatTreatment = p1_zero_treatment_at(ti)
+                for ri in 0u64..7u64 {
+                    let r: decimal.Rounding = p1_rounding_at(ri)
+                    let eff = weregild.vat.effective_rate(row.country, cat, tr)
+                    let eff_bps: u32 = match eff {
+                        .Some(rate) => rate.bps,
+                        .None => 999999u32,
+                    }
+                    assert eff_bps == 0u32
+                    let net: i64 = 12345i64
+                    let m = p1_eur(net)
+                    let applied = weregild.tax.apply(m, row.country, cat, tr, r) catch {
+                        weregild.vat.NoSuchRate { .. } => weregild.tax.Taxed { net: m, tax: p1_eur(0), gross: m, rate: weregild.vat.VatRate.ZERO, treatment: tr },
+                        decimal.InvalidScale { .. } => weregild.tax.Taxed { net: m, tax: p1_eur(0), gross: m, rate: weregild.vat.VatRate.ZERO, treatment: tr },
+                        std.Overflow { .. } => weregild.tax.Taxed { net: m, tax: p1_eur(0), gross: m, rate: weregild.vat.VatRate.ZERO, treatment: tr },
+                    }
+                    assert applied.rate.bps == 0u32
+                    assert p1_minor(applied.tax) == 0i64
+                    assert p1_minor(applied.gross) == net
+                    assert applied.treatment == tr
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// WER-12: proration bounds
+// ---------------------------------------------------------------------------
+
+priv fn p1_amount_at(i: u64) -> i64 {
+    match i {
+        0u64 => 0i64,
+        1u64 => 1i64,
+        2u64 => 2i64,
+        3u64 => 3i64,
+        4u64 => 5i64,
+        5u64 => 7i64,
+        6u64 => 10i64,
+        7u64 => 13i64,
+        8u64 => 37i64,
+        9u64 => 50i64,
+        10u64 => 99i64,
+        11u64 => 100i64,
+        12u64 => 101i64,
+        13u64 => 333i64,
+        14u64 => 500i64,
+        15u64 => 777i64,
+        16u64 => 999i64,
+        17u64 => 1000i64,
+        18u64 => 1234i64,
+        19u64 => 1999i64,
+        _ => 2000i64,
+    }
+}
+
+test "WER-12 proration exhaustive differential and bounds" {
+    let totals: [i64; 7] = [1i64, 2i64, 3i64, 7i64, 30i64, 31i64, 365i64]
+    assert totals.len() == 7u64
+    for ti in 0u64..7u64 {
+        let total: i64 = totals[ti]
+        let step: i64 = if total > 40i64 { 11i64 } else { 1i64 }
+        let kept: i64 = 0i64
+        while kept <= total {
+            let sample: bool = kept == 0i64 || kept == total || (kept % step) == 0i64
+            if sample {
+                for ai in 0u64..21u64 {
+                    let amount: i64 = p1_amount_at(ai)
+                    for ri in 0u64..7u64 {
+                        let r: decimal.Rounding = p1_rounding_at(ri)
+                        let got: i64 = p1_prorate_minor(amount, kept, total, r)
+                        let want: i64 = p1_model_prorate(amount, kept, total, r)
+                        assert got == want
+                        assert got >= 0i64
+                        assert got <= amount
+                    }
+                }
+            }
+            kept += 1i64
+        }
+    }
+}
+
+test "WER-12 proration full period returns amount exactly" {
+    let totals: [i64; 7] = [1i64, 2i64, 3i64, 7i64, 30i64, 31i64, 365i64]
+    for ti in 0u64..7u64 {
+        let total: i64 = totals[ti]
+        for ai in 0u64..21u64 {
+            let amount: i64 = p1_amount_at(ai)
+            for ri in 0u64..7u64 {
+                let r: decimal.Rounding = p1_rounding_at(ri)
+                let got: i64 = p1_prorate_minor(amount, total, total, r)
+                let want: i64 = p1_model_prorate(amount, total, total, r)
+                assert got == want
+                assert got == amount
+            }
+        }
+    }
+}
+
+test "WER-12 proration keeps its declared failures" {
+    let m = p1_eur(1000i64)
+    let zero_total = try {
+        let _ = weregild.proration.prorate(m, 5i64, 0i64, .HalfEven)?
+        false
+    } catch {
+        std.DivByZero { .. } => true,
+        std.Malformed { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        std.Overflow { .. } => false,
+    }
+    assert zero_total
+    let neg_kept = try {
+        let _ = weregild.proration.prorate(m, -1i64, 10i64, .HalfEven)?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+        std.DivByZero { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        std.Overflow { .. } => false,
+    }
+    assert neg_kept
+}
+
+// ---------------------------------------------------------------------------
+// WER-14: FX single rounding
+// ---------------------------------------------------------------------------
+
+priv fn p1_fx_digits(code: str) -> u8 {
+    if code == "JPY" { 0u8 } else if code == "KWD" { 3u8 } else { 2u8 }
+}
+
+priv fn p1_rate_str(code: str) -> str {
+    let table = weregild.fx.FxTable.reference()
+    match table.lookup(code) {
+        .Some(rate) => decimal.Decimal.to_str(rate.per_eur),
+        .None => "0",
+    }
+}
+
+priv fn p1_fx_to_eur(code: str, minor: i64, r: decimal.Rounding) -> i64 {
+    let table = weregild.fx.FxTable.reference()
+    match code {
+        "EUR" => {
+            let m = p1_eur(minor)
+            let out = weregild.fx.to_eur(m, table, r) catch { decimal.InvalidScale { .. } => return P1_BAD, std.DivByZero { .. } => return P1_BAD, std.Overflow { .. } => return P1_BAD, std.Malformed { .. } => return P1_BAD }
+            p1_minor(out)
+        }
+        "USD" => {
+            let m: weregild.money.Money<weregild.currency.USD> = weregild.money.Money.from_minor(minor, move weregild.currency.USD {}) ?? weregild.money.Money.zero(move weregild.currency.USD {})
+            let out = weregild.fx.to_eur(m, table, r) catch { decimal.InvalidScale { .. } => return P1_BAD, std.DivByZero { .. } => return P1_BAD, std.Overflow { .. } => return P1_BAD, std.Malformed { .. } => return P1_BAD }
+            p1_minor(out)
+        }
+        "GBP" => {
+            let m: weregild.money.Money<weregild.currency.GBP> = weregild.money.Money.from_minor(minor, move weregild.currency.GBP {}) ?? weregild.money.Money.zero(move weregild.currency.GBP {})
+            let out = weregild.fx.to_eur(m, table, r) catch { decimal.InvalidScale { .. } => return P1_BAD, std.DivByZero { .. } => return P1_BAD, std.Overflow { .. } => return P1_BAD, std.Malformed { .. } => return P1_BAD }
+            p1_minor(out)
+        }
+        "CHF" => {
+            let m: weregild.money.Money<weregild.currency.CHF> = weregild.money.Money.from_minor(minor, move weregild.currency.CHF {}) ?? weregild.money.Money.zero(move weregild.currency.CHF {})
+            let out = weregild.fx.to_eur(m, table, r) catch { decimal.InvalidScale { .. } => return P1_BAD, std.DivByZero { .. } => return P1_BAD, std.Overflow { .. } => return P1_BAD, std.Malformed { .. } => return P1_BAD }
+            p1_minor(out)
+        }
+        "JPY" => {
+            let m: weregild.money.Money<weregild.currency.JPY> = weregild.money.Money.from_minor(minor, move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+            let out = weregild.fx.to_eur(m, table, r) catch { decimal.InvalidScale { .. } => return P1_BAD, std.DivByZero { .. } => return P1_BAD, std.Overflow { .. } => return P1_BAD, std.Malformed { .. } => return P1_BAD }
+            p1_minor(out)
+        }
+        "SEK" => {
+            let m: weregild.money.Money<weregild.currency.SEK> = weregild.money.Money.from_minor(minor, move weregild.currency.SEK {}) ?? weregild.money.Money.zero(move weregild.currency.SEK {})
+            let out = weregild.fx.to_eur(m, table, r) catch { decimal.InvalidScale { .. } => return P1_BAD, std.DivByZero { .. } => return P1_BAD, std.Overflow { .. } => return P1_BAD, std.Malformed { .. } => return P1_BAD }
+            p1_minor(out)
+        }
+        "NOK" => {
+            let m: weregild.money.Money<weregild.currency.NOK> = weregild.money.Money.from_minor(minor, move weregild.currency.NOK {}) ?? weregild.money.Money.zero(move weregild.currency.NOK {})
+            let out = weregild.fx.to_eur(m, table, r) catch { decimal.InvalidScale { .. } => return P1_BAD, std.DivByZero { .. } => return P1_BAD, std.Overflow { .. } => return P1_BAD, std.Malformed { .. } => return P1_BAD }
+            p1_minor(out)
+        }
+        "DKK" => {
+            let m: weregild.money.Money<weregild.currency.DKK> = weregild.money.Money.from_minor(minor, move weregild.currency.DKK {}) ?? weregild.money.Money.zero(move weregild.currency.DKK {})
+            let out = weregild.fx.to_eur(m, table, r) catch { decimal.InvalidScale { .. } => return P1_BAD, std.DivByZero { .. } => return P1_BAD, std.Overflow { .. } => return P1_BAD, std.Malformed { .. } => return P1_BAD }
+            p1_minor(out)
+        }
+        "PLN" => {
+            let m: weregild.money.Money<weregild.currency.PLN> = weregild.money.Money.from_minor(minor, move weregild.currency.PLN {}) ?? weregild.money.Money.zero(move weregild.currency.PLN {})
+            let out = weregild.fx.to_eur(m, table, r) catch { decimal.InvalidScale { .. } => return P1_BAD, std.DivByZero { .. } => return P1_BAD, std.Overflow { .. } => return P1_BAD, std.Malformed { .. } => return P1_BAD }
+            p1_minor(out)
+        }
+        "CZK" => {
+            let m: weregild.money.Money<weregild.currency.CZK> = weregild.money.Money.from_minor(minor, move weregild.currency.CZK {}) ?? weregild.money.Money.zero(move weregild.currency.CZK {})
+            let out = weregild.fx.to_eur(m, table, r) catch { decimal.InvalidScale { .. } => return P1_BAD, std.DivByZero { .. } => return P1_BAD, std.Overflow { .. } => return P1_BAD, std.Malformed { .. } => return P1_BAD }
+            p1_minor(out)
+        }
+        "HUF" => {
+            let m: weregild.money.Money<weregild.currency.HUF> = weregild.money.Money.from_minor(minor, move weregild.currency.HUF {}) ?? weregild.money.Money.zero(move weregild.currency.HUF {})
+            let out = weregild.fx.to_eur(m, table, r) catch { decimal.InvalidScale { .. } => return P1_BAD, std.DivByZero { .. } => return P1_BAD, std.Overflow { .. } => return P1_BAD, std.Malformed { .. } => return P1_BAD }
+            p1_minor(out)
+        }
+        "RON" => {
+            let m: weregild.money.Money<weregild.currency.RON> = weregild.money.Money.from_minor(minor, move weregild.currency.RON {}) ?? weregild.money.Money.zero(move weregild.currency.RON {})
+            let out = weregild.fx.to_eur(m, table, r) catch { decimal.InvalidScale { .. } => return P1_BAD, std.DivByZero { .. } => return P1_BAD, std.Overflow { .. } => return P1_BAD, std.Malformed { .. } => return P1_BAD }
+            p1_minor(out)
+        }
+        "BGN" => {
+            let m: weregild.money.Money<weregild.currency.BGN> = weregild.money.Money.from_minor(minor, move weregild.currency.BGN {}) ?? weregild.money.Money.zero(move weregild.currency.BGN {})
+            let out = weregild.fx.to_eur(m, table, r) catch { decimal.InvalidScale { .. } => return P1_BAD, std.DivByZero { .. } => return P1_BAD, std.Overflow { .. } => return P1_BAD, std.Malformed { .. } => return P1_BAD }
+            p1_minor(out)
+        }
+        "KWD" => {
+            let m: weregild.money.Money<weregild.currency.KWD> = weregild.money.Money.from_minor(minor, move weregild.currency.KWD {}) ?? weregild.money.Money.zero(move weregild.currency.KWD {})
+            let out = weregild.fx.to_eur(m, table, r) catch { decimal.InvalidScale { .. } => return P1_BAD, std.DivByZero { .. } => return P1_BAD, std.Overflow { .. } => return P1_BAD, std.Malformed { .. } => return P1_BAD }
+            p1_minor(out)
+        }
+        _ => P1_BAD,
+    }
+}
+
+priv fn p1_eur_to(code: str, eur_minor: i64, r: decimal.Rounding) -> i64 {
+    let table = weregild.fx.FxTable.reference()
+    let e = p1_eur(eur_minor)
+    match code {
+        "EUR" => {
+            let out = weregild.fx.eur_to(e, table, move weregild.currency.EUR {}, r) catch { decimal.InvalidScale { .. } => return P1_BAD, std.DivByZero { .. } => return P1_BAD, std.Overflow { .. } => return P1_BAD, std.Malformed { .. } => return P1_BAD }
+            p1_minor(out)
+        }
+        "USD" => {
+            let out: weregild.money.Money<weregild.currency.USD> = weregild.fx.eur_to(e, table, move weregild.currency.USD {}, r) catch { decimal.InvalidScale { .. } => return P1_BAD, std.DivByZero { .. } => return P1_BAD, std.Overflow { .. } => return P1_BAD, std.Malformed { .. } => return P1_BAD }
+            p1_minor(out)
+        }
+        "GBP" => {
+            let out: weregild.money.Money<weregild.currency.GBP> = weregild.fx.eur_to(e, table, move weregild.currency.GBP {}, r) catch { decimal.InvalidScale { .. } => return P1_BAD, std.DivByZero { .. } => return P1_BAD, std.Overflow { .. } => return P1_BAD, std.Malformed { .. } => return P1_BAD }
+            p1_minor(out)
+        }
+        "CHF" => {
+            let out: weregild.money.Money<weregild.currency.CHF> = weregild.fx.eur_to(e, table, move weregild.currency.CHF {}, r) catch { decimal.InvalidScale { .. } => return P1_BAD, std.DivByZero { .. } => return P1_BAD, std.Overflow { .. } => return P1_BAD, std.Malformed { .. } => return P1_BAD }
+            p1_minor(out)
+        }
+        "JPY" => {
+            let out: weregild.money.Money<weregild.currency.JPY> = weregild.fx.eur_to(e, table, move weregild.currency.JPY {}, r) catch { decimal.InvalidScale { .. } => return P1_BAD, std.DivByZero { .. } => return P1_BAD, std.Overflow { .. } => return P1_BAD, std.Malformed { .. } => return P1_BAD }
+            p1_minor(out)
+        }
+        "SEK" => {
+            let out: weregild.money.Money<weregild.currency.SEK> = weregild.fx.eur_to(e, table, move weregild.currency.SEK {}, r) catch { decimal.InvalidScale { .. } => return P1_BAD, std.DivByZero { .. } => return P1_BAD, std.Overflow { .. } => return P1_BAD, std.Malformed { .. } => return P1_BAD }
+            p1_minor(out)
+        }
+        "NOK" => {
+            let out: weregild.money.Money<weregild.currency.NOK> = weregild.fx.eur_to(e, table, move weregild.currency.NOK {}, r) catch { decimal.InvalidScale { .. } => return P1_BAD, std.DivByZero { .. } => return P1_BAD, std.Overflow { .. } => return P1_BAD, std.Malformed { .. } => return P1_BAD }
+            p1_minor(out)
+        }
+        "DKK" => {
+            let out: weregild.money.Money<weregild.currency.DKK> = weregild.fx.eur_to(e, table, move weregild.currency.DKK {}, r) catch { decimal.InvalidScale { .. } => return P1_BAD, std.DivByZero { .. } => return P1_BAD, std.Overflow { .. } => return P1_BAD, std.Malformed { .. } => return P1_BAD }
+            p1_minor(out)
+        }
+        "PLN" => {
+            let out: weregild.money.Money<weregild.currency.PLN> = weregild.fx.eur_to(e, table, move weregild.currency.PLN {}, r) catch { decimal.InvalidScale { .. } => return P1_BAD, std.DivByZero { .. } => return P1_BAD, std.Overflow { .. } => return P1_BAD, std.Malformed { .. } => return P1_BAD }
+            p1_minor(out)
+        }
+        "CZK" => {
+            let out: weregild.money.Money<weregild.currency.CZK> = weregild.fx.eur_to(e, table, move weregild.currency.CZK {}, r) catch { decimal.InvalidScale { .. } => return P1_BAD, std.DivByZero { .. } => return P1_BAD, std.Overflow { .. } => return P1_BAD, std.Malformed { .. } => return P1_BAD }
+            p1_minor(out)
+        }
+        "HUF" => {
+            let out: weregild.money.Money<weregild.currency.HUF> = weregild.fx.eur_to(e, table, move weregild.currency.HUF {}, r) catch { decimal.InvalidScale { .. } => return P1_BAD, std.DivByZero { .. } => return P1_BAD, std.Overflow { .. } => return P1_BAD, std.Malformed { .. } => return P1_BAD }
+            p1_minor(out)
+        }
+        "RON" => {
+            let out: weregild.money.Money<weregild.currency.RON> = weregild.fx.eur_to(e, table, move weregild.currency.RON {}, r) catch { decimal.InvalidScale { .. } => return P1_BAD, std.DivByZero { .. } => return P1_BAD, std.Overflow { .. } => return P1_BAD, std.Malformed { .. } => return P1_BAD }
+            p1_minor(out)
+        }
+        "BGN" => {
+            let out: weregild.money.Money<weregild.currency.BGN> = weregild.fx.eur_to(e, table, move weregild.currency.BGN {}, r) catch { decimal.InvalidScale { .. } => return P1_BAD, std.DivByZero { .. } => return P1_BAD, std.Overflow { .. } => return P1_BAD, std.Malformed { .. } => return P1_BAD }
+            p1_minor(out)
+        }
+        "KWD" => {
+            let out: weregild.money.Money<weregild.currency.KWD> = weregild.fx.eur_to(e, table, move weregild.currency.KWD {}, r) catch { decimal.InvalidScale { .. } => return P1_BAD, std.DivByZero { .. } => return P1_BAD, std.Overflow { .. } => return P1_BAD, std.Malformed { .. } => return P1_BAD }
+            p1_minor(out)
+        }
+        _ => P1_BAD,
+    }
+}
+
+test "WER-14 FX conversion differential over all 14 currencies and 2 roundings" {
+    let amounts: [i64; 6] = [0i64, 1i64, 5i64, 100i64, 1234i64, 10000i64]
+    for si in 0u64..14u64 {
+        let code: str = P1_FX_CODES[si]
+        let rate: str = p1_rate_str(code)
+        let digits: u8 = p1_fx_digits(code)
+        for ai in 0u64..6u64 {
+            let a: i64 = amounts[ai]
+            for ri in 0u64..2u64 {
+                let r: decimal.Rounding = p1_rounding_at(ri)
+                let got_eur: i64 = p1_fx_to_eur(code, a, r)
+                let want_eur: i64 = ref_fx_convert(a, rate, "1", digits, 2u8, r) catch { std.Overflow { .. } => P1_BAD, std.DivByZero { .. } => P1_BAD, std.Malformed { .. } => P1_BAD }
+                assert got_eur == want_eur
+                let got_c: i64 = p1_eur_to(code, a, r)
+                let want_c: i64 = ref_fx_convert(a, "1", rate, 2u8, digits, r) catch { std.Overflow { .. } => P1_BAD, std.DivByZero { .. } => P1_BAD, std.Malformed { .. } => P1_BAD }
+                assert got_c == want_c
+            }
+        }
+    }
+}
+
+test "WER-14 EUR to EUR is the exact identity" {
+    let amounts: [i64; 6] = [0i64, 1i64, 5i64, 100i64, 1234i64, 10000i64]
+    for ai in 0u64..6u64 {
+        let a: i64 = amounts[ai]
+        for ri in 0u64..7u64 {
+            let r: decimal.Rounding = p1_rounding_at(ri)
+            let got: i64 = p1_eur_to("EUR", a, r)
+            assert got == a
+            let got2: i64 = p1_fx_to_eur("EUR", a, r)
+            assert got2 == a
+            let want: i64 = ref_fx_convert(a, "1", "1", 2u8, 2u8, r) catch { std.Overflow { .. } => P1_BAD, std.DivByZero { .. } => P1_BAD, std.Malformed { .. } => P1_BAD }
+            assert want == a
+        }
+    }
+}

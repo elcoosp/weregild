@@ -1,0 +1,160 @@
+namespace weregild.pdf
+
+// WER-16 self-output translation validation. Bounded exhaustive layout domain:
+// row counts {0,1,5,31,32,33,64,65} x description lengths {0,10,40} x amount shapes
+// {positive, negative, zero, JPY, KWD} = 120 documents. Every document must start with
+// %PDF-1.7, end with %%EOF, parse + validate through pkg/pdf with the expected page
+// count (ceil per ROWS_PER_PAGE), be byte-identical across two renders, and expose its
+// subtotal, tax and total in the extracted text.
+
+priv struct ValidationShape {
+    subtotal: str
+    tax: str
+    total: str
+    currency: str
+}
+
+priv fn validation_shape(index: u64) -> ValidationShape {
+    if index == 0u64 {
+        ValidationShape { subtotal: "100.00", tax: "20.00", total: "120.00", currency: "EUR" }
+    } else if index == 1u64 {
+        ValidationShape { subtotal: "-100.00", tax: "-20.00", total: "-120.00", currency: "EUR" }
+    } else if index == 2u64 {
+        ValidationShape { subtotal: "0.00", tax: "0.00", total: "0.00", currency: "EUR" }
+    } else if index == 3u64 {
+        ValidationShape { subtotal: "1000", tax: "100", total: "1100", currency: "JPY" }
+    } else {
+        ValidationShape { subtotal: "12.345", tax: "0.617", total: "12.962", currency: "KWD" }
+    }
+}
+
+priv fn validation_desc(length: u64) -> str {
+    let base = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdef"
+    if length == 0u64 {
+        return ""
+    }
+    let out = std.bytes.Bytes.new()
+    out.push_str(base[0..length])
+    out.to_str() ?? ""
+}
+
+priv fn validation_lines(rows: u64, desc: str) -> Vec<str> {
+    let lines: Vec<str> = Vec.with_capacity(rows)
+    let i: u64 = 0u64
+    while i < rows {
+        let out = std.bytes.Bytes.new()
+        out.push_str("Row ")
+        out.push_u64(i)
+        out.push_str(" ")
+        out.push_str(desc)
+        lines.push(out.to_str() ?? "")
+        i += 1u64
+    }
+    lines
+}
+
+priv fn validation_doc(rows: u64, desc_len: u64, shape_index: u64) -> weregild.pdf.InvoiceDoc {
+    let shape = validation_shape(shape_index)
+    let desc = validation_desc(desc_len)
+    weregild.pdf.InvoiceDoc {
+        number: "INV-WER16",
+        seller: "Acme Ltd",
+        buyer: "Globex SA",
+        currency: shape.currency.clone(),
+        lines: validation_lines(rows, desc),
+        subtotal: shape.subtotal.clone(),
+        tax: shape.tax.clone(),
+        total: shape.total.clone(),
+    }
+}
+
+priv fn validation_expected_pages(rows: u64) -> u64 {
+    if rows == 0u64 {
+        1u64
+    } else {
+        (rows + weregild.pdf.ROWS_PER_PAGE - 1u64) / weregild.pdf.ROWS_PER_PAGE
+    }
+}
+
+priv fn validation_extract(bytes: [u8]) -> str fails { pdf.Error } {
+    let doc = pdf.parse_doc(bytes)?
+    let pages = pdf.collect_pages(bytes, mut doc)?
+    let out = std.bytes.Bytes.new()
+    pdf.extract_all_text(bytes, mut doc, pages.view_of(), mut out)?
+    out.to_str() ?? ""
+}
+
+priv fn validation_check(rows: u64, desc_len: u64, shape_index: u64) fails { pdf.Error } {
+    let doc = validation_doc(rows, desc_len, shape_index)
+    let shape = validation_shape(shape_index)
+    let expected = validation_expected_pages(rows)
+    let first = weregild.pdf.render_invoice(doc)
+    let second = weregild.pdf.render_invoice(validation_doc(rows, desc_len, shape_index))
+    let raw = weregild.pdf.bytes_to_str(first.view_of()) ?? ""
+    assert raw.starts_with("%PDF-1.7")
+    assert raw.ends_with("%%EOF")
+    assert first == second
+    let parsed = pdf.parse_doc(first.view_of())?
+    let summary = pdf.check_doc(first.view_of(), mut parsed)?
+    assert summary.version.major == 1u8
+    assert summary.version.minor == 7u8
+    assert summary.pages == expected
+    let pages = pdf.collect_pages(first.view_of(), mut parsed)?
+    assert pages.len() == expected
+    for i in 0..pages.len() {
+        assert pages[i].has_mediabox
+        assert pages[i].has_resources
+    }
+    let text = validation_extract(first.view_of())?
+    assert text.contains("Subtotal: ${shape.subtotal}")
+    assert text.contains("Tax: ${shape.tax}")
+    assert text.contains("Total: ${shape.total}")
+}
+
+test "pdf WER-16 exhaustive layout translation validation" {
+    let rows_domain: [u64] = [0u64, 1u64, 5u64, 31u64, 32u64, 33u64, 64u64, 65u64]
+    let desc_domain: [u64] = [0u64, 10u64, 40u64]
+    let shapes: u64 = 5u64
+    let cells: u64 = 0u64
+    for rows in rows_domain {
+        for desc_len in desc_domain {
+            for shape_index in 0..shapes {
+                validation_check(rows, desc_len, shape_index)?
+                cells += 1u64
+            }
+        }
+    }
+    assert cells == 120u64
+}
+
+test "pdf WER-16 pagination formula matches layout page count at row boundaries" {
+    let rows_domain: [u64] = [0u64, 1u64, 5u64, 31u64, 32u64, 33u64, 64u64, 65u64]
+    for rows in rows_domain {
+        let expected = validation_expected_pages(rows)
+        assert weregild.pdf.page_count_for_rows(rows) == expected
+        let contents: Vec<str> = weregild.pdf.layout_invoice(validation_doc(rows, 0u64, 0u64))
+        assert contents.len() == expected
+    }
+}
+
+test "pdf WER-16 empty invoice renders a valid one-page document" {
+    let bytes = weregild.pdf.render_invoice(validation_doc(0u64, 0u64, 0u64))
+    let raw = weregild.pdf.bytes_to_str(bytes.view_of()) ?? ""
+    assert raw.starts_with("%PDF-1.7")
+    assert raw.ends_with("%%EOF")
+    let parsed = pdf.parse_doc(bytes.view_of())?
+    let summary = pdf.check_doc(bytes.view_of(), mut parsed)?
+    assert summary.pages == 1u64
+    let text = validation_extract(bytes.view_of())?
+    assert text.contains("Page 1 of 1")
+    assert text.contains("Total: 120.00")
+}
+
+test "pdf WER-16 multi page document numbers every page and carries the total once" {
+    let bytes = weregild.pdf.render_invoice(validation_doc(65u64, 10u64, 3u64))
+    let text = validation_extract(bytes.view_of())?
+    assert text.contains("Page 1 of 3")
+    assert text.contains("Page 2 of 3")
+    assert text.contains("Page 3 of 3")
+    assert text.contains("Total: 1100")
+}

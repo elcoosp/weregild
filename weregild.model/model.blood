@@ -1,0 +1,403 @@
+namespace weregild.model
+
+// Executable reference model for weregild money semantics.
+//
+// Every function here works on plain integer minor units. Blood 0.0.25 has no `i128`, so a
+// signed 128-bit magnitude (`U128` + sign) is emulated from two `u64` limbs with dumb,
+// obvious schoolbook arithmetic: 32-bit-limb multiplication and binary long division. No
+// `decimal` rounding path is used inside the model; `decimal.Rounding` is only the declared
+// mode selector so callers can pass the same value to the kernel and the model.
+
+/// Facade placeholder for the executable reference model.
+pub const weregild.model.VERSION: str = "0.1.0"
+
+/// Unsigned 128-bit integer as two 64-bit limbs (`hi * 2^64 + lo`).
+@derive(Copy)
+pub struct U128 {
+    pub hi: u64
+    pub lo: u64
+}
+
+/// Signed 128-bit integer as sign plus magnitude.
+@derive(Copy)
+pub struct I128 {
+    pub mag: U128
+    pub neg: bool
+}
+
+const U128_ZERO: U128 = U128 { hi: 0u64, lo: 0u64 }
+const U128_ONE: U128 = U128 { hi: 0u64, lo: 1u64 }
+const U128_I64_MAX: U128 = U128 { hi: 0u64, lo: 9223372036854775807u64 }
+const U128_I64_MIN_MAG: U128 = U128 { hi: 0u64, lo: 9223372036854775808u64 }
+
+/// Unsigned 128-bit value from a `u64`.
+pub fn u128_from_u64(x: u64) -> U128 { U128 { hi: 0u64, lo: x } }
+
+/// True when the unsigned 128-bit value is zero.
+pub fn u128_is_zero(a: U128) -> bool { a.hi == 0u64 && a.lo == 0u64 }
+
+/// Unsigned 128-bit ordering.
+pub fn u128_cmp(a: U128, b: U128) -> Ordering {
+    if a.hi < b.hi { .Less }
+    else if a.hi > b.hi { .Greater }
+    else if a.lo < b.lo { .Less }
+    else if a.lo > b.lo { .Greater }
+    else { .Equal }
+}
+
+/// True when `a >= b` on unsigned 128-bit values.
+pub fn u128_ge(a: U128, b: U128) -> bool { !(u128_cmp(a, b) is .Less) }
+
+@overflow(wrap)
+priv fn u128_add_raw(a: U128, b: U128) -> U128 {
+    let lo: u64 = a.lo + b.lo
+    let carry: u64 = if lo < a.lo { 1u64 } else { 0u64 }
+    let hi: u64 = a.hi + b.hi + carry
+    U128 { hi, lo }
+}
+
+/// Unsigned 128-bit addition; fails `std.Overflow` when the sum needs more than 128 bits.
+pub fn u128_add(a: U128, b: U128) -> U128 fails { std.Overflow } {
+    let sum: U128 = u128_add_raw(a, b)
+    if u128_cmp(sum, a) is .Less { fail std.Overflow {} }
+    sum
+}
+
+@overflow(wrap)
+priv fn u128_sub_raw(a: U128, b: U128) -> U128 {
+    let borrow: u64 = if a.lo < b.lo { 1u64 } else { 0u64 }
+    let lo: u64 = a.lo - b.lo
+    let hi: u64 = a.hi - b.hi - borrow
+    U128 { hi, lo }
+}
+
+/// Unsigned 128-bit subtraction; the caller guarantees `a >= b`.
+pub fn u128_sub(a: U128, b: U128) -> U128 { u128_sub_raw(a, b) }
+
+/// Overflow-checked `hi * 2^64 + lo` test.
+pub fn u128_lt_i64_max(a: U128) -> bool { !(u128_cmp(a, U128_I64_MAX) is .Greater) }
+
+@overflow(wrap)
+priv fn u64_add3(a: u64, b: u64, c: u64) -> (u64, bool) {
+    let s1: u64 = a + b
+    let c1: bool = s1 < a
+    let s2: u64 = s1 + c
+    let c2: bool = s2 < s1
+    (s2, c1 || c2)
+}
+
+/// Exact 64 x 64 -> 128-bit product as `(hi, lo)`, built from 32-bit limbs so no 64-bit
+/// intermediate can overflow.
+priv fn mul64_u64(a: u64, b: u64) -> (u64, u64) {
+    let a0: u64 = a & 0xffffffffu64
+    let a1: u64 = a >> 32
+    let b0: u64 = b & 0xffffffffu64
+    let b1: u64 = b >> 32
+    let p00: u64 = a0 * b0
+    let p01: u64 = a0 * b1
+    let p10: u64 = a1 * b0
+    let p11: u64 = a1 * b1
+    let mid: u64 = (p00 >> 32) + (p01 & 0xffffffffu64) + (p10 & 0xffffffffu64)
+    let lo: u64 = (p00 & 0xffffffffu64) | ((mid & 0xffffffffu64) << 32)
+    let hi: u64 = p11 + (p01 >> 32) + (p10 >> 32) + (mid >> 32)
+    (hi, lo)
+}
+
+/// Exact unsigned 128-bit multiplication; fails `std.Overflow` when the product needs more
+/// than 128 bits.
+pub fn u128_mul(a: U128, b: U128) -> U128 fails { std.Overflow } {
+    if a.hi != 0u64 && b.hi != 0u64 { fail std.Overflow {} }
+    let p: (u64, u64) = mul64_u64(a.lo, b.lo)
+    let q: (u64, u64) = mul64_u64(a.lo, b.hi)
+    let s: (u64, u64) = mul64_u64(a.hi, b.lo)
+    if q.0 != 0u64 || s.0 != 0u64 { fail std.Overflow {} }
+    let (hi, ov): (u64, bool) = u64_add3(p.0, q.1, s.1)
+    if ov { fail std.Overflow {} }
+    U128 { hi, lo: p.1 }
+}
+
+/// Unsigned 128-bit multiplication by a `u64`.
+pub fn u128_mul_u64(a: U128, b: u64) -> U128 fails { std.Overflow } {
+    u128_mul(a, U128 { hi: 0u64, lo: b })?
+}
+
+/// Ten to the power `n` as an unsigned 128-bit value.
+pub fn u128_pow10(n: u8) -> U128 fails { std.Overflow } {
+    let r: U128 = U128_ONE
+    let i: u8 = 0u8
+    while i < n {
+        r = u128_mul_u64(r, 10u64)?
+        i += 1u8
+    }
+    r
+}
+
+priv fn u128_bit_at(a: U128, i: u32) -> u64 {
+    if i < 64u32 { (a.lo >> i) & 1u64 } else { (a.hi >> (i - 64u32)) & 1u64 }
+}
+
+priv fn u128_set_bit(a: U128, i: u32) -> U128 {
+    if i < 64u32 { U128 { hi: a.hi, lo: a.lo | (1u64 << i) } }
+    else { U128 { hi: a.hi | (1u64 << (i - 64u32)), lo: a.lo } }
+}
+
+priv fn u128_shl1_bit(a: U128, bit: u64) -> U128 {
+    let top: u64 = a.lo >> 63
+    let lo: u64 = (a.lo << 1) | bit
+    let hi: u64 = (a.hi << 1) | top
+    U128 { hi, lo }
+}
+
+/// Unsigned 128-bit division by binary long division (128 shifting steps, obviously
+/// correct): returns `(quotient, remainder)`; fails `std.DivByZero`.
+pub fn u128_divmod(a: U128, b: U128) -> (U128, U128) fails { std.DivByZero } {
+    if u128_is_zero(b) { fail std.DivByZero {} }
+    let q: U128 = U128_ZERO
+    let r: U128 = U128_ZERO
+    let k: u64 = 0u64
+    while k < 128u64 {
+        let i: u64 = 127u64 - k
+        let bit: u64 = u128_bit_at(a, i.to_u32())
+        r = u128_shl1_bit(r, bit)
+        if u128_ge(r, b) {
+            r = u128_sub(r, b)
+            q = u128_set_bit(q, i.to_u32())
+        }
+        k += 1u64
+    }
+    (q, r)
+}
+
+/// Converts an unsigned magnitude to a signed `i64` with sign `neg`; fails `std.Overflow`
+/// when the value does not fit.
+pub fn u128_to_i64(a: U128, neg: bool) -> i64 fails { std.Overflow } {
+    if !neg {
+        if u128_cmp(a, U128_I64_MAX) is .Greater { fail std.Overflow {} }
+        a.lo.to_i64()
+    } else {
+        if u128_cmp(a, U128_I64_MIN_MAG) is .Greater { fail std.Overflow {} }
+        if a.lo == 9223372036854775808u64 { return std.i64.MIN }
+        0i64 - a.lo.to_i64()
+    }
+}
+
+/// Signed 128-bit value from an `i64`.
+pub fn i128_from_i64(x: i64) -> I128 {
+    if x < 0i64 {
+        let u: u64 = x.to_u64()
+        let mag: u64 = std.u64.MAX - u + 1u64
+        I128 { mag: U128 { hi: 0u64, lo: mag }, neg: true }
+    } else {
+        I128 { mag: U128 { hi: 0u64, lo: x.to_u64() }, neg: false }
+    }
+}
+
+/// Signed 128-bit value from an unsigned magnitude and sign.
+pub fn i128_from_mag(mag: U128, neg: bool) -> I128 {
+    I128 { mag, neg: neg && !u128_is_zero(mag) }
+}
+
+/// Signed 128-bit multiplication by a signed `i64`.
+pub fn i128_mul_i64(a: I128, b: i64) -> I128 fails { std.Overflow } {
+    let bm: I128 = i128_from_i64(b)
+    let mag: U128 = u128_mul(a.mag, bm.mag)?
+    let neg: bool = a.neg != bm.neg
+    i128_from_mag(mag, neg)
+}
+
+/// Signed 128-bit multiplication by an unsigned magnitude.
+pub fn i128_mul_u128(a: I128, b: U128) -> I128 fails { std.Overflow } {
+    let mag: U128 = u128_mul(a.mag, b)?
+    i128_from_mag(mag, a.neg)
+}
+
+/// Exact integer division `num / den` with a single rounding into an `i64`.
+/// `rounding` selects one of the seven `decimal.Rounding` modes; negative values round
+/// symmetrically (HalfEven ties go to the even neighbour, Ceiling toward +infinity, Floor
+/// toward -infinity). Fails `std.DivByZero` on a zero denominator and `std.Overflow` when
+/// the rounded quotient does not fit an `i64`.
+pub fn ref_div_round(num: I128, den: I128, rounding: decimal.Rounding) -> i64 fails { std.Overflow, std.DivByZero } {
+    if u128_is_zero(den.mag) { fail std.DivByZero {} }
+    let qr: (U128, U128) = u128_divmod(num.mag, den.mag)?
+    let q0: U128 = qr.0
+    let r: U128 = qr.1
+    let neg: bool = num.neg != den.neg
+    let q: U128 = q0
+    let has_rem: bool = !u128_is_zero(r)
+    if has_rem {
+        let twice: U128 = u128_add(r, r)?
+        let cmp2: Ordering = u128_cmp(twice, den.mag)
+        let inc: bool = match rounding {
+            .HalfEven => if cmp2 is .Greater { true } else if cmp2 is .Less { false } else { (q0.lo % 2u64) == 1u64 },
+            .HalfAwayFromZero => !(cmp2 is .Less),
+            .HalfTowardZero => cmp2 is .Greater,
+            .TowardZero => false,
+            .AwayFromZero => true,
+            .Ceiling => !neg,
+            .Floor => neg,
+        }
+        if inc { q = u128_add(q, U128_ONE)? }
+    }
+    u128_to_i64(q, neg)?
+}
+
+/// Convenience: round `a * b / d` on `i64` inputs with one rounding.
+pub fn ref_mul_div_round(a: i64, b: i64, d: i64, rounding: decimal.Rounding) -> i64 fails { std.Overflow, std.DivByZero } {
+    let num: I128 = i128_mul_i64(i128_from_i64(a), b)?
+    ref_div_round(num, i128_from_i64(d), rounding)?
+}
+
+/// VAT on a net amount in minor units: `round(net * bps / 10000, rounding)`.
+pub fn ref_tax_on(net_minor: i64, bps: u32, rounding: decimal.Rounding) -> i64 fails { std.Overflow, std.DivByZero } {
+    let num: I128 = i128_mul_i64(i128_from_i64(net_minor), bps.to_i64())?
+    ref_div_round(num, i128_from_i64(10000i64), rounding)?
+}
+
+/// VAT contained in a gross amount in minor units:
+/// `round(gross * bps / (10000 + bps), rounding)`.
+pub fn ref_tax_from_gross(gross_minor: i64, bps: u32, rounding: decimal.Rounding) -> i64 fails { std.Overflow, std.DivByZero } {
+    let num: I128 = i128_mul_i64(i128_from_i64(gross_minor), bps.to_i64())?
+    let den: i64 = 10000i64 + bps.to_i64()
+    ref_div_round(num, i128_from_i64(den), rounding)?
+}
+
+/// Proration: `round(amount * kept / total, rounding)`.
+pub fn ref_prorate(amount_minor: i64, kept: i64, total: i64, rounding: decimal.Rounding) -> i64 fails { std.Overflow, std.DivByZero } {
+    let num: I128 = i128_mul_i64(i128_from_i64(amount_minor), kept)?
+    ref_div_round(num, i128_from_i64(total), rounding)?
+}
+
+/// Money.mul reference: `round(amount_minor * qty_mantissa / 10^qty_scale, rounding)`.
+pub fn ref_money_mul(amount_minor: i64, qty_mantissa: i64, qty_scale: u8, rounding: decimal.Rounding) -> i64 fails { std.Overflow, std.DivByZero } {
+    let num: I128 = i128_mul_i64(i128_from_i64(amount_minor), qty_mantissa)?
+    let den: U128 = u128_pow10(qty_scale)?
+    ref_div_round(num, i128_from_mag(den, false), rounding)?
+}
+
+/// Money.div reference: `round(amount_minor * 10^divisor_scale / divisor_mantissa, rounding)`.
+pub fn ref_money_div(amount_minor: i64, divisor_mantissa: i64, divisor_scale: u8, rounding: decimal.Rounding) -> i64 fails { std.Overflow, std.DivByZero } {
+    let num: I128 = i128_mul_u128(i128_from_i64(amount_minor), u128_pow10(divisor_scale)?)?
+    ref_div_round(num, i128_from_i64(divisor_mantissa), rounding)?
+}
+
+/// Invoice line net: `round(unit_price * quantity, HalfEven)`.
+pub fn ref_line_net(unit_price_minor: i64, qty_mantissa: i64, qty_scale: u8) -> i64 fails { std.Overflow, std.DivByZero } {
+    ref_money_mul(unit_price_minor, qty_mantissa, qty_scale, .HalfEven)?
+}
+
+/// Invoice line tax: `round(net * bps / 10000, HalfEven)`.
+pub fn ref_line_tax(net_minor: i64, bps: u32) -> i64 fails { std.Overflow, std.DivByZero } {
+    ref_tax_on(net_minor, bps, .HalfEven)?
+}
+
+priv fn u128_share_prod(mag: U128, w: u64, tw: u64) -> (U128, U128) fails { std.Overflow, std.DivByZero } {
+    if mag.hi == 0u64 && (w == 0u64 || mag.lo <= std.u64.MAX / w) {
+        let prod: u64 = mag.lo * w
+        (U128 { hi: 0u64, lo: prod / tw }, U128 { hi: 0u64, lo: prod % tw })
+    } else {
+        let prod: U128 = u128_mul_u64(mag, w)?
+        u128_divmod(prod, U128 { hi: 0u64, lo: tw })?
+    }
+}
+
+/// Brute-force Hamilton allocation in minor units.
+///
+/// Shares are computed on the magnitude of `total_minor` (so negative totals give the
+/// negation of the positive allocation, matching `decimal.Decimal.allocate`), then the
+/// leftover minor units go one each to the largest remainders, ties to the earlier index.
+/// Fails `std.Malformed` for an empty weight vector or a zero total weight, and
+/// `std.Overflow` when a share does not fit an `i64`.
+pub fn ref_allocate(total_minor: i64, weights: [u64]) -> Vec<i64> fails { std.Malformed, std.Overflow, std.DivByZero } {
+    let n: u64 = weights.len()
+    if n == 0u64 { fail std.Malformed { at: 0u64 } }
+    let tw: u64 = 0u64
+    for i in 0u64..n {
+        let step: (u64, bool) = std.u64.carrying_add(tw, weights[i], false)
+        if step.1 { fail std.Overflow {} }
+        tw = step.0
+    }
+    if tw == 0u64 { fail std.Malformed { at: 0u64 } }
+    let neg: bool = total_minor < 0i64
+    let mag: U128 = i128_from_i64(total_minor).mag
+    let shares: Vec<U128> = Vec.with_capacity<U128>(n)
+    let rems: Vec<U128> = Vec.with_capacity<U128>(n)
+    let sum_floor: U128 = U128_ZERO
+    for i in 0u64..n {
+        let qr: (U128, U128) = u128_share_prod(mag, weights[i], tw)?
+        shares.push(qr.0)
+        rems.push(qr.1)
+        sum_floor = u128_add(sum_floor, qr.0)?
+    }
+    let leftover_u: U128 = u128_sub(mag, sum_floor)
+    if !u128_is_zero(leftover_u) && leftover_u.hi != 0u64 { fail std.Overflow {} }
+    let leftover: u64 = leftover_u.lo
+    let used: Vec<u8> = Vec.filled<u8>(n, 0u8)
+    let k: u64 = 0u64
+    while k < leftover {
+        let best: u64 = 0u64
+        let have: bool = false
+        let j: u64 = 0u64
+        while j < n {
+            if used[j] == 0u8 {
+                if !have || u128_cmp(rems[j], rems[best]) is .Greater {
+                    best = j
+                    have = true
+                }
+            }
+            j += 1u64
+        }
+        used[best] = 1u8
+        shares[best] = u128_add(shares[best], U128_ONE)?
+        k += 1u64
+    }
+    let out: Vec<i64> = Vec.with_capacity<i64>(n)
+    for i in 0u64..n {
+        out.push(u128_to_i64(shares[i], neg)?)
+    }
+    out
+}
+
+/// Parses a plain non-negative decimal rate string (`"1.0823"`, `"160.50"`, `"1"`) into an
+/// integer mantissa and decimal scale.
+pub fn parse_rate(text: str) -> (u64, u8) fails { std.Malformed } {
+    let mant: u64 = 0u64
+    let scale: u8 = 0u8
+    let seen_dot: bool = false
+    let any_digit: bool = false
+    for c: u32 in text.chars() {
+        if c == '.' {
+            if seen_dot { fail std.Malformed { at: 0u64 } }
+            seen_dot = true
+        } else {
+            if c < '0' || c > '9' { fail std.Malformed { at: 0u64 } }
+            any_digit = true
+            mant = std.u64.carrying_add(mant * 10u64, (c - '0').to_u64(), false).0
+            if seen_dot { scale += 1u8 }
+        }
+    }
+    if !any_digit { fail std.Malformed { at: 0u64 } }
+    (mant, scale)
+}
+
+/// FX conversion through EUR with a single rounding into the target minor unit:
+/// `round(amount_minor * to_per_eur / from_per_eur * 10^(to_digits - from_digits))`.
+/// Rates are exact decimal strings; no binary float enters.
+pub fn ref_fx_convert(
+    amount_minor: i64,
+    from_per_eur: str,
+    to_per_eur: str,
+    from_minor_digits: u8,
+    to_minor_digits: u8,
+    rounding: decimal.Rounding,
+) -> i64 fails { std.Malformed, std.Overflow, std.DivByZero } {
+    let fm: (u64, u8) = parse_rate(from_per_eur)?
+    let tm: (u64, u8) = parse_rate(to_per_eur)?
+    if fm.0 == 0u64 || tm.0 == 0u64 { fail std.DivByZero {} }
+    let k_num: u8 = fm.1 + to_minor_digits
+    let k_den: u8 = tm.1 + from_minor_digits
+    let den_mag: U128 = u128_mul_u64(u128_pow10(k_den)?, fm.0)?
+    let num0: I128 = i128_from_i64(amount_minor)
+    let num1: I128 = i128_mul_i64(num0, tm.0.to_i64())?
+    let num2: I128 = i128_mul_u128(num1, u128_pow10(k_num)?)?
+    ref_div_round(num2, i128_from_mag(den_mag, false), rounding)?
+}

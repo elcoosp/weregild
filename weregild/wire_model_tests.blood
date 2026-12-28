@@ -1,0 +1,349 @@
+namespace weregild
+
+// WER-15 (T2 bounded exhaustive round-trip): for money over EUR/JPY/KWD (minor in
+// {-105, -1, 0, 1, 105, 123456}), line items, totals and Draft/Issued invoices,
+// decode(encode(x)) == x exactly; decoding the same JSON with a mismatched currency fails
+// WireError.CurrencyMismatch.
+
+const P4_WIRE_MINORS: [i64; 6] = [-105i64, -1i64, 0i64, 1i64, 105i64, 123456i64]
+const P4_WIRE_QTYS: [str; 3] = ["0", "1", "2.5"]
+const P4_WIRE_BPS: [u32; 2] = [0u32, 2000u32]
+
+priv fn p4_wire_eur(minor: i64) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.EUR {})
+        ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn p4_wire_jpy(minor: i64) -> weregild.money.Money<weregild.currency.JPY> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.JPY {})
+        ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+}
+
+priv fn p4_wire_kwd(minor: i64) -> weregild.money.Money<weregild.currency.KWD> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.KWD {})
+        ?? weregild.money.Money.zero(move weregild.currency.KWD {})
+}
+
+priv fn p4_wire_money_rt<C: weregild.currency.Currency + std.Copy>(
+    m: weregild.money.Money<C>,
+    move cur: C,
+    minor: i64,
+) -> bool {
+    let json: str = weregild.wire.encode_money(m)
+    try {
+        let back: weregild.money.Money<C> = weregild.wire.decode_money(json, move cur)?
+        weregild.money.Money.exact_eq(m, back)
+            && (weregild.money.Money.minor(back) ?? 0i64) == minor
+            && weregild.money.Money.format(back) == weregild.money.Money.format(m)
+    } catch {
+        std.json.Bad { .. } => false,
+        weregild.wire.WireError.CurrencyMismatch { .. } => false,
+        weregild.wire.WireError.InvalidStatus { .. } => false,
+        std.Malformed { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        decimal.Inexact { .. } => false,
+    }
+}
+
+priv fn p4_wire_money_wrong<
+    C: weregild.currency.Currency + std.Copy,
+    D: weregild.currency.Currency + std.Copy,
+>(m: weregild.money.Money<C>, move other: D) -> bool {
+    let json: str = weregild.wire.encode_money(m)
+    try {
+        let _ = weregild.wire.decode_money(json, move other)?
+        false
+    } catch {
+        weregild.wire.WireError.CurrencyMismatch { .. } => true,
+        weregild.wire.WireError.InvalidStatus { .. } => false,
+        std.json.Bad { .. } => false,
+        std.Malformed { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        decimal.Inexact { .. } => false,
+    }
+}
+
+test "WER-15 wire money exhaustive round-trip over EUR, JPY and KWD" {
+    let checks: u64 = 0u64
+    for minor in P4_WIRE_MINORS {
+        let eur = p4_wire_eur(minor)
+        assert p4_wire_money_rt(eur, move weregild.currency.EUR {}, minor)
+        assert p4_wire_money_wrong(eur, move weregild.currency.USD {})
+        checks += 2u64
+        let jpy = p4_wire_jpy(minor)
+        assert p4_wire_money_rt(jpy, move weregild.currency.JPY {}, minor)
+        assert p4_wire_money_wrong(jpy, move weregild.currency.EUR {})
+        checks += 2u64
+        let kwd = p4_wire_kwd(minor)
+        assert p4_wire_money_rt(kwd, move weregild.currency.KWD {}, minor)
+        assert p4_wire_money_wrong(kwd, move weregild.currency.USD {})
+        checks += 2u64
+    }
+    assert checks == 36u64
+}
+
+priv fn p4_wire_line_eq<C: weregild.currency.Currency + std.Copy>(
+    a: weregild.invoice.LineItem<C>,
+    b: weregild.invoice.LineItem<C>,
+) -> bool {
+    if !(a.description == b.description) { return false }
+    if a.vat_bps != b.vat_bps { return false }
+    if !(decimal.Decimal.cmp(a.quantity, b.quantity) is .Equal) { return false }
+    weregild.money.Money.exact_eq(a.unit_price, b.unit_price)
+}
+
+priv fn p4_wire_line_rt<C: weregild.currency.Currency + std.Copy>(
+    item: weregild.invoice.LineItem<C>,
+    move cur: C,
+) -> bool {
+    let json: str = weregild.wire.encode_line_item(item)
+    try {
+        let back: weregild.invoice.LineItem<C> = weregild.wire.decode_line_item(json, move cur)?
+        p4_wire_line_eq(back, item)
+    } catch {
+        std.json.Bad { .. } => false,
+        weregild.wire.WireError.CurrencyMismatch { .. } => false,
+        weregild.wire.WireError.InvalidStatus { .. } => false,
+        std.Malformed { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        decimal.Inexact { .. } => false,
+    }
+}
+
+priv fn p4_wire_line_wrong<
+    C: weregild.currency.Currency + std.Copy,
+    D: weregild.currency.Currency + std.Copy,
+>(item: weregild.invoice.LineItem<C>, move other: D) -> bool {
+    let json: str = weregild.wire.encode_line_item(item)
+    try {
+        let _ = weregild.wire.decode_line_item(json, move other)?
+        false
+    } catch {
+        weregild.wire.WireError.CurrencyMismatch { .. } => true,
+        weregild.wire.WireError.InvalidStatus { .. } => false,
+        std.json.Bad { .. } => false,
+        std.Malformed { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        decimal.Inexact { .. } => false,
+    }
+}
+
+test "WER-15 wire line items exhaustive round-trip" {
+    let checks: u64 = 0u64
+    for minor in P4_WIRE_MINORS {
+        for qt in P4_WIRE_QTYS {
+            for bps in P4_WIRE_BPS {
+                let q: decimal.Decimal = decimal.Decimal.parse_exact(qt) ?? decimal.Decimal.ZERO
+                let item_e = weregild.invoice.LineItem.new("line", q, p4_wire_eur(minor), bps)
+                assert p4_wire_line_rt(item_e, move weregild.currency.EUR {})
+                let item_j = weregild.invoice.LineItem.new("line", q, p4_wire_jpy(minor), bps)
+                assert p4_wire_line_rt(item_j, move weregild.currency.JPY {})
+                let item_k = weregild.invoice.LineItem.new("line", q, p4_wire_kwd(minor), bps)
+                assert p4_wire_line_rt(item_k, move weregild.currency.KWD {})
+                checks += 3u64
+            }
+        }
+    }
+    assert checks == 108u64
+    let wrong_item = weregild.invoice.LineItem.new("line", decimal.Decimal.ONE, p4_wire_eur(1i64), 2000u32)
+    assert p4_wire_line_wrong(wrong_item, move weregild.currency.USD {})
+}
+
+priv fn p4_wire_totals_eq<C: weregild.currency.Currency + std.Copy>(
+    a: weregild.invoice.Totals<C>,
+    b: weregild.invoice.Totals<C>,
+) -> bool {
+    weregild.money.Money.exact_eq(a.subtotal, b.subtotal)
+        && weregild.money.Money.exact_eq(a.tax, b.tax)
+        && weregild.money.Money.exact_eq(a.total, b.total)
+}
+
+priv fn p4_wire_totals_rt<C: weregild.currency.Currency + std.Copy>(
+    t: weregild.invoice.Totals<C>,
+    move cur: C,
+) -> bool {
+    let json: str = weregild.wire.encode_totals(t)
+    try {
+        let back: weregild.invoice.Totals<C> = weregild.wire.decode_totals(json, move cur)?
+        p4_wire_totals_eq(back, t)
+    } catch {
+        std.json.Bad { .. } => false,
+        weregild.wire.WireError.CurrencyMismatch { .. } => false,
+        weregild.wire.WireError.InvalidStatus { .. } => false,
+        std.Malformed { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        decimal.Inexact { .. } => false,
+    }
+}
+
+priv fn p4_wire_totals_wrong<
+    C: weregild.currency.Currency + std.Copy,
+    D: weregild.currency.Currency + std.Copy,
+>(t: weregild.invoice.Totals<C>, move other: D) -> bool {
+    let json: str = weregild.wire.encode_totals(t)
+    try {
+        let _ = weregild.wire.decode_totals(json, move other)?
+        false
+    } catch {
+        weregild.wire.WireError.CurrencyMismatch { .. } => true,
+        weregild.wire.WireError.InvalidStatus { .. } => false,
+        std.json.Bad { .. } => false,
+        std.Malformed { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        decimal.Inexact { .. } => false,
+    }
+}
+
+test "WER-15 wire totals exhaustive round-trip" {
+    let checks: u64 = 0u64
+    for sub in P4_WIRE_MINORS {
+        for tax in P4_WIRE_MINORS {
+            let eur = weregild.invoice.Totals {
+                subtotal: p4_wire_eur(sub),
+                tax: p4_wire_eur(tax),
+                total: p4_wire_eur(sub + tax),
+            }
+            assert p4_wire_totals_rt(eur, move weregild.currency.EUR {})
+            let jpy = weregild.invoice.Totals {
+                subtotal: p4_wire_jpy(sub),
+                tax: p4_wire_jpy(tax),
+                total: p4_wire_jpy(sub + tax),
+            }
+            assert p4_wire_totals_rt(jpy, move weregild.currency.JPY {})
+            let kwd = weregild.invoice.Totals {
+                subtotal: p4_wire_kwd(sub),
+                tax: p4_wire_kwd(tax),
+                total: p4_wire_kwd(sub + tax),
+            }
+            assert p4_wire_totals_rt(kwd, move weregild.currency.KWD {})
+            checks += 3u64
+        }
+    }
+    assert checks == 108u64
+    let one = weregild.invoice.Totals {
+        subtotal: p4_wire_eur(1i64),
+        tax: p4_wire_eur(0i64),
+        total: p4_wire_eur(1i64),
+    }
+    assert p4_wire_totals_wrong(one, move weregild.currency.USD {})
+}
+
+priv fn p4_wire_invoice_eq<C: weregild.currency.Currency + std.Copy>(
+    a: weregild.invoice.Invoice<C>,
+    b: weregild.invoice.Invoice<C>,
+) -> bool {
+    if !(a.number == b.number) { return false }
+    if !(a.status == b.status) { return false }
+    if a.lines.len() != b.lines.len() { return false }
+    let i: u64 = 0u64
+    while i < a.lines.len() {
+        if !p4_wire_line_eq(a.lines[i], b.lines[i]) { return false }
+        i += 1u64
+    }
+    true
+}
+
+priv fn p4_wire_invoice_case<C: weregild.currency.Currency + std.Copy>(
+    move cur: C,
+    status_kind: u64,
+    count: u64,
+    code: u64,
+) -> bool {
+    let lines: Vec<weregild.invoice.LineItem<C>> = Vec.with_capacity<weregild.invoice.LineItem<C>>(count)
+    let tmp: u64 = code
+    let i: u64 = 0u64
+    while i < count {
+        let k: u64 = tmp % 3u64
+        tmp = tmp / 3u64
+        let qty_text: str = if k == 0u64 { "0" } else if k == 1u64 { "2.5" } else { "-3.75" }
+        let q: decimal.Decimal = decimal.Decimal.parse_exact(qty_text) ?? decimal.Decimal.ZERO
+        let minor: i64 = if k == 0u64 { -105i64 } else if k == 1u64 { 0i64 } else { 105i64 }
+        let price: weregild.money.Money<C> =
+            weregild.money.Money.from_minor(minor, move cur)
+                ?? weregild.money.Money.zero(move cur)
+        let bps: u32 = if k == 0u64 { 0u32 } else if k == 1u64 { 2000u32 } else { 550u32 }
+        lines.push(weregild.invoice.LineItem.new("line-${k}", q, price, bps))
+        i += 1u64
+    }
+    let status: weregild.invoice.InvoiceStatus =
+        if status_kind == 0u64 { .Draft } else { .Issued }
+    let inv: weregild.invoice.Invoice<C> = weregild.invoice.Invoice {
+        number: "INV-000001",
+        status,
+        lines,
+        cur,
+    }
+    let json: str = weregild.wire.encode_invoice(inv)
+    try {
+        let back: weregild.invoice.Invoice<C> = weregild.wire.decode_invoice(json, move cur)?
+        p4_wire_invoice_eq(inv, back)
+    } catch {
+        std.json.Bad { .. } => false,
+        weregild.wire.WireError.CurrencyMismatch { .. } => false,
+        weregild.wire.WireError.InvalidStatus { .. } => false,
+        std.Malformed { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        decimal.Inexact { .. } => false,
+    }
+}
+
+priv fn p4_wire_invoice_wrong<
+    C: weregild.currency.Currency + std.Copy,
+    D: weregild.currency.Currency + std.Copy,
+>(move cur: C, move other: D) -> bool {
+    let lines: Vec<weregild.invoice.LineItem<C>> = Vec.new<weregild.invoice.LineItem<C>>()
+    let inv: weregild.invoice.Invoice<C> = weregild.invoice.Invoice {
+        number: "INV-1",
+        status: weregild.invoice.InvoiceStatus.Draft,
+        lines,
+        cur,
+    }
+    let json: str = weregild.wire.encode_invoice(inv)
+    try {
+        let _ = weregild.wire.decode_invoice(json, move other)?
+        false
+    } catch {
+        weregild.wire.WireError.CurrencyMismatch { .. } => true,
+        weregild.wire.WireError.InvalidStatus { .. } => false,
+        std.json.Bad { .. } => false,
+        std.Malformed { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        decimal.Inexact { .. } => false,
+    }
+}
+
+test "WER-15 wire Draft and Issued invoices exhaustive round-trip" {
+    let checks: u64 = 0u64
+    for status in 0..2u64 {
+        for code in 0..1u64 {
+            assert p4_wire_invoice_case(move weregild.currency.EUR {}, status, 0u64, code)
+            assert p4_wire_invoice_case(move weregild.currency.JPY {}, status, 0u64, code)
+            assert p4_wire_invoice_case(move weregild.currency.KWD {}, status, 0u64, code)
+            checks += 3u64
+        }
+        for code in 0..3u64 {
+            assert p4_wire_invoice_case(move weregild.currency.EUR {}, status, 1u64, code)
+            assert p4_wire_invoice_case(move weregild.currency.JPY {}, status, 1u64, code)
+            assert p4_wire_invoice_case(move weregild.currency.KWD {}, status, 1u64, code)
+            checks += 3u64
+        }
+        for code in 0..9u64 {
+            assert p4_wire_invoice_case(move weregild.currency.EUR {}, status, 2u64, code)
+            assert p4_wire_invoice_case(move weregild.currency.JPY {}, status, 2u64, code)
+            assert p4_wire_invoice_case(move weregild.currency.KWD {}, status, 2u64, code)
+            checks += 3u64
+        }
+    }
+    assert checks == 78u64
+    assert p4_wire_invoice_wrong(move weregild.currency.EUR {}, move weregild.currency.USD {})
+    assert p4_wire_invoice_wrong(move weregild.currency.JPY {}, move weregild.currency.EUR {})
+    assert p4_wire_invoice_wrong(move weregild.currency.KWD {}, move weregild.currency.USD {})
+}

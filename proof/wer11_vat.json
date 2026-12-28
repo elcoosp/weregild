@@ -1,0 +1,12 @@
+{
+  "inv": "WER-11",
+  "tier": "T2",
+  "method": "bounded exhaustive EU-27 table x categories x 7 roundings differential against weregild.model; treatments differential and zero-rating checks",
+  "domain": "bounded exhaustive: all 27 states x 6 categories x 7 roundings (10220 asserts); 27 x 6 x 3 zero treatments x 7 roundings x 5 asserts (17010)",
+  "checks": 27230,
+  "failures": 0,
+  "test_files": [
+    "weregild.model/model_tests.blood"
+  ],
+  "generated": "2026-12-28"
+}

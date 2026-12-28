@@ -1,0 +1,230 @@
+namespace weregild.pdf
+
+// Structured invoice layout for the PDF writer: A4 (595 x 842 pt), a header band with
+// invoice number, optional date, seller and buyer, a four-column table
+// (description, qty, unit price, amount) with right-aligned numeric columns, a totals
+// block on the final page, an optional footer and "Page N of M" on every page.
+//
+// Text width is estimated in integer points with a conservative 7/10 em per byte rule
+// (`text_width`), so no floating point is used and right alignment never crosses the
+// 545 pt right margin. Cells are clipped deterministically: a value longer than the
+// column's character budget keeps its first budget - 3 code points (cut on a UTF-8
+// scalar boundary, never splitting a character) and appends "...". Lines from the
+// plain `InvoiceDoc.lines` list use the description column only; structured
+// `InvoiceDoc.items` populate all four columns.
+//
+// Pagination capacity is 32 rows per page. Page 1 carries the full header; later pages
+// carry a compact "(continued)" header. The totals block is emitted only on the final
+// page, after the last row.
+
+/// One structured invoice line: description, quantity, unit price and amount text.
+pub struct InvoiceLine {
+    pub description: str
+    pub qty: str
+    pub unit_price: str
+    pub amount: str
+}
+
+/// Rows rendered per page before pagination continues on the next page.
+pub const ROWS_PER_PAGE: u64 = 32u64
+
+const ROW_STEP: u64 = 16u64
+const DESC_MAX_CHARS: u64 = 31u64
+const QTY_MAX_CHARS: u64 = 7u64
+const UNIT_MAX_CHARS: u64 = 14u64
+const AMOUNT_MAX_CHARS: u64 = 17u64
+const FIELD_MAX_CHARS: u64 = 70u64
+const FOOTER_MAX_CHARS: u64 = 60u64
+const TOTAL_VALUE_MAX_CHARS: u64 = 30u64
+
+/// Deterministic conservative text width in PDF points: 7/10 em per byte, integer only.
+pub fn text_width(text: str, size: u64) -> u64 {
+    text.len() * size * 7u64 / 10u64
+}
+
+/// Clips `text` to at most `max_chars` Unicode code points. When clipping is needed,
+/// the first `max_chars - 3` code points are kept (never splitting a UTF-8 scalar) and
+/// "..." is appended. Shorter text is returned unchanged.
+pub fn clip_text(text: str, max_chars: u64) -> str {
+    let count: u64 = 0
+    for _ in text.chars() {
+        count += 1u64
+    }
+    if count <= max_chars {
+        return text.clone()
+    }
+    if max_chars <= 3u64 {
+        let cut: u64 = char_cut(text, max_chars)
+        let out = std.bytes.Bytes.new()
+        out.push_str(text[0..cut])
+        return out.to_str() ?? ""
+    }
+    let keep: u64 = max_chars - 3u64
+    let cut: u64 = char_cut(text, keep)
+    let out = std.bytes.Bytes.new()
+    out.push_str(text[0..cut])
+    out.push_str("...")
+    out.to_str() ?? ""
+}
+
+priv fn char_cut(text: str, keep: u64) -> u64 {
+    let seen: u64 = 0
+    let i: u64 = 0
+    while i < text.len() {
+        if text.is_char_boundary(i) {
+            if seen == keep {
+                return i
+            }
+            seen += 1u64
+        }
+        i += 1u64
+    }
+    text.len()
+}
+
+/// Number of pages needed for `row_count` invoice rows.
+pub fn page_count_for_rows(row_count: u64) -> u64 {
+    if row_count == 0u64 {
+        1u64
+    } else {
+        (row_count + ROWS_PER_PAGE - 1u64) / ROWS_PER_PAGE
+    }
+}
+
+priv fn row_count(invoice: InvoiceDoc) -> u64 {
+    if invoice.items.len() > 0u64 {
+        invoice.items.len()
+    } else {
+        invoice.lines.len()
+    }
+}
+
+priv fn push_right(mut out: std.bytes.Bytes, right: u64, y: u64, size: u64, text: str) {
+    let width = text_width(text, size)
+    let x: u64 = if right > width { right - width } else { 0u64 }
+    push_text(mut out, x, y, size, text)
+}
+
+priv fn push_rule(mut out: std.bytes.Bytes, y: u64) {
+    out.push_str("50 ")
+    out.push_u64(y)
+    out.push_str(" m 545 ")
+    out.push_u64(y)
+    out.push_str(" l S\n")
+}
+
+priv fn push_table_header(mut out: std.bytes.Bytes, y: u64) {
+    push_text(mut out, 50u64, y, 10u64, "Description")
+    push_right(mut out, 320u64, y, 10u64, "Qty")
+    push_right(mut out, 420u64, y, 10u64, "Unit Price")
+    push_right(mut out, 545u64, y, 10u64, "Amount")
+}
+
+priv fn push_row(mut out: std.bytes.Bytes, invoice: InvoiceDoc, index: u64, y: u64) {
+    if invoice.items.len() > 0u64 {
+        push_text(
+            mut out,
+            50u64,
+            y,
+            10u64,
+            clip_text(invoice.items[index].description, DESC_MAX_CHARS),
+        )
+        push_right(mut out, 320u64, y, 10u64, clip_text(invoice.items[index].qty, QTY_MAX_CHARS))
+        push_right(
+            mut out,
+            420u64,
+            y,
+            10u64,
+            clip_text(invoice.items[index].unit_price, UNIT_MAX_CHARS),
+        )
+        push_right(mut out, 545u64, y, 10u64, clip_text(invoice.items[index].amount, AMOUNT_MAX_CHARS))
+    } else {
+        push_text(mut out, 50u64, y, 10u64, clip_text(invoice.lines[index], DESC_MAX_CHARS))
+    }
+}
+
+priv fn render_page(invoice: InvoiceDoc, page_index: u64, total_pages: u64, total_rows: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let rows_start: u64 = if page_index == 0u64 { 654u64 } else { 744u64 }
+    if page_index == 0u64 {
+        out.push_str("0.9 g 50 770 495 40 re f 0 g\n")
+        push_text(mut out, 60u64, 782u64, 18u64, "INVOICE")
+        let number_text = "Invoice: ${clip_text(invoice.number, 50u64)}"
+        push_right(mut out, 535u64, 784u64, 11u64, number_text)
+        if !invoice.date.is_empty() {
+            push_text(mut out, 50u64, 750u64, 10u64, "Date: ${clip_text(invoice.date, FIELD_MAX_CHARS)}")
+        }
+        push_text(mut out, 50u64, 732u64, 10u64, "Seller: ${clip_text(invoice.seller, FIELD_MAX_CHARS)}")
+        push_text(mut out, 50u64, 716u64, 10u64, "Buyer: ${clip_text(invoice.buyer, FIELD_MAX_CHARS)}")
+        push_text(
+            mut out,
+            50u64,
+            700u64,
+            10u64,
+            "Currency: ${clip_text(invoice.currency, FIELD_MAX_CHARS)}",
+        )
+        push_table_header(mut out, 678u64)
+        push_rule(mut out, 670u64)
+    } else {
+        let compact = "Invoice ${clip_text(invoice.number, 60u64)} (continued)"
+        push_text(mut out, 50u64, 800u64, 12u64, compact)
+        push_rule(mut out, 788u64)
+        push_table_header(mut out, 768u64)
+        push_rule(mut out, 760u64)
+    }
+
+    let first_row = page_index * ROWS_PER_PAGE
+    let remaining = if total_rows > first_row { total_rows - first_row } else { 0u64 }
+    let count = if remaining > ROWS_PER_PAGE { ROWS_PER_PAGE } else { remaining }
+    for i in 0..count {
+        let y = rows_start - i * ROW_STEP
+        push_row(mut out, invoice, first_row + i, y)
+    }
+
+    if page_index + 1u64 == total_pages {
+        let last_y = if count == 0u64 {
+            rows_start - ROW_STEP
+        } else {
+            rows_start - (count - 1u64) * ROW_STEP
+        }
+        push_right(
+            mut out,
+            545u64,
+            last_y - 26u64,
+            10u64,
+            "Subtotal: ${clip_text(invoice.subtotal, TOTAL_VALUE_MAX_CHARS)}",
+        )
+        push_right(
+            mut out,
+            545u64,
+            last_y - 44u64,
+            10u64,
+            "Tax: ${clip_text(invoice.tax, TOTAL_VALUE_MAX_CHARS)}",
+        )
+        push_right(
+            mut out,
+            545u64,
+            last_y - 64u64,
+            12u64,
+            "Total: ${clip_text(invoice.total, TOTAL_VALUE_MAX_CHARS)}",
+        )
+    }
+
+    if !invoice.footer.is_empty() {
+        push_text(mut out, 50u64, 28u64, 9u64, clip_text(invoice.footer, FOOTER_MAX_CHARS))
+    }
+    let page_text = "Page ${page_index + 1u64} of ${total_pages}"
+    push_right(mut out, 545u64, 28u64, 9u64, page_text)
+    out.to_str() ?? ""
+}
+
+/// Lays out a whole invoice into one PDF content stream per page.
+pub fn layout_invoice(invoice: InvoiceDoc) -> Vec<str> {
+    let rows = row_count(invoice)
+    let pages = page_count_for_rows(rows)
+    let out: Vec<str> = Vec.with_capacity(pages)
+    for page_index in 0..pages {
+        out.push(render_page(invoice, page_index, pages, rows))
+    }
+    out
+}

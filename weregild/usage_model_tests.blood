@@ -1,0 +1,146 @@
+namespace weregild
+
+// WER-13 (T2 exhaustive small-sequence model): every sequence of length 1..4 over event ids
+// {a, b} x quantities {1, 2} is ingested into a fresh UsageLedger and checked against the
+// reference rule: a fresh id is Accepted, a repeated id with the same payload is Duplicate, a
+// repeated id with a different payload is Conflict; totals equal the sum of the distinct
+// accepted events; accepted + duplicate + conflict counts match the reference; and re-ingesting
+// the whole sequence is idempotent (no Accepted, same length, same total).
+
+priv fn p4_usage_qty(kind: u64) -> i64 {
+    if kind % 2u64 == 0u64 { 1i64 } else { 2i64 }
+}
+
+priv fn p4_usage_id(kind: u64) -> str {
+    if kind / 2u64 == 0u64 { "a" } else { "b" }
+}
+
+priv fn p4_usage_event(kind: u64) -> weregild.usage.UsageEvent {
+    let q: decimal.Decimal = decimal.Decimal.from_i64(p4_usage_qty(kind))
+    weregild.usage.UsageEvent {
+        id: p4_usage_id(kind).clone(),
+        metric: "m",
+        quantity: q,
+        at: 100u64,
+    }
+}
+
+priv fn p4_pow4(n: u64) -> u64 {
+    let acc: u64 = 1u64
+    let i: u64 = 0u64
+    while i < n {
+        acc *= 4u64
+        i += 1u64
+    }
+    acc
+}
+
+priv fn p4_usage_sequence(code: u64, len: u64) -> bool {
+    let kinds: Vec<u64> = Vec.with_capacity<u64>(len)
+    let tmp0: u64 = code
+    let p: u64 = 0u64
+    while p < len {
+        let kind: u64 = (tmp0 / p4_pow4(p)) % 4u64
+        kinds.push(kind)
+        p += 1u64
+    }
+    let ledger = weregild.usage.UsageLedger.new()
+    let has_a: bool = false
+    let qty_a: i64 = 0i64
+    let has_b: bool = false
+    let qty_b: i64 = 0i64
+    let exp_acc: u64 = 0u64
+    let exp_dup: u64 = 0u64
+    let exp_conf: u64 = 0u64
+    let act_acc: u64 = 0u64
+    let act_dup: u64 = 0u64
+    let act_conf: u64 = 0u64
+    for kind in kinds {
+        let id_b: bool = kind >= 2u64
+        let qty: i64 = p4_usage_qty(kind)
+        if id_b {
+            if !has_b {
+                has_b = true
+                qty_b = qty
+                exp_acc += 1u64
+            } else if qty_b == qty {
+                exp_dup += 1u64
+            } else {
+                exp_conf += 1u64
+            }
+        } else {
+            if !has_a {
+                has_a = true
+                qty_a = qty
+                exp_acc += 1u64
+            } else if qty_a == qty {
+                exp_dup += 1u64
+            } else {
+                exp_conf += 1u64
+            }
+        }
+        let out: weregild.usage.Ingest =
+            weregild.usage.UsageLedger.ingest(mut ledger, p4_usage_event(kind)) catch {
+                weregild.usage.UsageError.EmptyId { .. } => return false,
+                weregild.usage.UsageError.EmptyMetric { .. } => return false,
+                weregild.usage.UsageError.NonPositiveQuantity { .. } => return false,
+            }
+        match out {
+            .Accepted => act_acc += 1u64,
+            .Duplicate => act_dup += 1u64,
+            .Conflict => act_conf += 1u64,
+        }
+    }
+    if exp_acc != act_acc || exp_dup != act_dup || exp_conf != act_conf { return false }
+    if weregild.usage.UsageLedger.len(ledger) != exp_acc { return false }
+    let expected_total: i64 = (if has_a { qty_a } else { 0i64 }) + (if has_b { qty_b } else { 0i64 })
+    let total: decimal.Decimal =
+        weregild.usage.UsageLedger.total(ledger, "m") catch {
+            std.Overflow { .. } => return false,
+        }
+    if !(decimal.Decimal.cmp(total, decimal.Decimal.from_i64(expected_total)) is .Equal) {
+        return false
+    }
+
+    // Re-ingest the whole sequence: idempotent, no new Accepted, same length and total.
+    let re_acc: u64 = 0u64
+    let re_ok: bool = true
+    for kind in kinds {
+        let id_b: bool = kind >= 2u64
+        let qty: i64 = p4_usage_qty(kind)
+        let stored: i64 = if id_b { qty_b } else { qty_a }
+        let expect_dup: bool = stored == qty
+        let out2: weregild.usage.Ingest =
+            weregild.usage.UsageLedger.ingest(mut ledger, p4_usage_event(kind)) catch {
+                weregild.usage.UsageError.EmptyId { .. } => return false,
+                weregild.usage.UsageError.EmptyMetric { .. } => return false,
+                weregild.usage.UsageError.NonPositiveQuantity { .. } => return false,
+            }
+        match out2 {
+            .Accepted => re_acc += 1u64,
+            .Duplicate => if !expect_dup { re_ok = false },
+            .Conflict => if expect_dup { re_ok = false },
+        }
+    }
+    if !re_ok || re_acc != 0u64 { return false }
+    if weregild.usage.UsageLedger.len(ledger) != exp_acc { return false }
+    let total2: decimal.Decimal =
+        weregild.usage.UsageLedger.total(ledger, "m") catch {
+            std.Overflow { .. } => return false,
+        }
+    decimal.Decimal.cmp(total2, total) is .Equal
+}
+
+test "WER-13 usage exhaustive small-sequence model" {
+    let checks: u64 = 0u64
+    let len: u64 = 1u64
+    while len <= 4u64 {
+        let count: u64 = p4_pow4(len)
+        for code in 0..count {
+            assert p4_usage_sequence(code, len)
+            checks += 1u64
+        }
+        len += 1u64
+    }
+    assert checks == 340u64
+}

@@ -1,0 +1,387 @@
+namespace weregild.billing
+
+// WER-19 billing run conservation and replay. Bounded exhaustive domain:
+// subscription present/absent x usage lines 0..3 x treatments
+// {DomesticTaxable, IntraEuB2BReverseCharge} x currencies {EUR, JPY} = 32 cells.
+// For every cell: run() totals equal the exact sum of line nets/taxes/grosses, the
+// audit log verifies, and a replay under the same key returns the identical invoice,
+// totals and PDF bytes without mutating the book.
+
+priv fn bi_eur(text: str) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn bi_jpy(text: str) -> weregild.money.Money<weregild.currency.JPY> {
+    weregild.money.Money.parse(text, move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+}
+
+priv fn bi_dec(text: str) -> decimal.Decimal {
+    decimal.Decimal.parse(text) ?? decimal.Decimal.ZERO
+}
+
+priv fn bi_line_eur(description: str, quantity: str, unit_price: str, vat_bps: u32) -> weregild.invoice.LineItem<weregild.currency.EUR> {
+    weregild.invoice.LineItem.new(description, bi_dec(quantity), bi_eur(unit_price), vat_bps)
+}
+
+priv fn bi_line_jpy(description: str, quantity: str, unit_price: str, vat_bps: u32) -> weregild.invoice.LineItem<weregild.currency.JPY> {
+    weregild.invoice.LineItem.new(description, bi_dec(quantity), bi_jpy(unit_price), vat_bps)
+}
+
+priv fn bi_usage_eur() -> Vec<weregild.invoice.LineItem<weregild.currency.EUR>> {
+    let usage: Vec<weregild.invoice.LineItem<weregild.currency.EUR>> = Vec.new<weregild.invoice.LineItem<weregild.currency.EUR>>()
+    usage.push(bi_line_eur("API calls", "2", "10.50", 2000u32))
+    usage.push(bi_line_eur("Storage", "1.5", "4.00", 2000u32))
+    usage.push(bi_line_eur("Seats", "3", "2.25", 2000u32))
+    usage
+}
+
+priv fn bi_usage_jpy() -> Vec<weregild.invoice.LineItem<weregild.currency.JPY>> {
+    let usage: Vec<weregild.invoice.LineItem<weregild.currency.JPY>> = Vec.new<weregild.invoice.LineItem<weregild.currency.JPY>>()
+    usage.push(bi_line_jpy("API calls", "2", "50", 1000u32))
+    usage.push(bi_line_jpy("Storage", "1.5", "7", 1000u32))
+    usage.push(bi_line_jpy("Seats", "3", "2", 1000u32))
+    usage
+}
+
+priv fn bi_customer(name: str, treatment: weregild.vat.VatTreatment) -> weregild.billing.BillingCustomer {
+    weregild.billing.BillingCustomer { name: name.clone(), vat_country: .FR, treatment }
+}
+
+priv fn bi_period() -> weregild.billing.BillingPeriod {
+    weregild.billing.BillingPeriod { start_day: 19723i64, end_day: 19753i64 }
+}
+
+priv fn bi_key(currency: str, sub_present: bool, usage_count: u64, treatment: u64) -> weregild.invoice.IdempotencyKey {
+    let out = std.bytes.Bytes.new()
+    out.push_str("bi-")
+    out.push_str(currency)
+    out.push_str(if sub_present { "-sub" } else { "-nosub" })
+    out.push_str("-u")
+    out.push_u64(usage_count)
+    out.push_str("-t")
+    out.push_u64(treatment)
+    weregild.invoice.IdempotencyKey.from(out.to_str() ?? "")
+}
+
+priv fn bi_req_eur(
+    number: str,
+    customer: weregild.billing.BillingCustomer,
+    sub: Option<weregild.invoice.LineItem<weregild.currency.EUR>>,
+    usage: Vec<weregild.invoice.LineItem<weregild.currency.EUR>>
+) -> weregild.billing.BillingRequest<weregild.currency.EUR> {
+    let cust: weregild.billing.BillingCustomer = weregild.billing.BillingCustomer {
+        name: customer.name.clone(),
+        vat_country: customer.vat_country,
+        treatment: customer.treatment
+    }
+    weregild.billing.BillingRequest {
+        number: number.clone(),
+        customer: cust,
+        subscription_line: sub.clone(),
+        usage_lines: usage.clone(),
+        period: bi_period()
+    }
+}
+
+priv fn bi_req_jpy(
+    number: str,
+    customer: weregild.billing.BillingCustomer,
+    sub: Option<weregild.invoice.LineItem<weregild.currency.JPY>>,
+    usage: Vec<weregild.invoice.LineItem<weregild.currency.JPY>>
+) -> weregild.billing.BillingRequest<weregild.currency.JPY> {
+    let cust: weregild.billing.BillingCustomer = weregild.billing.BillingCustomer {
+        name: customer.name.clone(),
+        vat_country: customer.vat_country,
+        treatment: customer.treatment
+    }
+    weregild.billing.BillingRequest {
+        number: number.clone(),
+        customer: cust,
+        subscription_line: sub.clone(),
+        usage_lines: usage.clone(),
+        period: bi_period()
+    }
+}
+
+priv fn bi_usage_prefix_eur(count: u64) -> Vec<weregild.invoice.LineItem<weregild.currency.EUR>> {
+    let all = bi_usage_eur()
+    let picked: Vec<weregild.invoice.LineItem<weregild.currency.EUR>> = Vec.with_capacity(count)
+    let i: u64 = 0u64
+    while i < count {
+        picked.push(all[i].clone())
+        i += 1u64
+    }
+    picked
+}
+
+priv fn bi_usage_prefix_jpy(count: u64) -> Vec<weregild.invoice.LineItem<weregild.currency.JPY>> {
+    let all = bi_usage_jpy()
+    let picked: Vec<weregild.invoice.LineItem<weregild.currency.JPY>> = Vec.with_capacity(count)
+    let i: u64 = 0u64
+    while i < count {
+        picked.push(all[i].clone())
+        i += 1u64
+    }
+    picked
+}
+
+priv fn bi_fallback_eur() -> weregild.billing.BillingOutcome<weregild.currency.EUR> {
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("FALLBACK", move weregild.currency.EUR {})
+    weregild.billing.BillingOutcome {
+        outcome: weregild.invoice.Outcome.Replayed { invoice: inv, key: weregild.invoice.IdempotencyKey.from("fallback") },
+        totals: weregild.invoice.Totals { subtotal: bi_eur("0.00"), tax: bi_eur("0.00"), total: bi_eur("0.00") },
+        audit: weregild.AuditLog.new(),
+        pdf: Vec.new<u8>()
+    }
+}
+
+priv fn bi_fallback_jpy() -> weregild.billing.BillingOutcome<weregild.currency.JPY> {
+    let inv: weregild.invoice.Invoice<weregild.currency.JPY> = weregild.invoice.Invoice.new("FALLBACK", move weregild.currency.JPY {})
+    weregild.billing.BillingOutcome {
+        outcome: weregild.invoice.Outcome.Replayed { invoice: inv, key: weregild.invoice.IdempotencyKey.from("fallback") },
+        totals: weregild.invoice.Totals { subtotal: bi_jpy("0"), tax: bi_jpy("0"), total: bi_jpy("0") },
+        audit: weregild.AuditLog.new(),
+        pdf: Vec.new<u8>()
+    }
+}
+
+priv fn bi_check_eur(sub_present: bool, usage_count: u64, treatment_idx: u64) -> bool {
+    let treatment: weregild.vat.VatTreatment = if treatment_idx == 0u64 {
+        .DomesticTaxable
+    } else {
+        .IntraEuB2BReverseCharge
+    }
+    let customer: weregild.billing.BillingCustomer = bi_customer("Acme SA", treatment)
+    let sub: Option<weregild.invoice.LineItem<weregild.currency.EUR>> = if sub_present {
+        .Some(bi_line_eur("Pro plan", "1", "100.00", 2000u32))
+    } else {
+        .None
+    }
+    let usage: Vec<weregild.invoice.LineItem<weregild.currency.EUR>> = bi_usage_prefix_eur(usage_count)
+    let req: weregild.billing.BillingRequest<weregild.currency.EUR> = bi_req_eur(
+        "INV-BI-EUR",
+        customer,
+        sub,
+        usage
+    )
+    let key: weregild.invoice.IdempotencyKey = bi_key("EUR", sub_present, usage_count, treatment_idx)
+    let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = weregild.invoice.InvoiceBook.new(
+        weregild.invoice.Invoice.new("", move weregild.currency.EUR {})
+    )
+    if !sub_present && usage_count == 0u64 {
+        let got: str = try {
+            let _ = weregild.billing.run(mut book, req, key.clone())?
+            "ok"
+        } catch {
+            weregild.invoice.InvoiceError.EmptyInvoice => "empty",
+            weregild.invoice.InvoiceError.InvalidTransition { .. } => "transition",
+            weregild.invoice.InvoiceError.NotIssued => "not_issued",
+            weregild.invoice.InvoiceError.AlreadyPaid => "already_paid",
+            weregild.invoice.InvoiceError.MissingNumber => "missing_number",
+            decimal.InvalidScale { .. } => "scale",
+            std.Overflow { .. } => "overflow"
+        }
+        assert got == "empty"
+        assert book.applied_count() == 0u64
+        return true
+    }
+    let first: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, req, key.clone()) ?? bi_fallback_eur()
+    assert first.outcome.is_applied()
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = first.outcome.invoice()
+    let expected_lines: u64 = (if sub_present { 1u64 } else { 0u64 }) + usage_count
+    assert inv.line_count() == expected_lines
+    let net_sum: weregild.money.Money<weregild.currency.EUR> = bi_eur("0.00")
+    let tax_sum: weregild.money.Money<weregild.currency.EUR> = bi_eur("0.00")
+    let gross_sum: weregild.money.Money<weregild.currency.EUR> = bi_eur("0.00")
+    let i: u64 = 0u64
+    while i < inv.lines.len() {
+        let line: weregild.invoice.LineItem<weregild.currency.EUR> = inv.lines[i]
+        net_sum = weregild.money.Money.add(net_sum, weregild.invoice.LineItem.net(line) ?? bi_eur("0.00")) ?? bi_eur("0.00")
+        tax_sum = weregild.money.Money.add(tax_sum, weregild.invoice.LineItem.tax(line) ?? bi_eur("0.00")) ?? bi_eur("0.00")
+        gross_sum = weregild.money.Money.add(gross_sum, weregild.invoice.LineItem.gross(line) ?? bi_eur("0.00")) ?? bi_eur("0.00")
+        if treatment_idx == 0u64 {
+            assert line.vat_bps == 2000u32
+        } else {
+            assert line.vat_bps == 0u32
+        }
+        i += 1u64
+    }
+    assert weregild.money.Money.exact_eq(net_sum, first.totals.subtotal)
+    assert weregild.money.Money.exact_eq(tax_sum, first.totals.tax)
+    assert weregild.money.Money.exact_eq(gross_sum, first.totals.total)
+    assert weregild.money.Money.exact_eq(
+        weregild.money.Money.add(first.totals.subtotal, first.totals.tax) ?? bi_eur("0.00"),
+        first.totals.total
+    )
+    if treatment_idx == 1u64 {
+        assert weregild.money.Money.is_zero(tax_sum)
+        assert weregild.money.Money.is_zero(first.totals.tax)
+    }
+    assert first.audit.verify()
+    assert first.audit.len() == 2u64
+    let req2: weregild.billing.BillingRequest<weregild.currency.EUR> = bi_req_eur(
+        "INV-BI-EUR",
+        customer,
+        if sub_present {
+            .Some(bi_line_eur("Pro plan", "1", "100.00", 2000u32))
+        } else {
+            .None
+        },
+        bi_usage_prefix_eur(usage_count)
+    )
+    let second: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, req2, key.clone()) ?? bi_fallback_eur()
+    assert second.outcome.is_replayed()
+    assert second.outcome.invoice().number == inv.number
+    assert second.outcome.invoice().line_count() == expected_lines
+    assert weregild.money.Money.exact_eq(second.totals.subtotal, first.totals.subtotal)
+    assert weregild.money.Money.exact_eq(second.totals.tax, first.totals.tax)
+    assert weregild.money.Money.exact_eq(second.totals.total, first.totals.total)
+    assert second.pdf == first.pdf
+    assert second.audit.verify()
+    assert weregild.AuditLog.digest_hex(second.audit) == weregild.AuditLog.digest_hex(first.audit)
+    assert book.applied_count() == 1u64
+    true
+}
+
+priv fn bi_check_jpy(sub_present: bool, usage_count: u64, treatment_idx: u64) -> bool {
+    let treatment: weregild.vat.VatTreatment = if treatment_idx == 0u64 {
+        .DomesticTaxable
+    } else {
+        .IntraEuB2BReverseCharge
+    }
+    let customer: weregild.billing.BillingCustomer = bi_customer("Kuroi KK", treatment)
+    let sub: Option<weregild.invoice.LineItem<weregild.currency.JPY>> = if sub_present {
+        .Some(bi_line_jpy("Pro plan", "2", "500", 1000u32))
+    } else {
+        .None
+    }
+    let usage: Vec<weregild.invoice.LineItem<weregild.currency.JPY>> = bi_usage_prefix_jpy(usage_count)
+    let req: weregild.billing.BillingRequest<weregild.currency.JPY> = bi_req_jpy(
+        "INV-BI-JPY",
+        customer,
+        sub,
+        usage
+    )
+    let key: weregild.invoice.IdempotencyKey = bi_key("JPY", sub_present, usage_count, treatment_idx)
+    let book: weregild.invoice.InvoiceBook<weregild.currency.JPY> = weregild.invoice.InvoiceBook.new(
+        weregild.invoice.Invoice.new("", move weregild.currency.JPY {})
+    )
+    if !sub_present && usage_count == 0u64 {
+        let got: str = try {
+            let _ = weregild.billing.run(mut book, req, key.clone())?
+            "ok"
+        } catch {
+            weregild.invoice.InvoiceError.EmptyInvoice => "empty",
+            weregild.invoice.InvoiceError.InvalidTransition { .. } => "transition",
+            weregild.invoice.InvoiceError.NotIssued => "not_issued",
+            weregild.invoice.InvoiceError.AlreadyPaid => "already_paid",
+            weregild.invoice.InvoiceError.MissingNumber => "missing_number",
+            decimal.InvalidScale { .. } => "scale",
+            std.Overflow { .. } => "overflow"
+        }
+        assert got == "empty"
+        assert book.applied_count() == 0u64
+        return true
+    }
+    let first: weregild.billing.BillingOutcome<weregild.currency.JPY> = weregild.billing.run(mut book, req, key.clone()) ?? bi_fallback_jpy()
+    assert first.outcome.is_applied()
+    let inv: weregild.invoice.Invoice<weregild.currency.JPY> = first.outcome.invoice()
+    let expected_lines: u64 = (if sub_present { 1u64 } else { 0u64 }) + usage_count
+    assert inv.line_count() == expected_lines
+    let net_sum: weregild.money.Money<weregild.currency.JPY> = bi_jpy("0")
+    let tax_sum: weregild.money.Money<weregild.currency.JPY> = bi_jpy("0")
+    let gross_sum: weregild.money.Money<weregild.currency.JPY> = bi_jpy("0")
+    let i: u64 = 0u64
+    while i < inv.lines.len() {
+        let line: weregild.invoice.LineItem<weregild.currency.JPY> = inv.lines[i]
+        net_sum = weregild.money.Money.add(net_sum, weregild.invoice.LineItem.net(line) ?? bi_jpy("0")) ?? bi_jpy("0")
+        tax_sum = weregild.money.Money.add(tax_sum, weregild.invoice.LineItem.tax(line) ?? bi_jpy("0")) ?? bi_jpy("0")
+        gross_sum = weregild.money.Money.add(gross_sum, weregild.invoice.LineItem.gross(line) ?? bi_jpy("0")) ?? bi_jpy("0")
+        if treatment_idx == 0u64 {
+            assert line.vat_bps == 1000u32
+        } else {
+            assert line.vat_bps == 0u32
+        }
+        i += 1u64
+    }
+    assert weregild.money.Money.exact_eq(net_sum, first.totals.subtotal)
+    assert weregild.money.Money.exact_eq(tax_sum, first.totals.tax)
+    assert weregild.money.Money.exact_eq(gross_sum, first.totals.total)
+    assert weregild.money.Money.exact_eq(
+        weregild.money.Money.add(first.totals.subtotal, first.totals.tax) ?? bi_jpy("0"),
+        first.totals.total
+    )
+    if treatment_idx == 1u64 {
+        assert weregild.money.Money.is_zero(tax_sum)
+        assert weregild.money.Money.is_zero(first.totals.tax)
+    }
+    assert first.audit.verify()
+    assert first.audit.len() == 2u64
+    let req2: weregild.billing.BillingRequest<weregild.currency.JPY> = bi_req_jpy(
+        "INV-BI-JPY",
+        customer,
+        if sub_present {
+            .Some(bi_line_jpy("Pro plan", "2", "500", 1000u32))
+        } else {
+            .None
+        },
+        bi_usage_prefix_jpy(usage_count)
+    )
+    let second: weregild.billing.BillingOutcome<weregild.currency.JPY> = weregild.billing.run(mut book, req2, key.clone()) ?? bi_fallback_jpy()
+    assert second.outcome.is_replayed()
+    assert second.outcome.invoice().number == inv.number
+    assert second.outcome.invoice().line_count() == expected_lines
+    assert weregild.money.Money.exact_eq(second.totals.subtotal, first.totals.subtotal)
+    assert weregild.money.Money.exact_eq(second.totals.tax, first.totals.tax)
+    assert weregild.money.Money.exact_eq(second.totals.total, first.totals.total)
+    assert second.pdf == first.pdf
+    assert second.audit.verify()
+    assert weregild.AuditLog.digest_hex(second.audit) == weregild.AuditLog.digest_hex(first.audit)
+    assert book.applied_count() == 1u64
+    true
+}
+
+test "billing WER-19 exhaustive run conservation and replay over EUR and JPY" {
+    let cells: u64 = 0u64
+    for sub_idx in 0..2u64 {
+        let sub_present: bool = sub_idx == 1u64
+        for usage_count in 0..4u64 {
+            for treatment_idx in 0..2u64 {
+                let eur_ok: bool = bi_check_eur(sub_present, usage_count, treatment_idx)
+                let jpy_ok: bool = bi_check_jpy(sub_present, usage_count, treatment_idx)
+                assert eur_ok
+                assert jpy_ok
+                cells += 2u64
+            }
+        }
+    }
+    assert cells == 32u64
+}
+
+test "billing WER-19 failed run records nothing and leaves the book empty" {
+    let customer: weregild.billing.BillingCustomer = bi_customer("Acme SA", .DomesticTaxable)
+    let req: weregild.billing.BillingRequest<weregild.currency.EUR> = bi_req_eur(
+        "INV-BI-EMPTY",
+        customer,
+        .None,
+        Vec.new<weregild.invoice.LineItem<weregild.currency.EUR>>()
+    )
+    let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = weregild.invoice.InvoiceBook.new(
+        weregild.invoice.Invoice.new("", move weregild.currency.EUR {})
+    )
+    let key: weregild.invoice.IdempotencyKey = bi_key("EUR", false, 0u64, 0u64)
+    let ok: bool = try {
+        let _ = weregild.billing.run(mut book, req, key.clone())?
+        true
+    } catch {
+        weregild.invoice.InvoiceError.EmptyInvoice => false,
+        weregild.invoice.InvoiceError.InvalidTransition { .. } => true,
+        weregild.invoice.InvoiceError.NotIssued => true,
+        weregild.invoice.InvoiceError.AlreadyPaid => true,
+        weregild.invoice.InvoiceError.MissingNumber => true,
+        decimal.InvalidScale { .. } => true,
+        std.Overflow { .. } => true
+    }
+    assert !ok
+    assert book.applied_count() == 0u64
+}

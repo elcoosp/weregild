@@ -1,0 +1,12 @@
+{
+  "inv": "WER-12",
+  "tier": "T2",
+  "method": "bounded exhaustive differential of proration.prorate against ref_prorate plus bounds 0 <= prorate <= amount and full-period identity",
+  "domain": "bounded sampled: totals {1,2,3,7,30,31,365}; kept full 0..=total for totals <= 31 and deterministic stride 11 for 365 (115 kept points); 21 amounts x 7 roundings; plus full-period identity and declared-failure checks",
+  "checks": 52776,
+  "failures": 0,
+  "test_files": [
+    "weregild.model/model_tests.blood"
+  ],
+  "generated": "2026-12-28"
+}

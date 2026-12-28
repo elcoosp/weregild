@@ -28,3 +28,26 @@
 ```sh
 blood check && blood lint && blood test && blood bench --compare <tag>
 ```
+
+## Proof-first doctrine (mandatory, 2026-12-28)
+
+Every library is defined by the properties it can never break; code is an implementation detail
+of those properties. A property is guaranteed at the lowest possible tier; tests are the
+explicitly-justified residue, and the residue shrinks monotonically.
+
+- **Spec first**: `SPEC.md` is the frozen semantics. `inv.toml` is the invariant registry — the
+  source of truth for what weregild promises and at which tier. `PROOF_HOLES.md` lists every
+  FFI / unsafe / comptime escape and dependency assumption.
+- **Tier ladder**: T0 construction / compiler theorem (`linear`, newtypes, type-state, `needs`/
+  `fails`, comptime tables, `@budget`) → T1 contracts (`requires`/`ensures`) → T2 bounded
+  exhaustive / FSM model-checking → T3 kernel proofs / algebraic lemmas → T4 justified residue
+  (fuzz, corpora, external oracles).
+- **Ratchet**: an invariant has one current tier and a target tier; the tier may only lower.
+  Adding a feature requires adding its invariants first. No test without an INV-id. No feature
+  without invariants. Every T4 entry carries a `justification`.
+- **Reference model**: `weregild.model` is the slow, pure, empty-`needs` executable reference;
+  the fast kernels are validated against it at T2 (exhaustive small domains) and its
+  translation-validation artifacts live under `proof/`.
+- **Gate shape**: `G_k = { inv_ids, min_tier, artifacts_present, counterexample_corpus: empty }`.
+  Gates reference INV-ids and artifact hashes, not activity.
+- Full text: `~/.capy/drive/captain-bloody/specs/proof-first-doctrine.md`.

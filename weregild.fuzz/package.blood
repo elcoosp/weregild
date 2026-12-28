@@ -1,0 +1,11 @@
+Package {
+    name: "weregild.fuzz"
+    version: "0.1.0"
+    entry: "weregild.fuzz.main"
+    caps: [.Clock, .Env, .Fs, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "weregild", caps: [] }
+        Dep { name: "decimal", source: .Blood, caps: [] }
+        Dep { name: "coag.campaign", source: .Git { url: "https://github.com/elcoosp/coag.git", tag: "v0.1.0", path: "campaign" }, caps: [.Clock, .Env, .Fs, .Scheduler] }
+    ]
+}
