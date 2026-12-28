@@ -522,3 +522,69 @@ test "adv proration 400-year 146097-day span" {
         assert got <= 1000000i64
     }
 }
+
+// Wave 23: canonical money text handed to a caller's byte buffer. The writer must append
+// exactly the bytes of Money.format, never reuse stale buffer content, and must round-trip
+// through Money.parse for the three minor-unit scales.
+test "adv money write appends formattable text on a reused buffer for every scale" {
+    // INV-id: WER-18, WER-08
+    let out = std.bytes.Bytes.new()
+    let eur = adv_eur(-123456789i64)
+    out.push_str("header|")
+    weregild.money.Money.write(eur, mut out)
+    out.push_byte('|')
+    assert (out.to_str() ?? "") == "header|${weregild.money.Money.format(eur)}|"
+    out.clear()
+    let jpy = adv_jpy(-1500i64)
+    weregild.money.Money.write(jpy, mut out)
+    assert (out.to_str() ?? "") == "JPY -1500"
+    out.clear()
+    let kwd = adv_kwd(1234i64)
+    weregild.money.Money.write(kwd, mut out)
+    assert (out.to_str() ?? "") == "KWD 1.234"
+    // every written amount parses back to the same minor units
+    let samples: [i64; 6] = [-999999999i64, -1i64, 0i64, 1i64, 987654321i64, 1000000000i64]
+    for minor in samples {
+        let x = adv_kwd(minor)
+        out.clear()
+        weregild.money.Money.write(x, mut out)
+        let text: str = out.to_str() ?? ""
+        assert text.starts_with("KWD ")
+        let body: str = text[4u64..text.len()]
+        let back = weregild.money.Money.parse(body, move weregild.currency.KWD {}) ?? adv_kwd(999i64)
+        assert (weregild.money.Money.minor(back) ?? -7i64) == minor
+    }
+}
+
+test "adv money parse refuses digits beyond minor units and exponent forms stay exact" {
+    // INV-id: WER-08
+    try { let _ = weregild.money.Money.parse("1.005", move weregild.currency.EUR {})?; assert false } catch {
+        decimal.Inexact { .. } => assert true
+        _ => assert false
+    }
+    try { let _ = weregild.money.Money.parse("0.0000000000000000000000000001", move weregild.currency.EUR {})?; assert false } catch {
+        decimal.Inexact { .. } => assert true
+        _ => assert false
+    }
+    // exponent form is accepted and rounded exactly into the minor units (no float)
+    let e = adv_parse_eur("1e3")
+    assert weregild.money.Money.format(e) == "EUR 1000.00"
+    try { let _ = weregild.money.Money.parse("1e-3", move weregild.currency.EUR {})?; assert false } catch {
+        decimal.Inexact { .. } => assert true
+        _ => assert false
+    }
+    // zero normalises to scale 2, never negative zero
+    let z = adv_parse_eur("-0.00")
+    assert weregild.money.Money.format(z) == "EUR 0.00"
+    assert weregild.money.Money.is_zero(z)
+    assert !weregild.money.Money.is_negative(z)
+    // non-numeric text is a declared Malformed failure, never a trap
+    try { let _ = weregild.money.Money.parse("12,34", move weregild.currency.EUR {})?; assert false } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    try { let _ = weregild.money.Money.parse("", move weregild.currency.EUR {})?; assert false } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+}

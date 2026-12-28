@@ -741,3 +741,25 @@ blood --db /tmp/wg-D3-db run weregild.gates.main -- --inv-map \
 Observed on the WAVE 21 tree: `sh proof/smt/run.sh` -> `files=25 checks=188 failed=0`
 (`wer28_anchor.smt2` 10 checks, all `unsat`); API coverage `OK (162/162 public functions
 mapped, 162 entries, 0 uncovered, 0 stale)`; INV-id gate `OK (678 tests scanned)`.
+
+## Wave 23 review (`Money.write` writer and amount text trust boundary)
+
+`Money.write(m, out)` appends `code`, one space and `Decimal.to_str(amount)` to a caller
+`std.bytes.Bytes`. It introduces no new input surface: the currency code is a compile-time
+constant from the `Currency` trait and the amount is an exact 96-bit mantissa decimal, so
+the appended text cannot carry a delimiter, control byte or attacker-chosen length. The
+output equals `Money.format(m)`, which is what the anchors/WER-21 goldens already pin.
+
+Reviewed boundary and tests:
+- `adv money write appends formattable text on a reused buffer for every scale` (WER-18,
+  WER-08): stale buffer content after `clear` never survives, the bytes equal `format`,
+  and each written amount re-parses to the same minor units for EUR/JPY/KWD.
+- `adv money parse refuses digits beyond minor units and exponent forms stay exact`
+  (WER-08): sub-minor digits fail `decimal.Inexact`, `1e3` is exact, `-0.00` normalises to
+  a non-negative zero, and `"12,34"` / `""` fail a declared `std.Malformed` (no trap).
+- `budget money write is allocation free` (WER-20): 1,000 writes into a 64-byte reusable
+  buffer perform exactly one allocation (the caller's buffer) and none per write.
+
+Residual: the writer is not a sanitiser — callers emitting amount text into a PDF or a
+CSV must still escape for that medium (the PDF path does, `escape_pdf_text`), and
+`Money.parse` remains strict about grouping separators (`docs/LIMITS.md` §16).

@@ -192,3 +192,19 @@ hold.
   WER-08); API coverage 163/163. A stack-buffer `Money.format` and a `wrap` scale fast path
   were tried and reverted: in a same-run A/B the format difference (245 vs 279 ns median)
   was inside this machine's noise, and the stack version added 10 trap-audit sites.
+
+### Wave 23 (assurance hardening after the competitor brief)
+
+- **Adversarial money-text tests**: `adv money write appends formattable text on a reused
+  buffer for every scale` (WER-18, WER-08) checks the writer against stale buffer content,
+  byte equality with `Money.format`, and parse round-trips for EUR/JPY/KWD;
+  `adv money parse refuses digits beyond minor units and exponent forms stay exact`
+  (WER-08) pins Inexact refusal, exact `1e3`, non-negative `-0.00`, and declared
+  `std.Malformed` for `"12,34"` and `""`.
+- **Write-path heap budget**: `budget money write is allocation free` (WER-20) — 1,000
+  writes into a 64-byte reusable buffer perform exactly one allocation (the caller's
+  buffer). Workspace `blood test` is now 682 tests, 0 failed.
+- **Docs**: `docs/LIMITS.md` §16 records the two competitor gaps found in wave 22
+  (allocation conservation proven only for n = 2..4, no locale-aware amount parsing, no
+  ledger features); `docs/SECURITY.md` gains the Wave 23 review of the `Money.write` trust
+  boundary; `proof/INV_MAP.md` regenerated (682 tests, 0 missing).

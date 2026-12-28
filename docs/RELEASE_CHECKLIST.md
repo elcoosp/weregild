@@ -46,7 +46,7 @@ command that proves it. Unticked items are not present in the tree and are not c
 - [x] `docs/TRAP_AUDIT.md` summary: 83 sites, 83 classified, 0 open caveats, 0 `assert`,
       0 native `/` in library source.
 - [x] `proof/TIER_AUDIT.md` and `proof/API_COVERAGE.md` present.
-- [x] `proof/INV_MAP.md` present (678 tests mapped, 0 missing INV-id; W19 INV-id gate scanned 652).
+- [x] `proof/INV_MAP.md` present (682 tests mapped, 0 missing INV-id; W19 INV-id gate scanned 652).
 - [x] `proof/z3_proofs.json` and `proof/smt/run.sh` present; 24 `.smt2` files (178
       checks) in `proof/smt/`.
 - [x] `proof/coag_campaign.json` present (9 targets; two-seed soak 294,912 executions at

@@ -853,3 +853,24 @@ pub fn profile_goal_pdf_render() -> () {
     }
     let _ = acc
 }
+
+// One allocation is the caller's reusable buffer (capacity 64); 1000 writes add none.
+@budget(max_heap_allocs: 1)
+priv fn budget_money_write() -> u64 {
+    let m = weregild.money.Money.from_minor(123456789i64, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+    let out = std.bytes.Bytes.with_capacity(64u64)
+    let acc: u64 = 0u64
+    let i: u64 = 0u64
+    while i < 1000u64 {
+        out.clear()
+        weregild.money.Money.write(m, mut out)
+        acc += out.len()
+        i += 1u64
+    }
+    acc
+}
+
+test "budget money write is allocation free" {
+    // INV-id: WER-20
+    assert budget_money_write() == 14000u64
+}
