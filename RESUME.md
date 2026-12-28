@@ -5,8 +5,8 @@ Toolchain: `export PATH="$HOME/.blood/bin:$PATH"` (Blood 0.0.25); z3 at `/opt/ho
 
 ## Where we are
 
-- HEAD: `31d759c` (wave 27, perf pass). Remote `origin` = `https://github.com/elcoosp/weregild`
-  (PRIVATE, created 2026-12-28 under Louis's repo standard; `main` pushed). Working tree clean.
+- HEAD: `6b95318`, tag `v0.1.0` (release 0.1.0). Remote `origin` =
+  `https://github.com/elcoosp/weregild` (PRIVATE). Working tree clean.
 - Waves 1–26 are committed locally. 10 workspace members: `weregild`, `weregild.model`,
   `weregild.bench`, `weregild.gates`, `weregild.pdf`, `weregild.cli`, `weregild.billing`,
   `weregild.store`, `weregild.fuzz`, `examples`.
