@@ -16,7 +16,7 @@ pure: no error carries I/O, secrets or unbounded context.
 
 | Type | Shape | Meaning | Typical cause in weregild |
 |---|---|---|---|
-| `std.Malformed` | `{ at: u64 }` (private offset) | A parser or validator rejected its input; `at` is the byte offset of the first offending byte. | Malformed number in `Money.parse`; unknown FX currency; `Cycle.new` with `end_day < start_day`; `Plan.new` with `period_days <= 0`; negative day counts in proration; `Money.allocate` with empty or all-zero weights; non-UTF-8 bytes in `weregild.pdf.bytes_to_str`. |
+| `std.Malformed` | `{ at: u64 }` (private offset) | A parser or validator rejected its input; `at` is the byte offset of the first offending byte. | Malformed number in `Money.parse`; unknown FX currency; `Cycle.new` with `end_day < start_day`; `Plan.new` with `period_days <= 0`; negative day counts in proration; `Money.allocate` with empty or all-zero weights; non-UTF-8 bytes in `weregild.pdf.bytes_to_str`; wire input over `MAX_DECODE_BYTES` (4 MiB); store documents over 16 MiB, lines over 128 KiB, escaped fields over 64 KiB or out-of-range section counts. |
 | `std.Overflow` | `{}` | An exact checked operation would not fit the numeric type; nothing wraps or saturates. | `decimal` `checked_add`/`checked_sub`/`checked_mul` overflow; rescale overflow in `Money.from_major` / `from_decimal`; `Money.minor` when the amount does not fit `i64`; proration/fx/tax overflow. |
 | `std.DivByZero` | `{}` | A checked division by zero. | `Money.div` with a zero divisor; `prorate` / `change_plan` / `cancel_at` with `total_days == 0` (or a plan with zero period, prevented by `Plan.new`); `FxRate.eur_per_unit` on a zero rate. |
 | `decimal.InvalidScale` | `{ pub scale: u32 }` | A decimal scale was outside `0..=28` (or a rescale to such a scale was requested). | `Money.from_minor` / `from_major` / `from_decimal` / `parse` / arithmetic with a custom currency whose `minor_units()` exceeds 28 (built-in markers are 0–3, so unreachable via public constructors with built-ins). |
@@ -118,9 +118,12 @@ pub enum WireError {
 
 JSON syntax/type errors surface as `std.json.Bad`; amount text errors surface as
 `std.Malformed` (not a decimal), `decimal.Inexact` (too many fraction digits for the
-marker's minor unit), `decimal.InvalidScale` or `std.Overflow`. `decode_line_item` refuses a
-`vat_bps > 4294967295` as `std.Malformed`; `decode_audit_entry` returns `merkle.Error`
-(`InvalidHex`, `MalformedEncoding`, `InvalidDigestLength`) for bad digest text.
+marker's minor unit), `decimal.InvalidScale` or `std.Overflow`. Every public decoder first
+rejects an input longer than `weregild.wire.MAX_DECODE_BYTES` (4,194,304 bytes, 4 MiB)
+with `std.Malformed` before `std.json.decode` runs; encoders are uncapped.
+`decode_line_item` refuses a `vat_bps > 4294967295` as `std.Malformed`;
+`decode_audit_entry` returns `merkle.Error` (`InvalidHex`, `MalformedEncoding`,
+`InvalidDigestLength`) for bad digest text and `std.Malformed` for an oversized payload.
 
 #### `weregild.store.StoreError`
 
@@ -138,7 +141,11 @@ pub enum StoreError {
 `verify_audit_file` maps the same condition to `false` instead of failing. Structural file
 problems (missing header, unknown/duplicate section, wrong row count, malformed decimal/u64,
 unknown status, invalid event, currency mismatch) fail `std.Malformed`; a missing or
-unreadable path fails `std.sys.IoError`.
+unreadable path fails `std.sys.IoError`. Resource bounds also fail `std.Malformed`: a
+document over 16 MiB (`MAX_DOC_BYTES`), a line over 128 KiB (`MAX_LINE_BYTES`), an escaped
+text field over 64 KiB (`MAX_FIELD_BYTES`), or a declared `LINES`/`COUNT` greater than the
+actual row count (range-checked before any arithmetic). Saves refuse fields that would
+exceed the 64 KiB bound before writing.
 
 #### `merkle.Error` (dependency)
 
@@ -282,12 +289,12 @@ falls back to `Money.format` on an unparseable locale. Audit verification return
 
 | Function | `fails` | Triggers and notes |
 |---|---|---|
-| `decode_money` | `{ std.json.Bad, WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact }` | JSON syntax/type error; currency mismatch; invalid amount text; sub-minor digits; overflow/scale. |
+| `decode_money` | `{ std.json.Bad, WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact }` | JSON syntax/type error; currency mismatch; invalid amount text; sub-minor digits; overflow/scale; input over 4 MiB is `std.Malformed`. |
 | `decode_line_item` | `{ std.json.Bad, WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact }` | As `decode_money` for the unit price; `vat_bps > u32::MAX` is `std.Malformed`; exact quantity parse. |
 | `decode_totals` | `{ std.json.Bad, WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact }` | Currency mismatch or any of the three amount fields malformed/inexact. |
 | `decode_invoice` | `{ std.json.Bad, WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact }` | Unknown status (`InvalidStatus`), top-level or line currency mismatch, malformed line fields. |
 | `decode_usage_event` | `{ std.json.Bad, std.Malformed, std.Overflow, decimal.Inexact, weregild.usage.UsageError }` | JSON or exact quantity parse error; `UsageEvent.new` validation (`EmptyId`, `EmptyMetric`, `NonPositiveQuantity`). |
-| `decode_audit_entry` | `{ std.json.Bad, merkle.Error }` | JSON error; digest fields not 64 valid hex digits. |
+| `decode_audit_entry` | `{ std.json.Bad, std.Malformed, merkle.Error }` | Oversized input (`> 4 MiB`) is `std.Malformed`; JSON error; digest fields not 64 valid hex digits. |
 
 Infallible: `encode_money`, `encode_line_item`, `encode_totals`, `encode_invoice`,
 `encode_usage_event`, `encode_audit_entry` (each carries a `{ ... }` `ensures`).
@@ -331,10 +338,12 @@ Infallible: `escape_pdf_text`, `text_page`, `render_invoice`, `text_width`, `cli
 
 | Function | `fails` | Triggers and notes |
 |---|---|---|
-| `main` | `{ std.sys.IoError, std.Malformed }` | Cannot read/list a listed `.blood` file; exit `1` via `std.sys.Process.exit` when any forbidden token is found. With `--inv-map` it dispatches to `run_inv_map`; a missing INV-id exits `1`. |
+| `main` | `{ std.sys.IoError, std.Malformed }` | Cannot read/list a listed `.blood` file; exit `1` via `std.sys.Process.exit` when any forbidden token is found. With `--inv-map` it dispatches to `run_inv_map`, with `--api-coverage` to `run_api_coverage`, and with `--trap-audit` to `run_trap_audit`; a missing INV-id, uncovered public function, unreviewed trap site or stale allowlist entry exits `1`. |
 | `run_inv_map` | `{ std.sys.IoError, std.Malformed }` | Cannot read/list a root; `std.sys.Stdio.write_out` failure; returns `1` (does not fail) when a test is missing an INV-id; `needs { std.sys.Fs, std.sys.Stdio }`. |
+| `run_api_coverage` | `{ std.sys.IoError, std.Malformed }` | Cannot read/list a root; returns `1` when a public function is uncovered or an entry is stale; `needs { std.sys.Fs, std.sys.Stdio }`. |
+| `run_trap_audit` | `{ std.sys.IoError, std.Malformed }` | Cannot read/list a root or the allowlist; malformed allowlist rows; returns `1` for any unreviewed site, stale entry or parse error; `needs { std.sys.Fs, std.sys.Stdio }`. |
 
-Infallible: `scan`, `tokenize`, `scan_tests`.
+Infallible: `scan`, `tokenize`, `scan_tests`, `is_inv_id`, `scan_public_fns`, `parse_api_table`, `check_api_coverage`, `is_trap_cast`, `is_trap_keyword`, `is_trap_kind`, `scan_trap_sites`, `parse_trap_allowlist`, `audit_trap_sites`.
 
 ### `weregild.fuzz`
 
@@ -356,9 +365,11 @@ differential evidence, not part of the production edge.
 `scan` returns every forbidden identifier in source order; `tokenize` and `scan_tests` are
 token-level lexers used to map `test "..."` declarations to `WER-xx` ids. They raise no
 errors and never execute scanned source. `main` exits `1` on any finding; the normal gate
-prints `G0 no-float: OK (<n> files scanned)` and the INV gate prints `INV-id gate: OK
+prints `G0 no-float: OK (<n> files scanned)`, the INV gate prints `INV-id gate: OK
 (<n> tests scanned)` or lists each missing test as `INV-id missing: <file>: <title> (line
-<n>)`.
+<n>)`, the API gate prints `API coverage gate: OK (...)` or diagnostics, and the trap-audit
+gate prints `trap audit gate: OK (<n> sites, <n> allowlisted, 0 unreviewed, 0 stale)` or
+lists unreviewed sites and stale allowlist rows.
 
 ### `weregild.cli`
 
@@ -477,9 +488,12 @@ exactly — no error is implicitly wrapped.
 ### CLI error reporting
 
 `weregild.cli` catches the library errors at the edge, prints a single diagnostic line on
-stdout and exits `1` for any invalid input. `0` means success. aorte parse failures go
-through `cli.report`, and an I/O error (for example an unwritable `--out` path) also exits
-`1`.
+stdout and exits `1` for any invalid input. `0` means success. aorte usage/parse failures
+(no argument, unknown subcommand/flag, missing flag value) go through `cli.report` and exit
+`2` in the measured binary (`tools/cli_adversarial.sh` pins this), and an I/O error (for
+example an unwritable `--out` path) also exits `1`. Diagnostics that echo caller arguments
+pass them through `echo_arg`: control characters (< 0x20, 0x7F) are rendered as `?` and
+the echo is truncated to 64 characters plus `...`.
 
 | Subcommand | Condition / caught error | Printed message |
 |---|---|---|
@@ -499,7 +513,7 @@ through `cli.report`, and an I/O error (for example an unwritable `--out` path) 
 | `fx` | `decimal.InvalidScale` | `fx error: invalid decimal scale '<amount>'` |
 | `fx` | `std.DivByZero` | `fx error: zero exchange rate` |
 | `fx` | `std.Overflow` | `fx error: amount out of range '<amount>'` |
-| `invoice` | `std.sys.IoError` (e.g. unwritable `--out`) | process exits `1` |
+| `invoice` | `std.sys.IoError` (e.g. unwritable `--out`; write is atomic) | process exits `1` |
 
 Example handling from a shell caller: check the process exit status first; on failure the
 `tax error:`/`fx error:` line on stdout names the input that was rejected.
@@ -529,6 +543,24 @@ declared error surfaces at the extreme boundaries; no `fails` set changed.
   error surfaces; no new error variant was introduced.
 - Every new test cites its INV-id; the mapping is in `proof/INV_MAP.md`, and the
   invariant/artifact audit is `proof/TIER_AUDIT.md`.
+
+## Wave 13 boundary evidence
+
+The wave 13 hardening (WER-15/WER-17/WER-26) added adversarial tests in
+`weregild/wire_adversarial_tests.blood` and `weregild.store/store_adversarial_tests.blood`:
+
+- **Wire decoder cap** (WER-15/WER-17): payloads just over `MAX_DECODE_BYTES` (4 MiB) are
+  refused with `std.Malformed` across all six decoders (`decode_money`, `decode_line_item`,
+  `decode_totals`, `decode_invoice`, `decode_usage_event`, `decode_audit_entry`), while a
+  valid line item under the cap still decodes. `decode_audit_entry` now declares
+  `std.Malformed` in its `fails` set.
+- **Store size and count bounds** (WER-26/WER-17): documents over 16 MiB, lines over
+  128 KiB, escaped fields over 64 KiB and declared `LINES`/`COUNT` values up to
+  `u64::MAX` fail `std.Malformed` without overflow or trap; a failed oversized save leaves
+  the prior target untouched.
+- **CLI diagnostics and atomic output** (WER-17): control characters in echoed arguments
+  become `?` and echoes are capped at 64 characters; `invoice --out` writes through
+  `std.sys.Fs.write_atomic`.
 
 ## Proof-first error discipline
 

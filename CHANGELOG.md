@@ -44,12 +44,14 @@ hold.
 - **Store** (`weregild.store`): atomic file persistence for invoices, usage events and
   the audit chain (`WER-26`).
 - **CLI** (`weregild.cli`): aorte-based `version`, `tax`, `fx`, and `invoice` commands.
-- **Gates** (`weregild.gates`): G0 no-float token scanner, INV-id gate (`WER-25`) and
-  API-coverage gate covering all 148 public functions.
+- **Gates** (`weregild.gates`): G0 no-float token scanner, INV-id gate (`WER-25`),
+  API-coverage gate covering all 148 public functions, and the WER-17 trap-audit gate
+  (`--trap-audit`, 51 sites allowlisted).
 - **Reference model** (`weregild.model`): slow, pure, empty-`needs` integer executable
   reference used as the exhaustive differential oracle.
 - **Fuzzing** (`weregild.fuzz` plus in-package tape property tests): deterministic
-  tape suite and six-target coag campaign edge.
+  tape suite and eight-target coag campaign edge (32,768 executions at 4,096 per
+  target, 0 failures).
 - **Benchmarks** (`weregild.bench`): microbenchmarks for money, tax, invoice, usage,
   audit, fx, pdf, billing, wire and store with deterministic checksums and `slo.toml`
   budgets.
@@ -60,10 +62,18 @@ hold.
   invariants (T0: 6, T2: 1, T3: 19, T4: 1) and a tier ratchet, and `PROOF_HOLES.md`
   listing dependency assumptions.
 - **Evidence**: `proof/` artifacts with SHA-256 hashes, Z3 SMT-LIB2 proofs
-  (`proof/smt/*.smt2`, `sh proof/smt/run.sh`), paper lemmas (`docs/LEMMAS.md`,
+  (`proof/smt/*.smt2`, `sh proof/smt/run.sh`, 24 files / 178 checks), external
+  Python-decimal oracle fixture (`fixtures/goldens.json`, 52,116 entries,
+  `docs/ORACLE.md`, `proof/oracle_diff.json`), paper lemmas (`docs/LEMMAS.md`,
   `proof/lemmas/`), trap audit (`docs/TRAP_AUDIT.md`), invariant-to-test map
-  (`proof/INV_MAP.md`, 496 tests), API coverage (`proof/API_COVERAGE.md`, 148/148),
+  (`proof/INV_MAP.md`, 549 tests), API coverage (`proof/API_COVERAGE.md`, 148/148),
   and tier audit (`proof/TIER_AUDIT.md`).
+- **Security hardening (Wave 13)**: wire decoders reject inputs over
+  `weregild.wire.MAX_DECODE_BYTES` (4 MiB) with `std.Malformed`;
+  `decode_audit_entry` declares `std.Malformed`; the durable store bounds documents
+  at 16 MiB, lines at 128 KiB and text fields at 64 KiB and range-checks declared
+  counts before arithmetic; CLI diagnostics sanitise echoed arguments and
+  `invoice --out` writes atomically.
 - **Release documentation**: `docs/RELEASE.md`, `docs/RELEASE_CHECKLIST.md`, and this
   changelog.
 - **License**: MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`).

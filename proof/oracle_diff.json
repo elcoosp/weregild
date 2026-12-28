@@ -1,21 +1,26 @@
 {
   "tier": "T4",
   "oracle": "python decimal",
-  "inv": ["WER-06", "WER-07", "WER-12", "WER-14"],
-  "method": "external differential oracle: Python decimal high-precision rounding (cross-checked against exact Python Fraction rounding) plus exact-integer Hamilton allocation; kernel outputs compared as Money.format strings against fixtures/goldens.json",
+  "inv": ["WER-01", "WER-06", "WER-07", "WER-12", "WER-14", "WER-23", "WER-24"],
+  "method": "external differential oracle: Python decimal high-precision rounding (cross-checked against exact Python Fraction rounding) plus exact-integer Hamilton allocation; usage tier lines, cycle geometry and invoice line/total conservation computed in Python from the SPEC definitions; kernel outputs compared as Money.format strings against fixtures/goldens.json",
   "fixture": "fixtures/goldens.json",
-  "fixture_sha256": "08ba70249c0f1c51642ccb216a3dc548402b6204e3b250194b101cece85a843a",
+  "fixture_sha256": "caee8431f11459ca7e26cbcf8312a3347b498cdebbe3f181e0bf973f4fb71bbb",
   "generator": "tools/gen_goldens.py",
   "generator_command": "python3 tools/gen_goldens.py",
   "test_file": "weregild/oracle_tests.blood",
-  "test_command": "blood --db /tmp/wg-V3-db test weregild/oracle_tests.blood",
+  "test_command": "blood --db /tmp/wg-W1-db test weregild/oracle_tests.blood",
   "grid": {
     "rounding_modes": ["HalfEven", "HalfAwayFromZero", "HalfTowardZero", "TowardZero", "AwayFromZero", "Ceiling", "Floor"],
     "tax_on": "bps {0,500,1900,2000,2500,10000} x minor -500..=500 step 7 x {EUR,JPY,KWD} x 7 modes",
     "tax_from_gross": "bps {0,500,1900,2000,2500,10000} x minor -500..=500 step 7 x {EUR,JPY,KWD} x 7 modes",
     "prorate": "totals {1,3,7,30,365} x kept 0..=total step 13 x amount_minor 0..=1000 step 97 x {EUR,JPY,KWD} x 7 modes",
     "allocate": "amount_minor {0,1,3,7,97,100,1234,10000,-1,-100,-1234} x 6 weight vectors x {EUR,JPY,KWD}",
-    "fx": "EUR -> {USD,JPY,KWD} x amount_minor {-10000,-1234,-500,-1,0,1,5,123,500,1234,10000} x 7 modes using weregild/fx.blood reference rates"
+    "fx": "EUR -> {USD,JPY,KWD} x amount_minor {-10000,-1234,-500,-1,0,1,5,123,500,1234,10000} x 7 modes using weregild/fx.blood reference rates",
+    "usage": "cap shapes [[3,None],[7,None],[3,7,None]] x all price assignments from {0,100,250} minor per tier (45 plans) x {Graduated,Volume} x quantity 0..=12 x {EUR,JPY,KWD}; per-tier line amounts and total",
+    "cycles": "starts {-10,-3,0,1,7,30,31,100} x lengths {0,1,7,30,31,365} = 48 half-open cycles, days per cycle",
+    "overlaps": "all 48 x 48 ordered cycle pairs, shared days [max(start), min(end)) clamped at zero",
+    "contains": "48 cycles x 18 probe days {-11,-10,-9,-3,-2,0,1,6,7,30,31,99,100,101,406,407,464,465}",
+    "invoices": "unit prices minor -50..=500 step 37 x quantities {0,1,2,3.5} x vat_bps {0,500,1900,2000} = 240 single-line combos in each of {EUR,JPY,KWD} plus 120 deterministic 2-4 line invoices (40 per shape); line net/tax/gross and invoice subtotal/tax/total rounded half-even"
   },
   "counts": {
     "tax_on": 18018,
@@ -23,9 +28,15 @@
     "prorate": 8085,
     "allocate": 198,
     "fx": 231,
-    "total": 44550
+    "usage": 3510,
+    "cycles": 48,
+    "overlaps": 2304,
+    "contains": 864,
+    "invoices": 840,
+    "invoice_lines": 1080,
+    "total": 52116
   },
-  "checks": 44550,
+  "checks": 52116,
   "failures": 0,
   "test_files": [
     "weregild/oracle_tests.blood"

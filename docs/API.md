@@ -2,10 +2,10 @@
 
 Source-derived reference for weregild `0.1.0` on Blood `0.0.25`. Everything listed here is
 `pub` in the workspace; private helpers are omitted. Signatures, `fails` sets and `needs`
-sets are copied from the source at the WAVE 10 snapshot (refreshed for the W9 API-coverage
-gate surface); `ensures` contracts are summarised (see [CONTRACTS.md](CONTRACTS.md) for the
-full clauses). The 148 public functions of package `weregild` are mapped to INV-ids in
-`proof/API_COVERAGE.md`.
+sets are copied from the source at the WAVE 14 snapshot (refreshed for the W9 API-coverage
+gate surface and the WAVE 13 wire/store/CLI hardening); `ensures` contracts are summarised
+(see [CONTRACTS.md](CONTRACTS.md) for the full clauses). The 148 public functions of
+package `weregild` are mapped to INV-ids in `proof/API_COVERAGE.md`.
 
 Conventions used below:
 
@@ -46,7 +46,7 @@ Conventions used below:
 | `weregild.pdf` (`weregild.pdf/write.blood`, `layout.blood`) | `weregild.pdf` | `weregild.pdf` |
 | `weregild.billing` (`weregild.billing/billing.blood`) | `weregild.billing` | `weregild.billing` |
 | `weregild.store` (`weregild.store/store.blood`) | `weregild.store` | `weregild.store` |
-| `weregild.gates` (`weregild.gates/main.blood`, `invmap.blood`) | `weregild.gates` | `weregild.gates` |
+| `weregild.gates` (`weregild.gates/main.blood`, `invmap.blood`, `api_coverage.blood`, `trap_audit.blood`) | `weregild.gates` | `weregild.gates` |
 | `weregild.fuzz` (`weregild.fuzz/main.blood`) | `weregild.fuzz` | `weregild.fuzz` |
 | `weregild.model` (`weregild.model/model.blood`) | `weregild.model` | `weregild.model` |
 | `weregild.cli` (`weregild.cli/main.blood`) | `weregild.cli` | `weregild.cli` |
@@ -703,9 +703,15 @@ pub enum WireError {
 }
 ```
 
+```blood
+pub const MAX_DECODE_BYTES: u64 = 4194304u64
+```
+
 All encoders are infallible and carry a T1 `ensures` that the output is a JSON object
 (`starts_with("{") && ends_with("}")`). Decoders list `std.json.Bad` plus the semantic errors
-they can raise.
+they can raise. Every public decoder rejects an input longer than `MAX_DECODE_BYTES`
+(4 MiB) with `std.Malformed` before `std.json.decode` runs; encoders are uncapped, so a
+document larger than the cap must be split at the application boundary.
 
 | Signature | Description |
 |---|---|
@@ -720,7 +726,7 @@ they can raise.
 | `pub fn encode_usage_event(event: weregild.usage.UsageEvent) -> str` | Encodes `{"id":"...","metric":"...","quantity":"3.50","at":1700000000}`. |
 | `pub fn decode_usage_event(json: str) -> weregild.usage.UsageEvent fails { std.json.Bad, std.Malformed, std.Overflow, decimal.Inexact, weregild.usage.UsageError }` | Decodes and validates through `UsageEvent.new`. |
 | `pub fn encode_audit_entry(entry: weregild.AuditEntry) -> str` | Encodes `{"seq":0,"prev":"<64 hex>","hash":"<64 hex>","payload_hash":"<64 hex>"}`. |
-| `pub fn decode_audit_entry(json: str) -> weregild.AuditEntry fails { std.json.Bad, merkle.Error }` | Decodes an audit entry; digest fields must be 64 valid hex digits. |
+| `pub fn decode_audit_entry(json: str) -> weregild.AuditEntry fails { std.json.Bad, std.Malformed, merkle.Error }` | Decodes an audit entry; digest fields must be 64 valid hex digits; input over 4 MiB fails `std.Malformed`. |
 
 ---
 
@@ -829,6 +835,9 @@ issued <Money.format(total)>`.
 Durable, deterministic, atomic file persistence adapter (`caps: [.Fs]`). File format and
 recovery contract are documented in [STORE.md](STORE.md); the on-disk header is
 `WEREGILD-STORE<TAB>1` with tab-separated sections `@invoice`, `@events` and `@audit`.
+Documents over 16 MiB, lines over 128 KiB and escaped text fields over 64 KiB are refused
+with `std.Malformed`; declared section counts are range-checked before arithmetic so a
+hostile `LINES`/`COUNT` value cannot overflow. Saves enforce the field bound before writing.
 
 ```blood
 pub const weregild.store.VERSION: str = "0.1.0"
@@ -884,12 +893,15 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs }
 | `weregild version` | Prints `weregild 0.1.0` (from `weregild.VERSION`). |
 | `weregild tax <net> <country> <category>` | Parses `net` as EUR (exact `Money.parse`), resolves the country code (EU-27, `EL` for Greece) and category (`standard`, `reduced`, `super_reduced`, `parking`, `zero`, `exempt`), computes `tax.breakdown` with HalfEven and prints `tax: net=EUR ... rate=...% tax=EUR ... gross=EUR ... country=... category=...`. Unknown country/category, unparseable/too-precise/out-of-range amount, or a member state with no rate for the category prints a `tax error: ...` line and exits `1` (see [ERRORS.md](ERRORS.md)). |
 | `weregild fx <amount> <from> <to>` | Converts through `FxTable.reference()` and EUR using HalfEven (`fx_to_eur` / `fx_from_eur`), prints `fx: <amount> <from> -> <formatted target>`. Unknown source/target currency, bad amount, zero rate or overflow prints an `fx error: ...` line and exits `1`. |
-| `weregild invoice [--out PATH] [--number INV-2026-001] [--total 172.80]` | Renders a sample `InvoiceDoc` (seller `Weregild Seller Ltd`, buyer `Example Buyer SA`, EUR, two lines, subtotal `144.00`, tax `28.80`, total from `--total`) via `weregild.pdf.render_invoice`; writes the PDF to `--out` or emits the raw bytes on stdout when `--out` is omitted. |
+| `weregild invoice [--out PATH] [--number INV-2026-001] [--total 172.80]` | Renders a sample `InvoiceDoc` (seller `Weregild Seller Ltd`, buyer `Example Buyer SA`, EUR, two lines, subtotal `144.00`, tax `28.80`, total from `--total`) via `weregild.pdf.render_invoice`; writes the PDF to `--out` atomically (`std.sys.Fs.write_atomic`) or emits the raw bytes on stdout when `--out` is omitted. |
 
-Exit status: `0` on success; `1` on any `tax`/`fx` input error, on `std.sys.IoError`
-(for example an unwritable `--out` path), and for aorte parse failures (reported through
-`cli.report`). Supported `fx` codes are the 14 currencies in the bundled table; supported
-`tax` countries are the 27 EU member-state codes.
+Exit status: `0` on success; `1` on any `tax`/`fx` input error or on `std.sys.IoError`
+(for example an unwritable `--out` path); `2` for aorte usage/parse failures (no argument,
+unknown subcommand/flag, missing flag value; measured by `tools/cli_adversarial.sh`).
+Diagnostics echoing caller arguments (`net`, `amount`, `country`, `category`, `from`,
+`to`, `out`) replace control characters (< 0x20, 0x7F) with `?` and truncate to 64
+characters plus `...`. Supported `fx` codes are the 14 currencies in the bundled table;
+supported `tax` countries are the 27 EU member-state codes.
 
 Example:
 
@@ -906,7 +918,7 @@ blood build weregild.cli.main -o /tmp/weregild
 
 ## weregild.gates
 
-Three gates in package `weregild.gates` (`caps: [.Fs, .Env, .Stdio, .Process]`), all
+Four gates in package `weregild.gates` (`caps: [.Fs, .Env, .Stdio, .Process]`), all
 token-level (no regex; comments and string literals are skipped) and read-only:
 
 1. **G0 no-float scanner** (`main.blood`): forbids binary-float identifiers in library source.
@@ -915,6 +927,10 @@ token-level (no regex; comments and string literals are skipped) and read-only:
    block in its body.
 3. **API-coverage gate** (`api_coverage.blood`): every `pub fn` in package `weregild` must be
    mapped to at least one `WER-xx` id in the declared table; selected by `--api-coverage`.
+4. **Trap-audit gate** (`trap_audit.blood`): every `index`, `div`, `fallback`, `assert` and
+   narrowing `cast` site in non-test `weregild` source must be covered by an allowlist entry
+   (`proof/trap_allowlist.txt`, keyed by `file:symbol:kind`); selected by `--trap-audit`
+   (optional `--allowlist PATH`). Unreviewed sites or stale allowlist rows exit non-zero.
 
 ```blood
 pub const FLOATING_TOKENS: [str; 6] = ["f32", "f64", "to_f32", "to_f64", "from_f32", "from_f64"]
@@ -971,7 +987,7 @@ pub fn run_api_coverage(roots: Vec<str>, table: [str]) -> u8 needs { std.sys.Fs,
 | Item | Description |
 |---|---|
 | `scan(src)` | Returns every forbidden floating-point identifier occurrence in `src`, in source order. |
-| `main()` | Without flags: scans every `.blood` file under each argument root (default root `weregild`; a `.blood` argument is treated as a file). Prints one `G0 no-float violation: <token> in <file>` line per hit; exits `1` via `std.sys.Process.exit` if any hit, otherwise prints `G0 no-float: OK (<n> files scanned)`. With `--inv-map`: treats remaining arguments as roots (default `weregild`), runs `run_inv_map`, supports `--map` to emit the markdown table (`# weregild INV map`, one row per test with `MISSING` for gaps, ending `Tests scanned: <n>; missing INV-id: <m>`). Missing ids exit `1`; otherwise prints `INV-id gate: OK (<n> tests scanned)`. With `--api-coverage`: runs `run_api_coverage` over the remaining roots and prints the API coverage summary. |
+| `main()` | Without flags: scans every `.blood` file under each argument root (default root `weregild`; a `.blood` argument is treated as a file). Prints one `G0 no-float violation: <token> in <file>` line per hit; exits `1` via `std.sys.Process.exit` if any hit, otherwise prints `G0 no-float: OK (<n> files scanned)`. With `--inv-map`: treats remaining arguments as roots (default `weregild`), runs `run_inv_map`, supports `--map` to emit the markdown table (`# weregild INV map`, one row per test with `MISSING` for gaps, ending `Tests scanned: <n>; missing INV-id: <m>`). Missing ids exit `1`; otherwise prints `INV-id gate: OK (<n> tests scanned)`. With `--api-coverage`: runs `run_api_coverage` over the remaining roots and prints the API coverage summary. With `--trap-audit`: runs `run_trap_audit` over the remaining roots (default `weregild`, default allowlist `proof/trap_allowlist.txt`) and prints `trap audit gate: OK (<total> sites, <allowlisted> allowlisted, 0 unreviewed, 0 stale)` or lists unreviewed/stale rows and exits `1`. |
 | `tokenize(src)` | Lexes Blood source enough to find tests, comments, strings and identifiers. |
 | `scan_tests(src)` | Returns every `test "..."` declaration with its title, line and attached `WER-xx` ids (near-miss tokens such as `WER-1x` are rejected; duplicate ids are collapsed). |
 | `run_inv_map(roots, markdown)` | Runs the gate over the roots (files or directories, recursively), printing `INV-id missing: <file>: <title> (line <n>)` per gap or the markdown map; returns `0` when all tests cite an id and `1` otherwise. |
@@ -982,6 +998,31 @@ pub fn run_api_coverage(roots: Vec<str>, table: [str]) -> u8 needs { std.sys.Fs,
 | `run_api_coverage(roots, table)` | Scans non-test `.blood` files under the roots, runs the check, prints diagnostics and `API coverage gate: OK (n/n public functions mapped, ...)` or `FAIL (...)`; returns `0`/`1`. |
 | `API_TABLE` | The declared mapping for the 148 public functions of package `weregild`; see `proof/API_COVERAGE.md`. |
 
+Trap-audit types and functions (`trap_audit.blood`):
+
+```blood
+pub const TRAP_CAST_TOKENS: [str; 5] = ["to_u8", "to_u32", "to_i32", "to_u64", "to_i64"]
+pub const TRAP_KINDS: [str; 5] = ["index", "div", "fallback", "assert", "cast"]
+pub const TRAP_KEYWORDS: [str; 37]
+
+pub struct TrapSite { pub file: str, pub line: u64, pub kind: str, pub symbol: str }
+pub struct AllowEntry { pub file: str, pub symbol: str, pub kind: str }
+pub struct AllowTable { pub entries: Vec<AllowEntry>, pub errors: Vec<str> }
+pub struct TrapReport {
+    pub total: u64, pub allowlisted: u64,
+    pub unreviewed: Vec<TrapSite>, pub stale: Vec<AllowEntry>,
+    pub errors: Vec<str>
+}
+
+pub fn is_trap_cast(name: str) -> bool
+pub fn is_trap_keyword(name: str) -> bool
+pub fn is_trap_kind(name: str) -> bool
+pub fn scan_trap_sites(file: str, src: str) -> Vec<TrapSite>
+pub fn parse_trap_allowlist(text: str) -> AllowTable
+pub fn audit_trap_sites(sites: Vec<TrapSite>, move table: AllowTable) -> TrapReport
+pub fn run_trap_audit(roots: Vec<str>, allowlist_path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed }
+```
+
 Run the gates from the repo root:
 
 ```sh
@@ -991,13 +1032,15 @@ blood run weregild.gates.main -- --inv-map --map \
   weregild.store weregild.fuzz weregild.bench weregild.gates
 blood run weregild.gates.main -- --api-coverage weregild
 # API coverage gate: OK (148/148 public functions mapped, 148 entries, 0 uncovered, 0 stale)
+blood run weregild.gates.main -- --trap-audit
+# trap audit gate: OK (51 sites, 51 allowlisted, 0 unreviewed, 0 stale)
 ```
 
 ---
 
 ## weregild.fuzz
 
-Coag campaign edge (`caps: [.Clock, .Env, .Fs, .Scheduler, .Stdio]`) implementing six
+Coag campaign edge (`caps: [.Clock, .Env, .Fs, .Scheduler, .Stdio]`) implementing eight
 `coag.campaign.Target` types over weregild invariants. See [FUZZING.md](FUZZING.md).
 
 ```blood
@@ -1006,6 +1049,8 @@ Coag campaign edge (`caps: [.Clock, .Env, .Fs, .Scheduler, .Stdio]`) implementin
 @derive(Copy) pub struct AllocateTarget {}
 @derive(Copy) pub struct TaxTarget {}
 @derive(Copy) pub struct WireRoundTripTarget {}
+@derive(Copy) pub struct InvoiceTotalsTarget {}
+@derive(Copy) pub struct MoneyWireTarget {}
 @derive(Copy) pub struct PdfTarget {}
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio }
@@ -1018,6 +1063,8 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdi
 | `AllocateTarget` (`wer-07-allocate`) | WER-07: allocation shares sum to the total and are non-negative. |
 | `TaxTarget` (`wer-11-tax`) | WER-11: `breakdown.gross == net + tax`, `breakdown.tax == tax_on(net)`, net preserved. |
 | `WireRoundTripTarget` (`wer-15-wire`) | WER-15: `decode_invoice(encode_invoice(inv))` re-encodes to the identical canonical JSON. |
+| `InvoiceTotalsTarget` (`wer-01-invoice-totals`) | WER-01/WER-19: `totals` equals the sum of line net/tax/gross and `subtotal + tax == total` across EUR/JPY/KWD. |
+| `MoneyWireTarget` (`wer-15-money-wire`) | WER-15: `encode_money` / `decode_money` round-trip is exact and re-encodes identically for EUR/JPY/KWD. |
 | `PdfTarget` (`wer-16-pdf`) | WER-16: rendered invoice starts with `%PDF-1.7`, ends with `%%EOF`, contains `xref`, is byte-deterministic and reports `Page 1 of <expected_pages>`. |
 | `main` | Arguments `seed execs_per_target workers work_dir out_json`, defaults `20261228 512 2 /tmp/wg-fuzz-work /tmp/wg-fuzz-evidence.json`. Runs one campaign per target, prints and writes summary JSON (`schema: "weregild-fuzz/1"`). Returns `0` on success, `1` after an error message to stderr. |
 

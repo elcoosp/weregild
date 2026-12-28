@@ -13,6 +13,12 @@ priv struct GoldenCounts {
     prorate: u64
     allocate: u64
     fx: u64
+    usage: u64
+    cycles: u64
+    overlaps: u64
+    contains: u64
+    invoices: u64
+    invoice_lines: u64
     total: u64
 }
 
@@ -58,6 +64,66 @@ priv struct GoldenFx {
 
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
+priv struct GoldenUsage {
+    mode: str
+    cur: str
+    caps: Vec<str>
+    prices: Vec<i64>
+    quantity: i64
+    lines: Vec<str>
+    total: str
+}
+
+@derive(std.Json, Copy)
+@std.Json(deny_unknown_fields)
+priv struct GoldenCycle {
+    start: i64
+    end: i64
+    days: i64
+}
+
+@derive(std.Json, Copy)
+@std.Json(deny_unknown_fields)
+priv struct GoldenOverlap {
+    a_start: i64
+    a_end: i64
+    b_start: i64
+    b_end: i64
+    expect: i64
+}
+
+@derive(std.Json, Copy)
+@std.Json(deny_unknown_fields)
+priv struct GoldenContains {
+    start: i64
+    end: i64
+    day: i64
+    expect: bool
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct GoldenInvoiceLine {
+    unit_minor: i64
+    quantity: str
+    vat_bps: u32
+    net: str
+    tax: str
+    gross: str
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct GoldenInvoice {
+    cur: str
+    lines: Vec<GoldenInvoiceLine>
+    subtotal: str
+    tax: str
+    total: str
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
 priv struct GoldenFile {
     schema: u64
     oracle: str
@@ -69,6 +135,11 @@ priv struct GoldenFile {
     prorate: Vec<GoldenProrate>
     allocate: Vec<GoldenAllocate>
     fx: Vec<GoldenFx>
+    usage: Vec<GoldenUsage>
+    cycles: Vec<GoldenCycle>
+    overlaps: Vec<GoldenOverlap>
+    contains: Vec<GoldenContains>
+    invoices: Vec<GoldenInvoice>
 }
 
 priv fn golden_empty() -> GoldenFile {
@@ -78,11 +149,16 @@ priv fn golden_empty() -> GoldenFile {
         generated_by: "",
         invariants: Vec.new<str>(),
         rounding_modes: Vec.new<str>(),
-        counts: GoldenCounts { tax_on: 0u64, tax_from_gross: 0u64, prorate: 0u64, allocate: 0u64, fx: 0u64, total: 0u64 },
+        counts: GoldenCounts { tax_on: 0u64, tax_from_gross: 0u64, prorate: 0u64, allocate: 0u64, fx: 0u64, usage: 0u64, cycles: 0u64, overlaps: 0u64, contains: 0u64, invoices: 0u64, invoice_lines: 0u64, total: 0u64 },
         tax: Vec.new<GoldenTax>(),
         prorate: Vec.new<GoldenProrate>(),
         allocate: Vec.new<GoldenAllocate>(),
         fx: Vec.new<GoldenFx>(),
+        usage: Vec.new<GoldenUsage>(),
+        cycles: Vec.new<GoldenCycle>(),
+        overlaps: Vec.new<GoldenOverlap>(),
+        contains: Vec.new<GoldenContains>(),
+        invoices: Vec.new<GoldenInvoice>(),
     }
 }
 
@@ -191,19 +267,102 @@ priv fn golden_fx_result(
     weregild.money.Money.format(out)
 }
 
+priv fn golden_dec(text: str) -> decimal.Decimal {
+    decimal.Decimal.parse(text) ?? decimal.Decimal.ZERO
+}
+
+priv fn golden_cap(text: str) -> Option<decimal.Decimal> {
+    if text == "None" { return .None }
+    .Some(golden_dec(text))
+}
+
+priv fn golden_usage_failures<C: weregild.currency.Currency + std.Copy>(
+    row: GoldenUsage,
+    move cur: C,
+) -> u64 {
+    let tiers: Vec<weregild.usage.Tier<C>> = Vec.new<weregild.usage.Tier<C>>()
+    let i: u64 = 0u64
+    while i < row.caps.len() {
+        let cap: Option<decimal.Decimal> = golden_cap(row.caps[i])
+        let price: weregild.money.Money<C> = golden_from_minor(row.prices[i], cur)
+        tiers.push(weregild.usage.Tier { up_to: cap, unit_price: price })
+        i += 1u64
+    }
+    let tm: weregild.usage.TierMode = if row.mode == "Volume" { .Volume } else { .Graduated }
+    let plan: weregild.usage.PricePlan<C> = weregild.usage.PricePlan { metric: "metric", tiers, mode: tm }
+    let qty: decimal.Decimal = decimal.Decimal.from_i64(row.quantity)
+    let lines: Vec<weregild.money.Money<C>> = weregild.usage.rate(plan, qty, .HalfEven) catch {
+        std.Malformed { .. } => Vec.new<weregild.money.Money<C>>(),
+        decimal.InvalidScale { .. } => Vec.new<weregild.money.Money<C>>(),
+        std.Overflow { .. } => Vec.new<weregild.money.Money<C>>(),
+    }
+    if lines.len() != row.lines.len() { return 1u64 }
+    let failures: u64 = 0u64
+    let total: weregild.money.Money<C> = weregild.money.Money.zero(cur)
+    let j: u64 = 0u64
+    while j < lines.len() {
+        if weregild.money.Money.format(lines[j]) != golden_want(row.cur, row.lines[j]) { failures += 1u64 }
+        total = weregild.money.Money.add(total, lines[j]) ?? total
+        j += 1u64
+    }
+    if weregild.money.Money.format(total) != golden_want(row.cur, row.total) { failures += 1u64 }
+    failures
+}
+
+priv fn golden_cycle(start: i64, end: i64) -> weregild.subscription.Cycle {
+    weregild.subscription.Cycle.new(start, end) ?? weregild.subscription.Cycle { start_day: 0i64, end_day: 0i64 }
+}
+
+priv fn golden_invoice_failures<C: weregild.currency.Currency + std.Copy>(
+    row: GoldenInvoice,
+    move cur: C,
+) -> u64 {
+    let inv: weregild.invoice.Invoice<C> = weregild.invoice.Invoice.new("INV-000001", cur)
+    let failures: u64 = 0u64
+    let i: u64 = 0u64
+    while i < row.lines.len() {
+        let unit_minor: i64 = row.lines[i].unit_minor
+        let qty_text: str = row.lines[i].quantity.clone()
+        let vat_bps: u32 = row.lines[i].vat_bps
+        let want_net: str = row.lines[i].net.clone()
+        let want_tax: str = row.lines[i].tax.clone()
+        let want_gross: str = row.lines[i].gross.clone()
+        let item: weregild.invoice.LineItem<C> = weregild.invoice.LineItem.new("line", golden_dec(qty_text), golden_from_minor(unit_minor, cur), vat_bps)
+        let net: weregild.money.Money<C> = weregild.invoice.LineItem.net(item) ?? weregild.money.Money.zero(cur)
+        let tax: weregild.money.Money<C> = weregild.invoice.LineItem.tax(item) ?? weregild.money.Money.zero(cur)
+        let gross: weregild.money.Money<C> = weregild.invoice.LineItem.gross(item) ?? weregild.money.Money.zero(cur)
+        if weregild.money.Money.format(net) != golden_want(row.cur, want_net) { failures += 1u64 }
+        if weregild.money.Money.format(tax) != golden_want(row.cur, want_tax) { failures += 1u64 }
+        if weregild.money.Money.format(gross) != golden_want(row.cur, want_gross) { failures += 1u64 }
+        inv = inv.add_line(item) ?? inv
+        i += 1u64
+    }
+    let zero: weregild.invoice.Totals<C> = weregild.invoice.Totals { subtotal: weregild.money.Money.zero(cur), tax: weregild.money.Money.zero(cur), total: weregild.money.Money.zero(cur) }
+    let totals: weregild.invoice.Totals<C> = inv.totals() ?? zero
+    if weregild.money.Money.format(totals.subtotal) != golden_want(row.cur, row.subtotal) { failures += 1u64 }
+    if weregild.money.Money.format(totals.tax) != golden_want(row.cur, row.tax) { failures += 1u64 }
+    if weregild.money.Money.format(totals.total) != golden_want(row.cur, row.total) { failures += 1u64 }
+    failures
+}
+
 test "oracle fixture header matches declared counts" {
     // INV-id: WER-06
     provide { std.sys.SystemFs, std.sys.SystemEnv } {
         let g: GoldenFile = golden_load()
-        assert g.schema == 1u64
+        assert g.schema == 2u64
         assert g.oracle == "python decimal"
         assert g.generated_by == "tools/gen_goldens.py"
-        assert g.invariants.len() == 4u64
+        assert g.invariants.len() == 7u64
         assert g.rounding_modes.len() == 7u64
         assert g.tax.len() == g.counts.tax_on + g.counts.tax_from_gross
         assert g.prorate.len() == g.counts.prorate
         assert g.allocate.len() == g.counts.allocate
         assert g.fx.len() == g.counts.fx
+        assert g.usage.len() == g.counts.usage
+        assert g.cycles.len() == g.counts.cycles
+        assert g.overlaps.len() == g.counts.overlaps
+        assert g.contains.len() == g.counts.contains
+        assert g.invoices.len() == g.counts.invoices
         let split_tax_on: u64 = 0u64
         let split_tax_gross: u64 = 0u64
         for row in g.tax {
@@ -211,7 +370,12 @@ test "oracle fixture header matches declared counts" {
         }
         assert split_tax_on == g.counts.tax_on
         assert split_tax_gross == g.counts.tax_from_gross
-        assert g.counts.tax_on + g.counts.tax_from_gross + g.counts.prorate + g.counts.allocate + g.counts.fx == g.counts.total
+        let listed_lines: u64 = 0u64
+        for row in g.invoices {
+            listed_lines += row.lines.len()
+        }
+        assert listed_lines == g.counts.invoice_lines
+        assert g.counts.tax_on + g.counts.tax_from_gross + g.counts.prorate + g.counts.allocate + g.counts.fx + g.counts.usage + g.counts.cycles + g.counts.overlaps + g.counts.contains + g.counts.invoices == g.counts.total
     }
 }
 
@@ -327,6 +491,97 @@ test "oracle fx EUR conversions match python decimal" {
             if got != golden_want(row.to, row.expect) { failures += 1u64 }
         }
         assert checks == g.counts.fx
+        assert failures == 0u64
+    }
+}
+
+test "oracle usage tier rating matches python decimal" {
+    // INV-id: WER-23
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let g: GoldenFile = golden_load()
+        let checks: u64 = 0u64
+        let failures: u64 = 0u64
+        for row in g.usage {
+            checks += 1u64
+            if row.cur == "EUR" {
+                failures += golden_usage_failures(row, move weregild.currency.EUR {})
+            } else if row.cur == "JPY" {
+                failures += golden_usage_failures(row, move weregild.currency.JPY {})
+            } else {
+                failures += golden_usage_failures(row, move weregild.currency.KWD {})
+            }
+        }
+        assert checks == g.counts.usage
+        assert failures == 0u64
+    }
+}
+
+test "oracle cycle days matches python geometry" {
+    // INV-id: WER-24
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let g: GoldenFile = golden_load()
+        let checks: u64 = 0u64
+        let failures: u64 = 0u64
+        for row in g.cycles {
+            checks += 1u64
+            let c: weregild.subscription.Cycle = golden_cycle(row.start, row.end)
+            if weregild.subscription.Cycle.days(c) != row.days { failures += 1u64 }
+        }
+        assert checks == g.counts.cycles
+        assert failures == 0u64
+    }
+}
+
+test "oracle cycle overlap matches python geometry" {
+    // INV-id: WER-24
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let g: GoldenFile = golden_load()
+        let checks: u64 = 0u64
+        let failures: u64 = 0u64
+        for row in g.overlaps {
+            checks += 1u64
+            let a: weregild.subscription.Cycle = golden_cycle(row.a_start, row.a_end)
+            let b: weregild.subscription.Cycle = golden_cycle(row.b_start, row.b_end)
+            if weregild.subscription.Cycle.overlap(a, b) != row.expect { failures += 1u64 }
+        }
+        assert checks == g.counts.overlaps
+        assert failures == 0u64
+    }
+}
+
+test "oracle cycle contains matches python geometry" {
+    // INV-id: WER-24
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let g: GoldenFile = golden_load()
+        let checks: u64 = 0u64
+        let failures: u64 = 0u64
+        for row in g.contains {
+            checks += 1u64
+            let c: weregild.subscription.Cycle = golden_cycle(row.start, row.end)
+            if weregild.subscription.Cycle.contains(c, row.day) != row.expect { failures += 1u64 }
+        }
+        assert checks == g.counts.contains
+        assert failures == 0u64
+    }
+}
+
+test "oracle invoice conservation matches python decimal" {
+    // INV-id: WER-01, WER-06
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let g: GoldenFile = golden_load()
+        let checks: u64 = 0u64
+        let failures: u64 = 0u64
+        for row in g.invoices {
+            checks += 1u64
+            if row.cur == "EUR" {
+                failures += golden_invoice_failures(row, move weregild.currency.EUR {})
+            } else if row.cur == "JPY" {
+                failures += golden_invoice_failures(row, move weregild.currency.JPY {})
+            } else {
+                failures += golden_invoice_failures(row, move weregild.currency.KWD {})
+            }
+        }
+        assert checks == g.counts.invoices
         assert failures == 0u64
     }
 }

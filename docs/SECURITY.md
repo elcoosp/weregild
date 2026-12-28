@@ -1,6 +1,6 @@
 # weregild — security review and threat model
 
-Scope: `weregild 0.1.0` (R0–W7) on Blood `0.0.25`, reviewed at source level on 2026-12-28.
+Scope: `weregild 0.1.0` (R0–W14) on Blood `0.0.25`, reviewed at source level on 2026-12-28.
 `weregild` is a **billing and invoicing library**, not a payment service provider: it computes
 and records money, invoice state, usage, tax, FX, audit hashes, wire JSON and PDF bytes, and
 ships a durable store adapter plus fuzz/gate edges. The pure library has no network, no
@@ -205,7 +205,13 @@ See "Dependency trust".
   produces a plain `tax error:` / `fx error:` message and exit status `1`; no shell, no
   network, no dynamic code.
 - `invoice --out PATH` writes the rendered PDF bytes to a caller-supplied path through
-  `std.sys.Fs.write`; `--number` and `--total` are plain text fields in the sample document.
+  `std.sys.Fs.write_atomic` (temp + rename), so a failed write cannot truncate an existing
+  target; `--number` and `--total` are plain text fields in the sample document, escaped by
+  the PDF writer.
+- Diagnostics that echo caller-supplied arguments (`net`, `amount`, `country`, `category`,
+  `from`, `to`, `out`) go through `echo_arg`: control characters (< 0x20, 0x7F) become
+  `?` and output is truncated to 64 characters plus `...`, so an argument cannot inject
+  ANSI escapes or forged log lines.
 
 ### 11. Dependency trust and pins
 
@@ -294,17 +300,19 @@ See "Dependency trust".
 ### 15. Fuzzing, campaign targets and gates (`weregild.fuzz`, `weregild.gates`)
 
 - `weregild.fuzz` is a campaign-time edge with `caps: [.Clock, .Env, .Fs, .Scheduler,
-  .Stdio]` (plus coag capabilities). Its six targets (`MoneyParseTarget`, `MoneyAddTarget`,
-  `AllocateTarget`, `TaxTarget`, `WireRoundTripTarget`, `PdfTarget`) exercise
-  WER-06/07/08/09/11/15/16 over seeded fixed tape inputs from outside the pure library; the
+  .Stdio]` (plus coag capabilities). Its eight targets (`MoneyParseTarget`,
+  `MoneyAddTarget`, `AllocateTarget`, `TaxTarget`, `WireRoundTripTarget`,
+  `InvoiceTotalsTarget`, `MoneyWireTarget`, `PdfTarget`) exercise
+  WER-01/06/07/08/09/11/15/16/19 over seeded fixed tape inputs from outside the pure library; the
   library remains pure and no campaign code is reachable from the library API. The targets
   report failures through declared `verify.FailureId` tokens; a run writes a JSON evidence
   file and appends a per-target ledger under the work directory. The work directory and
   output path are caller-supplied CLI arguments.
 - `weregild.gates` is a read-only scanner edge (`caps: [.Fs, .Env, .Stdio, .Process]`). The
-  G0 no-float scanner, the INV-id gate and the API-coverage gate are token-level lexers (no
-  regex) that skip comments and string literals; they never execute scanned source and never
-  write files. The INV-id gate scans test declarations, preceding standalone comments and
+  G0 no-float scanner, the INV-id gate, the API-coverage gate and the WER-17 trap-audit
+  gate (`--trap-audit`, 51 sites, 51 allowlisted in `proof/trap_allowlist.txt`) are
+  token-level lexers (no regex) that skip comments and string literals; they never execute
+  scanned source and never write files. The INV-id gate scans test declarations, preceding standalone comments and
   the first body comment block, and rejects near-miss tokens such as `WER-1x` or embedded
   identifiers (WER-25, covered by `weregild.gates/invmap_tests.blood`). The API-coverage
   gate (`--api-coverage weregild`) scans every non-test `pub fn` in package `weregild` and
@@ -319,17 +327,17 @@ See "Dependency trust".
 
 - `SPEC.md` is the frozen semantics and `inv.toml` is the invariant registry: 27 invariants
   (WER-01..WER-27), each with a tier, target tier, mechanism, artifact and gate. Current
-  tier counts are reported in `docs/STATUS.md` (T0: 6, T2: 5, T3: 15, T4: 1) and audited
+  tier counts are reported in `docs/STATUS.md` (T0: 6, T2: 1, T3: 19, T4: 1) and audited
   in `proof/TIER_AUDIT.md`; every T4 entry carries a `justification` (WER-21's third-party
   CLDR data is the only T4 entry).
 - Every claimed invariant is backed by at least one of: a compiler/type-level construction
   (currency type parameters, private `Money` fields, `linear OneShotKey`, typed invoice
   states), a T1 `ensures` contract (see `docs/CONTRACTS.md` and the signatures in
   `docs/API.md`), a bounded exhaustive/model-checked differential against
-  `weregild.model`, an unbounded SMT-LIB2 proof (`proof/smt/*.smt2`: 20 files / 134
-  obligations recorded in `inv.toml` at W10, 24 files / 178 obligations on the current
-  tree with the W11 additions, all `unsat` under Z3 `5.5.0 - 64 bit`, see
-  `docs/SMT_PROOFS.md`), a paper
+  `weregild.model`, an unbounded SMT-LIB2 proof (`proof/smt/*.smt2`: 24 files / 178
+  obligations on the current tree, all `unsat` under Z3 `5.5.0 - 64 bit`, see
+  `docs/SMT_PROOFS.md`), an external Python-decimal differential oracle
+  (`fixtures/goldens.json`, 52,116 entries, 0 failures, see `docs/ORACLE.md`), a paper
   lemma (`docs/LEMMAS.md`, none machine-checked), or a justified T4 campaign
   (`weregild/fuzz_tests.blood` and `weregild.fuzz`).
 - **SMT model caveat:** each `proof/smt/*.smt2` file proves a statement about a manual
@@ -364,15 +372,15 @@ See "Dependency trust".
 | **Numeric limits** | `decimal.Decimal` scale is bounded at 28; `Money.minor` is `i64`; arithmetic fails `std.Overflow` rather than saturating. Quantities with more than 28 significant scale digits are refused. | Validate magnitudes and precision at your boundary; handle `std.Overflow`/`decimal.InvalidScale` as rejected input, never retry blindly. |
 | **Usage ledger growth / DoS** | `UsageLedger.ingest` scans the ledger linearly and `total`/`total_between` scan all events; ids, metrics and payload sizes are unbounded strings, and there are no rate limits. | Bound event size and count, rate-limit ingestion, and partition ledgers per tenant/period before real traffic. |
 | **PDF output limits** | Escaping prevents literal-string breakout, but the writer has no encryption, no digital signature, no PDF/A, no page overflow handling (long lines or many lines overlap/clip) and writes raw UTF-8 bytes into Helvetica literal strings (no WinAnsi/Unicode font encoding; built-in Type1 Helvetica only renders Latin-1 glyphs). | Do not rely on PDFs as signed/authenticated documents; authenticate via the audit trail/your service. Keep names/lines short and ASCII-safe for rendering. |
-| **CLI file writes** | `invoice --out PATH` writes to any path the user can write, with no sanitisation; `tax`/`fx` input errors print a diagnostic and exit 1. | Run the CLI as a trusted local tool with trusted arguments; for automation prefer the library and check the error variants. |
+| **CLI file writes** | `invoice --out PATH` writes atomically to any path the user can write; `tax`/`fx` diagnostics sanitise caller arguments (control chars to `?`, 64-char cap) and exit 1, aorte usage failures exit 2. Residual: the path is not audited, and `--number`/`--total` are unvalidated free text written into the sample PDF (escaped). | Run the CLI as a trusted local tool with trusted arguments; for automation prefer the library and check the error variants. |
 | **Third-party code not audited** | `glotte`, `aorte` and the Blood `decimal`/`merkle`/`pdf` packages were reviewed only at manifest and API-use level. Git tags are mutable; the lockfile commit + hash is the actual pin. | Keep `package.lock` committed and verify hashes on update; review upstream changes before bumping. Do not add network, FFI or crypto deps to the library package. |
 | **No secret material** | The library stores no secrets; hashes are of payloads that may themselves be sensitive (invoice data). | Avoid putting secrets in audit payloads; payloads are not encrypted. |
 | **Audit payload canonicalisation** | Payloads are opaque `str`; the chain does not define a canonical serialisation. | Serialise payloads deterministically before appending, so independent verifiers hash the same bytes. |
-| **Store atomicity and durability** | `weregild.store` writes through `write_atomic` (temp + rename) and leaves either the old or new file, but does not `fsync`, lock concurrent writers, or audit the target path; the caller supplies any path under `.Fs`. Whole-file loads keep the document in memory. | Run one writer per path (or lock around it), use a durable write path at the edge when power loss matters, bound file sizes, and anchor the stored audit head externally against whole-file rewrites. |
-| **Wire JSON is syntactic, not authenticated** | The wire codecs validate currency, status, scale and types, but JSON carries no signature/MAC or schema version; a canonical encoder output can be edited to any valid value of the same type. | Authenticate/authorise transport at your service boundary, tag schema versions yourself if you evolve them, and verify business invariants (idempotency keys, totals) after decoding. |
+| **Store atomicity and durability** | `weregild.store` writes through `write_atomic` (temp + rename) and leaves either the old or new file; documents are bounded (16 MiB file, 128 KiB line, 64 KiB escaped field, range-checked counts), but the loader still buffers the whole file with `read_text` before the size check, does not `fsync`, does not lock concurrent writers, and does not audit the target path; the caller supplies any path under `.Fs`. | Run one writer per path (or lock around it), check file metadata size at the embedding edge for untrusted files, use a durable write path when power loss matters, and anchor the stored audit head externally against whole-file rewrites. |
+| **Wire JSON is syntactic, not authenticated** | The wire codecs validate currency, status, scale and types and cap decoder input at `MAX_DECODE_BYTES` (4 MiB), but `encode_*` is uncapped (a caller can encode a document `decode_*` will refuse), JSON carries no signature/MAC or schema version, and a canonical encoder output can be edited to any valid value of the same type. | Split or stream documents larger than 4 MiB at the application boundary, authenticate/authorise transport at your service boundary, tag schema versions yourself if you evolve them, and verify business invariants (idempotency keys, totals) after decoding. |
 | **Billing DB-key derivation** | `billing.derive_key` is deterministic from customer name and period; two different runs for the same customer and period reuse the same key (by design, replay), and two customers with the same name share a key namespace. | Use explicit unique keys when the customer name/period is not unique, and never rely on the derived key as an authentication or uniqueness token. |
 | **Fuzzing is T4 residue** | The `weregild.fuzz` campaign and `fuzz_tests.blood` are seeded, bounded reproducible searches; they can miss inputs outside the generated domain and prove no unbounded property. | Keep the campaign in CI as a regression net, not a proof; treat T2 model differentials and T1 contracts as the machine-checked evidence. Do not run untrusted campaign arguments as a privileged process. |
-| **Gate findings are advisory** | `weregild.gates.main` exits non-zero on findings but is a separate binary; nothing in the library stops a build that ignores its exit code. The scanner skips comments and string literals by design and is not a general static analyser. | Wire all three gates (`G0`, `--inv-map` and `--api-coverage`) into the repository's CI/finish gate and fail the build on a non-zero exit; review manual trade-offs for any code the token scanner cannot see. |
+| **Gate findings are advisory** | `weregild.gates.main` exits non-zero on findings but is a separate binary; nothing in the library stops a build that ignores its exit code. The scanners skip comments and string literals by design and are not a general static analyser. | Wire all four gates (`G0`, `--inv-map`, `--api-coverage` and `--trap-audit`) into the repository's CI/finish gate and fail the build on a non-zero exit; review manual trade-offs for any code the token scanner cannot see. |
 | **SMT proofs are model-level** | `proof/smt/*.smt2` proves mathematical statements over hand-written encodings of the kernel logic (transition table, journal, hash structure, integer arithmetic), not over the Blood code. The model-to-kernel link is the T2 differential/FSM evidence and the H-01/H-02/H-06/H-07/H-10 assumptions. Volume-tier monotonicity is proved only for non-decreasing unit prices (`p1 <= p2`). | Treat T3 as "the statement is machine-checked under the stated encoding", not end-to-end verification; keep the T2 differentials and re-run `sh proof/smt/run.sh` on changes, and enforce non-decreasing volume prices if you rely on monotonic bills. |
 | **Typed invoice is a compile-time layer** | `weregild.typed_invoice` (if present) rejects illegal transitions at compile time, but it wraps the runtime `InvoiceStatus` enum; callers can still use the untyped API, and the pinned compiler's acceptance is the evidence for its rejection cases. | Prefer `TypedInvoice` in new code, and keep the runtime status checks as the backstop for deserialised or untyped values. |
 
@@ -390,25 +398,27 @@ blood --db /tmp/wg-T2-db run weregild.gates.main -- --api-coverage weregild
 blood --db /tmp/wg-T2-db run weregild.gates.main -- --inv-map \
   weregild weregild.model weregild.pdf weregild.cli weregild.billing \
   weregild.store weregild.fuzz weregild.bench weregild.gates
+blood --db /tmp/wg-T2-db run weregild.gates.main -- --trap-audit
 sh proof/smt/run.sh
 ```
 
-Observed at the WAVE 10 snapshot (LANE T2 docs sync; the test count includes all nine
-workspace members):
+Observed at the WAVE 14 snapshot (test count includes all nine workspace members):
 
 - `check`: `ok`;
 - `lint`: `ok: 0 lint findings`;
-- `test`: 496 passed, 0 failed across the workspace test files (six coag target
+- `test`: 549 passed, 0 failed across the workspace test files (eight coag target
   regression tests, eight property tests, the W9 financial edge suite, the W10 adversarial
-  edge suite and the budget suites included);
-- `weregild.gates.main -- weregild`: `G0 no-float: OK (43 files scanned)`;
+  edge suite, the W12/W13 wire and store adversarial suites, the oracle differential and
+  the budget suites included);
+- `weregild.gates.main -- weregild`: `G0 no-float: OK (45 files scanned)`;
 - `weregild.gates.main -- --api-coverage weregild`: `API coverage gate: OK (148/148 public
   functions mapped, 148 entries, 0 uncovered, 0 stale)`;
-- `weregild.gates.main -- --inv-map ...`: `INV-id gate: OK (496 tests scanned)` with
+- `weregild.gates.main -- --inv-map ...`: `INV-id gate: OK (549 tests scanned)` with
   `missing INV-id: 0`; `proof/INV_MAP.md` is the last checked-in map snapshot (regenerate
   it with `--inv-map --map`);
-- `sh proof/smt/run.sh`: `files=24 checks=178 failed=0` on the current tree (the 20 files /
-  134 checks recorded at W10 plus the four W11 T1 files), every obligation `unsat` under Z3
+- `weregild.gates.main -- --trap-audit`: `trap audit gate: OK (51 sites, 51 allowlisted,
+  0 unreviewed, 0 stale)`;
+- `sh proof/smt/run.sh`: `files=24 checks=178 failed=0`, every obligation `unsat` under Z3
   `5.5.0 - 64 bit`.
 
 The G0 scan, the INV-id gate, the API-coverage gate, the SMT runner and the per-mitigation

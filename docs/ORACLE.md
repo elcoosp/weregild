@@ -32,10 +32,14 @@ T0–T3 evidence as extra confidence, not as a replacement for them.
 | WER-12 | `proration.prorate` | totals `{1,3,7,30,365}` x kept `0..=total` step 13 x amount minor `0..=1000` step 97 x `{EUR,JPY,KWD}` x all 7 modes |
 | WER-07 | `money.Money.allocate` | 11 signed totals x 6 weight vectors (`[1]`, `[1,1,1]`, `[1,2,3]`, `[0,1,1]`, `[3,1,4,1,5]`, `[7,11,13,17]`) x `{EUR,JPY,KWD}` |
 | WER-14 | `fx.eur_to` EUR → USD / JPY / KWD | 11 EUR minor amounts x 3 target currencies x all 7 modes, using the reference rates in `weregild/fx.blood` |
+| WER-23 | `usage.rate` | 45 tier plans (caps shapes `[3,None]`, `[7,None]`, `[3,7,None]` with every price assignment from `{0,100,250}` minor) x `{Graduated,Volume}` x quantities `0..=12` x `{EUR,JPY,KWD}`; expected per-tier lines and total |
+| WER-24 | `subscription.Cycle.days`, `.overlap`, `.contains` | 48 half-open cycles (starts `{-10,-3,0,1,7,30,31,100}` x lengths `{0,1,7,30,31,365}`), all 48 x 48 ordered overlap pairs, and 48 cycles x 18 probe days |
+| WER-01 | `invoice.LineItem.net/tax/gross`, `invoice.Invoice.totals` | 240 price/quantity/VAT line combos (`price` minor `-50..=500` step 37, quantity `{0,1,2,3.5}`, `vat_bps` `{0,500,1900,2000}`) in each of `{EUR,JPY,KWD}` plus 120 deterministic 2-4 line invoices; line net/tax/gross and invoice subtotal/tax/total with `ROUND_HALF_EVEN` |
 
-Recorded totals: **44,550** entries, **0** failures
+Recorded totals: **52,116** entries, **0** failures
 (`tax_on` 18,018; `tax_from_gross` 18,018; `prorate` 8,085; `allocate` 198;
-`fx` 231).
+`fx` 231; `usage` 3,510; `cycles` 48; `overlaps` 2,304; `contains` 864;
+`invoices` 840 with 1,080 lines).
 
 The seven rounding modes are `HalfEven`, `HalfAwayFromZero`,
 `HalfTowardZero`, `TowardZero`, `AwayFromZero`, `Ceiling`, `Floor`. The Python
@@ -64,10 +68,13 @@ three-decimal rounding boundaries, plus negative amounts and ties.
 constants live in the package. If the process runs from the package directory,
 the test falls back to `../fixtures/goldens.json`.
 
-The fixture schema (schema `1`) has four arrays — `tax`, `prorate`,
-`allocate`, `fx` — plus the declared counts. Expectations are bare exact decimal
-strings, and the test compares them against the currency-prefixed
-`Money.format` of the kernel result.
+The fixture schema (schema `2`) has nine arrays — `tax`, `prorate`,
+`allocate`, `fx`, `usage`, `cycles`, `overlaps`, `contains`, `invoices` — plus
+the declared counts (`tax_on`, `tax_from_gross`, `prorate`, `allocate`, `fx`,
+`usage`, `cycles`, `overlaps`, `contains`, `invoices`, `invoice_lines`,
+`total`). Monetary expectations are bare exact decimal strings compared against
+the currency-prefixed `Money.format` of the kernel result; cycle geometry
+expectations are exact integers or booleans.
 
 ## Regenerating
 
@@ -84,7 +91,7 @@ Then run the differential tests:
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
-blood --db /tmp/wg-V3-db test weregild/oracle_tests.blood
+blood --db /tmp/wg-W1-db test weregild/oracle_tests.blood
 ```
 
 The test fails if the fixture is missing, malformed, truncated, or if any

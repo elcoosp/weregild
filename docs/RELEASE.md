@@ -8,7 +8,7 @@ rolled back, and how its dependencies are pinned. It is the companion to
 
 - weregild follows **Semantic Versioning 2.0.0** (`MAJOR.MINOR.PATCH`).
 - The current release is **0.1.0**. It is the first public version of the delivered
-  surface (R0–R6, W2–W11). The version string lives in one place:
+  surface (R0–R6, W2–W14). The version string lives in one place:
   `weregild/weregild.blood` (`pub const weregild.VERSION: str = "0.1.0"`), and the CLI
   reports it through `weregild version`.
 - `0.x` rules: a `0.MINOR.0` bump may include breaking API changes; a `0.0.PATCH` bump
@@ -32,7 +32,7 @@ blood --db "$DB" check
 # 2. Lint (expect: ok: 0 lint findings)
 blood --db "$DB" lint
 
-# 3. Full deterministic test suite (expect: 496 passed, 0 failed)
+# 3. Full deterministic test suite (expect: 549 passed, 0 failed)
 blood --db "$DB" test
 
 # 4. G0 no-float gate over the library source
@@ -43,37 +43,44 @@ blood --db "$DB" run weregild.gates.main -- --inv-map \
   weregild weregild.model weregild.pdf weregild.cli weregild.billing \
   weregild.store weregild.fuzz weregild.bench weregild.gates
 
-# 6. API-coverage gate: every public function is mapped to an INV-id (148/148)
+# 6. Trap-site gate: every trap site is allowlisted (expect: 51 sites, 51 allowlisted)
+blood --db "$DB" run weregild.gates.main -- --trap-audit
+
+# 7. API-coverage gate: every public function is mapped to an INV-id (148/148)
 blood --db "$DB" run weregild.gates.main -- --api-coverage weregild
 
-# 7. Machine-checked SMT proofs (expect: failed=0, every obligation unsat)
+# 8. Machine-checked SMT proofs (expect: files=24 checks=178 failed=0)
 sh proof/smt/run.sh
 
-# 8. Benchmark baseline save + compare (same flags on both runs)
+# 9. Benchmark baseline save + compare (same flags on both runs)
 blood --db "$DB" bench weregild.bench \
   --samples 8 --warmup-ms 50 --min-ms 50 --save bench/baseline.json
 blood --db "$DB" bench weregild.bench \
   --samples 8 --warmup-ms 50 --min-ms 50 --compare bench/baseline.json
 
-# 9. CLI build + smoke run
+# 10. CLI build + smoke run
 blood --db "$DB" build weregild.cli.main -o /tmp/weregild
 /tmp/weregild version
 /tmp/weregild tax 100.00 FR standard
 /tmp/weregild fx 100.00 EUR USD
 /tmp/weregild invoice --out /tmp/weregild-invoice.pdf
 
-# 10. Coag fuzz campaign edge (fresh work directory; 6 targets)
+# 11. Coag fuzz campaign edge (fresh work directory; 8 targets)
 blood --db "$DB" check weregild.fuzz
 blood --db "$DB" build weregild.fuzz.main -o /tmp/wg-fuzz
 rm -rf /tmp/wg-fuzz-work /tmp/wg-fuzz-evidence.json
-/tmp/wg-fuzz 20261228 2048 2 /tmp/wg-fuzz-work /tmp/wg-fuzz-evidence.json
+/tmp/wg-fuzz 20261228 4096 2 /tmp/wg-fuzz-work /tmp/wg-fuzz-evidence.json
 ```
 
-Expected evidence for the current snapshot: 9 members checked, 496 tests passed, G0 `OK`
-over the library tree, INV-id gate `0 missing`, API coverage `148/148 mapped, 0
-uncovered, 0 stale`, SMT `failed=0` over `proof/smt/*.smt2`, benchmark checksums matching
-with every `slo.toml` budget met, CLI smoke commands exit 0, and the coag campaign reports
-`failures: 0` across six targets.
+Expected evidence for the current snapshot (WAVE 14, 549 tests): 9 members checked, 535
+tests passed, G0 `OK` over the library tree (45 files scanned), INV-id gate `0 missing`,
+trap-audit gate `51 sites, 51 allowlisted, 0 unreviewed, 0 stale`, API coverage `148/148
+mapped, 0 uncovered, 0 stale`, SMT `files=24 checks=178 failed=0` over
+`proof/smt/*.smt2`, benchmark checksums matching with every `slo.toml` budget met, CLI
+smoke commands exit 0 (aorte usage failures exit 2), and the coag campaign reports
+`failures: 0` across eight targets (32,768 executions at 4,096 per target in
+`proof/coag_campaign.json`). The external Python-decimal oracle fixture holds 52,116
+entries with 0 failures (`docs/ORACLE.md`, `proof/oracle_diff.json`).
 
 ## Proof-first readiness criteria
 
@@ -82,21 +89,26 @@ A release is ready only when all of the following hold:
 1. **Registry is complete and honest.** `inv.toml` has 27 invariants, each with a
    current tier, a target tier, and a status. Snapshot: T0 6 (`WER-03/09/10/18/20/25`),
    T2 1 (`WER-17`), T3 19, T4 1 (`WER-21`). No tier is above its declared target.
-2. **No open trap caveats.** `docs/TRAP_AUDIT.md` reports 83 sites classified, 0 open
-   caveats, 0 `assert` sites and 0 native `/` sites in library source (`WER-17`).
+2. **No open trap caveats.** `docs/TRAP_AUDIT.md` reports 83 classified sites, 0 open
+   caveats, 0 `assert` sites and 0 native `/` sites in library source (`WER-17`); the
+   automated trap-site gate reports 51 sites, 51 allowlisted, 0 unreviewed, 0 stale.
 3. **Artifact hashes are current.** Every `artifact_hash` in `inv.toml` must match the
    bytes of its `proof/` artifact. Verified for 19/19 hashed artifacts at this snapshot:
    `sha256sum proof/...` matches `inv.toml`.
-4. **No T4 without justification.** The single T4 entry (`WER-21`, locale formatting
-   through glotte) carries a `justification` naming the external CLDR-derived dataset and
-   the exact fallback path. A new T4 entry without a justification blocks release.
-5. **Gates are green and not lowered.** G0–G8 and G-INV pass; budgets in `slo.toml` are
-   unchanged or raised by evidence, never lowered to pass.
+4. **No T4 without justification.** The single registry T4 entry (`WER-21`, locale
+   formatting through glotte) carries a `justification` naming the external CLDR-derived
+   dataset and the exact fallback path. The external Python-decimal oracle fixture
+   (`fixtures/goldens.json`, `docs/ORACLE.md`, 52,116 entries) is supplementary T4 residue
+   for WER-06/07/12/14 and does not change a registry tier. A new T4 entry without a
+   justification blocks release.
+5. **Gates are green and not lowered.** G0–G8, G-INV, the trap-audit gate and the
+   API-coverage gate pass; budgets in `slo.toml` are unchanged or raised by evidence,
+   never lowered to pass.
 6. **Reference model still validates the kernels.** The `weregild.model` differential
    artifacts and `proof/TIER_AUDIT.md` honesty flags are present and current.
 7. **Docs are in sync.** `SPEC.md`, `docs/API.md`, `docs/ERRORS.md`, `docs/SECURITY.md`,
-   `docs/STATUS.md`, `proof/INV_MAP.md`, `proof/API_COVERAGE.md` describe the tree being
-   released.
+   `docs/STATUS.md`, `docs/ORACLE.md`, `docs/RELEASE_EVIDENCE.md`,
+   `proof/INV_MAP.md`, `proof/API_COVERAGE.md` describe the tree being released.
 
 ## Publish steps
 
@@ -156,3 +168,7 @@ Never consume another project of this org by cloning it into the tree; use a `De
 - Library package `weregild` declares `caps: []` and no `needs`; capabilities stay on
   the edges (`weregild.cli`, `weregild.store`, `weregild.gates`, `weregild.fuzz`).
 - Dependency assumptions are tracked in `PROOF_HOLES.md` (H-01, H-02, H-04, H-05).
+- The external oracle generator `tools/gen_goldens.py` uses only the Python 3 standard
+  library (`decimal`, `fractions`, `json`); it is a development/release tool, not a
+  runtime or build dependency. `python3 tools/gen_goldens.py` regenerates
+  `fixtures/goldens.json` byte-for-byte.

@@ -275,3 +275,57 @@ New tests: `weregild/adversarial_edge_tests.blood` (12 tests), new
 - Proration: 366-day leap-year exhaustive `kept = 0..=366` against an independent
   half-even integer oracle, monotone and bounded; 400-year `146097`-day span samples and
   full-period identity.
+
+
+## Profile & alloc (W2)
+
+Profile goals and captured output live in `weregild.bench/profile_report.md`. The goals are
+zero-argument public entries in `weregild.bench/budget_tests.blood`; the alloc profiler rejects
+benchmark entries that take `mut b: std.perf.Bencher`. Every goal was run with:
+
+```sh
+export PATH="$HOME/.blood/bin:$PATH"
+blood --db /tmp/wg-W2-db profile weregild.bench.<goal> --alloc --runs 1 --warmup 0
+```
+
+Measured allocations per hot path (`bench/baseline.json` rows and the profile goals):
+
+| Hot path | Benchmark / goal | allocs/iter | heap bytes/iter | profile result |
+|---|---|---:|---:|---|
+| money add | `bench_money_add` | 0 | 0 | 0 allocs, 0 runtime sites (1000 calls) |
+| money mul | `bench_money_mul` | 0 | 0 | 0 allocs, 0 runtime sites (1000 calls) |
+| money div | `profile_goal_money_div` | — | — | 0 allocs, 0 runtime sites (1000 calls) |
+| tax_on | `bench_tax_tax_on` | 0 | 0 | 0 allocs, 0 runtime sites (1000 calls) |
+| tax breakdown | `bench_tax_breakdown` | 0 | 0 | 0 allocs, 0 runtime sites (1000 calls) |
+| invoice totals | `bench_invoice_totals_20` | 0 | 0 | totals loop alloc-free; 28 setup allocs from 20-line `add_line` |
+| proration prorate + change_plan | `bench_proration_*` | 0 | 0 | 0 allocs, 0 runtime sites (1000 calls each) |
+| vat.rule_for | `profile_goal_vat_rule_for` | — | — | 0 allocs, 0 runtime sites (1000 calls) |
+| fx conversion | `bench_fx_convert` | 0 | 0 | 0 allocs, 0 runtime sites (1000 calls) |
+| wire encode | `bench_wire_encode_invoice` | 2 | 5569 | 200 encode allocs over 100 calls + 28 setup allocs |
+| pdf render (20 lines) | `bench_pdf_render_invoice` | 77 | 15704 | 7.7K allocs over 100 calls + 4 setup allocs |
+
+The static finding set is identical across the goals: 15 findings, 31 objects, all in std
+runtime trap/bounds paths (`std.rt.arena_grow`, `std.rt.rt_lossy_decode`, `l___blood_trap_common`).
+The runtime allocation sites for wire encode are the JSON buffer and encoded JSON string
+(`weregild.wire.encode_invoice` and `std.json.encode`); PDF render's sites are
+`std.bytes_reserve_slow`/`std.push_byte_slow`, `std.bytes.to_str` in `escape_pdf_text` and
+`render_page`, and `weregild.pdf.build_pages`/`layout_invoice`. These paths are measured but not
+allocation-budgeted.
+
+### New W2 zero-allocation budgets (WER-20)
+
+`weregild.bench/budget_tests.blood` adds `@budget(max_heap_allocs: 0)` coverage for the
+remaining public functions that measured zero heap allocations:
+
+- `weregild.currency.Currency.code`, `.minor_units`, `.symbol` on the zero-sized markers.
+- `weregild.vat.name_of` (joining W10's `code_of` and `rule_for`).
+- `weregild.subscription.Cycle.days`, `.overlap`, `.contains`.
+- `weregild.usage.Tier` value construction (`Option.Decimal` cap plus `Money` unit price).
+- `weregild.invoice.Invoice.new` and `Invoice.line_count`.
+- `weregild.typed_invoice.TypedInvoice.new`, `.line_count`, `.number`, `.runtime_status`, `.totals`.
+
+All nine new tests pass with zero heap allocations. `TypedInvoice.add_line`, `.issue`, `.pay` and
+`.void` were measured and excluded: they clone the invoice line vector in
+`weregild.invoice.Invoice.add_line` (`clone<Buf_LineItem_EUR>` at `invoice.blood:145` and
+`std.Vec.push` at `std/vec.blood:240`), which is the same 28-allocation setup visible in the
+invoice-totals profile goal.

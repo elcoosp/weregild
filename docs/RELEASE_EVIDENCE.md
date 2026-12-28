@@ -1,10 +1,44 @@
-# weregild — release evidence (WAVE 12, lane U2)
+# weregild — release evidence (WAVE 12 lane U2; refreshed WAVE 14 lane W3)
 
 Recorded 2026-12-28 on Blood 0.0.25 (macOS arm64). Every command was run from the
 repository root with `export PATH="$HOME/.blood/bin:$PATH"` and the isolated store
 `--db /tmp/wg-U2-db`. No binary float or regex appears in the added source.
 
-## Commands and measured outputs
+## WAVE 14 snapshot (2026-12-28, Blood 0.0.25, macOS arm64)
+
+Docs consistency sweep over the current tree: 535 `test` declarations, 9 workspace
+members, 27 invariants (T0 6, T2 1, T3 19, T4 1) with 19/19 artifact hashes current.
+Measured from the repository root with `export PATH="$HOME/.blood/bin:$PATH"` and the
+isolated store `--db /tmp/wg-W3-db`:
+
+| Command | Measured output | Exit |
+|---|---|---:|
+| `blood --db /tmp/wg-W3-db run weregild.gates.main -- weregild` | `G0 no-float: OK (45 files scanned)` | 0 |
+| `blood --db /tmp/wg-W3-db run weregild.gates.main -- --inv-map weregild weregild.model weregild.pdf weregild.cli weregild.billing weregild.store weregild.fuzz weregild.bench weregild.gates` | `INV-id gate: OK (549 tests scanned)` | 0 |
+| `blood --db /tmp/wg-W3-db run weregild.gates.main -- --trap-audit` | `trap audit gate: OK (51 sites, 51 allowlisted, 0 unreviewed, 0 stale)` | 0 |
+| `blood --db /tmp/wg-W3-db run weregild.gates.main -- --api-coverage weregild` | `API coverage gate: OK (148/148 public functions mapped, 148 entries, 0 uncovered, 0 stale)` | 0 |
+| `sh proof/smt/run.sh` | `files=24 checks=178 failed=0`, every obligation `unsat` | 0 |
+| `blood --db /tmp/wg-W3-db test weregild/oracle_tests.blood` | `ok listed=0 picked=11 executed=11 passed=11 failed=0 skipped=0 refused=0` | 0 |
+
+Evidence artifacts checked in the tree:
+
+- `proof/coag_campaign.json`: 8 targets (`wer-08-parse`, `wer-06-add-sub`,
+  `wer-07-allocate`, `wer-11-tax`, `wer-15-wire`, `wer-01-invoice-totals`,
+  `wer-15-money-wire`, `wer-16-pdf`), 4,096 executions per target (32,768 total), 0
+  failures.
+- `fixtures/goldens.json` / `proof/oracle_diff.json`: 52,116 external Python-decimal
+  oracle entries (tax_on 18,018; tax_from_gross 18,018; prorate 8,085; allocate 198; fx
+  231), 0 failures.
+- `proof/INV_MAP.md`: `Tests scanned: 549; missing INV-id: 0`.
+- `proof/smt/`: 24 `.smt2` files, 178 `(check-sat)` checks.
+
+During this lane's full-suite run another lane was concurrently editing
+`weregild/oracle_tests.blood`, `fixtures/goldens.json` and `weregild.bench`; the full
+`blood test` reported one transient failure in `oracle fixture header matches declared
+counts`, and the same oracle file re-run alone passed 11/11. The 535-test green snapshot
+is the tree recorded in the wave 13 commit (`6e05c33`).
+
+## WAVE 12 commands and measured outputs
 
 | Command | Measured output | Exit |
 |---|---|---:|
