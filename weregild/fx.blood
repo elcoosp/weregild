@@ -84,7 +84,8 @@ pub fn FxTable.lookup(table: FxTable, code: str) -> Option<FxRate> {
 }
 
 /// Reciprocal rate: how many euro one unit of this currency buys.
-pub fn FxRate.eur_per_unit(rate: FxRate) -> decimal.Decimal fails { std.DivByZero, std.Overflow } {
+pub fn FxRate.eur_per_unit(rate: FxRate) -> decimal.Decimal fails { std.DivByZero, std.Overflow }
+    ensures { r => decimal.Decimal.is_negative(rate.per_eur) || !decimal.Decimal.is_negative(r) } {
     decimal.Decimal.ONE.div_with(rate.per_eur, .HalfEven)?
 }
 
@@ -100,7 +101,8 @@ pub fn to_target<
     table: FxTable,
     move target: C2,
     rounding: decimal.Rounding,
-) -> weregild.money.Money<C2> fails { decimal.InvalidScale, std.DivByZero, std.Overflow, std.Malformed } {
+) -> weregild.money.Money<C2> fails { decimal.InvalidScale, std.DivByZero, std.Overflow, std.Malformed }
+    ensures { r => weregild.money.Money.minor_units(r) == target.minor_units() && (!(weregild.money.Money.currency_code(amount) == target.code() && weregild.money.Money.minor_units(amount) == target.minor_units()) || decimal.Decimal.exact_eq(weregild.money.Money.amount(r), weregild.money.Money.amount(amount))) } {
     let src_code: str = weregild.money.Money.currency_code(amount)
     let dst_code: str = target.code()
     let .Some(from) = table.lookup(src_code) else { fail std.Malformed { at: 0u64 } }
@@ -126,6 +128,7 @@ pub fn eur_to<C: weregild.currency.Currency + std.Copy>(
     table: FxTable,
     move target: C,
     rounding: decimal.Rounding,
-) -> weregild.money.Money<C> fails { decimal.InvalidScale, std.DivByZero, std.Overflow, std.Malformed } {
+) -> weregild.money.Money<C> fails { decimal.InvalidScale, std.DivByZero, std.Overflow, std.Malformed }
+    ensures { r => weregild.money.Money.minor_units(r) == target.minor_units() } {
     to_target(eur, table, move target, rounding)?
 }

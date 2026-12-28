@@ -1,0 +1,10 @@
+{
+  "inv": "WER-24",
+  "tier": "T2",
+  "method": "bounded exhaustive differential of weregild.subscription.Cycle.days, Cycle.overlap and Cycle.contains against weregild.model reference geometry ref_cycle_days, ref_cycle_overlap and ref_cycle_contains over every valid cycle with start_day and end_day in -5..=10; plus exhaustive 3x3 SubscriptionStatus transition table: for each initial status Trialing/Active/Canceled and each command trial/activate/cancel the resulting status must equal ref_status_transition, checked through Subscription.trial, Subscription.new, activate and cancel.",
+  "domain": "all 136 valid cycles [start_day, end_day) with start_day, end_day in -5..=10 (end_day >= start_day); all 136 x 136 cycle pairs for overlap; all 136 x 18 days in -6..=11 for contains; subscription initial statuses 0..=2 x commands 0..=2",
+  "checks": 21092,
+  "failures": 0,
+  "test_files": ["weregild.model/model_tests.blood"],
+  "generated": "2026-12-28"
+}

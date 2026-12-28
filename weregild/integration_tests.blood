@@ -47,6 +47,7 @@ priv fn h2x_invoice_text(inv: weregild.invoice.Invoice<weregild.currency.EUR>) -
 }
 
 test "h2x mixed rate basket matches tax breakdown per line and totals" {
+    // INV-id: WER-01, WER-11
     let inv: weregild.invoice.Invoice<weregild.currency.EUR> = h2x_draft("INV-BASKET")
     let fr_std: weregild.vat.VatRate = h2x_rate(.FR, .Standard)
     let fr_red: weregild.vat.VatRate = h2x_rate(.FR, .Reduced)
@@ -95,6 +96,7 @@ test "h2x mixed rate basket matches tax breakdown per line and totals" {
 }
 
 test "h2x invoice book issue pay replays byte identical outcomes" {
+    // INV-id: WER-02, WER-04
     let draft: weregild.invoice.Invoice<weregild.currency.EUR> = h2x_draft("INV-REPLAY")
     let with_line: weregild.invoice.Invoice<weregild.currency.EUR> = draft.add_line(h2x_line("Hosting", "1", "100.00", 2000u32)) ?? draft
     let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = weregild.invoice.InvoiceBook.new(with_line)
@@ -123,6 +125,7 @@ test "h2x invoice book issue pay replays byte identical outcomes" {
 }
 
 test "h2x proration credit line feeds invoice totals" {
+    // INV-id: WER-12, WER-01
     let credit: weregild.money.Money<weregild.currency.EUR> = weregild.proration.prorate(h2x_eur("100.00"), 20i64, 30i64, .HalfEven) ?? h2x_eur("0.00")
     assert h2x_fmt(credit) == "EUR 66.67"
     let inv: weregild.invoice.Invoice<weregild.currency.EUR> = h2x_draft("INV-PRORATE")
@@ -138,6 +141,7 @@ test "h2x proration credit line feeds invoice totals" {
 }
 
 test "h2x usage rating total feeds invoice line" {
+    // INV-id: WER-13, WER-01
     let ledger: weregild.usage.UsageLedger = weregild.usage.UsageLedger.new()
     let e1: weregild.usage.UsageEvent = weregild.usage.UsageEvent.new("u-1", "api_calls", h2x_dec("10"), 1u64) ?? weregild.usage.UsageEvent { id: "fallback", metric: "api_calls", quantity: h2x_dec("0"), at: 0u64 }
     let e2: weregild.usage.UsageEvent = weregild.usage.UsageEvent.new("u-2", "api_calls", h2x_dec("2"), 5u64) ?? e1
@@ -165,6 +169,7 @@ test "h2x usage rating total feeds invoice line" {
 }
 
 test "h2x fx conversion of invoice total to USD has exact golden" {
+    // INV-id: WER-14
     let inv: weregild.invoice.Invoice<weregild.currency.EUR> = h2x_draft("INV-FX")
     let inv1: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(h2x_line("Hosting", "1", "100.00", 2000u32)) ?? inv
     let t: weregild.invoice.Totals<weregild.currency.EUR> = h2x_totals(inv1)
@@ -177,6 +182,7 @@ test "h2x fx conversion of invoice total to USD has exact golden" {
 }
 
 test "h2x audit log appends one entry per invoice transition and verifies" {
+    // INV-id: WER-05
     let draft: weregild.invoice.Invoice<weregild.currency.EUR> = h2x_draft("INV-AUDIT")
     let with_line: weregild.invoice.Invoice<weregild.currency.EUR> = draft.add_line(h2x_line("Hosting", "1", "100.00", 2000u32)) ?? draft
     let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = weregild.invoice.InvoiceBook.new(with_line)
@@ -202,6 +208,7 @@ test "h2x audit log appends one entry per invoice transition and verifies" {
 }
 
 test "h2x reverse charge invoice and apply both yield zero tax" {
+    // INV-id: WER-11
     let rate: weregild.vat.VatRate = weregild.vat.effective_rate(.DE, .Standard, .IntraEuB2BReverseCharge) ?? weregild.vat.VatRate.from_bps(9999u32)
     assert rate.bps == 0u32
     let net: weregild.money.Money<weregild.currency.EUR> = h2x_eur("100.00")
@@ -220,6 +227,7 @@ test "h2x reverse charge invoice and apply both yield zero tax" {
 }
 
 test "h2x change plan proration credit and charge feed one invoice" {
+    // INV-id: WER-12, WER-01
     let old_plan: weregild.subscription.Plan<weregild.currency.EUR> = weregild.subscription.Plan.new("basic", h2x_eur("100.00"), 30i64) ?? weregild.subscription.Plan { code: "fallback", period_amount: h2x_eur("0.00"), period_days: 1i64 }
     let new_plan: weregild.subscription.Plan<weregild.currency.EUR> = weregild.subscription.Plan.new("pro", h2x_eur("60.00"), 30i64) ?? old_plan
     let cycle: weregild.subscription.Cycle = weregild.subscription.Cycle.new(0i64, 30i64) ?? weregild.subscription.Cycle { start_day: 0i64, end_day: 0i64 }
@@ -241,6 +249,7 @@ test "h2x change plan proration credit and charge feed one invoice" {
 }
 
 test "h2x all 27 states invoice line tax agrees with tax breakdown" {
+    // INV-id: WER-11, WER-01
     for row in weregild.vat.EU27 {
         let rate: weregild.vat.VatRate = h2x_rate(row.country, .Standard)
         let item: weregild.invoice.LineItem<weregild.currency.EUR> = h2x_line("Standard", "1", "100.00", rate.bps)

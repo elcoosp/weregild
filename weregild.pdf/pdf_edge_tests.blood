@@ -37,6 +37,7 @@ priv fn edge_invoice(number: str, seller: str, buyer: str, lines: [str]) -> were
 }
 
 test "pdf edge newline cr and tab are escaped in literal strings" {
+    // INV-id: WER-16
     let raw = "a\nb\rc\td"
     let escaped = weregild.pdf.escape_pdf_text(raw)
     assert escaped == "a\\nb\\rc\\td"
@@ -51,6 +52,7 @@ test "pdf edge newline cr and tab are escaped in literal strings" {
 }
 
 test "pdf edge non ascii utf8 text stays valid and round trips" {
+    // INV-id: WER-16
     let lines: [str] = ["Café 10.00 €", "naïve résumé — 日本語", "emoji 🔒 ok"]
     let bytes = weregild.pdf.text_page(lines)
     let text = edge_valid_one_page(bytes.view_of())?
@@ -60,6 +62,7 @@ test "pdf edge non ascii utf8 text stays valid and round trips" {
 }
 
 test "pdf edge empty lines list still yields a valid one page document" {
+    // INV-id: WER-16
     let lines: Vec<str> = Vec.new<str>()
     let bytes = weregild.pdf.text_page(lines.view_of())
     let text = edge_valid_one_page(bytes.view_of())?
@@ -81,6 +84,7 @@ test "pdf edge empty lines list still yields a valid one page document" {
 }
 
 test "pdf edge 120 lines keep exact xref offsets and one page" {
+    // INV-id: WER-16
     let lines: Vec<str> = Vec.with_capacity(120u64)
     for i in 0..120u64 {
         let b = std.bytes.Bytes.new()
@@ -96,6 +100,7 @@ test "pdf edge 120 lines keep exact xref offsets and one page" {
 }
 
 test "pdf edge very long line round trips without breaking the structure" {
+    // INV-id: WER-16
     let long = std.bytes.Bytes.new()
     for _ in 0..4000u64 {
         long.push_byte('L')
@@ -109,6 +114,7 @@ test "pdf edge very long line round trips without breaking the structure" {
 }
 
 test "pdf edge repeated renders of edge inputs are byte identical" {
+    // INV-id: WER-16
     let lines: [str] = ["Repeat (1)", "Café €", "line\nbreak"]
     let a = weregild.pdf.text_page(lines)
     let b = weregild.pdf.text_page(lines)
@@ -130,6 +136,7 @@ test "pdf edge repeated renders of edge inputs are byte identical" {
 }
 
 test "pdf edge invoice special fields escape and extract" {
+    // INV-id: WER-16
     let lines: [str] = ["Consulting (120.00) \\ net", "Unicode: 日本語", "Multi\nline"]
     let doc = edge_invoice("INV-2026-9 (A)\\B", "Seller (EU) GmbH\nsecond line", "Acheteur Étoile €", lines)
     let bytes = weregild.pdf.render_invoice(doc)
@@ -147,6 +154,7 @@ test "pdf edge invoice special fields escape and extract" {
 }
 
 test "pdf edge every produced document validates as one page" {
+    // INV-id: WER-16
     let one: [str] = ["single"]
     let specials: [str] = ["(parens)", "back\\slash", "tab\there"]
     let unicode: [str] = ["é€", "日本語"]
@@ -164,6 +172,7 @@ test "pdf edge every produced document validates as one page" {
 }
 
 test "pdf edge lexical escapes decode back to original control characters" {
+    // INV-id: WER-16
     let lines: [str] = ["A\tB\rC\nD"]
     let bytes = weregild.pdf.text_page(lines)
     let text = edge_valid_one_page(bytes.view_of())?
@@ -171,6 +180,7 @@ test "pdf edge lexical escapes decode back to original control characters" {
 }
 
 test "pdf edge 250 lines still parse via check_doc" {
+    // INV-id: WER-16
     let lines: Vec<str> = Vec.with_capacity(250u64)
     for i in 0..250u64 {
         let b = std.bytes.Bytes.new()

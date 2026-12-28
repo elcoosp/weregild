@@ -40,6 +40,7 @@ priv fn edge_numbered_payload(i: u64) -> str {
 }
 
 test "audit edge empty payload still verifies and hashes the empty byte string" {
+    // INV-id: WER-05
     let log = weregild.AuditLog.new()
     let e = log.append("")
     assert log.verify()
@@ -56,6 +57,7 @@ test "audit edge empty payload still verifies and hashes the empty byte string" 
 }
 
 test "audit edge unicode payload hashes utf8 bytes and verifies" {
+    // INV-id: WER-05
     let text = "café € 日本語 🔒"
     let log = weregild.AuditLog.new()
     let _ = log.append(text)
@@ -74,6 +76,7 @@ test "audit edge unicode payload hashes utf8 bytes and verifies" {
 }
 
 test "audit edge very long payload verifies and tampering the tail breaks it" {
+    // INV-id: WER-05
     let big = std.bytes.Bytes.new()
     for _ in 0..50_000u64 {
         big.push_byte('q')
@@ -99,6 +102,7 @@ test "audit edge very long payload verifies and tampering the tail breaks it" {
 }
 
 test "audit edge chain of 512 entries verifies with root and sampled inclusion proofs" {
+    // INV-id: WER-05
     let log = weregild.AuditLog.new()
     for i in 0..512u64 {
         let _ = log.append(edge_numbered_payload(i))
@@ -127,6 +131,7 @@ test "audit edge chain of 512 entries verifies with root and sampled inclusion p
 }
 
 test "audit edge reordering two entries breaks verify" {
+    // INV-id: WER-05
     let log = edge_log_of(["zero", "one", "two"])
     let entries = log.entries()
     let payloads = log.payloads()
@@ -140,6 +145,7 @@ test "audit edge reordering two entries breaks verify" {
 }
 
 test "audit edge duplicate payloads verify and seq separates their hashes" {
+    // INV-id: WER-05
     let log = edge_log_of(["repeat", "repeat", "repeat"])
     assert log.verify()
     let e0 = log.entry(0u64) ?? edge_zero_entry()
@@ -155,6 +161,7 @@ test "audit edge duplicate payloads verify and seq separates their hashes" {
 }
 
 test "audit edge truncating a log keeps verify true but changes head and root" {
+    // INV-id: WER-05
     let full = edge_log_of(["a", "b", "c", "d", "e"])
     let payloads = full.payloads()
     let prefix: Vec<str> = Vec.new<str>()
@@ -180,6 +187,7 @@ test "audit edge truncating a log keeps verify true but changes head and root" {
 }
 
 test "audit edge inclusion proof from another log is rejected" {
+    // INV-id: WER-05
     let a = edge_log_of(["alpha", "beta"])
     let b = edge_log_of(["gamma", "delta"])
     let head_a = a.tree_head() ?? edge_empty_head()
@@ -193,6 +201,7 @@ test "audit edge inclusion proof from another log is rejected" {
 }
 
 test "audit edge digest_hex is stable lowercase hex across calls" {
+    // INV-id: WER-05
     let log = edge_log_of(["stable", "digest"])
     let first = log.digest_hex()
     let second = log.digest_hex()
@@ -209,6 +218,7 @@ test "audit edge digest_hex is stable lowercase hex across calls" {
 }
 
 test "audit edge out of range entry payload proof and inclusion return none or false" {
+    // INV-id: WER-05
     let log = edge_log_of(["a", "b"])
     assert log.entry(2u64).is_none()
     assert log.entry(1000u64).is_none()
@@ -230,6 +240,7 @@ test "audit edge out of range entry payload proof and inclusion return none or f
 }
 
 test "audit edge entry hash matches documented domain separated formula" {
+    // INV-id: WER-05
     let payload = "formula-check"
     let log = weregild.AuditLog.new()
     let e = log.append(payload)
@@ -255,6 +266,7 @@ test "audit edge entry hash matches documented domain separated formula" {
 }
 
 test "audit edge forged prev link breaks verify when payload is rehashed" {
+    // INV-id: WER-05
     let log = edge_log_of(["one", "two"])
     let entries = log.entries()
     let payloads = log.payloads()
@@ -271,6 +283,7 @@ test "audit edge forged prev link breaks verify when payload is rehashed" {
 }
 
 test "audit edge empty log digest equals merkle empty root and differs from any entry log" {
+    // INV-id: WER-05
     let empty = weregild.AuditLog.new()
     let root_hex = empty.digest_hex()
     assert root_hex == merkle.HashAlg.Sha256.empty_root().to_hex()

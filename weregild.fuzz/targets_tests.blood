@@ -1,0 +1,53 @@
+namespace weregild.fuzz
+
+// L2 — deterministic regression tests over the coag target entry points. Each target is
+// driven from a fresh std.tape.fresh(seed) for a fixed set of seeds and must pass without
+// a failure; these are the residue checks behind docs/FUZZING.md.
+
+priv fn fresh_ctx(i: u64) -> coag.campaign.Ctx {
+    coag.campaign.Ctx { worker: 0u64, iteration: i, seed: 1000u64 + i }
+}
+
+test "WER-08 parse target passes 16 fixed tape seeds" {
+    let i: u64 = 0u64
+    while i < 16u64 {
+        let tape: std.Tape = std.tape.fresh(1000u64 + i)
+        let ctx: coag.campaign.Ctx = fresh_ctx(i)
+        let cov: coag.campaign.Coverage = MoneyParseTarget.run(mut tape, mut ctx)
+        assert cov.failure is .None
+        i += 1u64
+    }
+}
+
+test "WER-06/WER-09 add-sub target passes 16 fixed tape seeds" {
+    let i: u64 = 0u64
+    while i < 16u64 {
+        let tape: std.Tape = std.tape.fresh(2000u64 + i)
+        let ctx: coag.campaign.Ctx = fresh_ctx(i)
+        let cov: coag.campaign.Coverage = MoneyAddTarget.run(mut tape, mut ctx)
+        assert cov.failure is .None
+        i += 1u64
+    }
+}
+
+test "WER-07 allocate target passes 16 fixed tape seeds" {
+    let i: u64 = 0u64
+    while i < 16u64 {
+        let tape: std.Tape = std.tape.fresh(3000u64 + i)
+        let ctx: coag.campaign.Ctx = fresh_ctx(i)
+        let cov: coag.campaign.Coverage = AllocateTarget.run(mut tape, mut ctx)
+        assert cov.failure is .None
+        i += 1u64
+    }
+}
+
+test "WER-11 tax target passes 16 fixed tape seeds" {
+    let i: u64 = 0u64
+    while i < 16u64 {
+        let tape: std.Tape = std.tape.fresh(4000u64 + i)
+        let ctx: coag.campaign.Ctx = fresh_ctx(i)
+        let cov: coag.campaign.Coverage = TaxTarget.run(mut tape, mut ctx)
+        assert cov.failure is .None
+        i += 1u64
+    }
+}

@@ -24,6 +24,7 @@ priv fn extract_text(bytes: [u8]) -> str fails { pdf.Error } {
 }
 
 test "pdf text_page emits a pdf 1.7 header and %%EOF" {
+    // INV-id: WER-16
     let lines: [str] = ["Hello", "World"]
     let bytes = weregild.pdf.text_page(lines)
     let text = weregild.pdf.bytes_to_str(bytes.view_of()) ?? ""
@@ -35,6 +36,7 @@ test "pdf text_page emits a pdf 1.7 header and %%EOF" {
 }
 
 test "pdf text_page round-trips through parse check and text extraction" {
+    // INV-id: WER-16
     let lines: [str] = ["Invoice INV-7", "Total 12.34"]
     let bytes = weregild.pdf.text_page(lines)
     let doc = pdf.parse_doc(bytes.view_of())?
@@ -48,6 +50,7 @@ test "pdf text_page round-trips through parse check and text extraction" {
 }
 
 test "pdf render_invoice is a valid document with number and total" {
+    // INV-id: WER-16
     let bytes = weregild.pdf.render_invoice(sample_invoice())
     let raw = weregild.pdf.bytes_to_str(bytes.view_of()) ?? ""
     assert raw.starts_with("%PDF-1.7")
@@ -64,6 +67,7 @@ test "pdf render_invoice is a valid document with number and total" {
 }
 
 test "pdf render_invoice passes check_doc with one A4 page" {
+    // INV-id: WER-16
     let bytes = weregild.pdf.render_invoice(sample_invoice())
     let doc = pdf.parse_doc(bytes.view_of())?
     let summary = pdf.check_doc(bytes.view_of(), mut doc)?
@@ -75,6 +79,7 @@ test "pdf render_invoice passes check_doc with one A4 page" {
 }
 
 test "pdf escape escapes backslash and parentheses" {
+    // INV-id: WER-16
     let escaped = weregild.pdf.escape_pdf_text("a(b)c\\d")
     assert escaped == "a\\(b\\)c\\\\d"
     let plain = weregild.pdf.escape_pdf_text("plain text")
@@ -82,6 +87,7 @@ test "pdf escape escapes backslash and parentheses" {
 }
 
 test "pdf output is deterministic across identical inputs" {
+    // INV-id: WER-16
     let a = weregild.pdf.render_invoice(sample_invoice())
     let b = weregild.pdf.render_invoice(sample_invoice())
     let sa = weregild.pdf.bytes_to_str(a.view_of()) ?? ""
@@ -95,6 +101,7 @@ test "pdf output is deterministic across identical inputs" {
 }
 
 test "pdf special characters survive escaping and parsing" {
+    // INV-id: WER-16
     let bytes = weregild.pdf.text_page(["Price (net) 10\\unit"])
     let doc = pdf.parse_doc(bytes.view_of())?
     let summary = pdf.check_doc(bytes.view_of(), mut doc)?

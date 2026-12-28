@@ -40,6 +40,7 @@ priv fn w3b_digest_ef() -> merkle.Digest {
 }
 
 test "wire money golden encodings" {
+    // INV-id: WER-15
     let eur = w3b_eur(1234i64)
     assert weregild.wire.encode_money(eur) == "{\"currency\":\"EUR\",\"amount\":\"12.34\"}"
     let jpy = w3b_jpy(1500i64)
@@ -53,6 +54,7 @@ test "wire money golden encodings" {
 }
 
 test "wire money decode round-trip across minor units" {
+    // INV-id: WER-15
     let eur = w3b_eur(1234i64)
     let eur_back = weregild.wire.decode_money(weregild.wire.encode_money(eur), move weregild.currency.EUR {}) ?? w3b_eur_zero()
     assert weregild.money.Money.exact_eq(eur, eur_back)
@@ -69,6 +71,7 @@ test "wire money decode round-trip across minor units" {
 }
 
 test "wire money decode refuses wrong or unknown currency" {
+    // INV-id: WER-15
     let eur_json = "{\"currency\":\"EUR\",\"amount\":\"12.34\"}"
     try {
         let _ = weregild.wire.decode_money(eur_json, move weregild.currency.USD {})?
@@ -88,6 +91,7 @@ test "wire money decode refuses wrong or unknown currency" {
 }
 
 test "wire money decode scale validation is exact" {
+    // INV-id: WER-15
     // Fewer fractional digits pad exactly.
     let short = weregild.wire.decode_money("{\"currency\":\"EUR\",\"amount\":\"12.3\"}", move weregild.currency.EUR {}) ?? w3b_eur_zero()
     assert weregild.money.Money.format(short) == "EUR 12.30"
@@ -124,6 +128,7 @@ test "wire money decode scale validation is exact" {
 }
 
 test "wire money decode invalid json fails std.json.Bad" {
+    // INV-id: WER-15
     let bad: [str] = [
         "",
         "{",
@@ -145,6 +150,7 @@ test "wire money decode invalid json fails std.json.Bad" {
 }
 
 test "wire line item golden and round-trip" {
+    // INV-id: WER-15
     let item = w3b_line()
     let json = weregild.wire.encode_line_item(item)
     assert json == "{\"description\":\"Widget\",\"quantity\":\"2.5\",\"unit_price\":{\"currency\":\"EUR\",\"amount\":\"10.00\"},\"vat_bps\":2000}"
@@ -156,6 +162,7 @@ test "wire line item golden and round-trip" {
 }
 
 test "wire totals golden and round-trip" {
+    // INV-id: WER-15
     let totals = weregild.invoice.Totals {
         subtotal: w3b_eur_parse("12.34"),
         tax: w3b_eur_parse("2.47"),
@@ -177,6 +184,7 @@ test "wire totals golden and round-trip" {
 }
 
 test "wire invoice draft golden and round-trip" {
+    // INV-id: WER-15
     let inv = weregild.invoice.Invoice.new("INV-000001", move weregild.currency.EUR {})
     let with_line = inv.add_line(w3b_line()) ?? inv
     let json = weregild.wire.encode_invoice(with_line)
@@ -190,6 +198,7 @@ test "wire invoice draft golden and round-trip" {
 }
 
 test "wire invoice issued round-trip multiple lines" {
+    // INV-id: WER-15
     let draft = weregild.invoice.Invoice.new("INV-2026-7", move weregild.currency.EUR {})
     let q2: decimal.Decimal = decimal.Decimal.parse("2.50") ?? decimal.Decimal.ZERO
     let line2 = weregild.invoice.LineItem.new("Support", q2, w3b_eur_parse("40.00"), 1000u32)
@@ -208,6 +217,7 @@ test "wire invoice issued round-trip multiple lines" {
 }
 
 test "wire invoice decode refuses unknown status and currency mismatch" {
+    // INV-id: WER-15
     let bad_status = "{\"number\":\"INV-1\",\"status\":\"Bogus\",\"currency\":\"EUR\",\"lines\":[]}"
     try {
         let _ = weregild.wire.decode_invoice(bad_status, move weregild.currency.EUR {})?
@@ -235,6 +245,7 @@ test "wire invoice decode refuses unknown status and currency mismatch" {
 }
 
 test "wire usage event golden and round-trip" {
+    // INV-id: WER-15
     let qty: decimal.Decimal = decimal.Decimal.parse("3.50") ?? decimal.Decimal.ZERO
     let ev = weregild.usage.UsageEvent.new("evt-1", "api_calls", qty, 1700000000u64) ?? weregild.usage.UsageEvent {
         id: "fallback",
@@ -252,6 +263,7 @@ test "wire usage event golden and round-trip" {
 }
 
 test "wire usage event decode validates the event" {
+    // INV-id: WER-15
     let zero_qty = "{\"id\":\"evt-1\",\"metric\":\"api_calls\",\"quantity\":\"0\",\"at\":1}"
     try {
         let _ = weregild.wire.decode_usage_event(zero_qty)?
@@ -279,6 +291,7 @@ test "wire usage event decode validates the event" {
 }
 
 test "wire audit entry golden and round-trip" {
+    // INV-id: WER-15
     let entry = weregild.AuditEntry {
         seq: 7u64,
         prev: w3b_digest_ab(),
@@ -295,6 +308,7 @@ test "wire audit entry golden and round-trip" {
 }
 
 test "wire audit entry round-trips a real chain link" {
+    // INV-id: WER-15
     let log = weregild.AuditLog.new()
     let e0 = weregild.AuditLog.append(mut log, "first payload")
     let e1 = weregild.AuditLog.append(mut log, "second payload")
@@ -319,6 +333,7 @@ test "wire audit entry round-trips a real chain link" {
 }
 
 test "wire strings with quotes backslashes unicode escape and round-trip" {
+    // INV-id: WER-15
     let tricky = "quote \" back \\ newline \n tab \t café 日本 €"
     let qty: decimal.Decimal = decimal.Decimal.ONE
     let item = weregild.invoice.LineItem.new(tricky, qty, w3b_eur(100i64), 1700u32)
@@ -352,6 +367,7 @@ test "wire strings with quotes backslashes unicode escape and round-trip" {
 }
 
 test "wire encoding is deterministic" {
+    // INV-id: WER-15
     let item = w3b_line()
     assert weregild.wire.encode_line_item(item) == weregild.wire.encode_line_item(item)
     assert weregild.wire.encode_money(w3b_eur(1234i64)) == weregild.wire.encode_money(w3b_eur(1234i64))
@@ -402,6 +418,7 @@ priv fn w3b_money_roundtrip(minor: i64, kind: u64) -> bool {
 }
 
 test "fuzz wire money encode decode round-trip" (seed: u64, mut t: std.Tape) {
+    // INV-id: WER-15
     let rounds: u64 = t.pick(48u64) + 1u64
     assert rounds > 0u64
     let k: u64 = 0u64
@@ -470,6 +487,7 @@ priv fn w3b_invoice_roundtrip(mut t: std.Tape) -> bool {
 }
 
 test "fuzz wire invoice and line item encode decode round-trip" (seed: u64, mut t: std.Tape) {
+    // INV-id: WER-15
     assert w3b_invoice_roundtrip(mut t)
 }
 
@@ -496,5 +514,6 @@ priv fn w3b_usage_roundtrip(mut t: std.Tape) -> bool {
 }
 
 test "fuzz wire usage event encode decode round-trip" (seed: u64, mut t: std.Tape) {
+    // INV-id: WER-15
     assert w3b_usage_roundtrip(mut t)
 }

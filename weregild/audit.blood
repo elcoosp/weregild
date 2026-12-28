@@ -37,7 +37,8 @@ priv fn link_hash(prev: merkle.Digest, payload_hash: merkle.Digest, seq: u64) ->
 
 /// Appends `payload` and returns the new chain entry. The entry hash commits to the
 /// previous entry's hash (zero digest for the first entry), the payload hash and `seq`.
-pub fn AuditLog.append(mut log: AuditLog, payload: str) -> AuditEntry {
+pub fn AuditLog.append(mut log: AuditLog, payload: str) -> AuditEntry
+    ensures { r => AuditLog.len(log) == r.seq + 1u64 } {
     let seq: u64 = log.entries.len()
     let prev: merkle.Digest = if seq == 0u64 {
         merkle.Digest.zero()

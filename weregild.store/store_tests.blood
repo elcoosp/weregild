@@ -69,6 +69,7 @@ priv fn t_write(path: str, text: str) needs { std.sys.Fs } {
 
 test "
 store invoice round trip EUR" {
+    // INV-id: WER-15
     provide { std.sys.SystemFs, std.sys.SystemEnv } {
     try {
         let tmp = std.r#test.TempDir.with_prefix("wg-store-eur")?
@@ -98,6 +99,7 @@ store invoice round trip EUR" {
 }
 test "
 store invoice round trip JPY" {
+    // INV-id: WER-15
     provide { std.sys.SystemFs, std.sys.SystemEnv } {
     try {
         let tmp = std.r#test.TempDir.with_prefix("wg-store-jpy")?
@@ -121,6 +123,7 @@ store invoice round trip JPY" {
 }
 test "
 store invoice round trip KWD" {
+    // INV-id: WER-15
     provide { std.sys.SystemFs, std.sys.SystemEnv } {
     try {
         let tmp = std.r#test.TempDir.with_prefix("wg-store-kwd")?
@@ -141,6 +144,7 @@ store invoice round trip KWD" {
 }
 test "
 store events round trip" {
+    // INV-id: WER-15
     provide { std.sys.SystemFs, std.sys.SystemEnv } {
     try {
         let tmp = std.r#test.TempDir.with_prefix("wg-store-events")?
@@ -166,6 +170,7 @@ store events round trip" {
 }
 test "
 store audit append then load and re-verify chain" {
+    // INV-id: WER-05
     provide { std.sys.SystemFs, std.sys.SystemEnv } {
     try {
         let tmp = std.r#test.TempDir.with_prefix("wg-store-audit")?
@@ -198,6 +203,7 @@ store audit append then load and re-verify chain" {
 }
 test "
 store tampered audit payload fails verification" {
+    // INV-id: WER-05
     provide { std.sys.SystemFs, std.sys.SystemEnv } {
     try {
         let tmp = std.r#test.TempDir.with_prefix("wg-store-tamper-p")?
@@ -224,6 +230,7 @@ store tampered audit payload fails verification" {
 }
 test "
 store tampered audit entry fails verification" {
+    // INV-id: WER-05
     provide { std.sys.SystemFs, std.sys.SystemEnv } {
     try {
         let tmp = std.r#test.TempDir.with_prefix("wg-store-tamper-e")?
@@ -243,6 +250,7 @@ store tampered audit entry fails verification" {
 }
 test "
 store missing file fails IoError" {
+    // INV-id: WER-17
     provide { std.sys.SystemFs, std.sys.SystemEnv } {
     try {
         let tmp = std.r#test.TempDir.with_prefix("wg-store-missing")?
@@ -279,6 +287,7 @@ store missing file fails IoError" {
 }
 test "
 store malformed file fails Malformed" {
+    // INV-id: WER-17
     provide { std.sys.SystemFs, std.sys.SystemEnv } {
     try {
         let tmp = std.r#test.TempDir.with_prefix("wg-store-malformed")?
@@ -316,6 +325,7 @@ store malformed file fails Malformed" {
 }
 test "
 store unicode quotes and control chars survive escaping" {
+    // INV-id: WER-15
     provide { std.sys.SystemFs, std.sys.SystemEnv } {
     try {
         let tmp = std.r#test.TempDir.with_prefix("wg-store-esc")?
@@ -350,6 +360,7 @@ store unicode quotes and control chars survive escaping" {
 }
 test "
 store saved bytes are deterministic" {
+    // INV-id: WER-15
     provide { std.sys.SystemFs, std.sys.SystemEnv } {
     try {
         let tmp = std.r#test.TempDir.with_prefix("wg-store-det")?
@@ -379,6 +390,7 @@ store saved bytes are deterministic" {
 }
 test "
 store save overwrites atomically and leaves no tmp file" {
+    // INV-id: WER-26
     provide { std.sys.SystemFs, std.sys.SystemEnv } {
     try {
         let tmp = std.r#test.TempDir.with_prefix("wg-store-atomic")?
@@ -400,6 +412,7 @@ store save overwrites atomically and leaves no tmp file" {
 }
 test "
 store save invoice with audit round trips both sections" {
+    // INV-id: WER-15, WER-05
     provide { std.sys.SystemFs, std.sys.SystemEnv } {
     try {
         let tmp = std.r#test.TempDir.with_prefix("wg-store-both")?
@@ -424,6 +437,7 @@ store save invoice with audit round trips both sections" {
 }
 test "
 store currency mismatch on load fails Malformed" {
+    // INV-id: WER-17
     provide { std.sys.SystemFs, std.sys.SystemEnv } {
     try {
         let tmp = std.r#test.TempDir.with_prefix("wg-store-cur")?
@@ -445,6 +459,7 @@ store currency mismatch on load fails Malformed" {
 }
 test "
 store malformed events fail on save and load" {
+    // INV-id: WER-15
     provide { std.sys.SystemFs, std.sys.SystemEnv } {
     try {
         let tmp = std.r#test.TempDir.with_prefix("wg-store-bad-events")?
@@ -476,6 +491,7 @@ store malformed events fail on save and load" {
 }
 test "
 store append audit rejects a non-extending log" {
+    // INV-id: WER-05
     provide { std.sys.SystemFs, std.sys.SystemEnv } {
     try {
         let tmp = std.r#test.TempDir.with_prefix("wg-store-append-bad")?
@@ -497,6 +513,238 @@ store append audit rejects a non-extending log" {
         let still: Vec<str> = weregild.store.load_audit_payloads(path)?
         assert still.len() == 1u64
         assert still[0] == "alpha"
+    } catch {
+        _ => assert false
+    }
+    }
+}
+// WER-26 — atomic replacement model: a save is write-to-temp + rename. Injecting a
+// failure before the rename, planting a stale temp file, and checking a clean save
+// covers each crash prefix; the visible file is always old-or-new, never torn.
+
+priv layer Fs.FailRename: std.sys.Fs needs { std.sys.Fs } {
+    fn rename_os(_from: std.path.OsPath, _to: std.path.OsPath) fails { std.sys.IoError } {
+        fail std.sys.io(std.sys.IoKind.Denied, "rename blocked")
+    }
+    fn rename(_from: str, _to: str) fails { std.sys.IoError } {
+        fail std.sys.io(std.sys.IoKind.Denied, "rename blocked")
+    }
+    ..
+}
+
+priv fn t_temp_leftovers(dir: str) -> u64 needs { std.sys.Fs } {
+    let n: u64 = 0u64
+    try {
+        let entries = std.sys.Fs.list(dir)?
+        for e in entries {
+            if e.name.ends_with(".tmp") || e.name.contains(".blood-tmp-") {
+                n += 1u64
+            }
+        }
+        n
+    } catch {
+        std.sys.IoError { .. } => n
+    }
+}
+
+priv fn t_write_raw(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd: std.os.Fd = std.sys.Fs.open(path, std.sys.OpenHow.Truncate)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, std.bytes.of_str(text))?
+}
+
+priv fn t_audit_fixture(log: weregild.AuditLog) -> str fails { std.Malformed } {
+    let out: str = "WEREGILD-STORE\t1\n@audit\nCOUNT\t${log.len()}\n"
+    let i: u64 = 0u64
+    while i < log.len() {
+        let e: weregild.AuditEntry = match log.entry(i) {
+            .Some(v) => v,
+            .None => fail std.Malformed { at: 0u64 }
+        }
+        let p: str = match log.payload(i) {
+            .Some(v) => v,
+            .None => fail std.Malformed { at: 0u64 }
+        }
+        out.push("ENTRY\t${e.seq}\t${e.prev.to_hex()}\t${e.payload_hash.to_hex()}\t${e.hash.to_hex()}\n")
+        out.push("PAYLOAD\t${p}\n")
+        i += 1u64
+    }
+    out
+}
+
+test "
+store WER-26 failed save before rename keeps the previous file intact" {
+    // INV-id: WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv, Fs.FailRename } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-store-crash-old")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/invoice.wg"
+        let before: str = "WEREGILD-STORE\t1\n@invoice\nCUR\tEUR\nNUMBER\tINV-V1\nSTATUS\tDraft\nLINES\t0\n"
+        t_write_raw(path, before)?
+        try {
+            weregild.store.save_invoice(path, t_inv_eur("INV-V2"))?
+            assert false
+        } catch {
+            std.sys.IoError { .. } => assert true,
+            _ => assert false
+        }
+        let back: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.store.load_invoice(path, move weregild.currency.EUR {})?
+        assert back.number == "INV-V1"
+        assert t_read(path) == before
+        let entries = std.sys.Fs.list(dir)?
+        assert entries.len() == 1u64
+        assert entries[0].name == "invoice.wg"
+        assert t_temp_leftovers(dir) == 0u64
+    } catch {
+        _ => assert false
+    }
+    }
+}
+test "
+store WER-26 stale temp files do not corrupt invoice events or audit loads" {
+    // INV-id: WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-store-stale-tmp")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let inv_path = "${dir}/invoice.wg"
+        let ev_path = "${dir}/events.wg"
+        let aud_path = "${dir}/audit.wg"
+        weregild.store.save_invoice(inv_path, t_inv_eur("INV-STALE"))?
+        weregild.store.save_events(ev_path, t_events())?
+        weregild.store.save_audit(aud_path, t_log())?
+        let inv_bytes: str = t_read(inv_path)
+        t_write("${dir}/.invoice.wg.blood-tmp-0-0", "WEREGILD-STORE\t1\n@invoice\nCUR\tEUR\nTRUNCATED")
+        t_write("${inv_path}.tmp", "garbage")
+        t_write("${dir}/.events.wg.blood-tmp-0-1", "garbage")
+        t_write("${dir}/.audit.wg.blood-tmp-0-0", "WEREGILD-STORE\t1\n@audit\nCOUNT\t1\n")
+        let back: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.store.load_invoice(inv_path, move weregild.currency.EUR {})?
+        assert back.number == "INV-STALE"
+        let ev_back: Vec<weregild.usage.UsageEvent> = weregild.store.load_events(ev_path)?
+        assert ev_back.len() == 2u64
+        assert weregild.store.verify_audit_file(aud_path)?
+        let entries: Vec<weregild.AuditEntry> = weregild.store.load_audit(aud_path)?
+        assert entries.len() == 3u64
+        let payloads: Vec<str> = weregild.store.load_audit_payloads(aud_path)?
+        assert payloads[0] == "invoice INV-1 issued"
+        assert t_read(inv_path) == inv_bytes
+    } catch {
+        _ => assert false
+    }
+    }
+}
+test "
+store WER-26 successful save leaves one file and no temp leftovers" {
+    // INV-id: WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-store-clean")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/invoice.wg"
+        weregild.store.save_invoice(path, t_inv_eur("INV-ONE"))?
+        weregild.store.save_invoice(path, t_inv_eur("INV-TWO"))?
+        let entries = std.sys.Fs.list(dir)?
+        assert entries.len() == 1u64
+        assert entries[0].name == "invoice.wg"
+        assert t_temp_leftovers(dir) == 0u64
+        let back: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.store.load_invoice(path, move weregild.currency.EUR {})?
+        assert back.number == "INV-TWO"
+    } catch {
+        _ => assert false
+    }
+    }
+}
+test "
+store WER-26 save over an unwritable target fails and leaves no temp" {
+    // INV-id: WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-store-unwritable")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let target = "${dir}/blocked"
+        std.sys.Fs.make_dir_all(target)?
+        try {
+            weregild.store.save_invoice(target, t_inv_eur("INV-NO"))?
+            assert false
+        } catch {
+            std.sys.IoError { .. } => assert true,
+            _ => assert false
+        }
+        let entries = std.sys.Fs.list(dir)?
+        assert entries.len() == 1u64
+        assert entries[0].name == "blocked"
+        assert t_temp_leftovers(dir) == 0u64
+    } catch {
+        _ => assert false
+    }
+    }
+}
+test "
+store WER-26 interrupted audit append keeps the stored chain verifying" {
+    // INV-id: WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv, Fs.FailRename } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-store-crash-audit")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/audit.wg"
+        let old = weregild.AuditLog.new()
+        let _ = old.append("first")
+        let _ = old.append("second")
+        t_write_raw(path, t_audit_fixture(old)?)?
+        assert weregild.store.verify_audit_file(path)?
+        let next = old.clone()
+        let _ = next.append("third")
+        try {
+            weregild.store.append_audit(path, next)?
+            assert false
+        } catch {
+            std.sys.IoError { .. } => assert true,
+            _ => assert false
+        }
+        let payloads: Vec<str> = weregild.store.load_audit_payloads(path)?
+        let entries: Vec<weregild.AuditEntry> = weregild.store.load_audit(path)?
+        assert payloads.len() == 2u64
+        assert entries.len() == 2u64
+        assert payloads[0] == "first"
+        assert payloads[1] == "second"
+        assert weregild.verify_chain(entries.view_of(), payloads.view_of())
+        assert weregild.store.verify_audit_file(path)?
+        let leftovers = std.sys.Fs.list(dir)?
+        assert leftovers.len() == 1u64
+        assert t_temp_leftovers(dir) == 0u64
+    } catch {
+        _ => assert false
+    }
+    }
+}
+test "
+store WER-26 successful audit append leaves the new chain verifying" {
+    // INV-id: WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-store-append-new")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/audit.wg"
+        let log = weregild.AuditLog.new()
+        let _ = log.append("first")
+        let _ = log.append("second")
+        weregild.store.save_audit(path, log)?
+        let _ = log.append("third")
+        weregild.store.append_audit(path, log)?
+        let payloads: Vec<str> = weregild.store.load_audit_payloads(path)?
+        assert payloads.len() == 3u64
+        assert payloads[2] == "third"
+        assert weregild.store.verify_audit_file(path)?
+        let leftovers = std.sys.Fs.list(dir)?
+        assert leftovers.len() == 1u64
+        assert t_temp_leftovers(dir) == 0u64
     } catch {
         _ => assert false
     }

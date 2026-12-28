@@ -47,6 +47,7 @@ priv fn h5s_zero() -> weregild.proration.Proration<weregild.currency.EUR> {
 }
 
 test "h5 subscription prorate full zero one and one-less day" {
+    // INV-id: WER-12
     let amount = h5s_eur(10000i64)
     let full = weregild.proration.prorate(amount, 30i64, 30i64, .HalfEven) ?? h5s_eur(0i64)
     assert weregild.money.Money.format(full) == "EUR 100.00"
@@ -60,6 +61,7 @@ test "h5 subscription prorate full zero one and one-less day" {
 }
 
 test "h5 subscription change plan at start mid and end" {
+    // INV-id: WER-12
     let sub = weregild.subscription.Subscription.new(h5s_eur_plan("basic", 1000i64, 30i64), h5s_cycle(100i64, 130i64))
     let next = h5s_eur_plan("pro", 3000i64, 30i64)
     let at_start = weregild.proration.change_plan(sub, next, 100i64, .HalfEven) ?? h5s_zero()
@@ -81,6 +83,7 @@ test "h5 subscription change plan at start mid and end" {
 }
 
 test "h5 subscription change plan before and after cycle clamps unused days" {
+    // INV-id: WER-12
     let sub = weregild.subscription.Subscription.new(h5s_eur_plan("basic", 1000i64, 30i64), h5s_cycle(100i64, 130i64))
     let next = h5s_eur_plan("pro", 3000i64, 30i64)
     let before = weregild.proration.change_plan(sub, next, 50i64, .HalfEven) ?? h5s_zero()
@@ -94,6 +97,7 @@ test "h5 subscription change plan before and after cycle clamps unused days" {
 }
 
 test "h5 subscription cancel at start full credit and end zero" {
+    // INV-id: WER-12
     let sub = weregild.subscription.Subscription.new(h5s_eur_plan("pro", 3000i64, 30i64), h5s_cycle(100i64, 130i64))
     let at_start = weregild.proration.cancel_at(sub, 100i64, .HalfEven) ?? h5s_zero()
     assert weregild.money.Money.format(at_start.credit) == "EUR 30.00"
@@ -116,6 +120,7 @@ test "h5 subscription cancel at start full credit and end zero" {
 }
 
 test "h5 subscription zero amount plan prorates to zero" {
+    // INV-id: WER-12
     let sub = weregild.subscription.Subscription.new(h5s_eur_plan("free", 0i64, 30i64), h5s_cycle(0i64, 30i64))
     let cancelled = weregild.proration.cancel_at(sub, 10i64, .HalfEven) ?? h5s_zero()
     assert weregild.money.Money.format(cancelled.credit) == "EUR 0.00"
@@ -134,6 +139,7 @@ test "h5 subscription zero amount plan prorates to zero" {
 }
 
 test "h5 subscription JPY and KWD proration" {
+    // INV-id: WER-12, WER-18
     let jpy_sub = weregild.subscription.Subscription.new(h5s_jpy_plan("jpy-basic", 1500i64, 30i64), h5s_cycle(0i64, 30i64))
     let jpy_cancel = weregild.proration.cancel_at(jpy_sub, 20i64, .HalfEven) ?? weregild.proration.Proration {
         credit: h5s_jpy(0i64),
@@ -169,6 +175,7 @@ test "h5 subscription JPY and KWD proration" {
 }
 
 test "h5 subscription different period lengths both directions" {
+    // INV-id: WER-12
     let monthly_sub = weregild.subscription.Subscription.new(h5s_eur_plan("monthly", 3000i64, 30i64), h5s_cycle(0i64, 30i64))
     let to_annual = weregild.proration.change_plan(monthly_sub, h5s_eur_plan("annual", 73000i64, 365i64), 10i64, .HalfEven) ?? h5s_zero()
     assert weregild.money.Money.format(to_annual.credit) == "EUR 20.00"
@@ -182,6 +189,7 @@ test "h5 subscription different period lengths both directions" {
 }
 
 test "h5 subscription malformed cycles and periods are refused" {
+    // INV-id: WER-12, WER-17
     try {
         let _ = weregild.subscription.Plan.new("zero", h5s_eur(1000i64), 0i64)?
         assert false
@@ -224,6 +232,7 @@ test "h5 subscription malformed cycles and periods are refused" {
 }
 
 test "h5 subscription cycle edge cases and overflow guard" {
+    // INV-id: WER-12
     let empty = h5s_cycle(5i64, 5i64)
     assert weregild.subscription.Cycle.days(empty) == 0i64
     assert !weregild.subscription.Cycle.contains(empty, 5i64)
@@ -247,10 +256,54 @@ test "h5 subscription cycle edge cases and overflow guard" {
 }
 
 test "h5 subscription prorate large amount full cycle is exact" {
+    // INV-id: WER-12
     let huge = h5s_eur(std.i64.MAX - 1i64)
     let full = weregild.proration.prorate(huge, 30i64, 30i64, .HalfEven) ?? h5s_eur(0i64)
     assert weregild.money.Money.exact_eq(full, huge)
     let half = weregild.proration.prorate(huge, 15i64, 30i64, .HalfEven) ?? h5s_eur(0i64)
     let doubled = weregild.money.Money.scale_by(half, 2i64) ?? h5s_eur(0i64)
     assert weregild.money.Money.exact_eq(doubled, huge)
+}
+
+// WER-17: a direct struct literal bypasses Cycle.new; extreme endpoints must not trap.
+test "WER-17 direct Cycle literal with i64 extremes saturates instead of trapping" {
+    let extreme = weregild.subscription.Cycle { start_day: std.i64.MIN, end_day: std.i64.MAX }
+    assert weregild.subscription.Cycle.days(extreme) == std.i64.MAX
+    assert weregild.subscription.Cycle.overlap(extreme, extreme) == std.i64.MAX
+    let small = weregild.subscription.Cycle { start_day: 0i64, end_day: 10i64 }
+    assert weregild.subscription.Cycle.overlap(extreme, small) == 10i64
+    let tail = weregild.subscription.Cycle { start_day: std.i64.MAX - 1i64, end_day: std.i64.MAX }
+    assert weregild.subscription.Cycle.overlap(extreme, tail) == 1i64
+    let reversed = weregild.subscription.Cycle { start_day: std.i64.MAX, end_day: std.i64.MIN }
+    assert weregild.subscription.Cycle.days(reversed) == std.i64.MIN
+    assert weregild.subscription.Cycle.overlap(reversed, extreme) == 0i64
+}
+
+// WER-17/WER-12: proration over a direct-literal cycle never traps; saturation yields the
+// full period and impossible magnitudes surface as the declared std.Overflow failure.
+test "WER-17 proration saturates unused days on extreme cycle literals" {
+    let extreme = weregild.subscription.Cycle { start_day: -5i64, end_day: std.i64.MAX }
+    let plan = h5s_eur_plan("huge", 1i64, std.i64.MAX)
+    let sub = weregild.subscription.Subscription.new(plan, extreme)
+    let cancelled = weregild.proration.cancel_at(sub, -1i64, .HalfEven) ?? h5s_zero()
+    assert weregild.money.Money.format(cancelled.credit) == "EUR 0.01"
+    assert weregild.money.Money.format(cancelled.charge) == "EUR 0.00"
+    assert weregild.money.Money.format(cancelled.net) == "EUR -0.01"
+    let next = h5s_eur_plan("huge2", 1i64, std.i64.MAX)
+    let changed = weregild.proration.change_plan(sub, next, -1i64, .HalfEven) ?? h5s_zero()
+    assert weregild.money.Money.format(changed.credit) == "EUR 0.01"
+    assert weregild.money.Money.format(changed.charge) == "EUR 0.01"
+    assert weregild.money.Money.format(changed.net) == "EUR 0.00"
+    let full = weregild.subscription.Cycle { start_day: std.i64.MIN, end_day: std.i64.MAX }
+    let full_sub = weregild.subscription.Subscription.new(h5s_eur_plan("huge", 1i64, std.i64.MAX), full)
+    let at_min = weregild.proration.cancel_at(full_sub, std.i64.MIN, .HalfEven) ?? h5s_zero()
+    assert weregild.money.Money.format(at_min.credit) == "EUR 0.01"
+    let too_big = weregild.subscription.Subscription.new(h5s_eur_plan("big", std.i64.MAX, std.i64.MAX), extreme)
+    try {
+        let _ = weregild.proration.cancel_at(too_big, -1i64, .HalfEven)?
+        assert false
+    } catch {
+        std.Overflow { .. } => assert true
+        _ => assert false
+    }
 }

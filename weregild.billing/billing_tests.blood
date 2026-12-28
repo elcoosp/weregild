@@ -98,6 +98,7 @@ priv fn bt_usage_eur() -> Vec<weregild.invoice.LineItem<weregild.currency.EUR>> 
 }
 
 test "billing full run EUR 20 percent VAT exact totals" {
+    // INV-id: WER-19, WER-01, WER-11
     let customer: weregild.billing.BillingCustomer = bt_customer("Acme SA", .FR, .DomesticTaxable)
     let req: weregild.billing.BillingRequest<weregild.currency.EUR> = bt_req_eur(
         "INV-2026-001",
@@ -133,6 +134,7 @@ test "billing full run EUR 20 percent VAT exact totals" {
 }
 
 test "billing reverse charge customer pays zero tax" {
+    // INV-id: WER-19, WER-11
     let customer: weregild.billing.BillingCustomer = bt_customer("Globex GmbH", .FR, .IntraEuB2BReverseCharge)
     let usage: Vec<weregild.invoice.LineItem<weregild.currency.EUR>> = Vec.new<weregild.invoice.LineItem<weregild.currency.EUR>>()
     usage.push(bt_line_eur("Support", "1", "50.00", 2000u32))
@@ -153,6 +155,7 @@ test "billing reverse charge customer pays zero tax" {
 }
 
 test "billing JPY zero-decimal invoice keeps integer amounts" {
+    // INV-id: WER-19, WER-18
     let customer: weregild.billing.BillingCustomer = bt_customer("Kuroi KK", .DE, .DomesticTaxable)
     let usage: Vec<weregild.invoice.LineItem<weregild.currency.JPY>> = Vec.new<weregild.invoice.LineItem<weregild.currency.JPY>>()
     let req: weregild.billing.BillingRequest<weregild.currency.JPY> = bt_req_jpy(
@@ -171,6 +174,7 @@ test "billing JPY zero-decimal invoice keeps integer amounts" {
 }
 
 test "billing replay returns same invoice totals and identical PDF bytes" {
+    // INV-id: WER-19, WER-16
     let customer: weregild.billing.BillingCustomer = bt_customer("Acme SA", .FR, .DomesticTaxable)
     let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = bt_book_eur()
     let req1: weregild.billing.BillingRequest<weregild.currency.EUR> = bt_req_eur(
@@ -199,6 +203,7 @@ test "billing replay returns same invoice totals and identical PDF bytes" {
 }
 
 test "billing numbering sequence across two runs" {
+    // INV-id: WER-19
     let customer: weregild.billing.BillingCustomer = bt_customer("Acme SA", .FR, .DomesticTaxable)
     let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = bt_book_eur()
     let n1: str = book.next_number("INV")
@@ -226,6 +231,7 @@ test "billing numbering sequence across two runs" {
 }
 
 test "billing audit log verifies and records one entry per transition" {
+    // INV-id: WER-19, WER-05
     let customer: weregild.billing.BillingCustomer = bt_customer("Acme SA", .FR, .DomesticTaxable)
     let req: weregild.billing.BillingRequest<weregild.currency.EUR> = bt_req_eur(
         "INV-AUDIT-001",
@@ -244,6 +250,7 @@ test "billing audit log verifies and records one entry per transition" {
 }
 
 test "billing PDF starts with PDF-1.7 header and parses with pkg/pdf" {
+    // INV-id: WER-19, WER-16
     let customer: weregild.billing.BillingCustomer = bt_customer("Acme SA", .FR, .DomesticTaxable)
     let req: weregild.billing.BillingRequest<weregild.currency.EUR> = bt_req_eur(
         "INV-PDF-001",
@@ -266,6 +273,7 @@ test "billing PDF starts with PDF-1.7 header and parses with pkg/pdf" {
 }
 
 test "billing empty usage with subscription only" {
+    // INV-id: WER-19
     let customer: weregild.billing.BillingCustomer = bt_customer("Acme SA", .FR, .DomesticTaxable)
     let req: weregild.billing.BillingRequest<weregild.currency.EUR> = bt_req_eur(
         "INV-SUB-001",
@@ -282,6 +290,7 @@ test "billing empty usage with subscription only" {
 }
 
 test "billing zero-line request is refused with EmptyInvoice" {
+    // INV-id: WER-19
     let customer: weregild.billing.BillingCustomer = bt_customer("Acme SA", .FR, .DomesticTaxable)
     let req: weregild.billing.BillingRequest<weregild.currency.EUR> = bt_req_eur(
         "INV-EMPTY-001",
@@ -306,6 +315,7 @@ test "billing zero-line request is refused with EmptyInvoice" {
 }
 
 test "billing empty invoice number is refused with MissingNumber" {
+    // INV-id: WER-19
     let customer: weregild.billing.BillingCustomer = bt_customer("Acme SA", .FR, .DomesticTaxable)
     let req: weregild.billing.BillingRequest<weregild.currency.EUR> = bt_req_eur(
         "",
@@ -330,6 +340,7 @@ test "billing empty invoice number is refused with MissingNumber" {
 }
 
 test "billing invoice_doc maps lines and exact totals" {
+    // INV-id: WER-19, WER-01
     let draft: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("INV-DOC", move weregild.currency.EUR {})
     let with_a: weregild.invoice.Invoice<weregild.currency.EUR> = draft.add_line(bt_line_eur("Setup", "1", "50.00", 2000u32)) ?? draft
     let with_b: weregild.invoice.Invoice<weregild.currency.EUR> = with_a.add_line(bt_line_eur("Hosting", "0.5", "20.00", 2000u32)) ?? with_a
@@ -357,6 +368,7 @@ test "billing invoice_doc maps lines and exact totals" {
 }
 
 test "billing default key derives from customer and period and replays" {
+    // INV-id: WER-19, WER-02
     let customer: weregild.billing.BillingCustomer = bt_customer("Acme SA", .FR, .DomesticTaxable)
     let other: weregild.billing.BillingCustomer = bt_customer("Acme SA", .DE, .DomesticTaxable)
     let period: weregild.billing.BillingPeriod = bt_period()
@@ -388,6 +400,7 @@ test "billing default key derives from customer and period and replays" {
 }
 
 test "billing replay with a different request returns the recorded invoice" {
+    // INV-id: WER-19, WER-02
     let customer: weregild.billing.BillingCustomer = bt_customer("Acme SA", .FR, .DomesticTaxable)
     let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = bt_book_eur()
     let req1: weregild.billing.BillingRequest<weregild.currency.EUR> = bt_req_eur(
@@ -412,6 +425,7 @@ test "billing replay with a different request returns the recorded invoice" {
 }
 
 test "billing currency stays within its type per request" {
+    // INV-id: WER-19, WER-03
     let eur_customer: weregild.billing.BillingCustomer = bt_customer("Acme SA", .FR, .DomesticTaxable)
     let jpy_customer: weregild.billing.BillingCustomer = bt_customer("Kuroi KK", .FR, .DomesticTaxable)
     let req_eur: weregild.billing.BillingRequest<weregild.currency.EUR> = bt_req_eur(

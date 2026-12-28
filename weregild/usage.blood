@@ -106,12 +106,14 @@ priv fn sum_metric(ledger: UsageLedger, metric: str, from: u64, to: u64, bounded
 }
 
 /// Sum of every quantity for `metric` across the whole ledger (zero when none).
-pub fn UsageLedger.total(ledger: UsageLedger, metric: str) -> decimal.Decimal fails { std.Overflow } {
+pub fn UsageLedger.total(ledger: UsageLedger, metric: str) -> decimal.Decimal fails { std.Overflow }
+    ensures { r => !decimal.Decimal.is_negative(r) } {
     sum_metric(ledger, metric, 0u64, 0u64, false)?
 }
 
 /// Sum of quantities for `metric` with `from <= at < to` (half-open window, exact decimals).
-pub fn UsageLedger.total_between(ledger: UsageLedger, metric: str, from: u64, to: u64) -> decimal.Decimal fails { std.Overflow } {
+pub fn UsageLedger.total_between(ledger: UsageLedger, metric: str, from: u64, to: u64) -> decimal.Decimal fails { std.Overflow }
+    ensures { r => !decimal.Decimal.is_negative(r) } {
     sum_metric(ledger, metric, from, to, true)?
 }
 
@@ -146,7 +148,8 @@ pub struct Rated<C> {
 /// quantity is priced at the unit price of the tier it falls into (the first tier whose `up_to`
 /// cap is at least the quantity, or the unbounded tier; a quantity beyond every finite tier uses
 /// the last tier). A plan must carry at least one tier for its currency to be recoverable.
-pub fn rate<C: weregild.currency.Currency + std.Copy>(plan: PricePlan<C>, quantity: decimal.Decimal, rounding: decimal.Rounding) -> Vec<weregild.money.Money<C>> fails { std.Malformed, decimal.InvalidScale, std.Overflow } {
+pub fn rate<C: weregild.currency.Currency + std.Copy>(plan: PricePlan<C>, quantity: decimal.Decimal, rounding: decimal.Rounding) -> Vec<weregild.money.Money<C>> fails { std.Malformed, decimal.InvalidScale, std.Overflow }
+    ensures { r => (quantity.is_positive() || r.len() == 0u64) && (!(quantity.is_positive() && plan.mode == TierMode.Volume) || r.len() > 0u64) } {
     if plan.tiers.len() == 0u64 { fail std.Malformed { at: 0u64 } }
     let lines: Vec<weregild.money.Money<C>> = Vec.new<weregild.money.Money<C>>()
     if !quantity.is_positive() {

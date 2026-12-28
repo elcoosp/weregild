@@ -1,0 +1,35 @@
+{
+  "inv": "WER-26",
+  "tier": "T2",
+  "method": "bounded crash-prefix model of std.sys.Fs.write_atomic (sibling temp + atomic rename): deterministic failure injection through a forwarding Fs layer that fails rename_os/rename, planted stale temp files, an unwritable directory target, and old-or-new audit append checks",
+  "domain": "6 deterministic recovery scenarios over file kinds {invoice, events, audit}: 1 failed save before rename, 1 stale temp file sweep, 1 clean overwrite, 1 unwritable target, 1 interrupted audit append, 1 completed audit append",
+  "checks": 39,
+  "failures": 0,
+  "test_files": [
+    "weregild.store/store_tests.blood"
+  ],
+  "generated": "2026-12-28",
+  "cells": 6,
+  "checks_breakdown": {
+    "failed_save_before_rename_assertions": 6,
+    "stale_temp_ignore_assertions": 6,
+    "successful_save_clean_assertions": 4,
+    "unwritable_target_assertions": 4,
+    "interrupted_audit_append_assertions": 10,
+    "completed_audit_append_assertions": 5,
+    "existing_atomic_overwrite_assertions": 4
+  },
+  "assertions": [
+    "a save that fails at the rename leaves the previous invoice byte-for-byte intact and loadable, with one file and zero temp leftovers",
+    "stale `.tmp` and `.<leaf>.blood-tmp-*` files left from a crash do not affect load_invoice, load_events, load_audit or verify_audit_file",
+    "a successful overwrite leaves exactly one file at the target path and no temp leftovers",
+    "saving over an unwritable target (a directory) fails IoError, leaves the target intact and removes the temp file",
+    "an interrupted append_audit leaves the previously stored chain in place and verifying (old-or-new)",
+    "a completed append_audit leaves the extended chain verifying, with one file and no temp leftovers"
+  ],
+  "assumptions": [
+    "rename(2) of a sibling temporary file over the target is atomic on the host filesystem (std.sys.Fs.write_atomic contract)",
+    "write_atomic performs no fsync; this artifact covers rename atomicity, not power-loss durability",
+    "a chain rewritten wholesale with recomputed hashes is outside this model; anchor AuditLog.head externally"
+  ]
+}

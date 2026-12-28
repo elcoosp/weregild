@@ -1,0 +1,264 @@
+namespace weregild.gates
+
+// INV-id gate: every test must cite an invariant from inv.toml.
+// The scanner is token based (no regular expressions): it lexes Blood source,
+// locates `test "<title>"` declarations, and looks for a WER-<digits> token in
+// the title, the contiguous comment block above the test, or the first comment
+// block inside the test body.
+
+@derive(Copy, Eq)
+pub enum TokKind { Ident, Number, Str, Comment, Punct }
+
+pub struct Tok {
+    pub kind: TokKind,
+    pub text: str,
+    pub line: u64,
+    pub standalone: bool
+}
+
+pub struct TestInfo {
+    pub title: str,
+    pub line: u64,
+    pub invs: Vec<str>
+}
+
+priv fn push_unique(mut invs: Vec<str>, id: str) {
+    let i: u64 = 0u64
+    while i < invs.len() {
+        if invs[i] == id { return }
+        i += 1u64
+    }
+    invs.push(id.clone())
+}
+
+priv fn collect_inv_ids(text: str, mut invs: Vec<str>) {
+    let buf: [u8] = std.bytes.of_str(text)
+    let n: u64 = buf.len()
+    let i: u64 = 0u64
+    while i < n {
+        let c: u8 = buf[i]
+        if is_ident_start(c) {
+            let start: u64 = i
+            while i < n && is_ident_cont(buf[i]) { i += 1u64 }
+            if token_eq(buf, start, i, "WER") && i + 1u64 < n && buf[i] == 45u8 {
+                let ds: u64 = i + 1u64
+                let j: u64 = ds
+                while j < n && buf[j] >= 48u8 && buf[j] <= 57u8 { j += 1u64 }
+                if j > ds && (j >= n || !is_ident_cont(buf[j])) {
+                    let id: str = text[start..j].clone()
+                    push_unique(mut invs, id)
+                }
+                i = j
+            }
+        } else {
+            i += 1u64
+        }
+    }
+}
+
+/// Lex Blood source just enough to find test declarations and comments.
+pub fn tokenize(src: str) -> Vec<Tok> {
+    let out: Vec<Tok> = Vec.new<Tok>()
+    let buf: [u8] = std.bytes.of_str(src)
+    let n: u64 = buf.len()
+    let i: u64 = 0u64
+    let line: u64 = 1u64
+    let line_start: bool = true
+    while i < n {
+        let c: u8 = buf[i]
+        if c == 10u8 {
+            line += 1u64
+            line_start = true
+            i += 1u64
+        } else if c == 32u8 || c == 9u8 || c == 13u8 {
+            i += 1u64
+        } else if c == 47u8 && i + 1u64 < n && buf[i + 1u64] == 47u8 {
+            let start: u64 = i + 2u64
+            let j: u64 = start
+            while j < n && buf[j] != 10u8 { j += 1u64 }
+            let text: str = src[start..j].clone()
+            out.push(Tok { kind: .Comment, text: text, line: line, standalone: line_start })
+            line_start = false
+            i = j
+        } else if c == 39u8 {
+            line_start = false
+            i += 1u64
+            while i < n && buf[i] != 39u8 {
+                if buf[i] == 92u8 { i += 1u64 }
+                i += 1u64
+            }
+            i += 1u64
+        } else if c == 34u8 {
+            let line0: u64 = line
+            let start: u64 = i + 1u64
+            let j: u64 = start
+            while j < n {
+                if buf[j] == 92u8 {
+                    j += 2u64
+                } else if buf[j] == 34u8 {
+                    break
+                } else {
+                    if buf[j] == 10u8 { line += 1u64 }
+                    j += 1u64
+                }
+            }
+            let text: str = src[start..j].clone()
+            out.push(Tok { kind: .Str, text: text, line: line0, standalone: false })
+            line_start = false
+            if j < n { i = j + 1u64 } else { i = j }
+        } else if is_ident_start(c) {
+            let start: u64 = i
+            while i < n && is_ident_cont(buf[i]) { i += 1u64 }
+            let text: str = src[start..i].clone()
+            out.push(Tok { kind: .Ident, text: text, line: line, standalone: false })
+            line_start = false
+        } else if c >= 48u8 && c <= 57u8 {
+            let start: u64 = i
+            while i < n && buf[i] >= 48u8 && buf[i] <= 57u8 { i += 1u64 }
+            let text: str = src[start..i].clone()
+            out.push(Tok { kind: .Number, text: text, line: line, standalone: false })
+            line_start = false
+        } else {
+            let start: u64 = i
+            i += 1u64
+            let text: str = src[start..i].clone()
+            out.push(Tok { kind: .Punct, text: text, line: line, standalone: false })
+            line_start = false
+        }
+    }
+    out
+}
+
+/// Every `test "..."` declaration with the INV ids attached to it.
+pub fn scan_tests(src: str) -> Vec<TestInfo> {
+    let toks: Vec<Tok> = tokenize(src)
+    let out: Vec<TestInfo> = Vec.new<TestInfo>()
+    let i: u64 = 0u64
+    while i < toks.len() {
+        if toks[i].kind is .Ident && toks[i].text == "test" && i + 1u64 < toks.len() && toks[i + 1u64].kind is .Str {
+            let invs: Vec<str> = Vec.new<str>()
+            let title: str = toks[i + 1u64].text.trim().clone()
+            collect_inv_ids(toks[i + 1u64].text, mut invs)
+
+            // The contiguous comment block immediately above the test.
+            let k: u64 = i
+            let want_line: u64 = toks[i].line
+            while k > 0u64 {
+                let p: u64 = k - 1u64
+                if toks[p].kind is .Comment && toks[p].standalone && toks[p].line + 1u64 == want_line {
+                    collect_inv_ids(toks[p].text, mut invs)
+                    want_line = toks[p].line
+                    k = p
+                } else {
+                    break
+                }
+            }
+
+            // The first contiguous comment block inside the test body.
+            let b: u64 = i + 2u64
+            while b < toks.len() {
+                if toks[b].kind is .Punct && toks[b].text == "{" { break }
+                b += 1u64
+            }
+            if b < toks.len() {
+                let c: u64 = b + 1u64
+                let last_line: u64 = 0u64
+                let first: bool = true
+                while c < toks.len() && toks[c].kind is .Comment && toks[c].standalone {
+                    if first || toks[c].line == last_line + 1u64 {
+                        collect_inv_ids(toks[c].text, mut invs)
+                        last_line = toks[c].line
+                        first = false
+                        c += 1u64
+                    } else {
+                        break
+                    }
+                }
+            }
+
+            out.push(TestInfo { title: title, line: toks[i].line, invs: invs })
+            i += 2u64
+        } else {
+            i += 1u64
+        }
+    }
+    out
+}
+
+priv fn append_invs(mut line: str, invs: Vec<str>) {
+    if invs.len() == 0u64 {
+        line.push("MISSING")
+    } else {
+        let i: u64 = 0u64
+        while i < invs.len() {
+            if i > 0u64 { line.push(", ") }
+            line.push(invs[i])
+            i += 1u64
+        }
+    }
+}
+
+priv fn collect_sorted_blood_files(path: str, mut files: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } {
+    let entries = std.sys.Fs.list(path) catch {
+        _ => {
+            std.sys.Stdio.eprintln("INV-id gate: cannot list $path")
+            return
+        }
+    }
+    for ent in entries {
+        let child: str = std.path.join(path, ent.name)
+        if ent.kind is .Dir {
+            collect_sorted_blood_files(child, mut files)
+        } else if ent.name.ends_with(".blood") {
+            files.push(child)
+        }
+    }
+}
+
+/// Run the INV-id gate over the requested roots. Returns 0 when every test
+/// carries an INV-id and 1 otherwise. In markdown mode it also emits the map.
+pub fn run_inv_map(roots: Vec<str>, markdown: bool) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let files: Vec<str> = Vec.new<str>()
+    for r in roots {
+        if r.ends_with(".blood") {
+            files.push(r.clone())
+        } else {
+            collect_sorted_blood_files(r, mut files)
+        }
+    }
+    files.sort()
+    let missing: u64 = 0u64
+    let tests_total: u64 = 0u64
+    if markdown {
+        std.sys.Stdio.write_out("# weregild INV map\n\n")?
+        std.sys.Stdio.write_out("Generated by `blood run weregild.gates.main -- --inv-map --map <roots>`.\n\n")?
+        std.sys.Stdio.write_out("| File | Test | INV-id(s) |\n|---|---|---|\n")?
+    }
+    for f in files {
+        let text: str = std.sys.Fs.read_text(f)?
+        let tests: Vec<TestInfo> = scan_tests(text)
+        for t in tests {
+            tests_total += 1u64
+            if t.invs.len() == 0u64 { missing += 1u64 }
+            if markdown {
+                let row: str = "| $f | ${t.title} | "
+                append_invs(mut row, t.invs)
+                row.push(" |\n")
+                std.sys.Stdio.write_out(row)?
+            } else if t.invs.len() == 0u64 {
+                let msg: str = "INV-id missing: $f: ${t.title} (line ${t.line})\n"
+                std.sys.Stdio.write_out(msg)?
+            }
+        }
+    }
+    if markdown {
+        std.sys.Stdio.write_out("\nTests scanned: $tests_total; missing INV-id: $missing\n")?
+    } else if missing > 0u64 {
+        let msg: str = "INV-id gate: FAIL ($missing of $tests_total tests missing an INV-id)\n"
+        std.sys.Stdio.write_out(msg)?
+    } else {
+        let msg: str = "INV-id gate: OK ($tests_total tests scanned)\n"
+        std.sys.Stdio.write_out(msg)?
+    }
+    if missing > 0u64 { 1u8 } else { 0u8 }
+}

@@ -1,0 +1,133 @@
+# weregild — durable store (`weregild.store`)
+
+`weregild.store/store.blood` persists invoices, usage events and the hash-chained audit log
+as deterministic, line-based UTF-8 documents. It is the only package that touches the file
+system (`caps: [.Fs]`); the pure library stays `caps: []`.
+
+Public API:
+
+- `save_invoice` / `load_invoice`
+- `save_events` / `load_events`
+- `save_audit` / `append_audit` / `load_audit` / `load_audit_payloads` /
+  `load_audit_checked` / `verify_audit_file`
+- `save_invoice_with_audit`
+
+## On-disk format
+
+Tabs separate fields, newlines terminate lines, no regex is used anywhere. The first line is
+the header:
+
+```
+WEREGILD-STORE<TAB>1
+```
+
+It is followed by zero or more sections, each introduced by a literal line and appearing at
+most once, in any order:
+
+```
+@invoice
+CUR<TAB><ISO 4217 code: three uppercase ASCII letters>
+NUMBER<TAB><escaped text>
+STATUS<TAB>Draft|Issued|Paid|Void
+LINES<TAB><count u64>
+LINE<TAB><escaped description><TAB><quantity decimal><TAB><unit amount decimal><TAB><vat bps u32>
+```
+
+```
+@events
+COUNT<TAB><count u64>
+EVENT<TAB><escaped id><TAB><escaped metric><TAB><quantity decimal><TAB><at u64>
+```
+
+```
+@audit
+COUNT<TAB><count u64>
+ENTRY<TAB><seq u64><TAB><prev hex><TAB><payload_hash hex><TAB><hash hex>
+PAYLOAD<TAB><escaped payload>
+```
+
+Which writer emits which section:
+
+| Function | Sections written |
+|---|---|
+| `save_invoice` | `@invoice` |
+| `save_events` | `@events` |
+| `save_audit`, `append_audit` | `@audit` |
+| `save_invoice_with_audit` | `@invoice`, then `@audit` |
+
+`NUMBER`, line descriptions, event ids/metrics and audit payloads escape backslash, tab,
+newline and carriage return as `\\`, `\t`, `\n` and `\r`; all other bytes (including UTF-8)
+pass through unchanged. Decimal quantities and amounts are exact `Decimal.to_str` text,
+never binary floats. Currency codes are validated on write and must match the caller's `cur`
+type on `load_invoice`, otherwise the load fails `std.Malformed`.
+
+Loading is strict: a missing header, an unknown or duplicate section, an empty line, a
+section present without the requested rows, a wrong row count, an unknown status, a malformed
+decimal/u64, or an invalid event fails `std.Malformed`; a missing file fails
+`std.sys.IoError`. Sections other than the requested one are ignored by that loader.
+
+## Atomicity mechanism
+
+Every write (including `append_audit` and `save_invoice_with_audit`) goes through
+`std.sys.Fs.write_atomic`:
+
+1. Create an exclusive sibling temporary file `.<leaf>.blood-tmp-<pid>-<n>` with
+   `OpenHow.CreateNew` (`O_EXCL`, mode `0644` masked by `umask`), seeded by
+   `std.sys.Fs.temp_seed`.
+2. Write every byte and close the descriptor.
+3. Rename the temporary file over the target in one atomic step.
+
+Any failure before the rename succeeds unlinks the temporary file and leaves an existing
+target intact. Only the rename is the publish point, so a reader observes either the complete
+old file or the complete new file — never a partially written document.
+
+`WER-26` proves this on a bounded crash-prefix model: `weregild.store/store_tests.blood`
+injects a rename failure through a forwarding `Fs` layer (`Fs.FailRename`, overriding
+`rename_os` and `rename`), plants stale temporary files, targets an unwritable path (a
+directory), and checks both the interrupted and the successful `append_audit` branches.
+
+## Recovery semantics
+
+- A handled write failure leaves the previous file byte-for-byte intact; the original
+  document still loads and verifies.
+- A stale temporary file left behind by a process kill (which does not run cleanup) does not
+  corrupt anything: `load_invoice`, `load_events`, `load_audit`, `load_audit_payloads`,
+  `load_audit_checked` and `verify_audit_file` read only the target path.
+- A successful save leaves exactly one file at the target and no `.tmp` or `.blood-tmp-*`
+  leftover from that save.
+- An interrupted `append_audit` leaves the previously stored chain verifying; a completed
+  `append_audit` leaves the extended chain verifying. There is no third, torn state.
+- The store does not adopt or delete stale temporary files itself. They are inert and may be
+  removed by an operator; deleting them never affects the target.
+
+## Loaded-audit verification contract
+
+Every typed audit load (`load_audit`, `load_audit_payloads`, `load_audit_checked`) and the
+stored prefix read by `append_audit` re-derives the chain:
+
+1. Parse each stored `ENTRY`/`PAYLOAD` pair.
+2. Append each payload to a fresh `weregild.AuditLog`, recomputing `seq`, `prev`,
+   `payload_hash` and `hash` with the same SHA-256 chain as the in-memory log.
+3. Compare all four hex fields against the stored values, entry by entry.
+
+A mismatch in any payload, sequence, previous-hash, payload-hash or entry-hash field fails
+`StoreError.Tampered` from the typed loaders, or returns `false` from `verify_audit_file`.
+Structural malformation still fails `std.Malformed`; a missing file fails `std.sys.IoError`.
+`save_audit` and `save_invoice_with_audit` verify the chain before writing, and
+`append_audit` additionally requires the stored prefix to match the supplied log entry for
+entry (a diverging log fails `std.Malformed` and the file is not rewritten).
+
+## Limitations
+
+- **No `fsync` / power-loss durability.** `write_atomic` gives rename atomicity, not
+  durability: after a machine crash or power loss the rename may not have reached stable
+  storage. Callers needing durability must use a durable write path
+  (`std.sys.Fs.write_durable` / `std.os.save_atomic` with sync) at the edge.
+- **Full-rewrite tampering.** The chain detects edits to a stored payload or entry while the
+  rest of the file is unchanged. An attacker who can rewrite the whole file and recompute
+  every hash can produce a self-consistent document; anchor `AuditLog.head` (or the root)
+  outside the file to detect wholesale rewrites.
+- **Single writer assumption.** Concurrent writers to the same path are not locked; the last
+  rename wins. Every reader still sees a complete old-or-new file.
+- **Whole-file memory.** Loaders read the entire document into memory; there is no
+  streaming or partial update. `append_audit` rewrites the full audit section.

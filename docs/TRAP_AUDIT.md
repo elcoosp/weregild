@@ -17,9 +17,9 @@ classified as guarded, unreachable, checked (declared failure), or open.
 | Integer conversions + wrapping arithmetic (private contract helper) | 2 | 2 | 0 |
 | Integer conversions | 7 | 7 | 0 |
 | `??` fallbacks | 5 | 5 | 0 |
-| Arithmetic that could trap | 16 | 13 | 3 |
+| Arithmetic that could trap | 16 | 16 | 0 |
 | T1 `ensures` contract checks | 13 | 13 | 0 |
-| **Total** | **83** | **80** | **3** |
+| **Total** | **83** | **83** | **0** |
 
 - `assert` sites in library source: **0** (grep-verified).
 - Native `/` operator sites in library source: **0**; every division is a `decimal.Decimal`
@@ -27,12 +27,18 @@ classified as guarded, unreachable, checked (declared failure), or open.
 - Every `fails { ... }` row is the declared error surface; guarded checks convert bad
   input into one of those failures rather than a runtime trap.
 
-Open caveats (3 arithmetic sites, one root cause): `Cycle` is a `pub` struct with `pub`
-fields, so a caller may bypass `Cycle.new` and build an invalid range whose
-`end_day - start_day` / `end_day - at_day` overflows `i64`. `Cycle.days`, `Cycle.overlap`
-and `proration.unused_days` are the three sites. Proposed mitigation (for the
-subscription/proration lane): make `Cycle` fields private behind `Cycle.new` and
-accessors, or use checked subtraction with a declared failure. The builder path is
+Closed caveats (3 arithmetic sites, one root cause): `Cycle` is a `pub` struct with `pub`
+fields, so a caller may bypass `Cycle.new` and build an extreme or inverted range.
+`Cycle.days`, `Cycle.overlap` and `proration.unused_days` are the three subtraction sites;
+all now use `std.i64.saturating_sub` and cannot trap. The fields remain `pub` so the
+published API and existing tests keep compiling, and the chosen semantics are saturating:
+`Cycle.days` and `Cycle.overlap` clamp an overflowing span to the `i64` range (`i64::MAX`
+for `i64::MIN..i64::MAX`, `i64::MIN` for an inverted range), `Cycle.overlap` still returns
+zero when the ranges are disjoint, and `unused_days` clamps the remaining days to
+`i64::MAX`; an impossible magnitude then surfaces from `prorate` as the already-declared
+`std.Overflow`. For every range accepted by `Cycle.new` (`end_day >= start_day`, length <=
+`i64::MAX`) the results are exact. Regression tests:
+`weregild/subscription_edge_tests.blood` (WER-17/WER-12). The builder path is still
 guarded by `Cycle.new` (`end_day < start_day` -> `std.Malformed`; length <= `i64::MAX`).
 
 All other rows are guarded by a dominating check, unreachable for the built-in
@@ -130,9 +136,9 @@ part of the declared `fails` set.
 | 6 | `weregild/invoice.blood:256` | InvoiceBook.next_number: padding loop counter | bounded by k <= 6 | — |
 | 7 | `weregild/invoice.blood:273` | InvoiceBook.apply: journal loop counter | bounded by journal.len() | — |
 | 8 | `weregild/subscription.blood:15` | Cycle.new: `start_day + i64::MAX` | guarded: only evaluated inside start_day < 0 branch; result in [-1, MAX-1] | — |
-| 9 | `weregild/subscription.blood:21` | Cycle.days: `end_day - start_day` | validated by Cycle.new (end - start <= i64::MAX); direct struct literal with public fields can bypass the constructor | OPEN caveat for subscription lane: make Cycle fields private or use checked subtraction |
-| 10 | `weregild/subscription.blood:27` | Cycle.overlap: `end - start` | validated by Cycle.new; direct literal bypass can overflow | OPEN caveat for subscription lane: make Cycle fields private or use checked subtraction |
-| 11 | `weregild/proration.blood:35` | proration.unused_days: `end_day - at_day` | branch ensures start_day < at_day < end_day; validated by Cycle.new; direct literal bypass can overflow | OPEN caveat for subscription lane: checked arithmetic or private Cycle fields |
+| 9 | `weregild/subscription.blood:23` | Cycle.days: `std.i64.saturating_sub(end_day, start_day)` | saturating: exact for every range accepted by Cycle.new; an overflowing direct literal clamps to the i64 range, no trap | closed (WER-17 regression in subscription_edge_tests.blood) |
+| 10 | `weregild/subscription.blood:30` | Cycle.overlap: `std.i64.saturating_sub(end, start)` | saturating: exact when ranges come from Cycle.new; disjoint ranges still return 0; an overflowing direct literal clamps to i64::MAX | closed (WER-17 regression in subscription_edge_tests.blood) |
+| 11 | `weregild/proration.blood:36` | proration.unused_days: `std.i64.saturating_sub(end_day, at_day)` | saturating: clamped to i64::MAX for an extreme direct literal; any resulting impossible magnitude fails prorate with the declared std.Overflow | closed (WER-17/WER-12 regression in subscription_edge_tests.blood) |
 | 12 | `weregild/usage.blood:170` | rate (Volume): loop counter | bounded by n = tiers.len() | — |
 | 13 | `weregild/usage.blood:200` | rate (Graduated): loop counter | bounded by n = tiers.len() | — |
 | 14 | `weregild/usage.blood:215` | sum_lines: loop counter | bounded by lines.len() | — |

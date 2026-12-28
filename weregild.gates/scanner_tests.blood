@@ -1,6 +1,7 @@
 namespace weregild.gates
 
 test "gate flags binary float types and conversions" {
+    // INV-id: WER-10
     let hits = scan("let x: f64 = 1.0\nlet y = x.to_f64()\nlet z: f32 = from_f32(2)")
     assert hits.len() == 4u64
     assert hits[0u64] == "f64"
@@ -10,11 +11,13 @@ test "gate flags binary float types and conversions" {
 }
 
 test "gate ignores comments strings and substrings" {
+    // INV-id: WER-10
     let src = "// f64 in a comment\nlet s = \"f64 inside a string\"\nlet f64_extra = 1\nlet my_to_f64 = 2\n"
     assert scan(src).len() == 0u64
 }
 
 test "gate accepts exact decimal money code" {
+    // INV-id: WER-10
     let src = "let d = decimal.Decimal.parse(\"1.23\") ?? decimal.Decimal.ZERO\nlet m = mf(move mf.EUR {})"
     assert scan(src).len() == 0u64
 }

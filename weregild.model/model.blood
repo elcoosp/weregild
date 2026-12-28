@@ -401,3 +401,111 @@ pub fn ref_fx_convert(
     let num2: I128 = i128_mul_u128(num1, u128_pow10(k_num)?)?
     ref_div_round(num2, i128_from_mag(den_mag, false), rounding)?
 }
+
+/// Money.add reference: checked integer addition of two minor-unit amounts.
+pub fn ref_money_add(a: i64, b: i64) -> i64 fails { std.Overflow } {
+    std.i64.checked_add(a, b)?
+}
+
+/// Graduated tier rating over integer quantities and minor-unit unit prices. `prices` and
+/// `caps` are parallel; a negative cap marks the unbounded final tier. Each slice is priced
+/// at its own tier's unit price and one line per non-empty slice is returned.
+pub fn ref_rate_graduated(prices: [i64], caps: [i64], qty: i64) -> Vec<i64> {
+    let lines: Vec<i64> = Vec.new<i64>()
+    let n: u64 = prices.len()
+    let remaining: i64 = qty
+    let floor: i64 = 0i64
+    let i: u64 = 0u64
+    while i < n {
+        if remaining <= 0i64 { break }
+        let cap: i64 = caps[i]
+        if cap >= 0i64 {
+            let span: i64 = cap - floor
+            let slice: i64 = if span < remaining { span } else { remaining }
+            if slice > 0i64 {
+                lines.push(prices[i] * slice)
+                remaining -= slice
+            }
+            floor = cap
+        } else {
+            lines.push(prices[i] * remaining)
+            remaining = 0i64
+        }
+        i += 1u64
+    }
+    lines
+}
+
+/// Volume tier rating: the whole quantity is priced at the unit price of the first tier whose
+/// cap is at least the quantity, or the last tier when every cap is exceeded. Returns one line
+/// per positive quantity and none for a non-positive quantity.
+pub fn ref_rate_volume(prices: [i64], caps: [i64], qty: i64) -> Vec<i64> {
+    let lines: Vec<i64> = Vec.new<i64>()
+    if qty <= 0i64 { return lines }
+    let n: u64 = prices.len()
+    let i: u64 = 0u64
+    while i < n {
+        let cap: i64 = caps[i]
+        if cap >= 0i64 {
+            if qty <= cap {
+                lines.push(prices[i] * qty)
+                return lines
+            }
+        } else {
+            lines.push(prices[i] * qty)
+            return lines
+        }
+        i += 1u64
+    }
+    if n > 0u64 { lines.push(prices[n - 1u64] * qty) }
+    lines
+}
+
+/// Sum of integer line amounts (zero for an empty slice).
+pub fn ref_sum_lines(lines: [i64]) -> i64 {
+    let total: i64 = 0i64
+    for x in lines {
+        total += x
+    }
+    total
+}
+
+/// Half-open window aggregation `[from, to)` over integer-scaled quantities keyed by timestamp.
+pub fn ref_window_sum(quantities: [i64], ats: [u64], from: u64, to: u64) -> i64 {
+    let total: i64 = 0i64
+    let n: u64 = quantities.len()
+    let i: u64 = 0u64
+    while i < n {
+        if ats[i] >= from && ats[i] < to {
+            total += quantities[i]
+        }
+        i += 1u64
+    }
+    total
+}
+
+/// Reference length of a valid half-open cycle `[start_day, end_day)`.
+pub fn ref_cycle_days(start_day: i64, end_day: i64) -> i64 {
+    if end_day <= start_day { 0i64 } else { end_day - start_day }
+}
+
+/// Reference overlap of two valid half-open day ranges (`0` when disjoint).
+pub fn ref_cycle_overlap(a_start: i64, a_end: i64, b_start: i64, b_end: i64) -> i64 {
+    let s: i64 = if a_start > b_start { a_start } else { b_start }
+    let e: i64 = if a_end < b_end { a_end } else { b_end }
+    if e <= s { 0i64 } else { e - s }
+}
+
+/// Reference membership of a day in the half-open range `[start_day, end_day)`.
+pub fn ref_cycle_contains(start_day: i64, end_day: i64, day: i64) -> bool {
+    day >= start_day && day < end_day
+}
+
+/// Reference subscription status transition. Status codes: 0 Trialing, 1 Active, 2 Canceled.
+/// Command codes: 0 trial, 1 activate, 2 cancel. Trial starts a new trial, activate promotes
+/// to Active from any state, cancel moves to Canceled from any state. Out-of-range codes
+/// return 9.
+pub fn ref_status_transition(status: u8, command: u8) -> u8 {
+    if status > 2u8 || command > 2u8 { return 9u8 }
+    if command == 2u8 { 2u8 } else if command == 1u8 { 1u8 } else { 0u8 }
+}

@@ -1,0 +1,72 @@
+namespace weregild.gates
+
+// Gate self-tests. They exercise the INV-id gate itself; no weregild domain
+// invariant from inv.toml applies (engineering assertions, listed as unclassified).
+
+test "INV gate table counts title preceding and body ids" {
+    // INV-id: WER-25
+    let cases: [str; 6] = [
+        "test \"WER-06 title carries the id\" {\n}",
+        "// INV-id: WER-04\ntest \"preceding comment carries the id\" {\n}",
+        "// header\n\ntest \"blank line breaks the comment block\" {\n}",
+        "test \"body comment carries the id\" {\n    // INV-id: WER-02\n    assert true\n}",
+        "test \"WER-01 and WER-11 with WER-01 repeated\" {\n}",
+        "test \"WER-06x is not an INV id\" {\n}"
+    ]
+    let want: [u64; 6] = [1u64, 1u64, 0u64, 1u64, 2u64, 0u64]
+    for i in 0..6u64 {
+        let ts = scan_tests(cases[i])
+        assert ts.len() == 1u64
+        assert ts[0u64].invs.len() == want[i]
+    }
+}
+
+test "INV gate table extracts and deduplicates exact WER tokens" {
+    // INV-id: WER-25
+    let ts = scan_tests("test \"WER-10 WER-01 WER-10\" {\n}")
+    assert ts.len() == 1u64
+    assert ts[0u64].invs.len() == 2u64
+    assert ts[0u64].invs[0u64] == "WER-10"
+    assert ts[0u64].invs[1u64] == "WER-01"
+}
+
+test "INV gate table rejects near misses and non standalone comments" {
+    // INV-id: WER-25
+    let near: [str; 5] = [
+        "test \"WER-\" {\n}",
+        "test \"WER-06x\" {\n}",
+        "test \"WEB-06\" {\n}",
+        "let x = 1 // WER-01\ntest \"inline comment is not a preceding block\" {\n}",
+        "// WER-01\n\ntest \"blank line detaches the comment\" {\n}"
+    ]
+    let ts = scan_tests(near[0u64])
+    assert ts[0u64].invs.len() == 0u64
+    ts = scan_tests(near[1u64])
+    assert ts[0u64].invs.len() == 0u64
+    ts = scan_tests(near[2u64])
+    assert ts[0u64].invs.len() == 0u64
+    ts = scan_tests(near[3u64])
+    assert ts[0u64].invs.len() == 0u64
+    ts = scan_tests(near[4u64])
+    assert ts[0u64].invs.len() == 0u64
+}
+
+test "INV gate table handles multiline titles and ignores test text in comments and strings" {
+    // INV-id: WER-25
+    let multiline = scan_tests("test \"\nstore title\" {\n}")
+    assert multiline.len() == 1u64
+    assert multiline[0u64].title == "store title"
+    let decoy = "// test \"fake WER-01\" {\nlet s = \"test \\\"fake\\\" {\"\n"
+    assert scan_tests(decoy).len() == 0u64
+}
+
+test "INV gate table only reads the first contiguous comment block in a body" {
+    // INV-id: WER-25
+    let first = scan_tests("test \"first body block\" {\n    // no id here\n    // INV-id: WER-02\n    assert true\n}")
+    assert first.len() == 1u64
+    assert first[0u64].invs.len() == 1u64
+    assert first[0u64].invs[0u64] == "WER-02"
+    let later = scan_tests("test \"later block\" {\n    let x = 1\n    // INV-id: WER-02\n}")
+    assert later.len() == 1u64
+    assert later[0u64].invs.len() == 0u64
+}

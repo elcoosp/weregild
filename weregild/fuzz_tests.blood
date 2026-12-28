@@ -120,6 +120,7 @@ priv fn h6_text(mut t: std.Tape) -> str {
 }
 
 test "fuzz money parse round-trips or fails cleanly" (seed: u64, mut t: std.Tape) {
+    // INV-id: WER-08
     let edge = [
         "",
         "0",
@@ -174,6 +175,7 @@ priv fn h6_add_sub_ok(a_minor: i64, b_minor: i64) -> bool {
 }
 
 test "fuzz money add sub round trip" (seed: u64, mut t: std.Tape) {
+    // INV-id: WER-06, WER-09
     let rounds: u64 = t.pick(64u64) + 1u64
     assert rounds > 0u64
     let k: u64 = 0u64
@@ -207,6 +209,7 @@ priv fn h6_allocate_ok(minor: i64, weights: [u64]) -> bool {
 }
 
 test "fuzz allocate shares sum to total for arbitrary weights" (seed: u64, mut t: std.Tape) {
+    // INV-id: WER-07
     let rounds: u64 = t.pick(32u64) + 1u64
     assert rounds > 0u64
     let k: u64 = 0u64
@@ -242,6 +245,7 @@ priv fn h6_tax_ok(minor: i64, bps: u32, rounding: decimal.Rounding) -> bool {
 }
 
 test "fuzz tax_on net plus tax equals gross" (seed: u64, mut t: std.Tape) {
+    // INV-id: WER-11
     let rounds: u64 = t.pick(64u64) + 1u64
     assert rounds > 0u64
     let k: u64 = 0u64
@@ -293,6 +297,7 @@ priv fn h6_invoice_check(mut t: std.Tape) -> bool {
 }
 
 test "fuzz invoice total equals sum of line gross" (seed: u64, mut t: std.Tape) {
+    // INV-id: WER-01
     assert h6_invoice_check(mut t)
 }
 
@@ -314,6 +319,7 @@ priv fn h6_prorate_ok(minor: i64, kept: i64, total_days: i64, rounding: decimal.
 }
 
 test "fuzz proration monotonic bounds" (seed: u64, mut t: std.Tape) {
+    // INV-id: WER-12
     let rounds: u64 = t.pick(64u64) + 1u64
     assert rounds > 0u64
     let k: u64 = 0u64
@@ -362,10 +368,12 @@ priv fn h6_usage_check(mut t: std.Tape) -> bool {
 }
 
 test "fuzz usage ingest idempotence" (seed: u64, mut t: std.Tape) {
+    // INV-id: WER-13
     assert h6_usage_check(mut t)
 }
 
 test "fuzz audit chain verifies after arbitrary payload sequences" (seed: u64, mut t: std.Tape) {
+    // INV-id: WER-05
     let n: u64 = t.pick(24u64)
     let log = weregild.AuditLog.new()
     let k: u64 = 0u64

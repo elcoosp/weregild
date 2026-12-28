@@ -89,7 +89,8 @@ priv fn money_from_json<C: weregild.currency.Currency + std.Copy>(mj: MoneyJson,
 
 /// Encodes `m` as `{"currency":"EUR","amount":"12.34"}` (amount at the currency's exact
 /// minor-unit scale).
-pub fn encode_money<C: weregild.currency.Currency + std.Copy>(m: weregild.money.Money<C>) -> str {
+pub fn encode_money<C: weregild.currency.Currency + std.Copy>(m: weregild.money.Money<C>) -> str
+    ensures { r => r.starts_with("{") && r.ends_with("}") } {
     let body: MoneyJson = money_json(m)
     std.json.encode(body)
 }
@@ -123,7 +124,8 @@ priv fn line_item_from_json<C: weregild.currency.Currency + std.Copy>(jl: LineIt
 
 /// Encodes a line item as
 /// `{"description":"...","quantity":"2.5","unit_price":<money>,"vat_bps":2000}`.
-pub fn encode_line_item<C: weregild.currency.Currency + std.Copy>(item: weregild.invoice.LineItem<C>) -> str {
+pub fn encode_line_item<C: weregild.currency.Currency + std.Copy>(item: weregild.invoice.LineItem<C>) -> str
+    ensures { r => r.starts_with("{") && r.ends_with("}") } {
     let body: LineItemJson = line_item_json(item)
     std.json.encode(body)
 }
@@ -136,7 +138,8 @@ pub fn decode_line_item<C: weregild.currency.Currency + std.Copy>(json: str, mov
 
 /// Encodes totals as
 /// `{"currency":"EUR","subtotal":"12.34","tax":"2.47","total":"14.81"}`.
-pub fn encode_totals<C: weregild.currency.Currency + std.Copy>(t: weregild.invoice.Totals<C>) -> str {
+pub fn encode_totals<C: weregild.currency.Currency + std.Copy>(t: weregild.invoice.Totals<C>) -> str
+    ensures { r => r.starts_with("{") && r.ends_with("}") } {
     let body = TotalsJson {
         currency: weregild.money.Money.currency_code(t.subtotal),
         subtotal: decimal.Decimal.to_str(weregild.money.Money.amount(t.subtotal)),
@@ -188,7 +191,8 @@ priv fn status_from_text(text: str) -> weregild.invoice.InvoiceStatus fails { Wi
 
 /// Encodes an invoice as
 /// `{"number":"INV-000001","status":"Issued","currency":"EUR","lines":[...]}`.
-pub fn encode_invoice<C: weregild.currency.Currency + std.Copy>(inv: weregild.invoice.Invoice<C>) -> str {
+pub fn encode_invoice<C: weregild.currency.Currency + std.Copy>(inv: weregild.invoice.Invoice<C>) -> str
+    ensures { r => r.starts_with("{") && r.ends_with("}") } {
     let lines: Vec<LineItemJson> = Vec.with_capacity<LineItemJson>(inv.lines.len())
     for item in inv.lines {
         lines.push(line_item_json(item))
@@ -220,7 +224,8 @@ pub fn decode_invoice<C: weregild.currency.Currency + std.Copy>(json: str, move 
 
 /// Encodes a usage event as
 /// `{"id":"...","metric":"...","quantity":"3.50","at":1700000000}`.
-pub fn encode_usage_event(event: weregild.usage.UsageEvent) -> str {
+pub fn encode_usage_event(event: weregild.usage.UsageEvent) -> str
+    ensures { r => r.starts_with("{") && r.ends_with("}") } {
     let body = UsageEventJson {
         id: event.id.clone(),
         metric: event.metric.clone(),
@@ -240,7 +245,8 @@ pub fn decode_usage_event(json: str) -> weregild.usage.UsageEvent fails { std.js
 
 /// Encodes an audit entry as
 /// `{"seq":0,"prev":"<64 hex>","hash":"<64 hex>","payload_hash":"<64 hex>"}` (lowercase hex).
-pub fn encode_audit_entry(entry: weregild.AuditEntry) -> str {
+pub fn encode_audit_entry(entry: weregild.AuditEntry) -> str
+    ensures { r => r.starts_with("{") && r.ends_with("}") } {
     let body = AuditEntryJson {
         seq: entry.seq,
         prev: merkle.Digest.to_hex(entry.prev),

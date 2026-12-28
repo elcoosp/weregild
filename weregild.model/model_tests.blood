@@ -840,3 +840,323 @@ test "WER-14 EUR to EUR is the exact identity" {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// WER-27: Money.add commutativity and associativity
+// ---------------------------------------------------------------------------
+
+priv fn m2_add_grid() -> Vec<i64> {
+    let out: Vec<i64> = Vec.with_capacity<i64>(64)
+    out.push(-1000i64)
+    out.push(-1i64)
+    out.push(0i64)
+    out.push(1i64)
+    out.push(1000i64)
+    let v: i64 = -1000i64
+    while v <= 1000i64 {
+        out.push(v)
+        v += 37i64
+    }
+    out.push(-2000000000000000000i64)
+    out.push(-1000000000000000000i64)
+    out.push(1000000000000000000i64)
+    out.push(2000000000000000000i64)
+    out
+}
+
+priv fn m2_add_triple_grid() -> Vec<i64> {
+    let out: Vec<i64> = Vec.with_capacity<i64>(32)
+    out.push(-1000i64)
+    out.push(-1i64)
+    out.push(0i64)
+    out.push(1i64)
+    out.push(1000i64)
+    let v: i64 = -1000i64
+    while v <= 1000i64 {
+        out.push(v)
+        v += 137i64
+    }
+    out.push(-2000000000000000000i64)
+    out.push(-1000000000000000000i64)
+    out.push(1000000000000000000i64)
+    out.push(2000000000000000000i64)
+    out
+}
+
+priv fn m2_add_small_grid() -> Vec<i64> {
+    let out: Vec<i64> = Vec.with_capacity<i64>(10)
+    out.push(-1000i64)
+    out.push(-37i64)
+    out.push(-1i64)
+    out.push(0i64)
+    out.push(1i64)
+    out.push(37i64)
+    out.push(1000i64)
+    out.push(-1000000000000000000i64)
+    out.push(1000000000000000000i64)
+    out
+}
+
+priv fn m2_money<C: weregild.currency.Currency + std.Copy>(minor: i64, cur: C) -> weregild.money.Money<C> {
+    weregild.money.Money.from_minor(minor, move cur) ?? weregild.money.Money.zero(move cur)
+}
+
+priv fn m2_add_one<C: weregild.currency.Currency + std.Copy>(a: weregild.money.Money<C>, b: weregild.money.Money<C>, cur: C) -> weregild.money.Money<C> {
+    weregild.money.Money.add(a, b) ?? weregild.money.Money.zero(move cur)
+}
+
+priv fn m2_minor<C: weregild.currency.Currency + std.Copy>(m: weregild.money.Money<C>) -> i64 {
+    weregild.money.Money.minor(m) catch { std.Overflow { .. } => P1_BAD }
+}
+
+priv fn m2_check_add_grid<C: weregild.currency.Currency + std.Copy>(cur: C, pairs: [i64], triples: [i64]) {
+    let pn: u64 = pairs.len()
+    for i in 0u64..pn {
+        for j in 0u64..pn {
+            let a = m2_money(pairs[i], cur)
+            let b = m2_money(pairs[j], cur)
+            let ab = m2_add_one(a, b, cur)
+            let ba = m2_add_one(b, a, cur)
+            assert weregild.money.Money.format(ab) == weregild.money.Money.format(ba)
+            assert m2_minor(ab) == (ref_money_add(pairs[i], pairs[j]) ?? P1_BAD)
+        }
+    }
+    let tn: u64 = triples.len()
+    for i in 0u64..tn {
+        for j in 0u64..tn {
+            for k in 0u64..tn {
+                let a = m2_money(triples[i], cur)
+                let b = m2_money(triples[j], cur)
+                let c = m2_money(triples[k], cur)
+                let ab = m2_add_one(a, b, cur)
+                let lhs = m2_add_one(ab, c, cur)
+                let bc = m2_add_one(b, c, cur)
+                let rhs = m2_add_one(a, bc, cur)
+                assert weregild.money.Money.format(lhs) == weregild.money.Money.format(rhs)
+                let want: i64 = (ref_money_add(ref_money_add(triples[i], triples[j]) ?? P1_BAD, triples[k]) ?? P1_BAD)
+                assert m2_minor(lhs) == want
+            }
+        }
+    }
+}
+
+test "WER-27 Money.add commutativity and associativity differential against the reference model" {
+    let pairs: Vec<i64> = m2_add_grid()
+    let triples: Vec<i64> = m2_add_triple_grid()
+    let small: Vec<i64> = m2_add_small_grid()
+    m2_check_add_grid(weregild.currency.EUR {}, pairs, triples)
+    m2_check_add_grid(weregild.currency.JPY {}, pairs, small)
+    m2_check_add_grid(weregild.currency.KWD {}, pairs, small)
+}
+
+// ---------------------------------------------------------------------------
+// WER-23: usage aggregation and tier rating
+// ---------------------------------------------------------------------------
+
+priv fn m2_price_at(i: u64) -> i64 {
+    match i {
+        0u64 => 0i64,
+        1u64 => 1i64,
+        _ => 105i64,
+    }
+}
+
+priv fn m2_pow3(n: u64) -> u64 {
+    let acc: u64 = 1u64
+    let i: u64 = 0u64
+    while i < n {
+        acc *= 3u64
+        i += 1u64
+    }
+    acc
+}
+
+priv fn m2_plan(caps: [i64], prices: [i64], volume: bool) -> weregild.usage.PricePlan<weregild.currency.EUR> {
+    let tiers: Vec<weregild.usage.Tier<weregild.currency.EUR>> = Vec.new<weregild.usage.Tier<weregild.currency.EUR>>()
+    let n: u64 = caps.len()
+    let i: u64 = 0u64
+    while i < n {
+        let up: Option<decimal.Decimal> = if caps[i] < 0i64 { .None } else { .Some(decimal.Decimal.from_i64(caps[i])) }
+        tiers.push(weregild.usage.Tier { up_to: up, unit_price: p1_eur(prices[i]) })
+        i += 1u64
+    }
+    let mode: weregild.usage.TierMode = if volume { .Volume } else { .Graduated }
+    weregild.usage.PricePlan { metric: "m", tiers, mode }
+}
+
+priv fn m2_check_rate(caps: [i64], prices: [i64], qty: i64, volume: bool) {
+    let plan = m2_plan(caps, prices, volume)
+    let q: decimal.Decimal = decimal.Decimal.from_i64(qty)
+    let got = weregild.usage.rate(plan, q, .HalfEven) catch {
+        std.Malformed { .. } => Vec.new<weregild.money.Money<weregild.currency.EUR>>(),
+        decimal.InvalidScale { .. } => Vec.new<weregild.money.Money<weregild.currency.EUR>>(),
+        std.Overflow { .. } => Vec.new<weregild.money.Money<weregild.currency.EUR>>(),
+    }
+    let want: Vec<i64> = if volume {
+        ref_rate_volume(prices, caps, qty)
+    } else {
+        ref_rate_graduated(prices, caps, qty)
+    }
+    assert got.len() == want.len()
+    let total: i64 = 0i64
+    for k in 0u64..want.len() {
+        let gm: i64 = m2_minor(got[k])
+        assert gm == want[k]
+        total += gm
+    }
+    assert total == ref_sum_lines(want)
+}
+
+test "WER-23 tier rating differential over bounded tier tables and quantities" {
+    let shapes: [[i64; 3]; 14] = [
+        [1i64, -9i64, -9i64],
+        [2i64, -9i64, -9i64],
+        [3i64, -9i64, -9i64],
+        [-1i64, -9i64, -9i64],
+        [1i64, 2i64, -9i64],
+        [1i64, 3i64, -9i64],
+        [1i64, -1i64, -9i64],
+        [2i64, 3i64, -9i64],
+        [2i64, -1i64, -9i64],
+        [3i64, -1i64, -9i64],
+        [1i64, 2i64, 3i64],
+        [1i64, 2i64, -1i64],
+        [1i64, 3i64, -1i64],
+        [2i64, 3i64, -1i64],
+    ]
+    for si in 0u64..14u64 {
+        let shape: [i64; 3] = shapes[si]
+        let n: u64 = if shape[2u64] != -9i64 { 3u64 } else if shape[1u64] != -9i64 { 2u64 } else { 1u64 }
+        let caps: Vec<i64> = Vec.with_capacity<i64>(n)
+        for t in 0u64..n {
+            caps.push(shape[t])
+        }
+        let combos: u64 = m2_pow3(n)
+        for c in 0u64..combos {
+            let prices: Vec<i64> = Vec.with_capacity<i64>(n)
+            let tmp: u64 = c
+            for t in 0u64..n {
+                prices.push(m2_price_at(tmp % 3u64))
+                tmp /= 3u64
+            }
+            for q in 0u64..7u64 {
+                m2_check_rate(caps, prices, q.to_i64(), false)
+                m2_check_rate(caps, prices, q.to_i64(), true)
+            }
+        }
+    }
+}
+
+test "WER-23 UsageLedger.total_between matches the reference window sum" {
+    let ledger = weregild.usage.UsageLedger.new()
+    let mq: [i64; 4] = [50i64, 125i64, 200i64, 300i64]
+    let ma: [u64; 4] = [0u64, 2u64, 2u64, 5u64]
+    let nq: [i64; 4] = [425i64, 1i64, 100i64, 250i64]
+    let na: [u64; 4] = [1u64, 3u64, 4u64, 6u64]
+    let ids: [str; 8] = ["m0", "m1", "m2", "m3", "n0", "n1", "n2", "n3"]
+    for i in 0u64..4u64 {
+        let qm: decimal.Decimal = decimal.Decimal.from_i64_scale(mq[i], 2u8) ?? decimal.Decimal.ZERO
+        let ev_m = weregild.usage.UsageEvent { id: ids[i].clone(), metric: "m", quantity: qm, at: ma[i] }
+        let r_m = weregild.usage.UsageLedger.ingest(mut ledger, ev_m) catch {
+            weregild.usage.UsageError.EmptyId { .. } => weregild.usage.Ingest.Conflict,
+            weregild.usage.UsageError.EmptyMetric { .. } => weregild.usage.Ingest.Conflict,
+            weregild.usage.UsageError.NonPositiveQuantity { .. } => weregild.usage.Ingest.Conflict,
+        }
+        assert r_m is .Accepted
+        let qn: decimal.Decimal = decimal.Decimal.from_i64_scale(nq[i], 2u8) ?? decimal.Decimal.ZERO
+        let ev_n = weregild.usage.UsageEvent { id: ids[i + 4u64].clone(), metric: "n", quantity: qn, at: na[i] }
+        let r_n = weregild.usage.UsageLedger.ingest(mut ledger, ev_n) catch {
+            weregild.usage.UsageError.EmptyId { .. } => weregild.usage.Ingest.Conflict,
+            weregild.usage.UsageError.EmptyMetric { .. } => weregild.usage.Ingest.Conflict,
+            weregild.usage.UsageError.NonPositiveQuantity { .. } => weregild.usage.Ingest.Conflict,
+        }
+        assert r_n is .Accepted
+    }
+    for from in 0u64..8u64 {
+        for to in 0u64..8u64 {
+            let got_m: decimal.Decimal = weregild.usage.UsageLedger.total_between(ledger, "m", from, to) catch {
+                std.Overflow { .. } => decimal.Decimal.ZERO,
+            }
+            let want_m: decimal.Decimal = decimal.Decimal.from_i64_scale(ref_window_sum(mq, ma, from, to), 2u8) ?? decimal.Decimal.ZERO
+            assert decimal.Decimal.cmp(got_m, want_m) is .Equal
+            let got_n: decimal.Decimal = weregild.usage.UsageLedger.total_between(ledger, "n", from, to) catch {
+                std.Overflow { .. } => decimal.Decimal.ZERO,
+            }
+            let want_n: decimal.Decimal = decimal.Decimal.from_i64_scale(ref_window_sum(nq, na, from, to), 2u8) ?? decimal.Decimal.ZERO
+            assert decimal.Decimal.cmp(got_n, want_n) is .Equal
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// WER-24: cycle geometry and subscription status transitions
+// ---------------------------------------------------------------------------
+
+priv fn m2_cycle(sd: i64, ed: i64) -> weregild.subscription.Cycle {
+    weregild.subscription.Cycle.new(sd, ed) ?? weregild.subscription.Cycle { start_day: 0i64, end_day: 0i64 }
+}
+
+priv fn m2_status_code(s: weregild.subscription.SubscriptionStatus) -> u8 {
+    match s {
+        .Trialing => 0u8,
+        .Active => 1u8,
+        .Canceled => 2u8,
+    }
+}
+
+test "WER-24 cycle days overlap and contains match the reference geometry" {
+    let cycles: Vec<weregild.subscription.Cycle> = Vec.new<weregild.subscription.Cycle>()
+    for a in 0u64..16u64 {
+        let sd: i64 = a.to_i64() - 5i64
+        for b in 0u64..16u64 {
+            let ed: i64 = b.to_i64() - 5i64
+            if ed >= sd {
+                cycles.push(m2_cycle(sd, ed))
+            }
+        }
+    }
+    let n: u64 = cycles.len()
+    assert n == 136u64
+    for i in 0u64..n {
+        let c: weregild.subscription.Cycle = cycles[i]
+        assert weregild.subscription.Cycle.days(c) == ref_cycle_days(c.start_day, c.end_day)
+        for d in 0u64..18u64 {
+            let day: i64 = d.to_i64() - 6i64
+            assert weregild.subscription.Cycle.contains(c, day) == ref_cycle_contains(c.start_day, c.end_day, day)
+        }
+    }
+    for i in 0u64..n {
+        let a: weregild.subscription.Cycle = cycles[i]
+        for j in 0u64..n {
+            let b: weregild.subscription.Cycle = cycles[j]
+            let got: i64 = weregild.subscription.Cycle.overlap(a, b)
+            let want: i64 = ref_cycle_overlap(a.start_day, a.end_day, b.start_day, b.end_day)
+            assert got == want
+        }
+    }
+}
+
+test "WER-24 subscription status transitions match the reference relation" {
+    let plan: weregild.subscription.Plan<weregild.currency.EUR> = weregild.subscription.Plan.new("monthly", p1_eur(1000i64), 30i64) ?? weregild.subscription.Plan { code: "fallback", period_amount: p1_eur(0i64), period_days: 1i64 }
+    let cycle: weregild.subscription.Cycle = m2_cycle(0i64, 30i64)
+    for st in 0u64..3u64 {
+        let base = if st == 0u64 {
+            weregild.subscription.Subscription.trial(plan, cycle)
+        } else if st == 1u64 {
+            weregild.subscription.Subscription.new(plan, cycle)
+        } else {
+            weregild.subscription.cancel(weregild.subscription.Subscription.new(plan, cycle))
+        }
+        assert m2_status_code(base.status) == st.to_u8()
+        for cmd in 0u64..3u64 {
+            let out = if cmd == 0u64 {
+                weregild.subscription.Subscription.trial(plan, cycle)
+            } else if cmd == 1u64 {
+                weregild.subscription.activate(base)
+            } else {
+                weregild.subscription.cancel(base)
+            }
+            assert m2_status_code(out.status) == ref_status_transition(st.to_u8(), cmd.to_u8())
+        }
+    }
+}

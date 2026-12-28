@@ -82,6 +82,7 @@ priv fn layout_items_invoice(move items: Vec<weregild.pdf.InvoiceLine>) -> wereg
 }
 
 test "pdf layout five lines fit on one page" {
+    // INV-id: WER-16
     let bytes = weregild.pdf.render_invoice(layout_invoice_with_lines(5u64))
     let _ = layout_check_pages(bytes.view_of(), 1u64)?
     let text = layout_all_text(bytes.view_of())?
@@ -97,6 +98,7 @@ test "pdf layout five lines fit on one page" {
 }
 
 test "pdf layout sixty lines paginate to two pages with totals on the last" {
+    // INV-id: WER-16
     let bytes = weregild.pdf.render_invoice(layout_invoice_with_lines(60u64))
     let _ = layout_check_pages(bytes.view_of(), 2u64)?
     let first = layout_page_text(bytes.view_of(), 0u64)?
@@ -117,6 +119,7 @@ test "pdf layout sixty lines paginate to two pages with totals on the last" {
 }
 
 test "pdf layout 140 lines paginate to five pages" {
+    // INV-id: WER-16
     let bytes = weregild.pdf.render_invoice(layout_invoice_with_lines(140u64))
     let _ = layout_check_pages(bytes.view_of(), 5u64)?
     let text = layout_all_text(bytes.view_of())?
@@ -135,6 +138,7 @@ test "pdf layout 140 lines paginate to five pages" {
 }
 
 test "pdf layout item table renders columns descriptions and amounts" {
+    // INV-id: WER-16
     let items: Vec<weregild.pdf.InvoiceLine> = Vec.with_capacity(3u64)
     items.push(layout_item("Consulting", "1", "EUR 120.00", "EUR 120.00"))
     items.push(layout_item("Support", "2", "EUR 60.00", "EUR 120.00"))
@@ -161,6 +165,7 @@ test "pdf layout item table renders columns descriptions and amounts" {
 }
 
 test "pdf layout header date and footer appear on every page" {
+    // INV-id: WER-16
     let doc = weregild.pdf.InvoiceDoc {
         number: "INV-HEAD",
         seller: "Weregild Seller Ltd",
@@ -192,6 +197,7 @@ test "pdf layout header date and footer appear on every page" {
 }
 
 test "pdf layout output is byte deterministic" {
+    // INV-id: WER-16
     let a = weregild.pdf.render_invoice(layout_invoice_with_lines(60u64))
     let b = weregild.pdf.render_invoice(layout_invoice_with_lines(60u64))
     let sa = weregild.pdf.bytes_to_str(a.view_of()) ?? ""
@@ -203,6 +209,7 @@ test "pdf layout output is byte deterministic" {
 }
 
 test "pdf layout empty lines produce one valid page with totals" {
+    // INV-id: WER-16
     let doc = weregild.pdf.InvoiceDoc {
         number: "INV-EMPTY",
         seller: "Seller",
@@ -224,6 +231,7 @@ test "pdf layout empty lines produce one valid page with totals" {
 }
 
 test "pdf layout long description is clipped to the column width" {
+    // INV-id: WER-16
     let long = std.bytes.Bytes.new()
     for _ in 0..100u64 {
         long.push_byte('x')
@@ -251,6 +259,7 @@ test "pdf layout long description is clipped to the column width" {
 }
 
 test "pdf layout special characters and utf8 round trip through the table" {
+    // INV-id: WER-16
     let items: Vec<weregild.pdf.InvoiceLine> = Vec.with_capacity(3u64)
     items.push(layout_item("Consulting (120.00) \\ net", "1", "EUR 120.00", "EUR 120.00"))
     items.push(layout_item("Café €", "1", "EUR 10.00", "EUR 10.00"))
@@ -264,6 +273,7 @@ test "pdf layout special characters and utf8 round trip through the table" {
 }
 
 test "pdf layout renders jpy kwd and negative amounts" {
+    // INV-id: WER-16
     let items: Vec<weregild.pdf.InvoiceLine> = Vec.with_capacity(3u64)
     items.push(layout_item("JPY item", "1", "JPY 120000", "JPY 120000"))
     items.push(layout_item("KWD item", "1", "KWD 12.345", "KWD 12.345"))
@@ -291,6 +301,7 @@ test "pdf layout renders jpy kwd and negative amounts" {
 }
 
 test "pdf layout xref and page tree structure match page count" {
+    // INV-id: WER-16
     let one = weregild.pdf.render_invoice(layout_invoice_with_lines(5u64))
     let r1 = weregild.pdf.bytes_to_str(one.view_of()) ?? ""
     assert r1.contains("/Kids [3 0 R] /Count 1")
@@ -309,6 +320,7 @@ test "pdf layout xref and page tree structure match page count" {
 }
 
 test "pdf layout page capacity math" {
+    // INV-id: WER-16
     assert weregild.pdf.page_count_for_rows(0u64) == 1u64
     assert weregild.pdf.page_count_for_rows(1u64) == 1u64
     assert weregild.pdf.page_count_for_rows(32u64) == 1u64
@@ -319,6 +331,7 @@ test "pdf layout page capacity math" {
 }
 
 test "pdf layout every legacy line description survives pagination" {
+    // INV-id: WER-16
     let bytes = weregild.pdf.render_invoice(layout_invoice_with_lines(60u64))
     let _ = layout_check_pages(bytes.view_of(), 2u64)?
     let text = layout_all_text(bytes.view_of())?

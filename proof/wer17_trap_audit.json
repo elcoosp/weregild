@@ -1,10 +1,13 @@
 {
   "inv": "WER-17",
   "tier": "T2",
-  "method": "token-level totality/trap audit of every public function in the pure library (weregild/*.blood) enumerating indexing, division, integer conversions, ?? fallbacks, assert and arithmetic sites with file:line and guard/mitigation; 83 audited sites: 20 indexing, 20 division/checked decimal ops, 2 private contract-helper arithmetic/conversion groups, 7 integer conversions, 5 ?? fallbacks, 16 arithmetic sites, 13 T1 ensures clauses; 0 assert sites; 3 open arithmetic caveats (public Cycle fields allow bypassing Cycle.new) recorded for the subscription/proration lane",
+  "method": "token-level totality/trap audit of every public function in the pure library (weregild/*.blood) enumerating indexing, division, integer conversions, ?? fallbacks, assert and arithmetic sites with file:line and guard/mitigation; 83 audited sites: 20 indexing, 20 division/checked decimal ops, 2 private contract-helper arithmetic/conversion groups, 7 integer conversions, 5 ?? fallbacks, 16 arithmetic sites, 13 T1 ensures clauses; 0 assert sites; 0 open arithmetic caveats: Cycle.days, Cycle.overlap and proration.unused_days now use std.i64.saturating_sub so direct-literal Cycle values with extreme endpoints cannot trap, with WER-17 regression tests in weregild/subscription_edge_tests.blood",
   "domain": "all non-test library source files: currency, money, vat, tax, invoice, subscription, proration, usage, fx, format, audit, wire",
   "checks": 83,
   "failures": 0,
-  "test_files": ["docs/TRAP_AUDIT.md"],
+  "test_files": [
+    "docs/TRAP_AUDIT.md",
+    "weregild/subscription_edge_tests.blood"
+  ],
   "generated": "2026-12-28"
 }

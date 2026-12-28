@@ -1,0 +1,10 @@
+{
+  "inv": "WER-27",
+  "tier": "T2",
+  "method": "bounded exhaustive differential of Money.add against weregild.model.ref_money_add: for every deterministic grid pair assert Money.format(a+b) == Money.format(b+a) and Money.minor(a+b) == ref_money_add(a, b); for every grid triple assert Money.format((a+b)+c) == Money.format(a+(b+c)) and Money.minor((a+b)+c) == ref_money_add(ref_money_add(a, b), c). Run over EUR (full 63-value pair grid and 23-value triple grid), JPY and KWD (same 63-value pair grid and a 9-value triple grid), so minor-unit scales 2, 0 and 3 all participate.",
+  "domain": "minor-unit grid: edges {-1000, -1, 0, 1, 1000}, stride 37 over -1000..=1000 (55 points), and i64-safe large values {-2000000000000000000, -1000000000000000000, 1000000000000000000, 2000000000000000000}; triple grid: edges, stride 137 over -1000..=1000 (15 points) and the same four large values; small triple grid for JPY/KWD: {-1000, -37, -1, 0, 1, 37, 1000, -1000000000000000000, 1000000000000000000}",
+  "checks": 25532,
+  "failures": 0,
+  "test_files": ["weregild.model/model_tests.blood"],
+  "generated": "2026-12-28"
+}

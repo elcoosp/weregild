@@ -1,5 +1,68 @@
 namespace weregild.invoice
 
+@overflow(wrap)
+priv fn dec_add_eq(a: decimal.Decimal, b: decimal.Decimal, r: decimal.Decimal) -> bool {
+    let alo: u64 = decimal.Decimal.mantissa_lo(a)
+    let ahi: u64 = decimal.Decimal.mantissa_hi(a).to_u64()
+    let blo: u64 = decimal.Decimal.mantissa_lo(b)
+    let bhi: u64 = decimal.Decimal.mantissa_hi(b).to_u64()
+    let rlo: u64 = decimal.Decimal.mantissa_lo(r)
+    let rhi: u64 = decimal.Decimal.mantissa_hi(r).to_u64()
+    let mask: u64 = 4294967295u64
+    let a0: u64 = alo & mask
+    let a1: u64 = (alo >> 32) & mask
+    let a2: u64 = ahi
+    let b0: u64 = blo & mask
+    let b1: u64 = (blo >> 32) & mask
+    let b2: u64 = bhi
+    let r0: u64 = rlo & mask
+    let r1: u64 = (rlo >> 32) & mask
+    let r2: u64 = rhi
+    let az: bool = decimal.Decimal.is_zero(a)
+    let bz: bool = decimal.Decimal.is_zero(b)
+    let rz: bool = decimal.Decimal.is_zero(r)
+    let an: bool = if az { false } else { decimal.Decimal.is_negative(a) }
+    let bn: bool = if bz { false } else { decimal.Decimal.is_negative(b) }
+    let rn: bool = if rz { false } else { decimal.Decimal.is_negative(r) }
+    if az && bz { return rz }
+    if an == bn {
+        let s0: u64 = a0 + b0
+        let c0: u64 = s0 >> 32
+        let m0: u64 = s0 & mask
+        let s1: u64 = a1 + b1 + c0
+        let c1: u64 = s1 >> 32
+        let m1: u64 = s1 & mask
+        let s2: u64 = a2 + b2 + c1
+        return !rz && rn == an && r0 == m0 && r1 == m1 && r2 == s2
+    }
+    let a_gt_b: bool = if a2 != b2 { a2 > b2 } else if a1 != b1 { a1 > b1 } else { a0 > b0 }
+    let a_eq_b: bool = a2 == b2 && a1 == b1 && a0 == b0
+    if a_eq_b { return rz }
+    if a_gt_b {
+        let t0: u64 = a0
+        let u0: u64 = b0
+        let d0: u64 = if t0 >= u0 { t0 - u0 } else { t0 + 4294967296u64 - u0 }
+        let bo0: u64 = if t0 >= u0 { 0u64 } else { 1u64 }
+        let t1: u64 = a1
+        let u1: u64 = b1 + bo0
+        let d1: u64 = if t1 >= u1 { t1 - u1 } else { t1 + 4294967296u64 - u1 }
+        let bo1: u64 = if t1 >= u1 { 0u64 } else { 1u64 }
+        let d2: u64 = a2 - b2 - bo1
+        return !rz && rn == an && r0 == d0 && r1 == d1 && r2 == d2
+    } else {
+        let t0: u64 = b0
+        let u0: u64 = a0
+        let d0: u64 = if t0 >= u0 { t0 - u0 } else { t0 + 4294967296u64 - u0 }
+        let bo0: u64 = if t0 >= u0 { 0u64 } else { 1u64 }
+        let t1: u64 = b1
+        let u1: u64 = a1 + bo0
+        let d1: u64 = if t1 >= u1 { t1 - u1 } else { t1 + 4294967296u64 - u1 }
+        let bo1: u64 = if t1 >= u1 { 0u64 } else { 1u64 }
+        let d2: u64 = b2 - a2 - bo1
+        return !rz && rn == bn && r0 == d0 && r1 == d1 && r2 == d2
+    }
+}
+
 /// Lifecycle state of an invoice. Legal transitions:
 /// Draft -> Issued (issue), Issued -> Paid (pay), Draft|Issued -> Void (void).
 @derive(Copy, Eq, Show)
@@ -35,19 +98,22 @@ pub fn LineItem.new<C: weregild.currency.Currency + std.Copy>(description: str, 
 }
 
 /// Line net: `unit_price * quantity`, rounded once HalfEven into the minor unit.
-pub fn LineItem.net<C: weregild.currency.Currency + std.Copy>(item: LineItem<C>) -> weregild.money.Money<C> fails { decimal.InvalidScale, std.Overflow } {
+pub fn LineItem.net<C: weregild.currency.Currency + std.Copy>(item: LineItem<C>) -> weregild.money.Money<C> fails { decimal.InvalidScale, std.Overflow }
+    ensures { r => weregild.money.Money.minor_units(r) == weregild.money.Money.minor_units(item.unit_price) } {
     weregild.money.Money.mul(item.unit_price, item.quantity, .HalfEven)?
 }
 
 /// Line tax: `net * vat_bps / 10000`, rounded once HalfEven into the minor unit.
-pub fn LineItem.tax<C: weregild.currency.Currency + std.Copy>(item: LineItem<C>) -> weregild.money.Money<C> fails { decimal.InvalidScale, std.Overflow } {
+pub fn LineItem.tax<C: weregild.currency.Currency + std.Copy>(item: LineItem<C>) -> weregild.money.Money<C> fails { decimal.InvalidScale, std.Overflow }
+    ensures { r => weregild.money.Money.minor_units(r) == weregild.money.Money.minor_units(item.unit_price) } {
     let net: weregild.money.Money<C> = LineItem.net(item)?
     let factor: decimal.Decimal = decimal.Decimal.from_i64_scale(item.vat_bps.to_i64(), 4u8) ?? decimal.Decimal.ZERO
     weregild.money.Money.mul(net, factor, .HalfEven)?
 }
 
 /// Line gross: net plus tax.
-pub fn LineItem.gross<C: weregild.currency.Currency + std.Copy>(item: LineItem<C>) -> weregild.money.Money<C> fails { decimal.InvalidScale, std.Overflow } {
+pub fn LineItem.gross<C: weregild.currency.Currency + std.Copy>(item: LineItem<C>) -> weregild.money.Money<C> fails { decimal.InvalidScale, std.Overflow }
+    ensures { r => weregild.money.Money.minor_units(r) == weregild.money.Money.minor_units(item.unit_price) } {
     let net: weregild.money.Money<C> = LineItem.net(item)?
     let tax: weregild.money.Money<C> = LineItem.tax(item)?
     weregild.money.Money.add(net, tax)?
@@ -72,7 +138,8 @@ pub fn Invoice.line_count<C: weregild.currency.Currency + std.Copy>(inv: Invoice
 }
 
 /// Appends a line; only legal while the invoice is Draft.
-pub fn Invoice.add_line<C: weregild.currency.Currency + std.Copy>(inv: Invoice<C>, item: LineItem<C>) -> Invoice<C> fails { InvoiceError } {
+pub fn Invoice.add_line<C: weregild.currency.Currency + std.Copy>(inv: Invoice<C>, item: LineItem<C>) -> Invoice<C> fails { InvoiceError }
+    ensures { r => r.status == InvoiceStatus.Draft } {
     match inv.status {
         InvoiceStatus.Draft => {
             let lines: Vec<LineItem<C>> = inv.lines.clone()
@@ -86,7 +153,8 @@ pub fn Invoice.add_line<C: weregild.currency.Currency + std.Copy>(inv: Invoice<C
 }
 
 /// Draft -> Issued. Requires at least one line and a non-empty number.
-pub fn Invoice.issue<C: weregild.currency.Currency + std.Copy>(inv: Invoice<C>) -> Invoice<C> fails { InvoiceError } {
+pub fn Invoice.issue<C: weregild.currency.Currency + std.Copy>(inv: Invoice<C>) -> Invoice<C> fails { InvoiceError }
+    ensures { r => r.status == InvoiceStatus.Issued } {
     match inv.status {
         InvoiceStatus.Draft => {
             if inv.lines.len() == 0u64 { fail InvoiceError.EmptyInvoice }
@@ -100,7 +168,8 @@ pub fn Invoice.issue<C: weregild.currency.Currency + std.Copy>(inv: Invoice<C>) 
 }
 
 /// Issued -> Paid. A Draft is NotIssued; a Paid invoice is AlreadyPaid.
-pub fn Invoice.pay<C: weregild.currency.Currency + std.Copy>(inv: Invoice<C>) -> Invoice<C> fails { InvoiceError } {
+pub fn Invoice.pay<C: weregild.currency.Currency + std.Copy>(inv: Invoice<C>) -> Invoice<C> fails { InvoiceError }
+    ensures { r => r.status == InvoiceStatus.Paid } {
     match inv.status {
         InvoiceStatus.Draft => fail InvoiceError.NotIssued,
         InvoiceStatus.Issued => Invoice { number: inv.number.clone(), status: InvoiceStatus.Paid, lines: inv.lines.clone(), cur: inv.cur },
@@ -110,7 +179,8 @@ pub fn Invoice.pay<C: weregild.currency.Currency + std.Copy>(inv: Invoice<C>) ->
 }
 
 /// Draft or Issued -> Void. A Paid invoice is already settled and cannot be voided.
-pub fn Invoice.void<C: weregild.currency.Currency + std.Copy>(inv: Invoice<C>) -> Invoice<C> fails { InvoiceError } {
+pub fn Invoice.void<C: weregild.currency.Currency + std.Copy>(inv: Invoice<C>) -> Invoice<C> fails { InvoiceError }
+    ensures { r => r.status == InvoiceStatus.Void } {
     match inv.status {
         InvoiceStatus.Draft | InvoiceStatus.Issued => Invoice { number: inv.number.clone(), status: InvoiceStatus.Void, lines: inv.lines.clone(), cur: inv.cur },
         InvoiceStatus.Paid => fail InvoiceError.InvalidTransition { from: InvoiceStatus.Paid, to: InvoiceStatus.Void },
@@ -127,7 +197,8 @@ pub struct Totals<C: weregild.currency.Currency + std.Copy> {
 }
 
 /// Sums line nets, line taxes and the grand total penny-exactly on demand.
-pub fn Invoice.totals<C: weregild.currency.Currency + std.Copy>(inv: Invoice<C>) -> Totals<C> fails { decimal.InvalidScale, std.Overflow } {
+pub fn Invoice.totals<C: weregild.currency.Currency + std.Copy>(inv: Invoice<C>) -> Totals<C> fails { decimal.InvalidScale, std.Overflow }
+    ensures { r => dec_add_eq(weregild.money.Money.amount(r.subtotal), weregild.money.Money.amount(r.tax), weregild.money.Money.amount(r.total)) && weregild.money.Money.minor_units(r.total) == weregild.money.Money.minor_units(r.subtotal) && weregild.money.Money.minor_units(r.tax) == weregild.money.Money.minor_units(r.subtotal) } {
     let subtotal_d: decimal.Decimal = decimal.Decimal.ZERO
     let tax_d: decimal.Decimal = decimal.Decimal.ZERO
     for line in inv.lines {

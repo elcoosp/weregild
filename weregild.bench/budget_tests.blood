@@ -61,17 +61,21 @@ priv fn budget_tax_on() -> i64 {
 }
 
 test "budget money add is allocation free" {
+    // INV-id: WER-20
     assert budget_money_add() == 1235000i64
 }
 
 test "budget money mul is allocation free" {
+    // INV-id: WER-20
     assert budget_money_mul() == 6996000i64
 }
 
 test "budget money compare is allocation free" {
+    // INV-id: WER-20
     assert budget_money_cmp() == 1000u64
 }
 
 test "budget tax_on is allocation free" {
+    // INV-id: WER-20
     assert budget_tax_on() == 24691000i64
 }

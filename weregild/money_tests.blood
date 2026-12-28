@@ -3,6 +3,7 @@ namespace weregild
 // G0 — Money<Cur> decimal gate tests. Every expectation is exact decimal text; no float.
 
 test "money from_minor and minor round-trip" {
+    // INV-id: WER-18
     let m = weregild.money.Money.from_minor(1234i64, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
     assert weregild.money.Money.currency_code(m) == "EUR"
     assert weregild.money.Money.format(m) == "EUR 12.34"
@@ -13,6 +14,7 @@ test "money from_minor and minor round-trip" {
 }
 
 test "money from_major and parse" {
+    // INV-id: WER-18, WER-08
     let a = weregild.money.Money.from_major(12i64, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
     assert weregild.money.Money.format(a) == "EUR 12.00"
     let b = weregild.money.Money.parse("12.34", move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
@@ -26,6 +28,7 @@ test "money from_major and parse" {
 }
 
 test "money parse refuses sub-minor digits" {
+    // INV-id: WER-08
     try { let _ = weregild.money.Money.parse("1.234", move weregild.currency.EUR {})? ; assert false } catch {
         decimal.Inexact { .. } => assert true
         _ => assert false
@@ -37,6 +40,7 @@ test "money parse refuses sub-minor digits" {
 }
 
 test "money add sub neg abs" {
+    // INV-id: WER-18
     let a = weregild.money.Money.from_minor(1099i64, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
     let b = weregild.money.Money.from_minor(2000i64, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
     let s = weregild.money.Money.add(a, b) ?? a
@@ -50,6 +54,7 @@ test "money add sub neg abs" {
 }
 
 test "money scale_by and overflow" {
+    // INV-id: WER-09
     let a = weregild.money.Money.from_minor(333i64, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
     let t = weregild.money.Money.scale_by(a, 3i64) ?? a
     assert weregild.money.Money.format(t) == "EUR 9.99"
@@ -61,6 +66,7 @@ test "money scale_by and overflow" {
 }
 
 test "money mul rounds once at minor unit" {
+    // INV-id: WER-06
     let price = weregild.money.Money.parse("19.99", move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
     let qty = decimal.Decimal.parse("3.500") ?? decimal.Decimal.ZERO
     let half_even = weregild.money.Money.mul(price, qty, .HalfEven) ?? price
@@ -73,6 +79,7 @@ test "money mul rounds once at minor unit" {
 }
 
 test "money div and div by zero" {
+    // INV-id: WER-06, WER-17
     let total = weregild.money.Money.parse("10.00", move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
     let third = weregild.money.Money.div(total, decimal.Decimal.from_i64(3i64), .HalfEven) ?? total
     assert weregild.money.Money.format(third) == "EUR 3.33"
@@ -83,6 +90,7 @@ test "money div and div by zero" {
 }
 
 test "money allocate is penny exact" {
+    // INV-id: WER-07
     let total = weregild.money.Money.parse("100.00", move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
     let shares = weregild.money.Money.allocate(total, [1u64, 1u64, 1u64]) ?? Vec.new<weregild.money.Money<weregild.currency.EUR>>()
     assert shares.len() == 3u64
@@ -94,6 +102,7 @@ test "money allocate is penny exact" {
 }
 
 test "money sum and comparisons" {
+    // INV-id: WER-18
     let a = weregild.money.Money.from_minor(100i64, move weregild.currency.USD {}) ?? weregild.money.Money.zero(move weregild.currency.USD {})
     let b = weregild.money.Money.from_minor(250i64, move weregild.currency.USD {}) ?? weregild.money.Money.zero(move weregild.currency.USD {})
     let xs: Vec<weregild.money.Money<weregild.currency.USD>> = Vec.new<weregild.money.Money<weregild.currency.USD>>()

@@ -25,14 +25,15 @@ pub fn prorate<C: weregild.currency.Currency + std.Copy>(amount: weregild.money.
 }
 
 /// Days of `cycle` that remain at `at_day` (clamped to the full cycle before its start
-/// and to zero at or after its end).
+/// and to zero at or after its end). Saturating subtraction keeps a direct-literal
+/// cycle with extreme endpoints trap-free (WER-17); `Cycle.days` saturates the same way.
 priv fn unused_days(cycle: weregild.subscription.Cycle, at_day: i64) -> i64 {
     if at_day <= cycle.start_day {
         cycle.days()
     } else if at_day >= cycle.end_day {
         0i64
     } else {
-        cycle.end_day - at_day
+        std.i64.saturating_sub(cycle.end_day, at_day)
     }
 }
 

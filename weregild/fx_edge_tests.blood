@@ -49,6 +49,7 @@ priv fn h5f_roundtrip<C: weregild.currency.Currency + std.Copy>(move target: C) 
 }
 
 test "h5 fx huge amounts convert without wrapping" {
+    // INV-id: WER-14, WER-09
     let table = weregild.fx.FxTable.reference()
     let near_max = h5f_eur(std.i64.MAX)
     let to_usd = weregild.fx.eur_to(near_max, table, move weregild.currency.USD {}, .HalfEven) ?? h5f_usd(0i64)
@@ -63,6 +64,7 @@ test "h5 fx huge amounts convert without wrapping" {
 }
 
 test "h5 fx overflowing conversion fails overflow" {
+    // INV-id: WER-14, WER-09
     let table = weregild.fx.FxTable.reference()
     let big = weregild.money.Money.parse("792281625142643375935439503.35", move weregild.currency.EUR {}) ?? h5f_eur(0i64)
     try {
@@ -75,6 +77,7 @@ test "h5 fx overflowing conversion fails overflow" {
 }
 
 test "h5 fx zero amounts convert to zero" {
+    // INV-id: WER-14
     let table = weregild.fx.FxTable.reference()
     let zero = h5f_eur(0i64)
     let usd = weregild.fx.eur_to(zero, table, move weregild.currency.USD {}, .HalfEven) ?? h5f_usd(1i64)
@@ -90,6 +93,7 @@ test "h5 fx zero amounts convert to zero" {
 }
 
 test "h5 fx negative amounts convert symmetrically" {
+    // INV-id: WER-14
     let table = weregild.fx.FxTable.reference()
     let to_usd = weregild.fx.eur_to(h5f_eur(-10000i64), table, move weregild.currency.USD {}, .HalfEven) ?? h5f_usd(0i64)
     assert weregild.money.Money.format(to_usd) == "USD -108.23"
@@ -102,6 +106,7 @@ test "h5 fx negative amounts convert symmetrically" {
 }
 
 test "h5 fx eur_to refuses absent target currency" {
+    // INV-id: WER-14
     let table = weregild.fx.FxTable.reference()
     try {
         let _ = weregild.fx.eur_to(h5f_eur(100i64), table, move weregild.currency.AUD {}, .HalfEven)?
@@ -120,6 +125,7 @@ test "h5 fx eur_to refuses absent target currency" {
 }
 
 test "h5 fx to_eur refuses absent source currency" {
+    // INV-id: WER-14
     let table = weregild.fx.FxTable.reference()
     try {
         let _ = weregild.fx.to_eur(h5f_aud(100i64), table, .HalfEven)?
@@ -138,6 +144,7 @@ test "h5 fx to_eur refuses absent source currency" {
 }
 
 test "h5 fx unknown codes return none and date labels round trip" {
+    // INV-id: WER-14
     let table = weregild.fx.FxTable.reference()
     assert table.lookup("XXX") is .None
     assert table.lookup("usd") is .None
@@ -156,6 +163,7 @@ test "h5 fx unknown codes return none and date labels round trip" {
 }
 
 test "h5 fx all fourteen currencies round trip within one minor unit" {
+    // INV-id: WER-14
     assert h5f_roundtrip(move weregild.currency.EUR {})
     assert h5f_roundtrip(move weregild.currency.USD {})
     assert h5f_roundtrip(move weregild.currency.GBP {})
@@ -173,6 +181,7 @@ test "h5 fx all fourteen currencies round trip within one minor unit" {
 }
 
 test "h5 fx JPY and KWD half rounding ties" {
+    // INV-id: WER-14, WER-06
     let table = weregild.fx.FxTable.reference()
     let one_eur = h5f_eur(100i64)
     let jpy_even = weregild.fx.eur_to(one_eur, table, move weregild.currency.JPY {}, .HalfEven) ?? h5f_jpy(0i64)
@@ -190,6 +199,7 @@ test "h5 fx JPY and KWD half rounding ties" {
 }
 
 test "h5 format all supported locales positive" {
+    // INV-id: WER-21
     let euro = h5f_eur(123456i64)
     assert weregild.format.format_money(euro, "en") == "EUR1,234.56"
     assert weregild.format.format_money(euro, "fr") == "1\u{202f}234,56\u{a0}EUR"
@@ -199,6 +209,7 @@ test "h5 format all supported locales positive" {
 }
 
 test "h5 format all supported locales zero and negative" {
+    // INV-id: WER-21
     let zero = h5f_eur(0i64)
     let negative = h5f_eur(-5i64)
     assert weregild.format.format_money(zero, "en") == "EUR0.00"
@@ -214,6 +225,7 @@ test "h5 format all supported locales zero and negative" {
 }
 
 test "h5 format unknown tags fall back to canonical format" {
+    // INV-id: WER-21
     let m = h5f_usd(123456i64)
     assert weregild.format.format_money(m, "e") == "USD 1234.56"
     assert weregild.format.format_money(m, "") == "USD 1234.56"

@@ -1,5 +1,389 @@
 namespace weregild.fuzz
 
-pub fn main() fails { std.sys.IoError } {
-    provide { std.sys.Host } {}
+// L2 — coag campaign over weregild invariant targets (T4 justified residue).
+// Each target draws a deterministic input from the coag trial tape and fails with a
+// declared FailureId when a weregild invariant is violated:
+//   MoneyParseTarget  WER-08 / WER-06  parse round-trip (accepted => re-parse equal)
+//   MoneyAddTarget    WER-09 / WER-06  (a + b) - b == a and (a - b) + b == a
+//   AllocateTarget    WER-07           allocate shares sum exactly to the total
+//   TaxTarget         WER-11           breakdown gross == net + tax and tax == tax_on
+
+priv const SUITE: str = "weregild.fuzz"
+
+@derive(Copy)
+pub struct MoneyParseTarget {}
+
+@derive(Copy)
+pub struct MoneyAddTarget {}
+
+@derive(Copy)
+pub struct AllocateTarget {}
+
+@derive(Copy)
+pub struct TaxTarget {}
+
+priv fn fid(target: str) -> verify.FailureId {
+    verify.FailureId.in_suite(SUITE, target, verify.FailureKind.Custom("invariant-violated"))
+}
+
+priv fn edge_slot(a: u64, b: u64) -> u32 {
+    ((a % 65536u64) ^ ((b << 1u64) % 65536u64)).to_u32()
+}
+
+priv fn edges_of_text(text: str) -> Vec<coag.corpus.EdgeBucket> {
+    let out: Vec<coag.corpus.EdgeBucket> = []
+    let n: u64 = text.len()
+    let m: u64 = if n > 64u64 { 64u64 } else { n }
+    for i in 0..m {
+        let b: u64 = text.byte(i).to_u64()
+        let slot: u64 = ((n % 128u64) * 257u64 + i * 61u64 + b) % 65536u64
+        out.push(coag.corpus.EdgeBucket { slot: slot.to_u32(), bucket: 1u8 })
+    }
+    if out.len() == 0u64 {
+        out.push(coag.corpus.EdgeBucket { slot: 0u32, bucket: 1u8 })
+    }
+    out
+}
+
+priv fn edges_of_slots(a: u64, b: u64) -> Vec<coag.corpus.EdgeBucket> {
+    let out: Vec<coag.corpus.EdgeBucket> = []
+    out.push(coag.corpus.EdgeBucket { slot: edge_slot(a, b), bucket: 1u8 })
+    out.push(coag.corpus.EdgeBucket { slot: edge_slot(b, a), bucket: 1u8 })
+    out
+}
+
+priv fn draw_digits(mut t: std.Tape, max_len: u64) -> str {
+    let out: str = ""
+    let n: u64 = t.pick(max_len + 1u64)
+    let k: u64 = 0u64
+    while k < n {
+        std.text.push_u64(mut out, t.pick(10u64))
+        k += 1u64
+    }
+    out
+}
+
+priv fn draw_text(mut t: std.Tape) -> str {
+    let mode: u64 = t.pick(6u64)
+    if mode == 0u64 {
+        return t.ascii(24u64)
+    }
+    if mode == 1u64 {
+        return t.utf8(12u64)
+    }
+    if mode == 2u64 {
+        return draw_digits(mut t, 10u64)
+    }
+    let out: str = ""
+    if mode == 3u64 {
+        out.push("-")
+    } else if mode == 4u64 {
+        out.push("+")
+    }
+    out.push(draw_digits(mut t, 8u64))
+    if t.pick(2u64) == 0u64 {
+        out.push(".")
+        out.push(draw_digits(mut t, 4u64))
+    }
+    if t.pick(8u64) == 0u64 {
+        out.push("e")
+        if t.pick(2u64) == 0u64 {
+            out.push("-")
+        }
+        out.push(draw_digits(mut t, 2u64))
+    }
+    out
+}
+
+priv fn draw_rounding(mut t: std.Tape) -> decimal.Rounding {
+    match t.pick(7u64) {
+        0u64 => .HalfEven,
+        1u64 => .HalfAwayFromZero,
+        2u64 => .HalfTowardZero,
+        3u64 => .TowardZero,
+        4u64 => .AwayFromZero,
+        5u64 => .Ceiling,
+        _ => .Floor,
+    }
+}
+
+priv fn parse_roundtrip_ok<C: weregild.currency.Currency + std.Copy>(text: str, cur: C) -> bool {
+    let code: str = cur.code()
+    try {
+        let m = weregild.money.Money.parse(text, move cur)?
+        let formatted = weregild.money.Money.format(m)
+        if !formatted.starts_with(code) { return false }
+        if formatted.len() <= code.len() { return false }
+        let body = formatted[(code.len() + 1u64)..formatted.len()]
+        let m2 = weregild.money.Money.parse(body, move cur)?
+        weregild.money.Money.exact_eq(m, m2)
+    } catch {
+        std.Malformed { .. } => true,
+        std.Overflow { .. } => true,
+        decimal.InvalidScale { .. } => true,
+        decimal.Inexact { .. } => true,
+    }
+}
+
+impl coag.campaign.Target for MoneyParseTarget {
+    fn name() -> str { "wer-08-parse" }
+    fn run(mut tape: std.Tape, mut ctx: coag.campaign.Ctx) -> coag.campaign.Coverage {
+        let _ = ctx
+        let text: str = draw_text(mut tape)
+        let cur_kind: u64 = tape.pick(3u64)
+        let ok: bool = if cur_kind == 0u64 {
+            parse_roundtrip_ok(text, weregild.currency.EUR {})
+        } else if cur_kind == 1u64 {
+            parse_roundtrip_ok(text, weregild.currency.JPY {})
+        } else {
+            parse_roundtrip_ok(text, weregild.currency.KWD {})
+        }
+        let edges: Vec<coag.corpus.EdgeBucket> = edges_of_text(text)
+        if !ok {
+            return coag.campaign.Coverage {
+                edges: edges,
+                failure: Option.Some(coag.campaign.Failure {
+                    id: fid("parse_roundtrip"),
+                    detail: "accepted parse re-parses to a different value",
+                }),
+                rejected: false,
+            }
+        }
+        coag.campaign.Coverage.hit(edges)
+    }
+}
+
+priv fn eur(minor: i64) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn add_sub_ok(a_minor: i64, b_minor: i64) -> bool {
+    let a = eur(a_minor)
+    let b = eur(b_minor)
+    try {
+        let sum = weregild.money.Money.add(a, b)?
+        let back = weregild.money.Money.sub(sum, b)?
+        let diff = weregild.money.Money.sub(a, b)?
+        let back2 = weregild.money.Money.add(diff, b)?
+        weregild.money.Money.exact_eq(back, a) && weregild.money.Money.exact_eq(back2, a)
+    } catch {
+        decimal.InvalidScale { .. } => false,
+        std.Overflow { .. } => false,
+    }
+}
+
+impl coag.campaign.Target for MoneyAddTarget {
+    fn name() -> str { "wer-06-add-sub" }
+    fn run(mut tape: std.Tape, mut ctx: coag.campaign.Ctx) -> coag.campaign.Coverage {
+        let _ = ctx
+        let am: i64 = tape.int_span(-5_000_000_000i64, 5_000_000_000i64)
+        let bm: i64 = tape.int_span(-5_000_000_000i64, 5_000_000_000i64)
+        let edges: Vec<coag.corpus.EdgeBucket> = edges_of_slots(am.to_u64(), bm.to_u64())
+        if !add_sub_ok(am, bm) {
+            return coag.campaign.Coverage {
+                edges: edges,
+                failure: Option.Some(coag.campaign.Failure {
+                    id: fid("add_sub_roundtrip"),
+                    detail: "add/sub round-trip lost the original amount",
+                }),
+                rejected: false,
+            }
+        }
+        coag.campaign.Coverage.hit(edges)
+    }
+}
+
+priv fn allocate_ok(total_minor: i64, weights: [u64]) -> bool {
+    let total = eur(total_minor)
+    try {
+        let shares = weregild.money.Money.allocate(total, weights)?
+        let sum = weregild.money.Money.sum(shares.view_of(), move weregild.currency.EUR {})?
+        if !weregild.money.Money.exact_eq(sum, total) { return false }
+        for share in shares {
+            if weregild.money.Money.is_negative(share) { return false }
+        }
+        true
+    } catch {
+        decimal.InvalidScale { .. } => false,
+        std.Malformed { .. } => false,
+        decimal.Inexact { .. } => false,
+        std.Overflow { .. } => false,
+    }
+}
+
+impl coag.campaign.Target for AllocateTarget {
+    fn name() -> str { "wer-07-allocate" }
+    fn run(mut tape: std.Tape, mut ctx: coag.campaign.Ctx) -> coag.campaign.Coverage {
+        let _ = ctx
+        let n: u64 = tape.pick(8u64) + 1u64
+        let weights: Vec<u64> = Vec.with_capacity<u64>(n)
+        weights.push(tape.pick(1000u64) + 1u64)
+        let j: u64 = 1u64
+        while j < n {
+            weights.push(tape.pick(1000u64))
+            j += 1u64
+        }
+        let total_minor: i64 = tape.int_span(0i64, 10_000_000i64)
+        let edges: Vec<coag.corpus.EdgeBucket> = edges_of_slots(total_minor.to_u64(), n)
+        if !allocate_ok(total_minor, weights.view_of()) {
+            return coag.campaign.Coverage {
+                edges: edges,
+                failure: Option.Some(coag.campaign.Failure {
+                    id: fid("allocate_sum"),
+                    detail: "allocate shares do not sum to the total",
+                }),
+                rejected: false,
+            }
+        }
+        coag.campaign.Coverage.hit(edges)
+    }
+}
+
+priv fn tax_ok(minor: i64, bps: u32, rounding: decimal.Rounding) -> bool {
+    let net = eur(minor)
+    let rate = weregild.vat.VatRate.from_bps(bps)
+    try {
+        let b = weregild.tax.breakdown(net, rate, rounding)?
+        let tax_direct = weregild.tax.tax_on(net, rate, rounding)?
+        let net_plus_tax = weregild.money.Money.add(b.net, b.tax)?
+        weregild.money.Money.exact_eq(b.gross, net_plus_tax)
+            && weregild.money.Money.exact_eq(b.tax, tax_direct)
+            && weregild.money.Money.exact_eq(b.net, net)
+    } catch {
+        decimal.InvalidScale { .. } => false,
+        std.Overflow { .. } => false,
+    }
+}
+
+impl coag.campaign.Target for TaxTarget {
+    fn name() -> str { "wer-11-tax" }
+    fn run(mut tape: std.Tape, mut ctx: coag.campaign.Ctx) -> coag.campaign.Coverage {
+        let _ = ctx
+        let minor: i64 = tape.int_span(-10_000_000i64, 10_000_000i64)
+        let bps: u32 = tape.uint_span(0u64, 4000u64).to_u32()
+        let rounding: decimal.Rounding = draw_rounding(mut tape)
+        let edges: Vec<coag.corpus.EdgeBucket> = edges_of_slots(minor.to_u64(), bps.to_u64())
+        if !tax_ok(minor, bps, rounding) {
+            return coag.campaign.Coverage {
+                edges: edges,
+                failure: Option.Some(coag.campaign.Failure {
+                    id: fid("tax_gross"),
+                    detail: "gross does not equal net plus tax",
+                }),
+                rejected: false,
+            }
+        }
+        coag.campaign.Coverage.hit(edges)
+    }
+}
+
+priv fn arg_u64(args: Vec<str>, i: u64, dflt: u64) -> u64 {
+    if args.len() <= i { return dflt }
+    let parsed: Option<u64> = try {
+        .Some(std.num.parse_u64(args[i])?)
+    } catch {
+        std.Malformed { .. } => Option.None,
+        std.Overflow { .. } => Option.None,
+    }
+    match parsed {
+        .Some(v) => v,
+        .None => dflt,
+    }
+}
+
+priv fn arg_str(args: Vec<str>, i: u64, dflt: str) -> str {
+    if args.len() <= i { return dflt.clone() }
+    args[i].clone()
+}
+
+priv fn target_json<T: coag.campaign.Target>(
+    name: str,
+    seed: u64,
+    execs: u64,
+    workers: u64,
+    corpus_dir: str,
+    ledger: str,
+) -> str needs { std.tasks.Tasks, std.sys.Fs, std.sys.Clock, std.sys.Env } fails { coag.campaign.Error } {
+    let run: coag.campaign.Run = coag.campaign.run<T>(coag.campaign.Options {
+        name: name.clone(),
+        seed: seed,
+        workers: workers,
+        max_execs: execs,
+        stop_on_failure: false,
+        corpus: coag.corpus.Options { dir: corpus_dir.clone(), max_entries: 256u64 },
+        exec_timeout_ns: 60_000_000_000u64,
+        ledger: ledger.clone(),
+    })?
+    let witnesses: u64 = run.failures.len()
+    let token: str = if witnesses > 0u64 { run.failures[0u64].token.clone() } else { "" }
+    "    {\"target\": \"$name\", \"execs\": ${run.stats.execs}, \"accepted\": ${run.stats.accepted}, \"rejected\": ${run.stats.rejected}, \"failures\": ${run.stats.failures}, \"recorded\": ${run.stats.recorded}, \"replayed\": ${run.stats.replayed}, \"drifts\": ${run.stats.drifts}, \"novel_edges\": ${run.stats.novel_edges}, \"corpus_before\": ${run.stats.corpus_before}, \"corpus_after\": ${run.stats.corpus_after}, \"workers\": ${run.stats.workers}, \"elapsed_ns\": ${run.stats.elapsed_ns}, \"exec_per_s\": ${run.stats.exec_per_s}, \"verdict\": \"${run.ledger.verdict}\", \"witness_token\": \"$token\"}"
+}
+
+priv fn campaign_lines(
+    seed: u64,
+    execs: u64,
+    workers: u64,
+    work: str,
+    ledger: str,
+) -> Vec<str> needs { std.tasks.Tasks, std.sys.Fs, std.sys.Clock, std.sys.Env } fails { coag.campaign.Error } {
+    let lines: Vec<str> = []
+    lines.push(target_json<MoneyParseTarget>("wer-08-parse", seed, execs, workers, "${work}/corpus-parse", ledger.clone())?)
+    lines.push(target_json<MoneyAddTarget>("wer-06-add-sub", seed, execs, workers, "${work}/corpus-add", ledger.clone())?)
+    lines.push(target_json<AllocateTarget>("wer-07-allocate", seed, execs, workers, "${work}/corpus-allocate", ledger.clone())?)
+    lines.push(target_json<TaxTarget>("wer-11-tax", seed, execs, workers, "${work}/corpus-tax", ledger.clone())?)
+    lines
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    provide { std.tasks.Tasks = std.tasks.PoolTasks } {
+        let args: Vec<str> = std.os.args()
+        let seed: u64 = arg_u64(args, 0u64, 20261228u64)
+        let execs: u64 = arg_u64(args, 1u64, 512u64)
+        let workers: u64 = arg_u64(args, 2u64, 2u64)
+        let work: str = arg_str(args, 3u64, "/tmp/wg-fuzz-work")
+        let out_path: str = arg_str(args, 4u64, "/tmp/wg-fuzz-evidence.json")
+        let mk: std.Result<(), std.sys.IoError> = try std.sys.Fs.make_dir_all(work)
+        let made: bool = mk is .Ok
+        if !made {
+            std.sys.Stdio.eprintln("weregild.fuzz: cannot create work dir $work")
+            return 1u8
+        }
+        let ledger: str = "${work}/ledger.jsonl"
+        let result: std.Result<Vec<str>, coag.campaign.Error> = try {
+            .Ok(campaign_lines(seed, execs, workers, work, ledger)?)
+        } catch {
+            e => .Err(e)
+        }
+        let lines: Vec<str> = match result {
+            .Ok(v) => v,
+            .Err(e) => {
+                std.sys.Stdio.eprintln("weregild.fuzz: campaign error")
+                return 1u8
+            },
+        }
+        let json: str = ""
+        json.push("{\n")
+        json.push("  \"schema\": \"weregild-fuzz/1\",\n")
+        json.push("  \"campaign\": \"weregild-fuzz\",\n")
+        json.push("  \"seed\": ${seed},\n")
+        json.push("  \"execs_per_target\": ${execs},\n")
+        json.push("  \"workers\": ${workers},\n")
+        json.push("  \"targets\": [\n")
+        for i in 0..lines.len() {
+            json.push(lines[i].clone())
+            if i + 1u64 < lines.len() { json.push(",") }
+            json.push("\n")
+        }
+        json.push("  ]\n")
+        json.push("}\n")
+        let write_res: std.Result<(), std.sys.IoError> = try std.sys.write_text(out_path, json)
+        let wrote: bool = write_res is .Ok
+        let out_res: std.Result<(), std.sys.IoError> = try std.sys.Stdio.write_out(json)
+        let printed: bool = out_res is .Ok
+        if !wrote || !printed {
+            std.sys.Stdio.eprintln("weregild.fuzz: failed to write evidence to $out_path")
+            return 1u8
+        }
+        0u8
+    }
 }

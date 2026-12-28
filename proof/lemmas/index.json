@@ -1,0 +1,75 @@
+{
+  "lemmas": [
+    {
+      "inv": "WER-07",
+      "name": "allocation conservation",
+      "file": "docs/LEMMAS.md",
+      "anchor": "2-lemma-l1--wer-07-allocation-conservation",
+      "status": "paper-proof",
+      "tier": "T2",
+      "target": "T3",
+      "mechanized": false,
+      "assumptions": ["H-01", "H-07", "H-10"],
+      "machine_evidence": "proof/wer07_allocate.json"
+    },
+    {
+      "inv": "WER-06",
+      "name": "single-rounding monotonicity and tie rules",
+      "file": "docs/LEMMAS.md",
+      "anchor": "3-lemma-l2--wer-06-single-rounding-monotonicity-and-tie-rules",
+      "status": "paper-proof",
+      "tier": "T2",
+      "target": "T3",
+      "mechanized": false,
+      "assumptions": ["H-01", "H-10"],
+      "machine_evidence": "proof/wer06_rounding.json"
+    },
+    {
+      "inv": "WER-12",
+      "name": "proration bounds",
+      "file": "docs/LEMMAS.md",
+      "anchor": "4-lemma-l3--wer-12-proration-bounds",
+      "status": "paper-proof",
+      "tier": "T2",
+      "target": "T3",
+      "mechanized": false,
+      "assumptions": ["H-01", "H-07", "H-10"],
+      "machine_evidence": "proof/wer12_proration.json"
+    },
+    {
+      "inv": "WER-05",
+      "name": "hash-chain append-only tamper evidence",
+      "file": "docs/LEMMAS.md",
+      "anchor": "5-lemma-l4--wer-05-hash-chain-append-only-tamper-evidence",
+      "status": "paper-proof",
+      "tier": "T2",
+      "target": "T3",
+      "mechanized": false,
+      "assumptions": ["H-02", "H-06", "H-10"],
+      "machine_evidence": "proof/wer05_audit_chain.json"
+    },
+    {
+      "inv": "WER-01",
+      "name": "invoice conservation (sum decomposition)",
+      "file": "docs/LEMMAS.md",
+      "anchor": "6-lemma-l5--wer-01-invoice-conservation-sum-decomposition",
+      "status": "paper-proof",
+      "tier": "T2",
+      "target": "T3",
+      "mechanized": false,
+      "assumptions": ["H-01", "H-07", "H-10"],
+      "machine_evidence": "proof/wer01_conservation.json"
+    }
+  ],
+  "counts": {
+    "lemmas": 5,
+    "mechanized": 0,
+    "by_status": {
+      "paper-proof": 5
+    },
+    "by_tier": {
+      "T2": 5
+    },
+    "invariants_referenced": 5
+  }
+}

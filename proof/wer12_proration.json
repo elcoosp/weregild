@@ -1,12 +1,13 @@
 {
   "inv": "WER-12",
   "tier": "T2",
-  "method": "bounded exhaustive differential of proration.prorate against ref_prorate plus bounds 0 <= prorate <= amount and full-period identity",
-  "domain": "bounded sampled: totals {1,2,3,7,30,31,365}; kept full 0..=total for totals <= 31 and deterministic stride 11 for 365 (115 kept points); 21 amounts x 7 roundings; plus full-period identity and declared-failure checks",
+  "method": "bounded exhaustive differential of proration.prorate against ref_prorate plus bounds 0 <= prorate <= amount and full-period identity; plus WER-17 saturation regression over direct-literal Cycle values with extreme endpoints (Cycle.days, Cycle.overlap, proration.unused_days use std.i64.saturating_sub; impossible magnitudes fail with declared std.Overflow)",
+  "domain": "bounded sampled: totals {1,2,3,7,30,31,365}; kept full 0..=total for totals <= 31 and deterministic stride 11 for 365 (115 kept points); 21 amounts x 7 roundings; plus full-period identity and declared-failure checks; plus direct-literal Cycle extremes (i64.MIN..i64.MAX)",
   "checks": 52776,
   "failures": 0,
   "test_files": [
-    "weregild.model/model_tests.blood"
+    "weregild.model/model_tests.blood",
+    "weregild/subscription_edge_tests.blood"
   ],
   "generated": "2026-12-28"
 }

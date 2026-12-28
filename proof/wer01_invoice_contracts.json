@@ -1,0 +1,43 @@
+{
+  "inv": "WER-01",
+  "tier": "T1",
+  "method": "compiled runtime ensures contracts on weregild.invoice and weregild.audit: LineItem.net/tax/gross preserve the unit price's minor units; Invoice.totals states exact total = subtotal + tax using the total 96-bit limb helper dec_add_eq (same technique as money/tax because contract clauses cannot call the failing Money.add or Decimal.saturating_add/to_parts); lifecycle transitions state their resulting status; AuditLog.append states the log length equals the returned entry's seq + 1",
+  "domain": "all successful calls of weregild.invoice.LineItem.net, LineItem.tax, LineItem.gross, Invoice.add_line, Invoice.issue, Invoice.pay, Invoice.void, Invoice.totals and weregild.AuditLog.append exercised by the weregild test suite (264 tests)",
+  "checks": 264,
+  "failures": 0,
+  "clauses_compiled": 9,
+  "functions": {
+    "weregild.invoice.LineItem.net": "ensures: result.minor_units == item.unit_price.minor_units",
+    "weregild.invoice.LineItem.tax": "ensures: result.minor_units == item.unit_price.minor_units",
+    "weregild.invoice.LineItem.gross": "ensures: result.minor_units == item.unit_price.minor_units",
+    "weregild.invoice.Invoice.add_line": "ensures: result.status == InvoiceStatus.Draft",
+    "weregild.invoice.Invoice.issue": "ensures: result.status == InvoiceStatus.Issued",
+    "weregild.invoice.Invoice.pay": "ensures: result.status == InvoiceStatus.Paid",
+    "weregild.invoice.Invoice.void": "ensures: result.status == InvoiceStatus.Void",
+    "weregild.invoice.Invoice.totals": "ensures: subtotal + tax == total exactly (96-bit mantissa check via priv dec_add_eq); all three Money values share the same minor units",
+    "weregild.AuditLog.append": "ensures: AuditLog.len(log) == result.seq + 1 (post-mutation log length increased by exactly one; result.seq is the pre-append length)"
+  },
+  "not_expressible_in_contract_surface": [
+    "Invoice.totals subtotal == sum over lines of LineItem.net and tax == sum over lines of LineItem.tax: a loop/Vec fold inside an ensures clause is refused by the contract totality checker; the exact per-call totals relation is expressed and the sum-over-lines agreement remains T2 in proof/wer01_conservation.json.",
+    "Direct total == Money.add(subtotal, tax) in the clause: Money.add can fail and contract clauses may only call total functions; the dec_add_eq mantissa helper expresses the same exact relation."
+  ],
+  "refused_clauses": [
+    {
+      "module": "weregild.audit",
+      "function": "weregild.AuditLog.append",
+      "attempted": "ensures { r => AuditLog.len(log) == r.seq + 1u64 && AuditLog.verify(log) }",
+      "compiler_result": "rejected totality_violation",
+      "reason": "the contract totality checker cannot show AuditLog.verify total because it reaches verify_chain's loop and merkle calls; the length clause alone compiles and is kept, while verify-after-append remains covered by the T2 audit model and tests in proof/wer05_audit_chain.json."
+    }
+  ],
+  "test_files": [
+    "weregild/invoice_tests.blood",
+    "weregild/invoice_edge_tests.blood",
+    "weregild/audit_tests.blood",
+    "weregild/audit_edge_tests.blood",
+    "weregild/audit_model_tests.blood",
+    "weregild/fuzz_tests.blood",
+    "weregild/integration_tests.blood"
+  ],
+  "generated": "2026-12-28"
+}

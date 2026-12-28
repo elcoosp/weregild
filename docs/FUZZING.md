@@ -102,16 +102,49 @@ Result: `coag-example` campaign, 256 execs, 2 workers, verdict `Violated` (the b
 example's planted parser bug), 24 edges, 13 -> 12 corpus entries, 21 failures, witness token
 `bt1_12_coag-example_7204577530465901098_365985663_1439981972` (446,673 exec/s).
 
-Driving a coag campaign against weregild's own properties requires a workspace member that
-implements `coag.campaign.Target` and depends on `weregild` plus `coag.campaign` (the same
-shape as `aorte/fuzz`). That would add a workspace member / coag dependency to the shared
-`workspace.blood` and `package.lock`, which lane H6 does not own. The exact command once such
-a target package (for example `weregild.fuzz`) exists is:
+## Coag targets in `weregild.fuzz` (L2)
+
+`weregild.fuzz` is the workspace member that implements `coag.campaign.Target` over the
+weregild invariants (the package is already locked in `workspace.blood` / `package.lock`):
+`MoneyParseTarget` (WER-08/WER-06 parse round-trip), `MoneyAddTarget` (WER-09/WER-06
+add/sub round-trip), `AllocateTarget` (WER-07 allocation conservation) and `TaxTarget`
+(WER-11 `gross = net + tax`, tax agrees with `tax_on`). Each target draws its input from
+`std.Tape`, reports edge buckets from the input shape, and calls
+`coag.campaign.Coverage.fail` with a `verify.FailureId` in suite `weregild.fuzz` when an
+invariant is violated; otherwise it returns `Coverage.hit(edges)`.
+
+`main` runs all four targets with one campaign per target and prints the summary JSON.
+Arguments are `seed execs_per_target workers work_dir out_json`; defaults are
+`20261228 512 2 /tmp/wg-fuzz-work /tmp/wg-fuzz-evidence.json`. Use a fresh work directory
+for a clean corpus store (the ledger is appended under `work_dir/ledger.jsonl`).
 
 ```sh
-blood --db /tmp/wg-H6-coag-db build weregild.fuzz.main -o /tmp/wg-fuzz
-/tmp/wg-fuzz --seed 3232301066 --execs 1024 --workers 2 --ledger /tmp/wg-fuzz-ledger.jsonl
+export PATH="$HOME/.blood/bin:$PATH"
+blood --db /tmp/wg-L2-db check weregild.fuzz
+blood --db /tmp/wg-L2-db lint weregild.fuzz
+blood --db /tmp/wg-L2-db test weregild.fuzz
+blood --db /tmp/wg-L2-db build weregild.fuzz.main -o /tmp/wg-fuzz
+
+rm -rf /tmp/wg-fuzz-work
+/tmp/wg-fuzz 20261228 512 2 /tmp/wg-fuzz-work /tmp/wg-fuzz-evidence.json
+cp /tmp/wg-fuzz-evidence.json proof/coag_campaign.json
 ```
+
+Measured result (2026-12-28, seed 20261228, 512 execs per target, 2 workers, 2048 execs
+total; corpus + ledger in `/tmp/wg-fuzz-work`):
+
+| Target | INV | execs | failures | edges | corpus | exec/s | verdict |
+|---|---|---:|---:|---:|---:|---:|---|
+| `wer-08-parse` | WER-08/WER-06 | 512 | 0 | 750 | 141 | 84,424 | Sampled |
+| `wer-06-add-sub` | WER-09/WER-06 | 512 | 0 | 503 | 256 | 47,631 | Sampled |
+| `wer-07-allocate` | WER-07 | 512 | 0 | 169 | 93 | 12,192 | Sampled |
+| `wer-11-tax` | WER-11 | 512 | 0 | 380 | 215 | 49,996 | Sampled |
+
+Totals: 2048 cases, 0 failures, 0 replayed witnesses, 0 drifts. Evidence is saved at
+`proof/coag_campaign.json`. `blood test weregild.fuzz` runs four deterministic target
+regression tests (16 fresh tape seeds each, citing WER-06/07/08/09/11) -> 4 passed.
+`weregild.fuzz` check -> ok; lint -> 0 findings. The earlier H6 smoke run above is separate
+and remains reproducible from `~/Documents/repos/coag`.
 
 The property suite itself is driven by Blood's built-in `--fuzz` campaign, which needs no
 extra package or manifest change.

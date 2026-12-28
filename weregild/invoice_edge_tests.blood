@@ -152,6 +152,7 @@ priv fn h2i_expect_fail(state: weregild.invoice.InvoiceStatus, cmd: H2ICmd, expe
 }
 
 test "h2i credit note negative quantity computes signed net tax gross" {
+    // INV-id: WER-01
     let item: weregild.invoice.LineItem<weregild.currency.EUR> = h2i_line("Credit", "-2", "50.00", 2000u32)
     let net: weregild.money.Money<weregild.currency.EUR> = weregild.invoice.LineItem.net(item) ?? h2i_eur("9.99")
     let tax: weregild.money.Money<weregild.currency.EUR> = weregild.invoice.LineItem.tax(item) ?? h2i_eur("9.99")
@@ -166,6 +167,7 @@ test "h2i credit note negative quantity computes signed net tax gross" {
 }
 
 test "h2i credit note cancels a positive line to exact zero totals" {
+    // INV-id: WER-01
     let inv: weregild.invoice.Invoice<weregild.currency.EUR> = h2i_draft("INV-CREDIT")
     let with_sale: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(h2i_line("Sale", "1", "100.00", 2000u32)) ?? inv
     let with_credit: weregild.invoice.Invoice<weregild.currency.EUR> = with_sale.add_line(h2i_line("Credit", "-1", "100.00", 2000u32)) ?? with_sale
@@ -181,6 +183,7 @@ test "h2i credit note cancels a positive line to exact zero totals" {
 }
 
 test "h2i zero quantity line contributes nothing and keeps line count" {
+    // INV-id: WER-01
     let zero_line: weregild.invoice.LineItem<weregild.currency.EUR> = h2i_line("Zero", "0", "99.99", 2000u32)
     assert h2i_fmt(weregild.invoice.LineItem.net(zero_line) ?? h2i_eur("9.99")) == "EUR 0.00"
     assert h2i_fmt(weregild.invoice.LineItem.tax(zero_line) ?? h2i_eur("9.99")) == "EUR 0.00"
@@ -195,6 +198,7 @@ test "h2i zero quantity line contributes nothing and keeps line count" {
 }
 
 test "h2i one hundred twenty five lines sum exactly" {
+    // INV-id: WER-01
     let inv: weregild.invoice.Invoice<weregild.currency.EUR> = h2i_draft("INV-MANY")
     let i: u64 = 0u64
     while i < 125u64 {
@@ -209,6 +213,7 @@ test "h2i one hundred twenty five lines sum exactly" {
 }
 
 test "h2i vat bps zero and above one hundred percent" {
+    // INV-id: WER-01, WER-11
     let zero_line: weregild.invoice.LineItem<weregild.currency.EUR> = h2i_line("Exempt", "1", "100.00", 0u32)
     assert h2i_fmt(weregild.invoice.LineItem.tax(zero_line) ?? h2i_eur("9.99")) == "EUR 0.00"
     assert h2i_fmt(weregild.invoice.LineItem.gross(zero_line) ?? h2i_eur("9.99")) == "EUR 100.00"
@@ -229,6 +234,7 @@ test "h2i vat bps zero and above one hundred percent" {
 }
 
 test "h2i state machine exhaustive table every state command pair" {
+    // INV-id: WER-04
     h2i_expect_ok(weregild.invoice.InvoiceStatus.Draft, H2ICmd.Issue, weregild.invoice.InvoiceStatus.Issued)
     h2i_expect_ok(weregild.invoice.InvoiceStatus.Draft, H2ICmd.Void, weregild.invoice.InvoiceStatus.Void)
     h2i_expect_ok(weregild.invoice.InvoiceStatus.Draft, H2ICmd.AddLine, weregild.invoice.InvoiceStatus.Draft)
@@ -237,6 +243,7 @@ test "h2i state machine exhaustive table every state command pair" {
 }
 
 test "h2i state machine error variants for every refused pair" {
+    // INV-id: WER-04
     h2i_expect_fail(weregild.invoice.InvoiceStatus.Draft, H2ICmd.Pay, weregild.invoice.InvoiceError.NotIssued)
     h2i_expect_fail(weregild.invoice.InvoiceStatus.Issued, H2ICmd.Issue, weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Issued, to: weregild.invoice.InvoiceStatus.Issued })
     h2i_expect_fail(weregild.invoice.InvoiceStatus.Issued, H2ICmd.AddLine, weregild.invoice.InvoiceError.InvalidTransition { from: weregild.invoice.InvoiceStatus.Issued, to: weregild.invoice.InvoiceStatus.Draft })
@@ -251,6 +258,7 @@ test "h2i state machine error variants for every refused pair" {
 }
 
 test "h2i issue refusal precedence empty invoice before missing number" {
+    // INV-id: WER-04
     let both: weregild.invoice.Invoice<weregild.currency.EUR> = h2i_draft("")
     let refused_both: bool = try {
         let _ = both.issue()?
@@ -290,6 +298,7 @@ test "h2i issue refusal precedence empty invoice before missing number" {
 }
 
 test "h2i sequential numbering 1 to 12 format and prefix change" {
+    // INV-id: WER-22
     let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = weregild.invoice.InvoiceBook.new(h2i_draft("INV"))
     let expected: [str; 12] = ["INV-000001", "INV-000002", "INV-000003", "INV-000004", "INV-000005", "INV-000006", "INV-000007", "INV-000008", "INV-000009", "INV-000010", "INV-000011", "INV-000012"]
     let i: u64 = 0u64
@@ -303,6 +312,7 @@ test "h2i sequential numbering 1 to 12 format and prefix change" {
 }
 
 test "h2i idempotency journal grows linearly and failed keys are not recorded" {
+    // INV-id: WER-02
     let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = weregild.invoice.InvoiceBook.new(h2i_draft_with("INV-J", h2i_line("Line", "1", "100.00", 2000u32)))
     let k1: weregild.invoice.IdempotencyKey = weregild.invoice.IdempotencyKey.from("j-1")
     let k2: weregild.invoice.IdempotencyKey = weregild.invoice.IdempotencyKey.from("j-2")
@@ -339,6 +349,7 @@ test "h2i idempotency journal grows linearly and failed keys are not recorded" {
 }
 
 test "h2i replay with a previously failed key is allowed and records once" {
+    // INV-id: WER-02
     let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = weregild.invoice.InvoiceBook.new(h2i_draft_with("INV-RETRY", h2i_line("Line", "1", "100.00", 2000u32)))
     let key: weregild.invoice.IdempotencyKey = weregild.invoice.IdempotencyKey.from("retry-me")
     let failed: bool = try {
@@ -365,6 +376,7 @@ test "h2i replay with a previously failed key is allowed and records once" {
 }
 
 test "h2i fractional quantity rounds line net once half even" {
+    // INV-id: WER-06, WER-01
     let item: weregild.invoice.LineItem<weregild.currency.EUR> = h2i_line("Half", "2.5", "19.99", 2000u32)
     assert h2i_fmt(weregild.invoice.LineItem.net(item) ?? h2i_eur("9.99")) == "EUR 49.98"
     assert h2i_fmt(weregild.invoice.LineItem.tax(item) ?? h2i_eur("9.99")) == "EUR 10.00"
@@ -376,6 +388,7 @@ test "h2i fractional quantity rounds line net once half even" {
 }
 
 test "h2i zero-decimal JPY and three-decimal KWD invoices sum exactly" {
+    // INV-id: WER-01, WER-18
     let jpy_inv: weregild.invoice.Invoice<weregild.currency.JPY> = weregild.invoice.Invoice.new("INV-JPY", move weregild.currency.JPY {})
     let jpy1: weregild.invoice.Invoice<weregild.currency.JPY> = jpy_inv.add_line(h2i_jpy_line("A", "1", "1025", 1000u32)) ?? jpy_inv
     let jpy2: weregild.invoice.Invoice<weregild.currency.JPY> = jpy1.add_line(h2i_jpy_line("B", "2", "1000", 1000u32)) ?? jpy1
@@ -393,6 +406,7 @@ test "h2i zero-decimal JPY and three-decimal KWD invoices sum exactly" {
 }
 
 test "h2i add line leaves the original draft untouched" {
+    // INV-id: WER-04
     let draft: weregild.invoice.Invoice<weregild.currency.EUR> = h2i_draft("INV-IMMUT")
     let grown: weregild.invoice.Invoice<weregild.currency.EUR> = draft.add_line(h2i_line("A", "1", "10.00", 2000u32)) ?? draft
     let grown2: weregild.invoice.Invoice<weregild.currency.EUR> = grown.add_line(h2i_line("B", "1", "20.00", 2000u32)) ?? grown

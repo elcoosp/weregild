@@ -39,6 +39,7 @@ priv fn h1_check_currency<C: weregild.currency.Currency + std.Copy>(
 }
 
 test "edge all 27 currency markers round-trip with minor units" {
+    // INV-id: WER-18
     h1_check_currency(move weregild.currency.AED {}, move weregild.currency.AED {}, move weregild.currency.AED {}, "AED", 2u8)
     h1_check_currency(move weregild.currency.AUD {}, move weregild.currency.AUD {}, move weregild.currency.AUD {}, "AUD", 2u8)
     h1_check_currency(move weregild.currency.BGN {}, move weregild.currency.BGN {}, move weregild.currency.BGN {}, "BGN", 2u8)
@@ -69,6 +70,7 @@ test "edge all 27 currency markers round-trip with minor units" {
 }
 
 test "edge i64 min and max from_minor round-trip through minor" {
+    // INV-id: WER-18
     let mn = h1_eur(std.i64.MIN)
     assert weregild.money.Money.format(mn) == "EUR -92233720368547758.08"
     assert (weregild.money.Money.minor(mn) ?? 0i64) == std.i64.MIN
@@ -80,6 +82,7 @@ test "edge i64 min and max from_minor round-trip through minor" {
 }
 
 test "edge minor refuses values outside i64" {
+    // INV-id: WER-18, WER-17
     let big = weregild.money.Money.from_major(std.i64.MAX, move weregild.currency.EUR {}) ?? h1_eur_zero()
     try {
         let _ = weregild.money.Money.minor(big)?
@@ -106,6 +109,7 @@ test "edge minor refuses values outside i64" {
 }
 
 test "edge add refuses overflow at decimal 96-bit boundary" {
+    // INV-id: WER-09
     let max_dec = decimal.Decimal.from_parts(std.u64.MAX, std.u32.MAX, false, 2u8) ?? decimal.Decimal.ZERO
     let max_m = weregild.money.Money.from_decimal(max_dec, move weregild.currency.EUR {}, .HalfEven) ?? h1_eur_zero()
     let one = h1_eur(1i64)
@@ -121,6 +125,7 @@ test "edge add refuses overflow at decimal 96-bit boundary" {
 }
 
 test "edge sub refuses overflow at negative decimal 96-bit boundary" {
+    // INV-id: WER-09
     let min_dec = decimal.Decimal.from_parts(std.u64.MAX, std.u32.MAX, true, 2u8) ?? decimal.Decimal.ZERO
     let min_m = weregild.money.Money.from_decimal(min_dec, move weregild.currency.EUR {}, .HalfEven) ?? h1_eur_zero()
     let one = h1_eur(1i64)
@@ -136,6 +141,7 @@ test "edge sub refuses overflow at negative decimal 96-bit boundary" {
 }
 
 test "edge mul by zero and one" {
+    // INV-id: WER-06
     let price = h1_eur_from("100.00")
     let zero = decimal.Decimal.from_i64(0i64)
     let one = decimal.Decimal.from_i64(1i64)
@@ -150,6 +156,7 @@ test "edge mul by zero and one" {
 }
 
 test "edge mul by negative and long fraction" {
+    // INV-id: WER-06
     let price = h1_eur_from("100.00")
     let neg_one = decimal.Decimal.from_i64(-1i64)
     let n = weregild.money.Money.mul(price, neg_one, .HalfEven) ?? price
@@ -164,6 +171,7 @@ test "edge mul by negative and long fraction" {
 }
 
 test "edge mul ties half-even versus half-away" {
+    // INV-id: WER-06
     let cent = h1_eur_from("0.01")
     let half = decimal.Decimal.parse("0.5") ?? decimal.Decimal.ZERO
     let even = weregild.money.Money.mul(cent, half, .HalfEven) ?? cent
@@ -181,6 +189,7 @@ test "edge mul ties half-even versus half-away" {
 }
 
 test "edge div by one and by fractional divisor" {
+    // INV-id: WER-06
     let total = h1_eur_from("10.00")
     let one = decimal.Decimal.from_i64(1i64)
     let d1 = weregild.money.Money.div(total, one, .HalfEven) ?? total
@@ -197,6 +206,7 @@ test "edge div by one and by fractional divisor" {
 }
 
 test "edge div ties half-even versus half-away" {
+    // INV-id: WER-06
     let cent = h1_eur_from("0.01")
     let two = decimal.Decimal.from_i64(2i64)
     let even = weregild.money.Money.div(cent, two, .HalfEven) ?? cent
@@ -215,6 +225,7 @@ test "edge div ties half-even versus half-away" {
 }
 
 test "edge allocate with zero weight among non-zero weights" {
+    // INV-id: WER-07
     let total = h1_eur_from("100.00")
     let shares = weregild.money.Money.allocate(total, [1u64, 0u64, 1u64]) ?? Vec.new<weregild.money.Money<weregild.currency.EUR>>()
     assert shares.len() == 3u64
@@ -231,6 +242,7 @@ test "edge allocate with zero weight among non-zero weights" {
 }
 
 test "edge allocate with single weight returns the total" {
+    // INV-id: WER-07
     let total = h1_eur_from("100.00")
     let shares = weregild.money.Money.allocate(total, [5u64]) ?? Vec.new<weregild.money.Money<weregild.currency.EUR>>()
     assert shares.len() == 1u64
@@ -240,6 +252,7 @@ test "edge allocate with single weight returns the total" {
 }
 
 test "edge allocate refuses weight sum overflow and all-zero weights" {
+    // INV-id: WER-09
     let total = h1_eur_from("100.00")
     try {
         let _ = weregild.money.Money.allocate(total, [std.u64.MAX, 1u64])?
@@ -266,6 +279,7 @@ test "edge allocate refuses weight sum overflow and all-zero weights" {
 }
 
 test "edge allocate negative total stays penny exact" {
+    // INV-id: WER-07
     let total = h1_eur_from("-10.00")
     let shares = weregild.money.Money.allocate(total, [1u64, 1u64, 1u64]) ?? Vec.new<weregild.money.Money<weregild.currency.EUR>>()
     assert shares.len() == 3u64
@@ -277,6 +291,7 @@ test "edge allocate negative total stays penny exact" {
 }
 
 test "edge allocate JPY zero-decimal stays exact" {
+    // INV-id: WER-07, WER-18
     let total = weregild.money.Money.parse("1000", move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
     let shares = weregild.money.Money.allocate(total, [1u64, 1u64, 1u64]) ?? Vec.new<weregild.money.Money<weregild.currency.JPY>>()
     assert weregild.money.Money.format(shares[0u64]) == "JPY 334"
@@ -287,6 +302,7 @@ test "edge allocate JPY zero-decimal stays exact" {
 }
 
 test "edge allocate KWD three-decimal stays exact" {
+    // INV-id: WER-07, WER-18
     let total = weregild.money.Money.parse("1.000", move weregild.currency.KWD {}) ?? weregild.money.Money.zero(move weregild.currency.KWD {})
     let shares = weregild.money.Money.allocate(total, [1u64, 1u64, 1u64]) ?? Vec.new<weregild.money.Money<weregild.currency.KWD>>()
     assert weregild.money.Money.format(shares[0u64]) == "KWD 0.334"
@@ -297,6 +313,7 @@ test "edge allocate KWD three-decimal stays exact" {
 }
 
 test "edge sum empty and single" {
+    // INV-id: WER-18
     let empty: Vec<weregild.money.Money<weregild.currency.EUR>> = Vec.new<weregild.money.Money<weregild.currency.EUR>>()
     let z = weregild.money.Money.sum(empty.view_of(), move weregild.currency.EUR {}) ?? h1_eur(1i64)
     assert weregild.money.Money.format(z) == "EUR 0.00"
@@ -309,6 +326,7 @@ test "edge sum empty and single" {
 }
 
 test "edge sum large values and overflow refusal" {
+    // INV-id: WER-09
     let max_dec = decimal.Decimal.from_parts(std.u64.MAX, std.u32.MAX, false, 2u8) ?? decimal.Decimal.ZERO
     let max_m = weregild.money.Money.from_decimal(max_dec, move weregild.currency.EUR {}, .HalfEven) ?? h1_eur_zero()
     let one = h1_eur(1i64)
@@ -331,6 +349,7 @@ test "edge sum large values and overflow refusal" {
 }
 
 test "edge min max neg abs on zero" {
+    // INV-id: WER-18
     let z = h1_eur_zero()
     assert weregild.money.Money.format(z) == "EUR 0.00"
     let nz = weregild.money.Money.neg(z)
@@ -350,6 +369,7 @@ test "edge min max neg abs on zero" {
 }
 
 test "edge min max neg abs on negative and i64 extremes" {
+    // INV-id: WER-18
     let neg = h1_eur_from("-5.00")
     let pos = weregild.money.Money.neg(neg)
     assert weregild.money.Money.format(pos) == "EUR 5.00"
@@ -367,6 +387,7 @@ test "edge min max neg abs on negative and i64 extremes" {
 }
 
 test "edge exact_eq versus cmp" {
+    // INV-id: WER-18
     let a = h1_eur(100i64)
     let b = weregild.money.Money.from_major(1i64, move weregild.currency.EUR {}) ?? h1_eur_zero()
     assert weregild.money.Money.cmp(a, b) is .Equal
@@ -387,6 +408,7 @@ test "edge exact_eq versus cmp" {
 }
 
 test "edge parse empty and dot are malformed" {
+    // INV-id: WER-08
     try {
         let _ = weregild.money.Money.parse("", move weregild.currency.EUR {})?
         assert false
@@ -411,6 +433,7 @@ test "edge parse empty and dot are malformed" {
 }
 
 test "edge parse scientific notation" {
+    // INV-id: WER-08
     let a = h1_eur_from("1e3")
     assert weregild.money.Money.format(a) == "EUR 1000.00"
     let b = h1_eur_from("1e-2")
@@ -427,6 +450,7 @@ test "edge parse scientific notation" {
 }
 
 test "edge parse refuses tiny sub-minor values without rounding" {
+    // INV-id: WER-08
     try {
         let _ = weregild.money.Money.parse("0.0000000000000000000000000000001", move weregild.currency.EUR {})?
         assert false
@@ -444,6 +468,7 @@ test "edge parse refuses tiny sub-minor values without rounding" {
 }
 
 test "edge format negative and zero across scales" {
+    // INV-id: WER-18
     let neg_eur = h1_eur(-1234i64)
     assert weregild.money.Money.format(neg_eur) == "EUR -12.34"
     let neg_jpy = weregild.money.Money.from_minor(-5i64, move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
@@ -456,6 +481,7 @@ test "edge format negative and zero across scales" {
 }
 
 test "edge property add is commutative" (seed: u64, mut t: std.Tape) {
+    // INV-id: WER-27
     let i: u64 = 0u64
     while i < 16u64 {
         let raw_a: i64 = t.int_span(std.i64.MIN, std.i64.MAX)
@@ -470,6 +496,7 @@ test "edge property add is commutative" (seed: u64, mut t: std.Tape) {
 }
 
 test "edge property allocate shares sum to total" (seed: u64, mut t: std.Tape) {
+    // INV-id: WER-07
     let i: u64 = 0u64
     while i < 16u64 {
         let raw: i64 = t.int_span(std.i64.MIN, std.i64.MAX)
@@ -518,6 +545,7 @@ priv fn h1_budget_arithmetic(
 }
 
 test "edge hot path arithmetic does not allocate on the heap" {
+    // INV-id: WER-20
     let a = h1_eur_from("123.45")
     let b = h1_eur_from("67.89")
     let q = decimal.Decimal.parse("2.5") ?? decimal.Decimal.ONE
@@ -547,6 +575,7 @@ priv fn h1_budget_compare(
 }
 
 test "edge hot path compare does not allocate on the heap" {
+    // INV-id: WER-20
     let a = h1_eur_from("1.00")
     let b = h1_eur_from("2.00")
     let r = h1_budget_compare(a, b)

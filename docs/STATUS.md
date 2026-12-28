@@ -1,52 +1,33 @@
 # weregild — status
 
-Toolchain Blood 0.0.25. Each phase closes only when `blood check && blood lint && blood test`
-are green, the gate binary passes, and the claim rows for the phase are verified.
+Toolchain Blood 0.0.25. Proof-first: the library is defined by `inv.toml` (27 invariants),
+`SPEC.md` (frozen semantics), `weregild.model` (slow integer reference model), `PROOF_HOLES.md`
+(dependency assumptions), `docs/TRAP_AUDIT.md` (83 trap sites, 0 open), `docs/LEMMAS.md`
+(paper proofs), `proof/` (artifacts with sha256 hashes), `proof/INV_MAP.md` (371 tests mapped).
 
 ## Gates
 
 | Gate | Meaning | State |
 |---|---|---|
-| G0 | no-float: no binary float in library source; exact decimal money | pass |
-| G1 | comptime VAT rules | pass |
-| G2 | invoice lifecycle + idempotency | pass |
-| G3 | subscription proration | pass |
-| G4 | usage ingestion | pass |
-| G5 | FX + glotte locale formats | pass |
-| G6 | PDF write path | pass |
-| G7 | hash-chained audit | pass |
-| G8 | aorte CLI | pass |
+| G0 | spec + no-float + every public API has an invariant | pass |
+| G1 | comptime VAT rules (WER-11) | pass |
+| G2 | invoice lifecycle, idempotency, conservation (WER-01/02/04/19/22) | pass |
+| G3 | subscription proration, cycle geometry (WER-12/24) | pass |
+| G4 | usage ingestion, tier rating (WER-13/23) | pass |
+| G5 | FX + glotte locale formats (WER-14/21) | pass |
+| G6 | PDF write path (WER-16) | pass |
+| G7 | hash-chained audit (WER-05) | pass |
+| G8 | aorte CLI + wire + store (WER-15/26) | pass |
+| G-INV | INV-id gate: 371 tests scanned, 0 missing | pass |
 
 ## Test totals
 
-`blood test`: 119 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (5 members).
-
-## Phase log
-
-| Phase | Scope | Doc | State |
-|---|---|---|---|
-| R0 | `Money<Cur>` decimal, G0 | [R0.md](R0.md) | done |
-| R1 | comptime VAT rules, G1 | [phases/R1.md](phases/R1.md) | done |
-| R2 | invoice lifecycle, G2 | [phases/R2.md](phases/R2.md) | done |
-| R3 | subscription proration, G3 | [phases/R3.md](phases/R3.md) | done |
-| R4 | usage ingestion, G4 | [phases/R4.md](phases/R4.md) | done |
-| R5 | fx + glotte locale formats, G5 | [phases/R5.md](phases/R5.md) | done |
-| R6 | PDF write + audit + aorte CLI, G6–G8 | [phases/R6.md](phases/R6.md) | done |
-
-## Finish gate (run from the repo root)
-
-```sh
-export PATH="$HOME/.blood/bin:$PATH"
-blood check && blood lint && blood test
-blood run weregild.gates.main -- weregild
-blood bench weregild.bench
-```
+`blood test`: 371 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (9 members).
+`blood run weregild.gates.main -- weregild`: G0 no-float OK (36 files).
 
 ## Proof-first registry (inv.toml)
 
-`inv.toml` holds 19 invariants: T0: 4, T2: 15 (enforced: 4, modeled: 15).
-Artifacts live under `proof/` with sha256 hashes stamped in the registry. Full semantics in `SPEC.md`,
-reference model in `weregild.model`, dependency assumptions in `PROOF_HOLES.md`, trap audit in `docs/TRAP_AUDIT.md`.
+27 invariants — tiers: T0: 6, T2: 20, T4: 1; statuses: enforced: 6, modeled: 15, stated: 6; 19 artifact hashes stamped.
 
 | INV | Tier | Target | Status | Artifact |
 |---|---|---|---|---|
@@ -69,3 +50,38 @@ reference model in `weregild.model`, dependency assumptions in `PROOF_HOLES.md`,
 | WER-17 | T2 | T0 | modeled | `proof/wer17_trap_audit.json` |
 | WER-18 | T0 | T0 | enforced | — |
 | WER-19 | T2 | T1 | modeled | `proof/wer19_billing.json` |
+| WER-20 | T0 | T0 | enforced | — |
+| WER-21 | T4 | T2 | stated | — |
+| WER-22 | T2 | T1 | stated | — |
+| WER-23 | T2 | T2 | stated | `proof/wer23_usage_pricing.json` |
+| WER-24 | T2 | T2 | stated | `proof/wer24_cycle.json` |
+| WER-25 | T0 | T0 | enforced | — |
+| WER-26 | T2 | T2 | stated | `proof/wer26_store_atomic.json` |
+| WER-27 | T2 | T1 | stated | `proof/wer27_add_algebra.json` |
+
+## Phase log
+
+| Phase | Scope | Doc | State |
+|---|---|---|---|
+| R0 | `Money<Cur>` decimal, G0 | [R0.md](R0.md) | done |
+| R1 | comptime VAT rules, G1 | [phases/R1.md](phases/R1.md) | done |
+| R2 | invoice lifecycle, G2 | [phases/R2.md](phases/R2.md) | done |
+| R3 | subscription proration, G3 | [phases/R3.md](phases/R3.md) | done |
+| R4 | usage ingestion, G4 | [phases/R4.md](phases/R4.md) | done |
+| R5 | fx + glotte locale formats, G5 | [phases/R5.md](phases/R5.md) | done |
+| R6 | PDF write + audit + aorte CLI, G6–G8 | [phases/R6.md](phases/R6.md) | done |
+| W2 | hardening: edge/fuzz, benchmarks, API/SECURITY/ERRORS/FUZZING docs | — | done |
+| W3 | wire, billing orchestrator, PDF layout, store | — | done |
+| W4 | proof-first: SPEC, inv.toml, model, T2 artifacts, T1 contracts | — | done |
+| W5 | trap fixes, coag campaign, lemmas, INV-id gate | — | done |
+| W6 | INV gate cleared (0 missing), WER-23/24/26/27 discharges | — | done |
+
+## Finish gate (run from the repo root)
+
+```sh
+export PATH="$HOME/.blood/bin:$PATH"
+blood check && blood lint && blood test
+blood run weregild.gates.main -- weregild
+blood run weregild.gates.main -- --inv-map weregild weregild.model weregild.pdf weregild.cli weregild.billing weregild.store weregild.fuzz weregild.bench weregild.gates
+blood bench weregild.bench
+```

@@ -17,14 +17,17 @@ pub fn Cycle.new(start_day: i64, end_day: i64) -> Cycle fails { std.Malformed } 
     Cycle { start_day, end_day }
 }
 
-/// Length of the cycle in whole days.
-pub fn Cycle.days(c: Cycle) -> i64 { c.end_day - c.start_day }
+/// Length of the cycle in whole days. Subtraction saturates to the `i64` range, so a
+/// cycle built directly from the public fields (bypassing `Cycle.new`) never traps
+/// (WER-17); for any range accepted by `Cycle.new` the result is exact.
+pub fn Cycle.days(c: Cycle) -> i64 { std.i64.saturating_sub(c.end_day, c.start_day) }
 
-/// Days shared by two cycles; zero when they are disjoint.
+/// Days shared by two cycles; zero when they are disjoint. Saturating subtraction keeps
+/// a direct-literal inverted or extreme range trap-free (WER-17).
 pub fn Cycle.overlap(a: Cycle, b: Cycle) -> i64 {
     let start: i64 = if a.start_day > b.start_day { a.start_day } else { b.start_day }
     let end: i64 = if a.end_day < b.end_day { a.end_day } else { b.end_day }
-    if end <= start { 0i64 } else { end - start }
+    if end <= start { 0i64 } else { std.i64.saturating_sub(end, start) }
 }
 
 /// Membership of a day in the half-open range `[start_day, end_day)`.

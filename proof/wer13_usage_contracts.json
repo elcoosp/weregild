@@ -1,0 +1,25 @@
+{
+  "inv": "WER-13",
+  "tier": "T1",
+  "method": "compiled runtime ensures contracts on weregild.usage: UsageLedger.total and total_between return non-negative exact decimals; rate returns no lines for a non-positive quantity and at least one line for a positive quantity in Volume mode; only total functions (Decimal.is_negative/is_positive, Vec.len, TierMode equality) appear in clauses",
+  "domain": "all successful calls of weregild.usage.UsageLedger.total, UsageLedger.total_between and rate exercised by the weregild test suite (264 tests)",
+  "checks": 264,
+  "failures": 0,
+  "clauses_compiled": 3,
+  "functions": {
+    "weregild.usage.UsageLedger.total": "ensures: result is not negative",
+    "weregild.usage.UsageLedger.total_between": "ensures: result is not negative",
+    "weregild.usage.rate": "ensures: quantity <= 0 => lines.len() == 0; quantity > 0 and plan.mode == Volume => lines.len() > 0"
+  },
+  "not_expressible_in_contract_surface": [
+    "Full iff (lines non-empty iff quantity > 0) for arbitrary PricePlan values is not a true invariant: PricePlan fields are public, and a Graduated plan whose tier caps are negative or non-monotonic can return zero lines for a positive quantity; the contract states the unconditional non-positive half and the Volume positive half instead.",
+    "The charge line sum total == sum(lines) is a fold over a Vec and is refused by the contract totality checker; it remains covered by the rating tests and the T2 model in proof/wer13_usage.json."
+  ],
+  "test_files": [
+    "weregild/usage_tests.blood",
+    "weregild/usage_edge_tests.blood",
+    "weregild/usage_model_tests.blood",
+    "weregild/fuzz_tests.blood"
+  ],
+  "generated": "2026-12-28"
+}

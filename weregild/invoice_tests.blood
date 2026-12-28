@@ -34,6 +34,7 @@ priv fn eur_issued(number: str) -> weregild.invoice.Invoice<weregild.currency.EU
 }
 
 test "invoice line net tax gross exact" {
+    // INV-id: WER-01, WER-06
     let item = eur_line("Hosting", "3.5", "19.99", 2000u32)
     let net = weregild.invoice.LineItem.net(item) ?? eur_zero()
     let tax = weregild.invoice.LineItem.tax(item) ?? eur_zero()
@@ -45,6 +46,7 @@ test "invoice line net tax gross exact" {
 }
 
 test "invoice line tax rounds once half even" {
+    // INV-id: WER-01, WER-06
     let low = eur_line("LowVat", "1", "0.05", 1000u32)
     let high = eur_line("HighVat", "1", "0.05", 3000u32)
     let low_tax = weregild.invoice.LineItem.tax(low) ?? eur_zero()
@@ -54,6 +56,7 @@ test "invoice line tax rounds once half even" {
 }
 
 test "invoice totals multiple lines with mixed vat" {
+    // INV-id: WER-01, WER-11
     let inv = eur_draft("INV-000001")
     let a = eur_line("Hosting", "1", "100.00", 2000u32)
     let b = eur_line("Support", "2.5", "40.00", 1000u32)
@@ -69,6 +72,7 @@ test "invoice totals multiple lines with mixed vat" {
 }
 
 test "invoice totals of empty draft are zero" {
+    // INV-id: WER-01
     let inv = eur_draft("INV-000002")
     let totals = eur_totals(inv)
     assert weregild.money.Money.format(totals.subtotal) == "EUR 0.00"
@@ -77,6 +81,7 @@ test "invoice totals of empty draft are zero" {
 }
 
 test "invoice totals recomputed on demand" {
+    // INV-id: WER-01
     let inv = eur_draft_with("INV-000003", eur_line("Hosting", "1", "100.00", 2000u32))
     let before = eur_totals(inv)
     let grown = inv.add_line(eur_line("Setup", "1", "99.99", 2100u32)) ?? inv
@@ -87,6 +92,7 @@ test "invoice totals recomputed on demand" {
 }
 
 test "invoice issue moves draft to issued" {
+    // INV-id: WER-04
     let inv = eur_draft_with("INV-000004", eur_line("Hosting", "1", "100.00", 2000u32))
     let issued = inv.issue() ?? inv
     assert issued.status == weregild.invoice.InvoiceStatus.Issued
@@ -98,6 +104,7 @@ test "invoice issue moves draft to issued" {
 }
 
 test "invoice issue refuses empty invoice" {
+    // INV-id: WER-04
     let inv = eur_draft("INV-000005")
     let refused: bool = try {
         let _ = inv.issue()?
@@ -114,6 +121,7 @@ test "invoice issue refuses empty invoice" {
 }
 
 test "invoice issue refuses missing number" {
+    // INV-id: WER-04
     let inv = eur_draft_with("", eur_line("Hosting", "1", "100.00", 2000u32))
     let refused: bool = try {
         let _ = inv.issue()?
@@ -129,6 +137,7 @@ test "invoice issue refuses missing number" {
 }
 
 test "invoice issue twice is an invalid transition" {
+    // INV-id: WER-04
     let issued = eur_issued("INV-000006")
     let refused: bool = try {
         let _ = issued.issue()?
@@ -148,6 +157,7 @@ test "invoice issue twice is an invalid transition" {
 }
 
 test "invoice pay moves issued to paid" {
+    // INV-id: WER-04
     let issued = eur_issued("INV-000007")
     let paid = issued.pay() ?? issued
     assert paid.status == weregild.invoice.InvoiceStatus.Paid
@@ -156,6 +166,7 @@ test "invoice pay moves issued to paid" {
 }
 
 test "invoice pay draft is not issued" {
+    // INV-id: WER-04
     let inv = eur_draft_with("INV-000008", eur_line("Hosting", "1", "100.00", 2000u32))
     let refused: bool = try {
         let _ = inv.pay()?
@@ -171,6 +182,7 @@ test "invoice pay draft is not issued" {
 }
 
 test "invoice pay paid twice is already paid" {
+    // INV-id: WER-04
     let issued = eur_issued("INV-000009")
     let paid = issued.pay() ?? issued
     let refused: bool = try {
@@ -187,6 +199,7 @@ test "invoice pay paid twice is already paid" {
 }
 
 test "invoice pay void is an invalid transition" {
+    // INV-id: WER-04
     let issued = eur_issued("INV-000010")
     let voided = issued.void() ?? issued
     let refused: bool = try {
@@ -207,6 +220,7 @@ test "invoice pay void is an invalid transition" {
 }
 
 test "invoice void draft and issued" {
+    // INV-id: WER-04
     let draft = eur_draft_with("INV-000011", eur_line("Hosting", "1", "100.00", 2000u32))
     let void_draft = draft.void() ?? draft
     assert void_draft.status == weregild.invoice.InvoiceStatus.Void
@@ -217,6 +231,7 @@ test "invoice void draft and issued" {
 }
 
 test "invoice void after paid is refused" {
+    // INV-id: WER-04
     let issued = eur_issued("INV-000013")
     let paid = issued.pay() ?? issued
     let refused: bool = try {
@@ -238,6 +253,7 @@ test "invoice void after paid is refused" {
 }
 
 test "invoice void twice is an invalid transition" {
+    // INV-id: WER-04
     let issued = eur_issued("INV-000014")
     let voided = issued.void() ?? issued
     let refused: bool = try {
@@ -258,6 +274,7 @@ test "invoice void twice is an invalid transition" {
 }
 
 test "invoice add line only in draft" {
+    // INV-id: WER-04
     let draft = eur_draft("INV-000015")
     let with_one = draft.add_line(eur_line("Hosting", "1", "100.00", 2000u32)) ?? draft
     let with_two = with_one.add_line(eur_line("Support", "2.5", "40.00", 1000u32)) ?? with_one
@@ -282,6 +299,7 @@ test "invoice add line only in draft" {
 }
 
 test "invoice idempotency replay returns identical invoice" {
+    // INV-id: WER-02
     let draft = eur_draft_with("INV-000016", eur_line("Hosting", "1", "100.00", 2000u32))
     let book = weregild.invoice.InvoiceBook.new(draft)
     let key = weregild.invoice.IdempotencyKey.from("req-0001")
@@ -302,6 +320,7 @@ test "invoice idempotency replay returns identical invoice" {
 }
 
 test "invoice idempotency replay does not advance numbering or state" {
+    // INV-id: WER-02
     let draft = eur_draft_with("INV-000017", eur_line("Hosting", "1", "100.00", 2000u32))
     let book = weregild.invoice.InvoiceBook.new(draft)
     let first_number = book.next_number("INV")
@@ -320,6 +339,7 @@ test "invoice idempotency replay does not advance numbering or state" {
 }
 
 test "invoice idempotency duplicate key never double applies" {
+    // INV-id: WER-02
     let draft = eur_draft_with("INV-000018", eur_line("Hosting", "1", "100.00", 2000u32))
     let book = weregild.invoice.InvoiceBook.new(draft)
     let key = weregild.invoice.IdempotencyKey.from("req-0003")
@@ -338,6 +358,7 @@ test "invoice idempotency duplicate key never double applies" {
 }
 
 test "invoice idempotency failed command records nothing" {
+    // INV-id: WER-02
     let draft = eur_draft_with("INV-000019", eur_line("Hosting", "1", "100.00", 2000u32))
     let book = weregild.invoice.InvoiceBook.new(draft)
     let key = weregild.invoice.IdempotencyKey.from("req-0005")
@@ -363,6 +384,7 @@ test "invoice idempotency failed command records nothing" {
 }
 
 test "invoice book sequential numbering has no gaps" {
+    // INV-id: WER-22
     let draft = eur_draft("INV-000020")
     let book = weregild.invoice.InvoiceBook.new(draft)
     assert book.next_number("INV") == "INV-000001"
@@ -374,6 +396,7 @@ test "invoice book sequential numbering has no gaps" {
 }
 
 test "invoice idempotency key equality and value" {
+    // INV-id: WER-02
     let a = weregild.invoice.IdempotencyKey.from("order-42")
     let b = weregild.invoice.IdempotencyKey.from("order-42")
     let c = weregild.invoice.IdempotencyKey.from("order-43")
@@ -387,6 +410,7 @@ test "invoice idempotency key equality and value" {
 }
 
 test "invoice sum of line gross equals total" {
+    // INV-id: WER-01
     let inv = eur_draft("INV-000021")
     let a = eur_line("Hosting", "1", "100.00", 2000u32)
     let b = eur_line("Support", "2.5", "40.00", 1000u32)
