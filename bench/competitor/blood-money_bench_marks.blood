@@ -1,0 +1,87 @@
+namespace money
+
+// Side-by-side micro workloads mirroring weregild.bench money benches.
+
+pub fn bench_bm_num_add(mut b: std.perf.Bencher) -> u64 {
+    let a = Num.Dec(123456, 2)
+    let c = Num.Dec(1, 2)
+    let last: u64 = 0u64
+    while b.step() {
+        let s = a.add(c)
+        match s { .Dec(n, _) => { last = n.to_u64() }, .Big(_) => { last = 0u64 } }
+    }
+    last
+}
+
+pub fn bench_bm_num_mul_round(mut b: std.perf.Bencher) -> u64 {
+    let price = Num.Dec(1999, 2)
+    let qty = Num.Dec(3500, 3)
+    let last: u64 = 0u64
+    while b.step() {
+        let t = price.mul(qty).round(2u32)
+        match t { .Dec(n, _) => { last = n.to_u64() }, .Big(_) => { last = 0u64 } }
+    }
+    last
+}
+
+pub fn bench_bm_num_write(mut b: std.perf.Bencher) -> u64 {
+    let a = Num.Dec(123456789, 2)
+    let last: u64 = 0u64
+    while b.step() {
+        let out = std.bytes.Bytes.new()
+        a.write(mut out, 2u32, '.' , ',')
+        last = out.len()
+    }
+    last
+}
+
+pub fn bench_bm_num_of_digits(mut b: std.perf.Bencher) -> u64 {
+    let digits: [u8] = [49, 50, 51, 52, 53, 54]
+    let last: u64 = 0u64
+    while b.step() {
+        let n = num_of_digits(digits, 2u64, false)
+        match n { .Dec(x, _) => { last = x.to_u64() }, .Big(_) => { last = 0u64 } }
+    }
+    last
+}
+
+pub fn bench_bm_amount_parse(mut b: std.perf.Bencher) -> u64 {
+    let last: u64 = 0u64
+    while b.step() {
+        let lk = Look { }
+        let n = read_number("1234.56", 0u64, 7u64, false, mut lk) ?? Num.Dec(0, 0)
+        match n { .Dec(x, _) => { last = x.to_u64() }, .Big(_) => { last = 0u64 } }
+    }
+    last
+}
+
+pub fn bench_bm_num_write_reuse(mut b: std.perf.Bencher) -> u64 {
+    let a = Num.Dec(123456789, 2)
+    let out = std.bytes.Bytes.new()
+    let last: u64 = 0u64
+    while b.step() {
+        out.clear()
+        a.write(mut out, 2u32, '.', ',')
+        last = out.len()
+    }
+    last
+}
+
+// 1000-amount chain sum over Num values, each addition depending on the previous one.
+pub fn bench_bm_num_chain_sum_1000(mut b: std.perf.Bencher) -> u64 {
+    let xs = Vec.with_capacity<Num>(1000u64)
+    let i: u64 = 0u64
+    while i < 1000u64 {
+        xs.push(Num.Dec(1234i64 + i.to_i64(), 2))
+        i += 1u64
+    }
+    let last: u64 = 0u64
+    while b.step() {
+        let acc = Num.Dec(0, 2)
+        for k in 0u64..1000u64 {
+            acc = acc.add(xs[k])
+        }
+        match acc { .Dec(n, _) => { last = n.to_u64() }, .Big(_) => { last = 0u64 } }
+    }
+    last
+}

@@ -5,11 +5,10 @@ All notable changes to weregild are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.1.0] - 2026-12-28 (Unreleased)
+## [0.1.0] - 2026-12-28
 
 The first release of weregild, the billing and invoicing library for the Blood language
-(toolchain 0.0.25). The 0.1.0 tree is release-ready locally; publication to GitHub is on
-hold.
+(toolchain 0.0.25), tagged `v0.1.0` and hosted in the private `elcoosp/weregild` repository.
 
 ### Added
 

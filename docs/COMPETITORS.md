@@ -41,9 +41,10 @@ commands shown; nothing is copied from a competitor's own README.
 
 ## Benchmark: money layer vs blood-money `num.blood`
 
-Method: the competitor's `num.blood` is package-private, so its benches live in a scratch
-copy of the clone (`~/.capy/work/wg-competitors/bm-bench/src/bench_marks.blood`) beside the
-weregild benches (`weregild.bench/bench_money.blood`). Both sides run with
+Method: the competitor's `num.blood` is package-private, so its benches are committed here
+as `bench/competitor/blood-money_bench_marks.blood` and copied into a scratch clone
+(`bench/competitor/compare.sh` does both steps) beside the weregild benches
+(`weregild.bench/bench_money.blood`). Both sides run with
 `blood bench … --samples 8 --warmup-ms 50 --min-ms 50`, interleaved three rounds. The
 machine was shared (load average 70-90), so run-to-run medians move by 2-3x; both median
 and minimum of the three rounds are given and differences under ~2x are a tie.
@@ -99,6 +100,8 @@ export PATH="$HOME/.blood/bin:$PATH"
 # weregild side (from this repo)
 blood bench weregild.bench -k money_ --samples 8 --warmup-ms 50 --min-ms 50
 # competitor side (scratch copy of the clone, never in this repo)
+bash bench/competitor/compare.sh 3          # 3 interleaved rounds, writes bench/competitor/rounds.txt
+# or by hand:
 cd ~/.capy/work/wg-competitors/bm-bench && blood bench -k bench_bm_ --samples 8 --warmup-ms 50 --min-ms 50
 # GAIAP: Rattle/AnTT only, no Blood 0.0.25 build; read crates/*/specs/*.antt and STANDARD.md
 ```
