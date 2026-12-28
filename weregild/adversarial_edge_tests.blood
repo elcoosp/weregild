@@ -1,0 +1,524 @@
+namespace weregild
+
+// W10 lane S4 — adversarial and financial edge tests: 96-bit Decimal boundary overflow
+// (WER-09/WER-06), KWD<->JPY FX precedence goldens (WER-14/WER-18), 1000-line invoice
+// totals (WER-01), wire scale/adversarial inputs (WER-15) and leap/400-year proration
+// (WER-12). Exact decimal strings and integer minor units only; no binary float.
+
+priv fn adv_dec(text: str) -> decimal.Decimal {
+    decimal.Decimal.parse(text) ?? decimal.Decimal.ZERO
+}
+
+priv fn adv_eur(minor: i64) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn adv_jpy(minor: i64) -> weregild.money.Money<weregild.currency.JPY> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+}
+
+priv fn adv_kwd(minor: i64) -> weregild.money.Money<weregild.currency.KWD> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.KWD {}) ?? weregild.money.Money.zero(move weregild.currency.KWD {})
+}
+
+priv fn adv_parse_eur(text: str) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+// Decimal's 96-bit mantissa boundary: 2^96 - 1 = 79228162514264337593543950335.
+// At EUR scale 2 that is 792281625142643375935439503.35 minor units; at JPY scale 0
+// it is 79228162514264337593543950335 yen.
+priv fn adv_max_eur() -> weregild.money.Money<weregild.currency.EUR> {
+    let d = decimal.Decimal.from_parts(std.u64.MAX, std.u32.MAX, false, 2u8) ?? decimal.Decimal.ZERO
+    weregild.money.Money.from_decimal(d, move weregild.currency.EUR {}, .HalfEven) ?? adv_eur(0i64)
+}
+
+priv fn adv_min_eur() -> weregild.money.Money<weregild.currency.EUR> {
+    let d = decimal.Decimal.from_parts(std.u64.MAX, std.u32.MAX, true, 2u8) ?? decimal.Decimal.ZERO
+    weregild.money.Money.from_decimal(d, move weregild.currency.EUR {}, .HalfEven) ?? adv_eur(0i64)
+}
+
+priv fn adv_max_jpy() -> weregild.money.Money<weregild.currency.JPY> {
+    let d = decimal.Decimal.from_parts(std.u64.MAX, std.u32.MAX, false, 0u8) ?? decimal.Decimal.ZERO
+    weregild.money.Money.from_decimal(d, move weregild.currency.JPY {}, .HalfEven) ?? adv_jpy(0i64)
+}
+
+priv fn adv_min_jpy() -> weregild.money.Money<weregild.currency.JPY> {
+    let d = decimal.Decimal.from_parts(std.u64.MAX, std.u32.MAX, true, 0u8) ?? decimal.Decimal.ZERO
+    weregild.money.Money.from_decimal(d, move weregild.currency.JPY {}, .HalfEven) ?? adv_jpy(0i64)
+}
+
+priv fn adv_add_overflows_eur(a: weregild.money.Money<weregild.currency.EUR>, b: weregild.money.Money<weregild.currency.EUR>) -> bool {
+    try {
+        let _ = weregild.money.Money.add(a, b)?
+        false
+    } catch {
+        std.Overflow { .. } => true,
+        decimal.InvalidScale { .. } => false
+    }
+}
+
+priv fn adv_sub_overflows_eur(a: weregild.money.Money<weregild.currency.EUR>, b: weregild.money.Money<weregild.currency.EUR>) -> bool {
+    try {
+        let _ = weregild.money.Money.sub(a, b)?
+        false
+    } catch {
+        std.Overflow { .. } => true,
+        decimal.InvalidScale { .. } => false
+    }
+}
+
+priv fn adv_scale_overflows_eur(a: weregild.money.Money<weregild.currency.EUR>, factor: i64) -> bool {
+    try {
+        let _ = weregild.money.Money.scale_by(a, factor)?
+        false
+    } catch {
+        std.Overflow { .. } => true,
+        decimal.InvalidScale { .. } => false
+    }
+}
+
+priv fn adv_mul_overflows_eur(a: weregild.money.Money<weregild.currency.EUR>, qty: decimal.Decimal) -> bool {
+    try {
+        let _ = weregild.money.Money.mul(a, qty, .HalfEven)?
+        false
+    } catch {
+        std.Overflow { .. } => true,
+        decimal.InvalidScale { .. } => false
+    }
+}
+
+priv fn adv_div_overflows_eur(a: weregild.money.Money<weregild.currency.EUR>, qty: decimal.Decimal) -> bool {
+    try {
+        let _ = weregild.money.Money.div(a, qty, .HalfEven)?
+        false
+    } catch {
+        std.Overflow { .. } => true,
+        std.DivByZero { .. } => false,
+        decimal.InvalidScale { .. } => false
+    }
+}
+
+priv fn adv_money_rejects(text: str) -> bool {
+    try {
+        let _ = weregild.wire.decode_money(text, move weregild.currency.EUR {})?
+        false
+    } catch {
+        std.json.Bad { .. } => true,
+        weregild.wire.WireError.CurrencyMismatch { .. } => true,
+        weregild.wire.WireError.InvalidStatus { .. } => true,
+        std.Malformed { .. } => true,
+        std.Overflow { .. } => true,
+        decimal.InvalidScale { .. } => true,
+        decimal.Inexact { .. } => true,
+    }
+}
+
+priv fn adv_repeat(chunk: str, count: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    while i < count {
+        out.push_str(chunk)
+        i += 1u64
+    }
+    out.to_str() ?? ""
+}
+
+priv fn adv_line_eur(description: str, quantity: str, unit_price: str, vat_bps: u32) -> weregild.invoice.LineItem<weregild.currency.EUR> {
+    weregild.invoice.LineItem.new(description, adv_dec(quantity), adv_parse_eur(unit_price), vat_bps)
+}
+
+// 1000 lines in a four-pattern cycle (250 of each):
+//   qty 2   x 1.25 @ 2000 bps -> net 2.50, tax 0.50, gross 3.00
+//   qty 1.5 x 2.00 @ 1000 bps -> net 3.00, tax 0.30, gross 3.30
+//   qty 3   x 0.99 @  550 bps -> net 2.97, tax 0.16 (0.16335 rounds half-even), gross 3.13
+//   qty 1   x 10.00 @ 1900 bps -> net 10.00, tax 1.90, gross 11.90
+// Per 4 lines: net 18.47, tax 2.86, gross 21.33; over 250 blocks:
+// subtotal 4617.50, tax 715.00, total 5332.50.
+priv fn adv_invoice_1000() -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("INV-ADV-1000", move weregild.currency.EUR {})
+    let i: u64 = 0u64
+    while i < 1000u64 {
+        let slot: u64 = i % 4u64
+        let item: weregild.invoice.LineItem<weregild.currency.EUR> = if slot == 0u64 {
+            adv_line_eur("Block A", "2", "1.25", 2000u32)
+        } else if slot == 1u64 {
+            adv_line_eur("Block B", "1.5", "2.00", 1000u32)
+        } else if slot == 2u64 {
+            adv_line_eur("Block C", "3", "0.99", 550u32)
+        } else {
+            adv_line_eur("Block D", "1", "10.00", 1900u32)
+        }
+        inv = inv.add_line(item) ?? inv
+        i += 1u64
+    }
+    inv
+}
+
+priv fn adv_round_half_even(num: i64, den: i64) -> i64 {
+    let q: i64 = num / den
+    let rem: i64 = num % den
+    let twice: i64 = rem * 2i64
+    if twice > den || (twice == den && q % 2i64 != 0i64) {
+        q + 1i64
+    } else {
+        q
+    }
+}
+
+// ---------------------------------------------------------------------------
+// WER-09 — 96-bit Decimal boundary: declared Overflow, never wrap, both signs
+// ---------------------------------------------------------------------------
+
+test "adv 96-bit boundary add and sub overflow both signs" {
+    // INV-id: WER-09
+    let max = adv_max_eur()
+    let min = adv_min_eur()
+    let one = adv_eur(1i64)
+    let zero = adv_eur(0i64)
+    assert weregild.money.Money.format(max) == "EUR 792281625142643375935439503.35"
+    assert weregild.money.Money.format(min) == "EUR -792281625142643375935439503.35"
+    assert weregild.money.Money.format(weregild.money.Money.add(max, zero) ?? max) == "EUR 792281625142643375935439503.35"
+    assert weregild.money.Money.format(weregild.money.Money.add(min, zero) ?? min) == "EUR -792281625142643375935439503.35"
+    // Positive boundary overflow in both operands and across signs.
+    assert adv_add_overflows_eur(max, one)
+    assert adv_add_overflows_eur(max, max)
+    assert adv_add_overflows_eur(min, adv_eur(-1i64))
+    assert adv_add_overflows_eur(min, min)
+    assert adv_sub_overflows_eur(min, one)
+    assert adv_sub_overflows_eur(min, max)
+    assert adv_sub_overflows_eur(max, min)
+    // Exact cancellation at the boundary never wraps.
+    let cancelled: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.add(max, min) ?? one
+    assert weregild.money.Money.is_zero(cancelled)
+    let same: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.sub(max, max) ?? one
+    assert weregild.money.Money.is_zero(same)
+    // Zero-decimal boundary behaves the same.
+    let jmax = adv_max_jpy()
+    let jmin = adv_min_jpy()
+    assert weregild.money.Money.format(jmax) == "JPY 79228162514264337593543950335"
+    assert weregild.money.Money.format(jmin) == "JPY -79228162514264337593543950335"
+    try {
+        let _ = weregild.money.Money.add(jmax, adv_jpy(1i64))?
+        assert false
+    } catch {
+        std.Overflow { .. } => assert true,
+        _ => assert false
+    }
+    try {
+        let _ = weregild.money.Money.sub(jmin, adv_jpy(1i64))?
+        assert false
+    } catch {
+        std.Overflow { .. } => assert true,
+        _ => assert false
+    }
+}
+
+test "adv 96-bit boundary scale_by overflow both signs" {
+    // INV-id: WER-09
+    let max = adv_max_eur()
+    let min = adv_min_eur()
+    // Identity and sign flips fit exactly.
+    assert weregild.money.Money.format(weregild.money.Money.scale_by(max, 1i64) ?? adv_eur(0i64)) == "EUR 792281625142643375935439503.35"
+    assert weregild.money.Money.format(weregild.money.Money.scale_by(max, -1i64) ?? adv_eur(0i64)) == "EUR -792281625142643375935439503.35"
+    assert weregild.money.Money.format(weregild.money.Money.scale_by(min, -1i64) ?? adv_eur(0i64)) == "EUR 792281625142643375935439503.35"
+    assert weregild.money.Money.is_zero(weregild.money.Money.scale_by(max, 0i64) ?? max)
+    // Magnitude-doubling overflows in every sign combination; nothing wraps to the
+    // opposite boundary or to zero.
+    assert adv_scale_overflows_eur(max, 2i64)
+    assert adv_scale_overflows_eur(max, -2i64)
+    assert adv_scale_overflows_eur(min, 2i64)
+    assert adv_scale_overflows_eur(min, -2i64)
+    assert adv_scale_overflows_eur(max, std.i64.MAX)
+    assert adv_scale_overflows_eur(max, std.i64.MIN)
+}
+
+test "adv 96-bit boundary mul overflow and ties both signs" {
+    // INV-id: WER-09, WER-06
+    let max = adv_max_eur()
+    let min = adv_min_eur()
+    let one = adv_dec("1")
+    let two = adv_dec("2")
+    let half = adv_dec("0.5")
+    // Identity / negation stay inside the 96-bit mantissa.
+    assert weregild.money.Money.format(weregild.money.Money.mul(max, one, .HalfEven) ?? adv_eur(0i64)) == "EUR 792281625142643375935439503.35"
+    assert weregild.money.Money.format(weregild.money.Money.mul(max, adv_dec("-1"), .HalfEven) ?? adv_eur(0i64)) == "EUR -792281625142643375935439503.35"
+    assert weregild.money.Money.is_zero(weregild.money.Money.mul(max, adv_dec("0"), .HalfEven) ?? max)
+    // Half of the maximum rounds the same tie as Money.div by 2.
+    assert weregild.money.Money.format(weregild.money.Money.mul(max, half, .HalfEven) ?? adv_eur(0i64)) == "EUR 396140812571321687967719751.68"
+    assert weregild.money.Money.format(weregild.money.Money.mul(min, half, .HalfEven) ?? adv_eur(0i64)) == "EUR -396140812571321687967719751.68"
+    // Products above the boundary fail std.Overflow instead of wrapping.
+    assert adv_mul_overflows_eur(max, two)
+    assert adv_mul_overflows_eur(max, adv_dec("-2"))
+    assert adv_mul_overflows_eur(min, two)
+    assert adv_mul_overflows_eur(min, adv_dec("-2"))
+    assert adv_mul_overflows_eur(max, adv_dec("1.01"))
+}
+
+test "adv 96-bit boundary div overflow and ties both signs" {
+    // INV-id: WER-09, WER-06
+    let max = adv_max_eur()
+    let min = adv_min_eur()
+    let two = adv_dec("2")
+    let one = adv_dec("1")
+    assert weregild.money.Money.format(weregild.money.Money.div(max, one, .HalfEven) ?? adv_eur(0i64)) == "EUR 792281625142643375935439503.35"
+    assert weregild.money.Money.format(weregild.money.Money.div(min, one, .HalfEven) ?? adv_eur(0i64)) == "EUR -792281625142643375935439503.35"
+    // max / 2 = 396140812571321687967719751.675 minor -> tie at the minor unit.
+    assert weregild.money.Money.format(weregild.money.Money.div(max, two, .HalfEven) ?? adv_eur(0i64)) == "EUR 396140812571321687967719751.68"
+    assert weregild.money.Money.format(weregild.money.Money.div(max, two, .TowardZero) ?? adv_eur(0i64)) == "EUR 396140812571321687967719751.67"
+    assert weregild.money.Money.format(weregild.money.Money.div(max, two, .Floor) ?? adv_eur(0i64)) == "EUR 396140812571321687967719751.67"
+    assert weregild.money.Money.format(weregild.money.Money.div(min, two, .HalfEven) ?? adv_eur(0i64)) == "EUR -396140812571321687967719751.68"
+    assert weregild.money.Money.format(weregild.money.Money.div(min, two, .TowardZero) ?? adv_eur(0i64)) == "EUR -396140812571321687967719751.67"
+    assert weregild.money.Money.format(weregild.money.Money.div(min, two, .Floor) ?? adv_eur(0i64)) == "EUR -396140812571321687967719751.68"
+    assert weregild.money.Money.format(weregild.money.Money.div(min, two, .Ceiling) ?? adv_eur(0i64)) == "EUR -396140812571321687967719751.67"
+    // Dividing by a proper fraction doubles the magnitude and overflows.
+    assert adv_div_overflows_eur(max, adv_dec("0.5"))
+    assert adv_div_overflows_eur(min, adv_dec("0.5"))
+    assert adv_div_overflows_eur(max, adv_dec("0.000001"))
+    // min / -1 is the positive boundary; min / 1 is unchanged.
+    assert weregild.money.Money.format(weregild.money.Money.div(min, adv_dec("-1"), .HalfEven) ?? adv_eur(0i64)) == "EUR 792281625142643375935439503.35"
+    // Zero divisor still fails via its declared DivByZero path, not a trap.
+    try {
+        let _ = weregild.money.Money.div(max, adv_dec("0"), .HalfEven)?
+        assert false
+    } catch {
+        std.DivByZero { .. } => assert true,
+        _ => assert false
+    }
+}
+
+// ---------------------------------------------------------------------------
+// WER-14 / WER-18 — KWD <-> JPY precedence goldens (3 decimals <-> 0 decimals)
+// ---------------------------------------------------------------------------
+
+test "adv FX KWD to JPY half ties documented golden" {
+    // INV-id: WER-14, WER-06, WER-18
+    // Exact cross-rate (KWD minor k -> JPY minor): k * 321 / 662.
+    // Ties occur at k = 331 * (2n + 1): 331 -> 160.5, 993 -> 481.5, 1655 -> 802.5.
+    let table = weregild.fx.FxTable.reference()
+    let tie1 = adv_kwd(331i64)
+    let tie2 = adv_kwd(993i64)
+    let tie3 = adv_kwd(1655i64)
+    let neg1 = adv_kwd(-331i64)
+    assert weregild.money.Money.format(weregild.fx.to_target(tie1, table, move weregild.currency.JPY {}, .HalfEven) ?? adv_jpy(0i64)) == "JPY 160"
+    assert weregild.money.Money.format(weregild.fx.to_target(tie1, table, move weregild.currency.JPY {}, .HalfAwayFromZero) ?? adv_jpy(0i64)) == "JPY 161"
+    assert weregild.money.Money.format(weregild.fx.to_target(tie1, table, move weregild.currency.JPY {}, .HalfTowardZero) ?? adv_jpy(0i64)) == "JPY 160"
+    assert weregild.money.Money.format(weregild.fx.to_target(tie1, table, move weregild.currency.JPY {}, .TowardZero) ?? adv_jpy(0i64)) == "JPY 160"
+    assert weregild.money.Money.format(weregild.fx.to_target(tie1, table, move weregild.currency.JPY {}, .AwayFromZero) ?? adv_jpy(0i64)) == "JPY 161"
+    assert weregild.money.Money.format(weregild.fx.to_target(tie1, table, move weregild.currency.JPY {}, .Ceiling) ?? adv_jpy(0i64)) == "JPY 161"
+    assert weregild.money.Money.format(weregild.fx.to_target(tie1, table, move weregild.currency.JPY {}, .Floor) ?? adv_jpy(0i64)) == "JPY 160"
+    // Negative tie mirrors the rounding direction.
+    assert weregild.money.Money.format(weregild.fx.to_target(neg1, table, move weregild.currency.JPY {}, .HalfEven) ?? adv_jpy(0i64)) == "JPY -160"
+    assert weregild.money.Money.format(weregild.fx.to_target(neg1, table, move weregild.currency.JPY {}, .HalfAwayFromZero) ?? adv_jpy(0i64)) == "JPY -161"
+    assert weregild.money.Money.format(weregild.fx.to_target(neg1, table, move weregild.currency.JPY {}, .HalfTowardZero) ?? adv_jpy(0i64)) == "JPY -160"
+    assert weregild.money.Money.format(weregild.fx.to_target(neg1, table, move weregild.currency.JPY {}, .Ceiling) ?? adv_jpy(0i64)) == "JPY -160"
+    assert weregild.money.Money.format(weregild.fx.to_target(neg1, table, move weregild.currency.JPY {}, .Floor) ?? adv_jpy(0i64)) == "JPY -161"
+    // Odd / even tie parity decides half-even: 481.5 -> 482, 802.5 -> 802.
+    assert weregild.money.Money.format(weregild.fx.to_target(tie2, table, move weregild.currency.JPY {}, .HalfEven) ?? adv_jpy(0i64)) == "JPY 482"
+    assert weregild.money.Money.format(weregild.fx.to_target(tie3, table, move weregild.currency.JPY {}, .HalfEven) ?? adv_jpy(0i64)) == "JPY 802"
+    assert weregild.money.Money.format(weregild.fx.to_target(tie3, table, move weregild.currency.JPY {}, .HalfAwayFromZero) ?? adv_jpy(0i64)) == "JPY 803"
+    // Non-tie golden: KWD 1.000 -> 484.894... -> 485.
+    assert weregild.money.Money.format(weregild.fx.to_target(adv_kwd(1000i64), table, move weregild.currency.JPY {}, .HalfEven) ?? adv_jpy(0i64)) == "JPY 485"
+    assert weregild.money.Money.format(weregild.fx.to_target(adv_kwd(1000i64), table, move weregild.currency.JPY {}, .Floor) ?? adv_jpy(0i64)) == "JPY 484"
+}
+
+test "adv FX JPY to KWD parity golden with no exact tie" {
+    // INV-id: WER-14, WER-06, WER-18
+    // Exact cross-rate (JPY minor j -> KWD minor): j * 662 / 321. A half-unit tie would
+    // require 1324 * j = 321 * (2n + 1): the left side is even and the right side odd,
+    // so no exact half tie exists for any integer j in the reference table. The nearest
+    // approach is j = 313 (645 + 161/321), covered below. Documented goldens:
+    //   1 JPY    -> 0.002 KWD; 160 JPY -> 0.330 KWD; 1000 JPY -> 2.062 KWD.
+    let table = weregild.fx.FxTable.reference()
+    let j: u64 = 1u64
+    while j <= 500u64 {
+        let rem: u64 = (j * 662u64) % 321u64
+        assert rem * 2u64 != 321u64
+        j += 1u64
+    }
+    assert weregild.money.Money.format(weregild.fx.to_target(adv_jpy(1i64), table, move weregild.currency.KWD {}, .HalfEven) ?? adv_kwd(0i64)) == "KWD 0.002"
+    assert weregild.money.Money.format(weregild.fx.to_target(adv_jpy(160i64), table, move weregild.currency.KWD {}, .HalfEven) ?? adv_kwd(0i64)) == "KWD 0.330"
+    assert weregild.money.Money.format(weregild.fx.to_target(adv_jpy(1000i64), table, move weregild.currency.KWD {}, .HalfEven) ?? adv_kwd(0i64)) == "KWD 2.062"
+    assert weregild.money.Money.format(weregild.fx.to_target(adv_jpy(-1000i64), table, move weregild.currency.KWD {}, .HalfEven) ?? adv_kwd(0i64)) == "KWD -2.062"
+    // Nearest-to-half value: 313 JPY -> 645.50156 KWD minor.
+    assert weregild.money.Money.format(weregild.fx.to_target(adv_jpy(313i64), table, move weregild.currency.KWD {}, .HalfEven) ?? adv_kwd(0i64)) == "KWD 0.646"
+    assert weregild.money.Money.format(weregild.fx.to_target(adv_jpy(313i64), table, move weregild.currency.KWD {}, .HalfTowardZero) ?? adv_kwd(0i64)) == "KWD 0.646"
+    assert weregild.money.Money.format(weregild.fx.to_target(adv_jpy(313i64), table, move weregild.currency.KWD {}, .TowardZero) ?? adv_kwd(0i64)) == "KWD 0.645"
+    assert weregild.money.Money.format(weregild.fx.to_target(adv_jpy(313i64), table, move weregild.currency.KWD {}, .Floor) ?? adv_kwd(0i64)) == "KWD 0.645"
+    assert weregild.money.Money.format(weregild.fx.to_target(adv_jpy(-313i64), table, move weregild.currency.KWD {}, .HalfEven) ?? adv_kwd(0i64)) == "KWD -0.646"
+    assert weregild.money.Money.format(weregild.fx.to_target(adv_jpy(-313i64), table, move weregild.currency.KWD {}, .Ceiling) ?? adv_kwd(0i64)) == "KWD -0.645"
+    // Two-leg precedence golden with single rounding per leg: 0.331 KWD -> 160 JPY ->
+    // 0.330 KWD (the 0.5 yen tie rounds to even, losing the 0.001 KWD lost in JPY scale).
+    let mid = weregild.fx.to_target(adv_kwd(331i64), table, move weregild.currency.JPY {}, .HalfEven) ?? adv_jpy(0i64)
+    let back = weregild.fx.to_target(mid, table, move weregild.currency.KWD {}, .HalfEven) ?? adv_kwd(0i64)
+    assert weregild.money.Money.format(mid) == "JPY 160"
+    assert weregild.money.Money.format(back) == "KWD 0.330"
+    // Minor-unit scales are respected on both sides.
+    assert weregild.money.Money.minor_units(mid) == 0u8
+    assert weregild.money.Money.minor_units(back) == 3u8
+}
+
+// ---------------------------------------------------------------------------
+// WER-01 — 1000-line invoice totals exact at real scale
+// ---------------------------------------------------------------------------
+
+test "adv invoice with 1000 lines totals exact" {
+    // INV-id: WER-01, WER-06, WER-18
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = adv_invoice_1000()
+    assert inv.line_count() == 1000u64
+    let totals = inv.totals() ?? weregild.invoice.Totals {
+        subtotal: adv_eur(0i64),
+        tax: adv_eur(0i64),
+        total: adv_eur(0i64),
+    }
+    assert weregild.money.Money.format(totals.subtotal) == "EUR 4617.50"
+    assert weregild.money.Money.format(totals.tax) == "EUR 715.00"
+    assert weregild.money.Money.format(totals.total) == "EUR 5332.50"
+    assert (weregild.money.Money.minor(totals.subtotal) ?? 0i64) == 461750i64
+    assert (weregild.money.Money.minor(totals.tax) ?? 0i64) == 71500i64
+    assert (weregild.money.Money.minor(totals.total) ?? 0i64) == 533250i64
+    // Independent sum of the 1000 line nets/taxes reproduces the totals and never
+    // loses a cent to accumulation.
+    let sum_net: i64 = 0i64
+    let sum_tax: i64 = 0i64
+    let i: u64 = 0u64
+    while i < 1000u64 {
+        let line: weregild.invoice.LineItem<weregild.currency.EUR> = inv.lines[i]
+        let net = weregild.invoice.LineItem.net(line) ?? adv_eur(0i64)
+        let tax = weregild.invoice.LineItem.tax(line) ?? adv_eur(0i64)
+        let gross = weregild.invoice.LineItem.gross(line) ?? adv_eur(0i64)
+        sum_net += weregild.money.Money.minor(net) ?? 0i64
+        sum_tax += weregild.money.Money.minor(tax) ?? 0i64
+        assert weregild.money.Money.exact_eq(gross, weregild.money.Money.add(net, tax) ?? gross)
+        i += 1u64
+    }
+    assert sum_net == 461750i64
+    assert sum_tax == 71500i64
+    assert sum_net + sum_tax == (weregild.money.Money.minor(totals.total) ?? 0i64)
+}
+
+// ---------------------------------------------------------------------------
+// WER-15 — wire adversarial: 1000 lines, deep nesting, 1 MiB strings
+// ---------------------------------------------------------------------------
+
+test "adv wire 1000-line invoice round trip exact" {
+    // INV-id: WER-15
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = adv_invoice_1000()
+    let json = weregild.wire.encode_invoice(inv)
+    let back: weregild.invoice.Invoice<weregild.currency.EUR> = try {
+        weregild.wire.decode_invoice(json, move weregild.currency.EUR {})?
+    } catch {
+        std.json.Bad { .. } => assert false
+        weregild.wire.WireError.CurrencyMismatch { .. } => assert false
+        weregild.wire.WireError.InvalidStatus { .. } => assert false
+        std.Malformed { .. } => assert false
+        std.Overflow { .. } => assert false
+        decimal.InvalidScale { .. } => assert false
+        decimal.Inexact { .. } => assert false
+    }
+    assert back.number == "INV-ADV-1000"
+    assert back.status == weregild.invoice.InvoiceStatus.Draft
+    assert back.line_count() == 1000u64
+    assert back.lines[0u64].description == "Block A"
+    assert back.lines[1u64].description == "Block B"
+    assert back.lines[2u64].description == "Block C"
+    assert back.lines[3u64].description == "Block D"
+    assert back.lines[999u64].description == "Block D"
+    assert back.lines[2u64].vat_bps == 550u32
+    assert decimal.Decimal.exact_eq(back.lines[1u64].quantity, inv.lines[1u64].quantity)
+    assert weregild.money.Money.exact_eq(back.lines[999u64].unit_price, inv.lines[999u64].unit_price)
+    let t1 = inv.totals() ?? weregild.invoice.Totals { subtotal: adv_eur(0i64), tax: adv_eur(0i64), total: adv_eur(0i64) }
+    let t2 = back.totals() ?? weregild.invoice.Totals { subtotal: adv_eur(0i64), tax: adv_eur(0i64), total: adv_eur(0i64) }
+    assert weregild.money.Money.format(t1.total) == weregild.money.Money.format(t2.total)
+    assert weregild.money.Money.format(t2.total) == "EUR 5332.50"
+}
+
+test "adv wire deeply nested arrays rejected without trap" {
+    // INV-id: WER-15
+    let deep_arrays: str = "${adv_repeat("[", 1000u64)}${adv_repeat("]", 1000u64)}"
+    assert adv_money_rejects(deep_arrays)
+    let deep_objects: str = "${adv_repeat("{\"a\":", 1000u64)}${adv_repeat("}", 1000u64)}"
+    assert adv_money_rejects(deep_objects)
+    let nested_field: str = "{\"currency\":\"EUR\",\"amount\":\"12.34\",\"x\":${deep_arrays}}"
+    assert adv_money_rejects(nested_field)
+    let valid: str = "{\"currency\":\"EUR\",\"amount\":\"12.34\"}"
+    let m = weregild.wire.decode_money(valid, move weregild.currency.EUR {}) ?? adv_eur(0i64)
+    assert weregild.money.Money.format(m) == "EUR 12.34"
+}
+
+test "adv wire 1MiB strings rejected by declared error" {
+    // INV-id: WER-15
+    let one_mib: u64 = 1048576u64
+    let garbage: str = adv_repeat("A", one_mib)
+    assert garbage.len() == one_mib
+    assert adv_money_rejects(garbage)
+    let nines: str = adv_repeat("9", one_mib)
+    let huge_amount: str = "{\"currency\":\"EUR\",\"amount\":\"${nines}\"}"
+    assert adv_money_rejects(huge_amount)
+    // A 1 MiB number in a line item (as the quantity) also fails a declared error
+    // rather than trapping or silently rounding.
+    let huge_line: str = "{\"description\":\"x\",\"quantity\":\"${nines}\",\"unit_price\":{\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":2000}"
+    try {
+        let _ = weregild.wire.decode_line_item(huge_line, move weregild.currency.EUR {})?
+        assert false
+    } catch {
+        std.json.Bad { .. } => assert true,
+        weregild.wire.WireError.CurrencyMismatch { .. } => assert true,
+        weregild.wire.WireError.InvalidStatus { .. } => assert true,
+        std.Malformed { .. } => assert true,
+        std.Overflow { .. } => assert true,
+        decimal.InvalidScale { .. } => assert true,
+        decimal.Inexact { .. } => assert true,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// WER-12 — proration: 366-day leap year exhaustive, 400-year 146097-day span
+// ---------------------------------------------------------------------------
+
+test "adv proration leap year 366 days exhaustive kept 0 to 366" {
+    // INV-id: WER-12
+    let amount = adv_eur(10000i64)
+    let total: i64 = 366i64
+    let prev: i64 = 0i64
+    let kept: i64 = 0i64
+    while kept <= total {
+        let r = weregild.proration.prorate(amount, kept, total, .HalfEven) ?? adv_eur(0i64)
+        let got: i64 = weregild.money.Money.minor(r) ?? -1i64
+        let expected: i64 = adv_round_half_even(10000i64 * kept, total)
+        assert got == expected
+        assert got >= 0i64
+        assert got <= 10000i64
+        assert got >= prev
+        if kept == 0i64 { assert got == 0i64 }
+        if kept == total { assert got == 10000i64 }
+        prev = got
+        kept += 1i64
+    }
+    let full = weregild.proration.prorate(amount, total, total, .HalfEven) ?? adv_eur(0i64)
+    assert weregild.money.Money.exact_eq(full, amount)
+    let zero = weregild.proration.prorate(amount, 0i64, total, .HalfEven) ?? adv_eur(1i64)
+    assert weregild.money.Money.is_zero(zero)
+}
+
+test "adv proration 400-year 146097-day span" {
+    // INV-id: WER-12
+    let total: i64 = 146097i64
+    let amount = adv_eur(1000000i64)
+    let full = weregild.proration.prorate(amount, total, total, .HalfEven) ?? adv_eur(0i64)
+    assert weregild.money.Money.exact_eq(full, amount)
+    let zero = weregild.proration.prorate(amount, 0i64, total, .HalfEven) ?? adv_eur(1i64)
+    assert weregild.money.Money.is_zero(zero)
+    // 146097 days is exactly 400 Gregorian years (400 * 365 + 97 leap days).
+    assert (146097i64 / 400i64) == 365i64
+    assert (146097i64 % 400i64) == 97i64
+    let samples: [i64; 7] = [1i64, 36524i64, 73048i64, 73049i64, 146096i64, 146097i64, 100000i64]
+    for kept in samples {
+        let r = weregild.proration.prorate(amount, kept, total, .HalfEven) ?? adv_eur(0i64)
+        let got: i64 = weregild.money.Money.minor(r) ?? -1i64
+        let expected: i64 = adv_round_half_even(1000000i64 * kept, total)
+        assert got == expected
+        assert got >= 0i64
+        assert got <= 1000000i64
+    }
+}

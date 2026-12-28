@@ -1,0 +1,97 @@
+namespace weregild.bench
+
+// W10 lane S4 — store scale edge tests (MemFs): a 500-event ledger save/load/overwrite
+// and a 200-entry audit chain save/load/verify. Every test cites its INV-id.
+
+priv fn sst_dec_scale(i: u64) -> decimal.Decimal {
+    decimal.Decimal.from_u64_scale(i + 1u64, 2u8) ?? decimal.Decimal.ZERO
+}
+
+priv fn sst_events(count: u64, metric: str) -> Vec<weregild.usage.UsageEvent> {
+    let out: Vec<weregild.usage.UsageEvent> = Vec.with_capacity<weregild.usage.UsageEvent>(count)
+    let i: u64 = 0u64
+    while i < count {
+        let ev = weregild.usage.UsageEvent {
+            id: "evt-${i}",
+            metric: metric.clone(),
+            quantity: sst_dec_scale(i),
+            at: 1000u64 + i,
+        }
+        out.push(ev)
+        i += 1u64
+    }
+    out
+}
+
+test "store scale 500-event ledger save/load and overwrite exact" {
+    // INV-id: WER-26, WER-13
+    provide { std.sys.MemFs } {
+        try {
+            let path: str = "/w10-events-500.wg"
+            let _ = weregild.store.save_events(path, sst_events(500u64, "api_calls"))?
+            let events: Vec<weregild.usage.UsageEvent> = weregild.store.load_events(path)?
+            assert events.len() == 500u64
+            let i: u64 = 0u64
+            while i < 500u64 {
+                let ev: weregild.usage.UsageEvent = events[i]
+                assert ev.id == "evt-${i}"
+                assert ev.metric == "api_calls"
+                assert decimal.Decimal.exact_eq(ev.quantity, sst_dec_scale(i))
+                assert ev.at == 1000u64 + i
+                i += 1u64
+            }
+            // Atomic overwrite with a different 500-event ledger replaces the file.
+            let _ = weregild.store.save_events(path, sst_events(500u64, "storage_gb"))?
+            let replaced: Vec<weregild.usage.UsageEvent> = weregild.store.load_events(path)?
+            assert replaced.len() == 500u64
+            assert replaced[0u64].metric == "storage_gb"
+            assert replaced[499u64].metric == "storage_gb"
+            assert replaced[499u64].id == "evt-499"
+            assert decimal.Decimal.exact_eq(replaced[499u64].quantity, sst_dec_scale(499u64))
+            assert replaced[499u64].at == 1499u64
+        } catch {
+            std.sys.IoError { .. } => assert false,
+            std.Malformed { .. } => assert false,
+        }
+    }
+}
+
+test "store scale 200-entry audit chain save/load and verify" {
+    // INV-id: WER-26, WER-05
+    provide { std.sys.MemFs } {
+        try {
+            let path: str = "/w10-audit-200.wg"
+            let log = weregild.AuditLog.new()
+            let i: u64 = 0u64
+            while i < 200u64 {
+                let _ = log.append("audit-payload-${i}")
+                i += 1u64
+            }
+            let original_entries = log.entries()
+            let original_payloads = log.payloads()
+            assert log.verify()
+            assert log.len() == 200u64
+            let _ = weregild.store.save_audit(path, log)?
+            let file: weregild.store.AuditFile = weregild.store.load_audit_checked(path)?
+            assert file.entries.len() == 200u64
+            assert file.payloads.len() == 200u64
+            assert weregild.verify_chain(file.entries.view_of(), file.payloads.view_of())
+            assert weregild.store.verify_audit_file(path)?
+            let j: u64 = 0u64
+            while j < 200u64 {
+                let got: weregild.AuditEntry = file.entries[j]
+                let want: weregild.AuditEntry = original_entries[j]
+                assert got.seq == want.seq
+                assert got.hash.to_hex() == want.hash.to_hex()
+                assert got.prev.to_hex() == want.prev.to_hex()
+                assert got.payload_hash.to_hex() == want.payload_hash.to_hex()
+                assert file.payloads[j] == original_payloads[j]
+                j += 1u64
+            }
+        } catch {
+            std.sys.IoError { .. } => assert false,
+            std.Malformed { .. } => assert false,
+            weregild.store.StoreError.Tampered { .. } => assert false,
+        }
+    }
+}

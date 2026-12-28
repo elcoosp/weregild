@@ -1,0 +1,40 @@
+{
+  "lane": "S1",
+  "inv": ["WER-01", "WER-04", "WER-22"],
+  "file": [
+    "proof/smt/wer01_conservation.smt2",
+    "proof/smt/wer04_lifecycle.smt2",
+    "proof/smt/wer22_numbering.smt2"
+  ],
+  "checks": 20,
+  "result": "unsat",
+  "solver_version": "Z3 version 5.5.0 - 64 bit",
+  "solver": "z3",
+  "method": "z3 SMT-LIB2",
+  "command": "sh proof/smt/run.sh",
+  "generated": "2026-12-28",
+  "failures": 0,
+  "results": [
+    {
+      "inv": "WER-01",
+      "file": "proof/smt/wer01_conservation.smt2",
+      "checks": 6,
+      "result": "unsat",
+      "solver_version": "Z3 version 5.5.0 - 64 bit"
+    },
+    {
+      "inv": "WER-04",
+      "file": "proof/smt/wer04_lifecycle.smt2",
+      "checks": 8,
+      "result": "unsat",
+      "solver_version": "Z3 version 5.5.0 - 64 bit"
+    },
+    {
+      "inv": "WER-22",
+      "file": "proof/smt/wer22_numbering.smt2",
+      "checks": 6,
+      "result": "unsat",
+      "solver_version": "Z3 version 5.5.0 - 64 bit"
+    }
+  ]
+}

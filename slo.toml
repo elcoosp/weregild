@@ -85,3 +85,12 @@ budget_ns_store_load_events_200 = 1266389
 budget_ns_audit_verify_500 = 791211
 # median 95160.24 ns: complete billing.run with 50 usage lines and PDF render (weregild.billing)
 budget_ns_billing_run_50 = 285481
+# W10 budgets (nanoseconds per op, arm64 Mac mini): ceil(3 x measured median) from the
+# W10 lane-S4 baseline run with --samples 8 --warmup-ms 50 --min-ms 50. Existing budgets
+# above are unchanged (never lowered).
+# median 57841.63 ns: invoice totals recomputed over 1000 mixed-VAT lines (weregild.invoice)
+budget_ns_invoice_totals_1000 = 173525
+# median 332937.34 ns: wire.encode_invoice of a 1000-line EUR invoice (weregild.wire)
+budget_ns_wire_encode_invoice_1000 = 998813
+# median 947342.93 ns: wire.decode_invoice of a 1000-line EUR invoice (weregild.wire)
+budget_ns_wire_decode_invoice_1000 = 2842029

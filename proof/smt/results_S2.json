@@ -1,0 +1,74 @@
+{
+  "lane": "S2",
+  "invariants": ["WER-02", "WER-05", "WER-13", "WER-26"],
+  "solver": "z3",
+  "solver_version": "Z3 version 5.5.0 - 64 bit",
+  "method": "z3 SMT-LIB2",
+  "command": "sh proof/smt/run.sh",
+  "generated": "2026-12-28",
+  "total_files": 6,
+  "total_checks": 69,
+  "failures": 0,
+  "proofs": [
+    {
+      "inv": "WER-05",
+      "file": "proof/smt/wer05_audit_tamper_n2.smt2",
+      "result": "unsat",
+      "checks": 9,
+      "logic": "ALL (datatype Digest)",
+      "domain": "n=2 entry hash chain; abstract collision-free hash link(prev,payload,seq) as an injective datatype constructor",
+      "notes": "Authentic chain verifies; mutating the payload, seq or stored entry hash at any index, or dropping a non-tail entry, makes verify() false; dropping the tail leaves a consistent prefix that verify() accepts (detected by head/root, outside verify())."
+    },
+    {
+      "inv": "WER-05",
+      "file": "proof/smt/wer05_audit_tamper_n3.smt2",
+      "result": "unsat",
+      "checks": 13,
+      "logic": "ALL (datatype Digest)",
+      "domain": "n=3 entry hash chain; abstract collision-free hash link(prev,payload,seq)",
+      "notes": "Same tamper model as n=2 extended to 3 entries: every single-field payload/seq/entry-hash mutation and every non-tail drop breaks verify()."
+    },
+    {
+      "inv": "WER-05",
+      "file": "proof/smt/wer05_audit_tamper_n4.smt2",
+      "result": "unsat",
+      "checks": 17,
+      "logic": "ALL (datatype Digest)",
+      "domain": "n=4 entry hash chain; abstract collision-free hash link(prev,payload,seq)",
+      "notes": "Same tamper model as n=2 extended to 4 entries: every single-field payload/seq/entry-hash mutation and every non-tail drop breaks verify()."
+    },
+    {
+      "inv": "WER-02",
+      "file": "proof/smt/wer02_idempotency.smt2",
+      "result": "unsat",
+      "checks": 10,
+      "logic": "QF_LIA",
+      "domain": "InvoiceBook over states {Draft,Issued,Paid,Void}, commands {Issue,Pay,Void}, symbolic keys, journal of length 0..2 initially (histories of length 1..2)",
+      "notes": "Applying a key already in the journal returns Replayed with the recorded invoice and leaves journal length, entries and current state unchanged; two applies of the same key replay the first outcome; a failed command records nothing; appending preserves journal key distinctness."
+    },
+    {
+      "inv": "WER-13",
+      "file": "proof/smt/wer13_usage_idempotency.smt2",
+      "result": "unsat",
+      "checks": 11,
+      "logic": "QF_AUFLIA",
+      "domain": "abstract ledger map id -> payload code with tracked count and total; arbitrary event id, payload and positive quantity",
+      "notes": "Ingesting an already-present id is never Accepted and never changes ledger, count or total; same payload is Duplicate, different payload is Conflict and changes nothing; a fresh id is Accepted and increases count by 1 and total by qty > 0; re-ingesting the same event counts it once."
+    },
+    {
+      "inv": "WER-26",
+      "file": "proof/smt/wer26_store_atomic.smt2",
+      "result": "unsat",
+      "checks": 9,
+      "logic": "QF_LIA",
+      "domain": "two-file state target {old,partial,new} x temp {absent,partial,complete}, 5 unrolled transitions (all operation/crash sequences up to length 5)",
+      "notes": "Atomic rename fires only with a complete temp and is indivisible; the observable target in every reachable crash prefix is old or new, never partial; new only follows a rename and stays new; rename leaves no temp; cleanup does not change the target."
+    }
+  ],
+  "caveats": [
+    "WER-05 models the hash as an injective datatype constructor (the collision-resistance assumption of SHA-256 is an unproved external assumption, as recorded in PROOF_HOLES.md); tails dropped from a chain are undetectable by verify() alone and require an externally anchored head/root.",
+    "WER-26 models rename atomicity only; it does not model fsync durability or OS failure modes beyond the crash-prefix abstraction.",
+    "WER-02/WER-13 are abstract transition models; the link to the Blood implementation remains the T2 artifacts proof/wer02_idempotency.json and proof/wer13_usage.json.",
+    "run.sh now covers 20 files / 134 checks across waves; this lane adds 6 files / 69 checks, all unsat."
+  ]
+}

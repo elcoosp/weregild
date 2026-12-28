@@ -334,3 +334,146 @@ test "bench pdf scaling workloads have expected page counts" {
     assert weregild.pdf.page_count_for_rows(64u64) == 2u64
     assert weregild.pdf.page_count_for_rows(128u64) == 4u64
 }
+
+// W10 allocation-free hot-path budgets. Each wrapper is added only after measuring zero
+// heap allocations; allocation-bearing paths stay measured in the bench suite instead.
+
+@budget(max_heap_allocs: 0)
+priv fn budget_vat_rule_for() -> u32 {
+    let acc: u32 = 0u32
+    let i: u64 = 0u64
+    while i < 1000u64 {
+        let rate = weregild.vat.rule_for(.FR, .Standard) ?? weregild.vat.VatRate.ZERO
+        acc += rate.bps
+        i += 1u64
+    }
+    acc
+}
+
+@budget(max_heap_allocs: 0)
+priv fn budget_vat_code_of() -> u64 {
+    let acc: u64 = 0u64
+    let i: u64 = 0u64
+    while i < 1000u64 {
+        acc += weregild.vat.code_of(.FR).len()
+        i += 1u64
+    }
+    acc
+}
+
+@budget(max_heap_allocs: 0)
+priv fn budget_invoice_line_money() -> i64 {
+    let item = weregild.invoice.LineItem.new(
+        "Item",
+        decimal.Decimal.from_u64_scale(1500u64, 3u8) ?? decimal.Decimal.ZERO,
+        weregild.money.Money.from_minor(1999i64, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {}),
+        2000u32
+    )
+    let acc: i64 = 0i64
+    let i: u64 = 0u64
+    while i < 1000u64 {
+        let net = weregild.invoice.LineItem.net(item) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+        let tax = weregild.invoice.LineItem.tax(item) ?? net
+        let gross = weregild.invoice.LineItem.gross(item) ?? net
+        acc += (weregild.money.Money.minor(net) ?? 0i64) + (weregild.money.Money.minor(tax) ?? 0i64) + (weregild.money.Money.minor(gross) ?? 0i64)
+        i += 1u64
+    }
+    acc
+}
+
+@budget(max_heap_allocs: 0)
+priv fn budget_tax_breakdown() -> i64 {
+    let net = weregild.money.Money.from_minor(123456i64, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+    let rate = weregild.vat.VatRate.from_bps(2000u32)
+    let fallback = weregild.tax.TaxBreakdown { net, tax: net, gross: net }
+    let acc: i64 = 0i64
+    let i: u64 = 0u64
+    while i < 1000u64 {
+        let bd = weregild.tax.breakdown(net, rate, .HalfEven) ?? fallback
+        acc += weregild.money.Money.minor(bd.gross) ?? 0i64
+        i += 1u64
+    }
+    acc
+}
+
+@budget(max_heap_allocs: 0)
+priv fn budget_usage_event_new() -> u64 {
+    let acc: u64 = 0u64
+    let i: u64 = 0u64
+    while i < 1000u64 {
+        let ev = weregild.usage.UsageEvent.new("evt-1", "api_calls", decimal.Decimal.ONE, 100u64) ?? weregild.usage.UsageEvent {
+            id: "evt-1",
+            metric: "api_calls",
+            quantity: decimal.Decimal.ZERO,
+            at: 0u64,
+        }
+        acc += ev.at
+        i += 1u64
+    }
+    acc
+}
+
+@budget(max_heap_allocs: 0)
+priv fn budget_fx_rate_lookup() -> u64 {
+    let table = weregild.fx.FxTable.reference()
+    let fallback = weregild.fx.FxRate { code: "USD", per_eur: decimal.Decimal.ONE }
+    let acc: u64 = 0u64
+    let i: u64 = 0u64
+    while i < 1000u64 {
+        let rate = table.lookup("USD") ?? fallback
+        if decimal.Decimal.cmp(rate.per_eur, decimal.Decimal.ONE) is .Greater {
+            acc += 1u64
+        }
+        i += 1u64
+    }
+    acc
+}
+
+@budget(max_heap_allocs: 0)
+priv fn budget_pdf_clip_short() -> u64 {
+    let acc: u64 = 0u64
+    let i: u64 = 0u64
+    while i < 1000u64 {
+        let clipped = weregild.pdf.clip_text("Line item description", 32u64)
+        acc += clipped.len()
+        i += 1u64
+    }
+    acc
+}
+
+test "budget vat rule_for is allocation free" {
+    // INV-id: WER-20
+    assert budget_vat_rule_for() == 2000000u32
+}
+
+test "budget vat code_of is allocation free" {
+    // INV-id: WER-20
+    assert budget_vat_code_of() == 2000u64
+}
+
+test "budget invoice line net tax gross are allocation free" {
+    // INV-id: WER-20
+    // net 29.985 rounds HalfEven to 29.98, tax 6.00, gross 35.98 -> 7196 minor per iter
+    assert budget_invoice_line_money() == 7196000i64
+}
+
+test "budget tax breakdown is allocation free" {
+    // INV-id: WER-20
+    assert budget_tax_breakdown() == 148147000i64
+}
+
+test "budget usage event new is allocation free" {
+    // INV-id: WER-20
+    assert budget_usage_event_new() == 100000u64
+}
+
+test "budget fx rate lookup is allocation free" {
+    // INV-id: WER-20
+    assert budget_fx_rate_lookup() == 1000u64
+}
+
+test "budget pdf clip short text is allocation free" {
+    // INV-id: WER-20
+    assert budget_pdf_clip_short() == 21000u64
+}
+

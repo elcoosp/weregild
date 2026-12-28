@@ -156,3 +156,83 @@ pinned toolchain).
 - **No hidden counterexample:** any `sat` result would be printed by
   `run.sh` with a non-zero exit and must be reported rather than masked. The
   recorded run has none.
+
+## 6. Lane S1 additions: WER-01, WER-04, WER-22
+
+Lane S1 adds three SMT-LIB2 files (20 obligations total), all `unsat` under
+Z3 `5.5.0 - 64 bit`; `proof/smt/results_S1.json` records the per-file counts.
+`proof/smt/run.sh` already globs `proof/smt/*.smt2`, so these files are picked
+up automatically with no runner change.
+
+| INV | file | checks | statement |
+|---|---|---:|---|
+| WER-01 | `proof/smt/wer01_conservation.smt2` | 6 | Over unbounded integers: `gross_i = net_i + tax_i`, `subtotal = Σ net_i`, `tax = Σ tax_i`, `total = Σ gross_i` imply `total = subtotal + tax` for n = 1..4 symbolic lines; plus a rounded-line model where `net_i = round_half_even(unit_i·qty_i)` (single rounding) and `tax_i = round_half_even(net_i·bps_i/10000)`, giving `gross_i = net_i + tax_i` and two-line conservation exactly. |
+| WER-04 | `proof/smt/wer04_lifecycle.smt2` | 8 | `next(state, command, has_lines, has_number)` encodes the `weregild/invoice.blood` transition relation and error codes exactly: Paid is absorbing with `AlreadyPaid` on Pay and `InvalidTransition` elsewhere; Void is absorbing; no successful one-step or two-step transition from a non-Draft state reaches Draft; a bounded ranking function (`Draft=0, Issued=1, Paid=2, Void=3`) is non-decreasing and strictly increases after leaving Draft (unbounded induction, hence no path of length ≤ 8 returns to Draft); Issue succeeds only if `has_lines ∧ has_number`, with `EmptyInvoice` checked before `MissingNumber`; remaining documented error rows match. |
+| WER-22 | `proof/smt/wer22_numbering.smt2` | 6 | Unbounded counter starting at 0 with `next_seq(s) = s + 1`: strictly increasing, gap exactly 1, and for `0 ≤ a < b`, `seq(b) − seq(a) = b − a > 0`. Bounded format check over the six zero-padded digits for 0..12: injective body (`a < b ⇒ bodies differ`), all six positions are digits 0..9, and the rendered digits for 1..12 match `INV-000001`..`INV-000012` from the kernel tests. |
+
+### 6.1 Model-to-source refinement assumption
+
+Each SMT model is a manual, faithful abstraction of the corresponding Blood
+kernel; the proofs establish the mathematical claims *about those models*, so
+the link back to the implementation is an explicit refinement assumption:
+
+- **WER-01.** `weregild/invoice.blood::Invoice.totals` accumulates each
+  line's `net` and `tax` with exact checks and computes `total =
+  add(subtotal, tax)`; each `Money` amount is an exact integer count of minor
+  units (`minor_units ≤ 28`, no binary float), so the integer model `net_i`,
+  `tax_i`, `gross_i` is exact whenever no overflow occurs (an overflow is a
+  declared `std.Overflow` failure, WER-09). `LineItem.net` and
+  `LineItem.tax` each round once HalfEven; the rounded-line model reuses the
+  exact Euclidean quotient/remainder encoding of the WER-06 half-even
+  function proved in `wer06_rounding_half_even.smt2`. What is *not* re-proved
+  here is that Blood's `decimal`/`Money.mul` implementation computes that
+  exact rounding; that is covered by the T2 differential artifacts and
+  `PROOF_HOLES.md` assumptions (H-01, H-07, H-10).
+- **WER-04.** The state/command/error abbreviations in
+  `wer04_lifecycle.smt2` were transcribed line by line from the four
+  `Invoice.{add_line,issue,pay,void}` match arms in
+  `weregild/invoice.blood`, including guard order (empty-lines before
+  missing-number) and exact error variants. The abstraction collapses lines
+  and number to the two booleans `has_lines` / `has_number` (AddLine from
+  Draft sets `has_lines`, other commands preserve them), which is the same
+  16-state abstraction as `FSM_TRANSITIONS` in `weregild/fsm_model_tests.blood`.
+  Cross-check: the 64-row kernel table and FSM tests were replayed and passed
+  (`blood --db /tmp/wg-S1-db test weregild -k "WER-04" -k "numbering"`, 7/7
+  tests, 0 failed), and `proof/wer04_lifecycle.json` records the same
+  reachable-set/absorbing facts at T2.
+- **WER-22.** `InvoiceBook.seq` starts at 0 and `next_number` does
+  `seq += 1` before formatting, so `seq(k) = k` in the unbounded model. The
+  formatter prints `PREFIX-` plus zero padding to width 6 when the decimal
+  body has fewer than 6 digits; the SMT digit functions `p1..p6` are the
+  explicit decimal digit vector of that output for 0..999 (not a solver
+  string theory). Injectivity is bounded to 0..12 because the formatting
+  branch is only needed there for the stated WER-22 domain and the kernel
+  test covers 1..12; the unbounded increasing/gap-free claims are proved for
+  all non-negative integers. Cross-check: the 1..12 expected strings in
+  `weregild/invoice_edge_tests.blood` are asserted digit-by-digit in Claim 5
+  and the numbering kernel tests passed in the same isolated run.
+
+Caveats: same unbounded-Z/no-overflow caveat as §5; WER-04 operates on the
+documented abstract guards, not on real `Vec` length or string emptiness, and
+the WER-04 transition relation models `InvoiceCommand` (`Issue/Pay/Void`) plus
+`AddLine` directly rather than `InvoiceBook.apply`'s idempotency journal
+(which is WER-02). WER-22's format injectivity is bounded to 0..12. The full
+runner was executed after adding these files and reported every file `unsat`
+and `failed=0`.
+
+## 7. Wave 10 additions and honest caveats
+
+- Added: `wer01_conservation`, `wer02_idempotency`, `wer04_lifecycle`, `wer05_audit_tamper_n{2,3,4}`,
+  `wer13_usage_idempotency`, `wer14_fx_identity_bounds`, `wer15_wire_roundtrip`,
+  `wer22_numbering`, `wer23_tier_rating`, `wer26_store_atomic`, `wer27_add_algebra`.
+  `sh proof/smt/run.sh`: 20 files, 134 checks, all `unsat`.
+- Refinement assumption: each SMT model encodes the kernel's logic (transition table, journal
+  rule, hashing structure); the kernel-to-model linkage is the T2 differential/FSM/exhaustive
+  artifacts, and the model-to-source assumptions are stated per file.
+- **Volume tier pricing is not monotonic in general**: when the unit price drops at a tier
+  boundary (for example cap 10 at 1.00, cap 20 at 0.01) a larger quantity can cost less. The
+  z3 monotonicity result for volume mode therefore assumes `p1 <= p2`; graduated pricing is
+  monotone for all non-negative prices. Consumers relying on non-decreasing bills must enforce
+  non-decreasing volume prices.
+- Hash collision resistance (SHA-256) and decimal exactness remain dependency axioms
+  (`PROOF_HOLES.md` H-01, H-02, H-06).

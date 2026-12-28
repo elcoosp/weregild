@@ -10,25 +10,26 @@ toolchain = "0.0.25"
 [[inv]]
 id = "WER-01"
 statement = "Conservation: invoice subtotal = sum(line net), tax = sum(line tax), total = sum(line gross) = subtotal + tax, exactly in minor units."
-tier = "T2"
+tier = "T3"
 target = "T3"
-mechanism = "exact single-rounding decimal arithmetic + T1 ensures on totals + exhaustive small-domain differential against weregild.model"
+mechanism = "exact single-rounding decimal arithmetic + T1 ensures on totals + exhaustive small-domain differential against weregild.model; z3 SMT-LIB2 proof: sum(net)+sum(tax)==sum(gross) for n=1..4 (proof/smt/wer01_conservation.smt2)"
 artifact = "proof/wer01_conservation.json"
 artifact_hash = "sha256:ae414f66b0329d94ebf520d5dc36d6f6d1b1b0444724bbfa16f9d21bf078edf0"
 gate = "G2"
-status = "modeled"
-extra_artifacts = ["proof/wer01_contracts.json", "proof/wer01_invoice_contracts.json"]
+status = "proven"
+extra_artifacts = ["proof/wer01_contracts.json", "proof/wer01_invoice_contracts.json", "proof/smt/wer01_conservation.smt2"]
 
 [[inv]]
 id = "WER-02"
 statement = "Idempotency: applying a command under an already-recorded IdempotencyKey returns the recorded invoice and mutates no state, numbering or journal; a failed command records nothing."
-tier = "T2"
+tier = "T3"
 target = "T0"
-mechanism = "exhaustive FSM model-check of InvoiceBook over (state x command x key history) + linear OneShotKey consumed by InvoiceBook.apply_once (T0 at call site) + IdempotencyKey journal"
+mechanism = "exhaustive FSM model-check of InvoiceBook over (state x command x key history) + linear OneShotKey consumed by InvoiceBook.apply_once (T0 at call site) + IdempotencyKey journal; z3 SMT-LIB2 proof: repeated key replays recorded state with journal unchanged for key histories up to 2 (proof/smt/wer02_idempotency.smt2)"
 artifact = "proof/wer02_idempotency.json"
 artifact_hash = "sha256:928f2d4942c7d919aed1d019b5a1c44f7b1febbfadb8a5532459fa8323ddf629"
 gate = "G2"
-status = "modeled"
+status = "proven"
+extra_artifacts = ["proof/smt/wer02_idempotency.smt2"]
 
 [[inv]]
 id = "WER-03"
@@ -44,26 +45,26 @@ status = "enforced"
 [[inv]]
 id = "WER-04"
 statement = "Invoice lifecycle stays within the allowed transition relation; Paid and Void are absorbing (terminal)."
-tier = "T2"
+tier = "T3"
 target = "T0"
-mechanism = "exhaustive FSM BFS over (state x command) + T0 phantom type-state wrapper TypedInvoice<C, S> (Draft/Issued/Paid/Void, illegal transitions are compile errors)"
+mechanism = "exhaustive FSM BFS over (state x command) + T0 phantom type-state wrapper TypedInvoice<C, S> (Draft/Issued/Paid/Void, illegal transitions are compile errors); z3 SMT-LIB2 proof: Paid/Void absorbing and no return to Draft from the encoded transition table (proof/smt/wer04_lifecycle.smt2)"
 artifact = "proof/wer04_lifecycle.json"
 artifact_hash = "sha256:5e28f7d73a80a335cf9ad28f3cf708970fc24ac0232014f00c1f67a8913fa381"
 gate = "G2"
-status = "modeled"
-extra_artifacts = ["proof/wer04_typed_contracts.json"]
+status = "proven"
+extra_artifacts = ["proof/wer04_typed_contracts.json", "proof/smt/wer04_lifecycle.smt2"]
 
 [[inv]]
 id = "WER-05"
 statement = "Audit trail: every mutation is chained (entry hash commits seq + previous hash + payload hash) and append-only; altering, reordering or dropping an entry breaks verify()."
-tier = "T2"
+tier = "T3"
 target = "T3"
-mechanism = "pkg/merkle SHA-256 hash chain (domain separated) + T2 tamper model (payload/seq/hash drop/reorder) + T3 algebraic append-only lemma"
+mechanism = "pkg/merkle SHA-256 hash chain (domain separated) + T2 tamper model (payload/seq/hash drop/reorder) + T3 algebraic append-only lemma; z3 SMT-LIB2 proof over an injective-hash model: any payload/seq/hash mutation or dropped non-tail entry breaks verify for n=2,3,4 (proof/smt/wer05_audit_tamper_n*.smt2)"
 artifact = "proof/wer05_audit_chain.json"
 artifact_hash = "sha256:6feca7065ff859baceaa92bbc332b747f58224db7fe726355f5784ba816d0175"
 gate = "G7"
-status = "modeled"
-extra_artifacts = ["proof/wer05_audit_chain.json"]
+status = "proven"
+extra_artifacts = ["proof/wer05_audit_chain.json", "proof/smt/wer05_audit_tamper_n2.smt2", "proof/smt/wer05_audit_tamper_n3.smt2", "proof/smt/wer05_audit_tamper_n4.smt2"]
 
 [[inv]]
 id = "WER-06"
@@ -149,37 +150,38 @@ extra_artifacts = ["proof/wer12_contracts.json", "proof/smt/wer12_proration_boun
 [[inv]]
 id = "WER-13"
 statement = "Usage idempotency: ingesting the same event twice counts it once; a same-id different-payload event is Conflict and changes nothing."
-tier = "T2"
+tier = "T3"
 target = "T0"
-mechanism = "event-id journal + exhaustive small-sequence model over ingest outcomes"
+mechanism = "event-id journal + exhaustive small-sequence model over ingest outcomes; z3 SMT-LIB2 map model: duplicate id never increases count/total, conflict changes nothing (proof/smt/wer13_usage_idempotency.smt2)"
 artifact = "proof/wer13_usage.json"
 artifact_hash = "sha256:17a56927690b2aa1850dcff1ea14618427a110e011a11448071f1d0efb09eb71"
 gate = "G4"
-status = "modeled"
-extra_artifacts = ["proof/wer13_usage_contracts.json"]
+status = "proven"
+extra_artifacts = ["proof/wer13_usage_contracts.json", "proof/smt/wer13_usage_idempotency.smt2"]
 
 [[inv]]
 id = "WER-14"
 statement = "FX single rounding: conversions round once into the target minor unit; EUR -> EUR is the identity exactly; an absent currency fails std.Malformed."
-tier = "T2"
+tier = "T3"
 target = "T1"
-mechanism = "cross-rate through EUR with one rounding + T1 ensures on identity + bounded exhaustive against weregild.model integer conversion"
+mechanism = "cross-rate through EUR with one rounding + T1 ensures on identity + bounded exhaustive against weregild.model integer conversion; z3 SMT-LIB2 proof: from==to identity for all 7 modes and rounding error bounds (proof/smt/wer14_fx_identity_bounds.smt2)"
 artifact = "proof/wer14_fx.json"
 artifact_hash = "sha256:983b21ec8a6c4a31250cf2accede73981b696a34054af384608a5a14e2c8cec3"
 gate = "G5"
-status = "modeled"
+status = "proven"
+extra_artifacts = ["proof/smt/wer14_fx_identity_bounds.smt2"]
 
 [[inv]]
 id = "WER-15"
 statement = "Wire round-trip: decode(encode(x)) = x exactly for money, line items, totals, invoices, usage events and audit entries; mismatched currency and sub-minor digits fail."
-tier = "T2"
+tier = "T3"
 target = "T1"
-mechanism = "canonical JSON codecs + T1 ensures + bounded exhaustive round-trip over the value domain"
+mechanism = "canonical JSON codecs + T1 ensures + bounded exhaustive round-trip over the value domain; z3 SMT-LIB2 structural round-trip model for money/list(n=0..3)/invoice records (proof/smt/wer15_wire_roundtrip.smt2)"
 artifact = "proof/wer15_wire.json"
 artifact_hash = "sha256:75e37092c8e5e84b56365ffebb3824773f61b18048ef353a8aed6ac21d14fe70"
 gate = "G8"
-status = "modeled"
-extra_artifacts = ["proof/wer15_wire_contracts.json"]
+status = "proven"
+extra_artifacts = ["proof/wer15_wire_contracts.json", "proof/smt/wer15_wire_roundtrip.smt2"]
 
 [[inv]]
 id = "WER-16"
@@ -252,24 +254,26 @@ extra_artifacts = ["proof/wer21_format.json"]
 [[inv]]
 id = "WER-22"
 statement = "Invoice numbering is sequential, gap-free and zero-padded: PREFIX-000001, PREFIX-000002, ... per InvoiceBook."
-tier = "T2"
+tier = "T3"
 target = "T1"
-mechanism = "bounded exhaustive numbering test (1..12, 0-12) asserting PREFIX-%06d format and gap-free sequence per book"
+mechanism = "bounded exhaustive numbering test (1..12, 0-12) asserting PREFIX-%06d format and gap-free sequence per book; z3 SMT-LIB2 proof: counter strictly increasing and gap-free (unbounded) + format injectivity on 0..12 (proof/smt/wer22_numbering.smt2)"
 artifact = ""
 artifact_hash = ""
 gate = "G2"
-status = "stated"
+status = "proven"
+extra_artifacts = ["proof/smt/wer22_numbering.smt2"]
 
 [[inv]]
 id = "WER-23"
 statement = "Usage aggregation and tier rating: total_between sums exact decimals over half-open [from, to); graduated tiers price each slice at its own unit price and volume mode prices whole quantity at the reached tier."
-tier = "T2"
+tier = "T3"
 target = "T2"
-mechanism = "bounded exhaustive differential against weregild.model reference tier/aggregation rules"
+mechanism = "bounded exhaustive differential against weregild.model reference tier/aggregation rules; z3 SMT-LIB2 proof: graduated monotone and piecewise exact, volume single-rounding exact, volume monotone when p1<=p2 (proof/smt/wer23_tier_rating.smt2)"
 artifact = "proof/wer23_usage_pricing.json"
 artifact_hash = "sha256:15fd44c2a49f96d921b13936e99d565e7dc5d34c37df08fec7b75b7917b8c4cc"
 gate = "G4"
-status = "stated"
+status = "proven"
+extra_artifacts = ["proof/smt/wer23_tier_rating.smt2"]
 
 [[inv]]
 id = "WER-24"
@@ -296,21 +300,24 @@ status = "enforced"
 [[inv]]
 id = "WER-26"
 statement = "Store atomic replacement: a save leaves either the old or the new file, never a torn file, and no temp file survives a successful save."
-tier = "T2"
+tier = "T3"
 target = "T2"
-mechanism = "write-to-temp + rename (std.sys.Fs.write_atomic) + crash-prefix simulation over MemFs / deterministic failure injection"
+mechanism = "write-to-temp + rename (std.sys.Fs.write_atomic) + crash-prefix simulation over MemFs / deterministic failure injection; z3 SMT-LIB2 crash-prefix model: target is always old or new, never partial (proof/smt/wer26_store_atomic.smt2)"
 artifact = "proof/wer26_store_atomic.json"
 artifact_hash = "sha256:82e92c4ec3801c9882d8dc67697333ba07bea25d188f94cd71b4bfa4be62ec7d"
 gate = "G8"
-status = "stated"
+status = "proven"
+extra_artifacts = ["proof/smt/wer26_store_atomic.smt2"]
 
 [[inv]]
 id = "WER-27"
 statement = "Money addition is commutative and associative on the bounded domain (a+b = b+a, (a+b)+c = a+(b+c))."
-tier = "T2"
+tier = "T3"
 target = "T1"
-mechanism = "bounded exhaustive commutativity/associativity differential vs weregild.model"
+mechanism = "bounded exhaustive commutativity/associativity differential vs weregild.model; z3 SMT-LIB2 proof: commutativity, associativity, zero identity and in-range symmetry (proof/smt/wer27_add_algebra.smt2)"
 artifact = "proof/wer27_add_algebra.json"
 artifact_hash = "sha256:f37ce4bb54ca96e4accf3315de5f75eb290be98295a9e13d59e236f6e216ba5d"
 gate = "G0"
-status = "stated"
+status = "proven"
+extra_artifacts = ["proof/smt/wer27_add_algebra.smt2"]
+

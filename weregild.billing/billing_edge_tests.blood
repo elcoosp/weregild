@@ -1,0 +1,87 @@
+namespace weregild.billing
+
+// W10 lane S4 — billing edge tests at real scale: a 200-line billing run with exact
+// totals, a verified two-entry audit trail, a well-formed 7-page PDF and byte-identical
+// replay under the same idempotency key. Every test cites its INV-id.
+
+priv fn bae_eur(minor: i64) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn bae_dec(text: str) -> decimal.Decimal {
+    decimal.Decimal.parse(text) ?? decimal.Decimal.ZERO
+}
+
+priv fn bae_line(description: str, quantity: str, unit_price: str, vat_bps: u32) -> weregild.invoice.LineItem<weregild.currency.EUR> {
+    weregild.invoice.LineItem.new(
+        description,
+        bae_dec(quantity),
+        weregild.money.Money.parse(unit_price, move weregild.currency.EUR {}) ?? bae_eur(0i64),
+        vat_bps
+    )
+}
+
+priv fn bae_request() -> weregild.billing.BillingRequest<weregild.currency.EUR> {
+    let usage: Vec<weregild.invoice.LineItem<weregild.currency.EUR>> = Vec.with_capacity<weregild.invoice.LineItem<weregild.currency.EUR>>(200u64)
+    let i: u64 = 0u64
+    while i < 200u64 {
+        usage.push(bae_line("Usage line", "2", "10.50", 2000u32))
+        i += 1u64
+    }
+    weregild.billing.BillingRequest {
+        number: "INV-W10-200",
+        customer: weregild.billing.BillingCustomer {
+            name: "Acme SA",
+            vat_country: .FR,
+            treatment: .DomesticTaxable,
+        },
+        subscription_line: .None,
+        usage_lines: usage,
+        period: weregild.billing.BillingPeriod { start_day: 19723i64, end_day: 19753i64 },
+    }
+}
+
+priv fn bae_fallback() -> weregild.billing.BillingOutcome<weregild.currency.EUR> {
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("FALLBACK", move weregild.currency.EUR {})
+    weregild.billing.BillingOutcome {
+        outcome: weregild.invoice.Outcome.Replayed { invoice: inv, key: weregild.invoice.IdempotencyKey.from("fallback") },
+        totals: weregild.invoice.Totals { subtotal: bae_eur(0i64), tax: bae_eur(0i64), total: bae_eur(0i64) },
+        audit: weregild.AuditLog.new(),
+        pdf: Vec.new<u8>()
+    }
+}
+
+test "billing edge 200-line run conserves totals, verifies audit and replays bytes" {
+    // INV-id: WER-19, WER-01, WER-16
+    // Each line: qty 2 x 10.50 = 21.00 net, 20% tax = 4.20, gross 25.20.
+    // 200 lines -> subtotal 4200.00, tax 840.00, total 5040.00.
+    let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = weregild.invoice.InvoiceBook.new(weregild.invoice.Invoice.new("", move weregild.currency.EUR {}))
+    let key: weregild.invoice.IdempotencyKey = weregild.invoice.IdempotencyKey.from("billing-edge-200")
+    let first: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, bae_request(), key.clone()) ?? bae_fallback()
+    assert first.outcome.is_applied()
+    let inv = first.outcome.invoice()
+    assert inv.line_count() == 200u64
+    assert weregild.money.Money.format(first.totals.subtotal) == "EUR 4200.00"
+    assert weregild.money.Money.format(first.totals.tax) == "EUR 840.00"
+    assert weregild.money.Money.format(first.totals.total) == "EUR 5040.00"
+    assert (weregild.money.Money.minor(first.totals.subtotal) ?? 0i64) == 420000i64
+    assert (weregild.money.Money.minor(first.totals.tax) ?? 0i64) == 84000i64
+    assert (weregild.money.Money.minor(first.totals.total) ?? 0i64) == 504000i64
+    let inv_totals = inv.totals() ?? first.totals
+    assert weregild.money.Money.exact_eq(inv_totals.total, first.totals.total)
+    assert first.audit.len() == 2u64
+    assert first.audit.verify()
+    let raw: str = weregild.pdf.bytes_to_str(first.pdf.view_of()) ?? ""
+    assert raw.starts_with("%PDF-1.7")
+    assert raw.ends_with("%%EOF")
+    assert raw.len() > 5000u64
+    // 200 rows at the 32-row page capacity -> 7 pages.
+    assert weregild.pdf.page_count_for_rows(200u64) == 7u64
+    assert raw.contains("Page 7 of 7")
+    // Replay under the same key returns the identical invoice, totals and PDF bytes.
+    let second: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, bae_request(), key.clone()) ?? bae_fallback()
+    assert second.outcome.is_replayed()
+    assert weregild.money.Money.exact_eq(second.totals.total, first.totals.total)
+    let raw2: str = weregild.pdf.bytes_to_str(second.pdf.view_of()) ?? ""
+    assert raw2 == raw
+}

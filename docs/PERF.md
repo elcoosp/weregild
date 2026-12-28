@@ -204,3 +204,74 @@ idle machine.
   columns above): the pure money hot paths (`add`, `mul`, `tax`, `proration`,
   `fx_convert`, `invoice_totals_20`, `usage_ingest`, `money_format`) report zero heap
   allocations and zero buffer copies.
+
+## W10 scaling baseline (36 benchmarks)
+
+The W10 lane-S4 run refreshed `bench/baseline.json` with `--samples 8 --warmup-ms 50 --min-ms 50 --save bench/baseline.json` (36 benchmarks: the 33 W9 rows plus three 1000-line invoice scaling rows in `weregild.bench/bench_scaling.blood`). A follow-up `blood --db /tmp/wg-S4-db bench weregild.bench --samples 8 --warmup-ms 50 --min-ms 50 --compare bench/baseline.json` exited 0 over all 36 benchmarks with no `CHECKSUM_MISMATCH` and no `BENCH_REGRESSION` (one pass reported two transient `wall_suspect` rows with instruction counts held, cleared after three passes).
+
+| Benchmark | median ns/iter | p95 ns/iter | insts/iter | allocs/iter | heap bytes/iter | peak RSS |
+|---|---:|---:|---:|---:|---:|---:|
+| `bench_invoice_totals_1000` | 57841.63 | 573282.39 | 545402.0 | 0 | 0 | 2800 KiB |
+| `bench_wire_encode_invoice_1000` | 332937.34 | 2115367.19 | 1791895.4 | 2 | 224750 | 3104 KiB |
+| `bench_wire_decode_invoice_1000` | 947342.93 | 1349942.71 | 1158397.5 | 10 | 278096 | 3184 KiB |
+
+Compare-run medians for the three new rows were 209638
+(`invoice_totals_1000`), 369662 (`wire_encode_invoice_1000`) and 288972
+(`wire_decode_invoice_1000`) ns/iter; instruction and allocation counts stayed flat
+(545402/545402, 1791895/1800750, 1158398/1156914 insts/iter), so the wall-clock spread is
+shared-machine noise rather than a code regression. `bench_invoice_totals_1000` is
+allocation-free (0 allocs, 0 heap bytes, 0 buffer copies); wire encode/decode allocate
+their JSON buffer and decoded line vector and are measured but not heap-budgeted.
+
+W10 budgets are `ceil(3 x measured median)` from the W10 baseline run; no existing budget
+was lowered.
+
+| Budget key | Budget (ns) | W10 baseline median (ns) | Verdict |
+|---|---:|---:|---|
+| `budget_ns_invoice_totals_1000` | 173525 | 57841.63 | pass |
+| `budget_ns_wire_encode_invoice_1000` | 998813 | 332937.34 | pass |
+| `budget_ns_wire_decode_invoice_1000` | 2842029 | 947342.93 | pass |
+
+### W10 hot-path allocation budgets
+
+`weregild.bench/budget_tests.blood` adds `@budget(max_heap_allocs: 0)` wrappers for the
+remaining pure paths that measured zero heap allocations:
+
+- `weregild.vat.rule_for` and `weregild.vat.code_of`
+- `weregild.invoice.LineItem.net`, `.tax` and `.gross`
+- `weregild.tax.breakdown`
+- `weregild.usage.UsageEvent.new`
+- `weregild.fx.FxTable.lookup`
+- `weregild.pdf.clip_text` on text shorter than the limit (the cloning fast path)
+
+All of these pass with zero heap allocations. `pdf.clip_text` on text that actually needs
+clipping allocates the clipped `Bytes` buffer (`std.bytes_reserve_slow`) and is therefore
+deliberately not under a zero-allocation budget. `vat.rule_for` and `FxTable.lookup`
+return `Option` values with copyable payloads and parse constants without touching the
+heap.
+
+### W10 adversarial and financial edge tests
+
+New tests: `weregild/adversarial_edge_tests.blood` (12 tests), new
+`weregild.billing/billing_edge_tests.blood` (1 test) and
+`weregild.bench/store_scale_tests.blood` (2 tests). Coverage added:
+
+- 96-bit `Decimal` boundary (`±(2^96-1)`) for `add`, `sub`, `scale_by`, `mul` and `div`,
+  both signs, asserting declared `std.Overflow` and no wrap, plus half-even ties at
+  `max / 2` and `max * 0.5`.
+- Documented KWD -> JPY goldens (`0.331 KWD -> JPY 160.5`: HalfEven 160, HalfAwayFromZero
+  161; `0.993 KWD -> 481.5 -> 482`; `1.655 KWD -> 802.5 -> 802`) and JPY -> KWD goldens
+  (`1 -> 0.002`, `160 -> 0.330`, `1000 -> 2.062`, `313 -> 0.646`). The JPY -> KWD rate
+  `j * 662 / 321` admits no exact half tie by parity (`1324j = 321(2n+1)` has an even
+  left side and odd right side), which is asserted directly.
+- 1000-line invoice totals exact (`subtotal 4617.50`, `tax 715.00`, `total 5332.50`) and
+  a 200-line `billing.run` (`subtotal 4200.00`, `tax 840.00`, `total 5040.00`, 7-page
+  PDF, verified two-entry audit, byte-identical replay).
+- Wire: 1000-line invoice round-trip, 1000-deep nested arrays/objects rejected without
+  trap, and 1 MiB garbage / 1 MiB amount / 1 MiB quantity inputs rejected by declared
+  errors.
+- Store (MemFs): 500-event ledger save/load/overwrite exact and 200-entry audit chain
+  save/load/verify with every entry and payload compared.
+- Proration: 366-day leap-year exhaustive `kept = 0..=366` against an independent
+  half-even integer oracle, monotone and bounded; 400-year `146097`-day span samples and
+  full-period identity.

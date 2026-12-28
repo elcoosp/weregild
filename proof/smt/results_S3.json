@@ -1,0 +1,49 @@
+{
+  "lane": "S3",
+  "solver": "z3",
+  "solver_version": "Z3 version 5.5.0 - 64 bit",
+  "method": "z3 SMT-LIB2",
+  "command": "/opt/homebrew/bin/z3 proof/smt/<file>.smt2",
+  "generated": "2026-12-28",
+  "total_files": 4,
+  "total_checks": 24,
+  "failures": 0,
+  "proofs": [
+    {
+      "inv": "WER-14",
+      "file": "proof/smt/wer14_fx_identity_bounds.smt2",
+      "result": "unsat",
+      "checks": 4,
+      "solver_version": "Z3 version 5.5.0 - 64 bit",
+      "domain": "unbounded integers Z (QF_NIA); A >= 0, from > 0, to > 0; P = round(A*from/to) in all seven decimal.Rounding modes",
+      "notes": "Single-rounding cross-rate model: same-currency identity from == to > 0 gives P == A exactly in every mode; nearest modes satisfy 2*|P*to - A*from| <= to (error <= 1/2 minor unit); all seven modes satisfy |P*to - A*from| < to (error < 1 minor unit); non-negative input yields non-negative result."
+    },
+    {
+      "inv": "WER-23",
+      "file": "proof/smt/wer23_tier_rating.smt2",
+      "result": "unsat",
+      "checks": 6,
+      "solver_version": "Z3 version 5.5.0 - 64 bit",
+      "domain": "unbounded integers Z (QF_NIA); two tiers c1 >= 0, c2 >= c1, p1,p2 >= 0, q >= 0, all seven rounding modes",
+      "notes": "Graduated: total equals the piecewise formula (min(q,c1)*p1 + min(max(q-c1,0),c2-c1)*p2), is non-decreasing in q, and the slices are non-negative and cover min(q,c2). Volume: total = round(q*p_tier(q)) = q*p1 for q <= c1 else q*p2; non-decreasing in q under p1 <= p2. Caveat: raw volume pricing is not monotone when a price drops at a tier boundary (e.g. c1=10, c2=20, p1=100, p2=1: q=10 -> 1000, q=11 -> 11), so monotonicity is only claimed for non-decreasing tier prices."
+    },
+    {
+      "inv": "WER-27",
+      "file": "proof/smt/wer27_add_algebra.smt2",
+      "result": "unsat",
+      "checks": 7,
+      "solver_version": "Z3 version 5.5.0 - 64 bit",
+      "domain": "unbounded integers Z (QF_NIA) with i64 range [-2^63, 2^63-1] for the overflow boundary",
+      "notes": "Exact addition is commutative, associative, and has 0 as identity. In-range case: if a+b is in i64 range then b+a equals it and is in range; if both parenthesizations stay in range they agree. Overflow edges hi+positive, lo+negative, hi+1 and lo-1 leave the i64 range (declared std.Overflow, WER-09)."
+    },
+    {
+      "inv": "WER-15",
+      "file": "proof/smt/wer15_wire_roundtrip.smt2",
+      "result": "unsat",
+      "checks": 7,
+      "solver_version": "Z3 version 5.5.0 - 64 bit",
+      "domain": "integers and uninterpreted functions (ALL); money amounts at currency scales k in 0..4; lists of symbolic length n in 0..3 with per-item round-trip assumption",
+      "notes": "Money tuple (code, digits) round-trips when the amount fits the currency minor scale (digits = a/10^(4-k), decode multiplies back), and digit encoding is injective on valid amounts. Structural list round-trip for n = 0,1,2,3 from the per-element assumption dec_item(enc_item(x)) = x, and invoice encoding round-trips scalar fields plus the up-to-3-line list."
+    }
+  ]
+}

@@ -218,3 +218,52 @@ pub fn bench_billing_run_50(mut b: std.perf.Bencher) -> u64 {
     }
     last
 }
+
+// W10 scaling benchmarks: 1000-line invoice totals and wire encode/decode. Each returns
+// the last timed iteration's result so the bench checksum is iteration-independent.
+
+pub fn bench_invoice_totals_1000(mut b: std.perf.Bencher) -> u64 {
+    let inv = bs_invoice(1000u64)
+    let fallback = weregild.invoice.Totals {
+        subtotal: bs_eur("0.00"),
+        tax: bs_eur("0.00"),
+        total: bs_eur("0.00"),
+    }
+    let last: u64 = 0u64
+    while b.step() {
+        let totals = inv.totals() ?? fallback
+        last = (weregild.money.Money.minor(totals.total) ?? 0i64).to_u64()
+    }
+    last
+}
+
+pub fn bench_wire_encode_invoice_1000(mut b: std.perf.Bencher) -> u64 {
+    let inv = bs_invoice(1000u64)
+    let last: u64 = 0u64
+    while b.step() {
+        let json = weregild.wire.encode_invoice(inv)
+        last = json.len()
+    }
+    last
+}
+
+pub fn bench_wire_decode_invoice_1000(mut b: std.perf.Bencher) -> u64 {
+    let json = weregild.wire.encode_invoice(bs_invoice(1000u64))
+    let last: u64 = 0u64
+    while b.step() {
+        let n: u64 = try {
+            let decoded = weregild.wire.decode_invoice(json, move weregild.currency.EUR {})?
+            decoded.lines.len()
+        } catch {
+            std.json.Bad { .. } => 0u64,
+            weregild.wire.WireError.CurrencyMismatch { .. } => 0u64,
+            weregild.wire.WireError.InvalidStatus { .. } => 0u64,
+            std.Malformed { .. } => 0u64,
+            std.Overflow { .. } => 0u64,
+            decimal.InvalidScale { .. } => 0u64,
+            decimal.Inexact { .. } => 0u64,
+        }
+        last = n
+    }
+    last
+}
