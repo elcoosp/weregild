@@ -27,9 +27,37 @@ Toolchain Blood 0.0.25. Proof-first: the library is defined by `inv.toml` (27 in
 
 ## Proof-first registry (inv.toml)
 
-27 invariants — tiers: T0: 6, T2: 5, T3: 15, T4: 1; statuses: enforced: 6, modeled: 4, proven: 15, stated: 2; 19 artifact hashes stamped.
+27 invariants — tiers: T0: 6, T2: 1, T3: 19, T4: 1; statuses: enforced: 6, modeled: 1, proven: 19, stated: 1; 19 artifact hashes stamped.
 
 | INV | Tier | Target | Status | Artifact |
+|---|---|---|---|---|
+| WER-01 | T3 | T3 | proven | `proof/wer01_conservation.json` |
+| WER-02 | T3 | T0 | proven | `proof/wer02_idempotency.json` |
+| WER-03 | T0 | T0 | enforced | — |
+| WER-04 | T3 | T0 | proven | `proof/wer04_lifecycle.json` |
+| WER-05 | T3 | T3 | proven | `proof/wer05_audit_chain.json` |
+| WER-06 | T3 | T3 | proven | `proof/wer06_rounding.json` |
+| WER-07 | T3 | T3 | proven | `proof/wer07_allocate.json` |
+| WER-08 | T3 | T0 | proven | `proof/wer08_parse.json` |
+| WER-09 | T0 | T0 | enforced | — |
+| WER-10 | T0 | T0 | enforced | — |
+| WER-11 | T3 | T1 | proven | `proof/wer11_vat.json` |
+| WER-12 | T3 | T3 | proven | `proof/wer12_proration.json` |
+| WER-13 | T3 | T0 | proven | `proof/wer13_usage.json` |
+| WER-14 | T3 | T1 | proven | `proof/wer14_fx.json` |
+| WER-15 | T3 | T1 | proven | `proof/wer15_wire.json` |
+| WER-16 | T3 | T2 | proven | `proof/wer16_pdf.json` |
+| WER-17 | T2 | T0 | modeled | `proof/wer17_trap_audit.json` |
+| WER-18 | T0 | T0 | enforced | — |
+| WER-19 | T3 | T1 | proven | `proof/wer19_billing.json` |
+| WER-20 | T0 | T0 | enforced | — |
+| WER-21 | T4 | T2 | stated | — |
+| WER-22 | T3 | T1 | proven | — |
+| WER-23 | T3 | T2 | proven | `proof/wer23_usage_pricing.json` |
+| WER-24 | T3 | T2 | proven | `proof/wer24_cycle.json` |
+| WER-25 | T0 | T0 | enforced | — |
+| WER-26 | T3 | T2 | proven | `proof/wer26_store_atomic.json` |
+| WER-27 | T3 | T1 | proven | `proof/wer27_add_algebra.json` |
 |---|---|---|---|---|
 | WER-01 | T3 | T3 | proven | `proof/wer01_conservation.json` |
 | WER-02 | T3 | T0 | proven | `proof/wer02_idempotency.json` |
@@ -135,6 +163,7 @@ Toolchain Blood 0.0.25. Proof-first: the library is defined by `inv.toml` (27 in
 | W8 | billing replay identity fix, glotte v0.4.0 15-locale goldens, wire/typed T1 contracts, deeper coag campaign (12,288 execs), tier audit | — | done |
 | W9 | z3 SMT proofs (4 INV to T3), API-coverage gate 148/148, financial edge tests, PDF/wire scaling budgets | — | done |
 | W10 | z3 proofs for conservation/lifecycle/idempotency/audit/usage/store/fx/tiers/wire/numbering (11 more INV -> T3), 1000-line + 96-bit boundary tests, new @budget paths, W10 budgets | — | done |
+| W11 | z3 proofs for parse/PDF xref/cycle geometry/billing (4 more INV -> T3), tier audit refresh, docs sync | — | done |
 
 ## Finish gate (run from the repo root)
 

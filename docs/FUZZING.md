@@ -99,12 +99,13 @@ blood --db /tmp/wg-N5-db run weregild.gates.main -- weregild
   - usage idempotence 3327 (corpus 1, edges 127)
   - 9,627 cases total, 0 failures, 0 milestones, 0 rejected.
 - `blood test weregild` covers the whole library package; the workspace total at the
-  WAVE 7 docs sync is 423 tests (all members), 0 failures, and the INV-id gate reports
-  `INV-id gate: OK (423 tests scanned)` with 0 missing (`proof/INV_MAP.md` is the last
+  WAVE 10 docs sync is 496 tests (all members), 0 failures, and the INV-id gate reports
+  `INV-id gate: OK (496 tests scanned)` with 0 missing (`proof/INV_MAP.md` is the last
   checked-in map snapshot, regenerated with `--inv-map --map`).
 - Whole-package checks at the same snapshot: `blood check` ok (9 members), `blood lint`
-  exit 0 (warnings only in concurrently added adversarial test helpers), and
-  `weregild.gates.main -- weregild` -> `G0 no-float: OK (41 files scanned)`.
+  `ok: 0 lint findings`, `weregild.gates.main -- weregild` -> `G0 no-float: OK (43 files
+  scanned)`, and `weregild.gates.main -- --api-coverage weregild` -> `API coverage gate:
+  OK (148/148 public functions mapped, 148 entries, 0 uncovered, 0 stale)`.
 - Lint of the property file: `blood --db /tmp/wg-N5-db lint weregild/fuzz_tests.blood` ->
   0 findings.
 - No counterexamples were found by the property suite; no source bugs were fixed in this
@@ -200,7 +201,27 @@ example's planted parser bug), 24 edges, 13 -> 12 corpus entries, 21 failures, w
 `bt1_12_coag-example_7204577530465901098_365985663_1439981972` (446,673 exec/s). That is
 reproducible from `~/Documents/repos/coag` and is separate from the weregild targets above.
 
-## 4. Reading the results
+## 4. Wave 9–10 deterministic edge suites (complements to tape/coag)
+
+The tape suite and coag campaign are seeded searches (T4 residue, `inv.toml`). Waves 9–10
+added fixed, deterministic edge suites that pin the same invariants at the boundaries the
+fuzzers cannot reach by sampling:
+
+| Suite | Tests | Focus | INV-ids |
+|---|---:|---|---|
+| `weregild/financial_edge_tests.blood` | 17 | half-cent/mill ties across seven rounding modes, multi-currency invoice totals, FX trips, credit notes, proration calendar edges | WER-01, WER-03, WER-06, WER-11, WER-12, WER-14, WER-17, WER-18, WER-24 |
+| `weregild/adversarial_edge_tests.blood` | 12 | 96-bit `Decimal` boundary overflow, KWD<->JPY tie goldens, 1000-line invoice/wire, 1000-deep nesting, 1 MiB inputs, leap/400-year proration | WER-01, WER-06, WER-09, WER-12, WER-14, WER-15, WER-18 |
+| `weregild.billing/billing_financial_tests.blood` | 4 | 50-line mixed VAT runs, reverse charge, credit lines, EUR/JPY rounding ties | WER-01, WER-06, WER-11, WER-18, WER-19 |
+| `weregild.billing/billing_edge_tests.blood` | 1 | 200-line run totals, 7-page PDF, audit verify, byte-identical replay | WER-01, WER-16, WER-19 |
+| `weregild.bench/store_scale_tests.blood` | 2 | 500-event ledger and 200-entry audit chain save/load under MemFs | WER-05, WER-13, WER-26 |
+
+Separately, the machine-checked SMT proofs (`proof/smt/*.smt2`: 20 files / 134 obligations
+at the W10 registry snapshot, 24 files / 178 on the current tree with the W11 T1 additions,
+all `unsat` under Z3 `5.5.0 - 64 bit`) are the T3 evidence layer; see `docs/SMT_PROOFS.md`
+and `proof/TIER_AUDIT.md`. They are unbounded integer proofs about encoded models, not a
+replacement for the bounded differentials or the fuzz campaigns.
+
+## 5. Reading the results
 
 - `verdict: Sampled` means the campaign completed its budget without exhausting a model.
   It is evidence of sampled agreement, not an exhausted proof.

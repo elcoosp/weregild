@@ -236,3 +236,26 @@ and `failed=0`.
   non-decreasing volume prices.
 - Hash collision resistance (SHA-256) and decimal exactness remain dependency axioms
   (`PROOF_HOLES.md` H-01, H-02, H-06).
+
+## 8. Lane T1 additions: WER-24, WER-08, WER-19, WER-16
+
+Lane T1 adds four SMT-LIB2 files (44 obligations total), all `unsat` under
+Z3 `5.5.0 - 64 bit`; `proof/smt/results_T1.json` records the per-file counts
+and `sh proof/smt/run.sh` reports `files=24 checks=178 failed=0`.
+
+| INV | file | checks | statement |
+|---|---|---:|---|
+| WER-24 | `proof/smt/wer24_cycle_geometry.smt2` | 10 | Over unbounded integers for valid half-open cycles `[start, end)`: `days >= 0`, and `days >= 1` when non-empty; `0 <= overlap(a,b) <= min(days(a), days(b))`; overlap symmetric; a day contained in both cycles implies `overlap >= 1`; disjoint cycles have zero overlap; saturating subtraction on a valid `i64` range is non-negative, and a `Cycle.new`-accepted range keeps `end - start` inside `i64`, so the exact subtraction model matches the implementation. |
+| WER-08 | `proof/smt/wer08_parse.smt2` | 9 | Bounded digit grammar encoded at the integer level (`sign`, 1..6 integer digits, 0..2 fraction digits): parse-format-parse round-trips for EUR fixed 2-decimal rendering at k = 0, 1, 2; formatting is canonical (zero-padded to 2 fraction digits), stays inside the digit bounds, canonicalises zero to `0.00`, and is injective on the value range; a third fractional digit with non-zero last digit is inexact at EUR scale. Empty, sign-only, bare-dot and non-digit tokens are outside the accepted language (stated precisely in the file header). |
+| WER-19 | `proof/smt/wer19_billing_conservation.smt2` | 10 | Composes WER-01 invoice totals with the WER-02 2-key journal model: for n = 1..3 symbolic lines `run()` totals equal invoice totals and `total = subtotal + tax`; a recorded key replays its recorded totals and leaves journal length, keys and payloads unchanged; a fresh key is recorded once; applying the same key twice replays the first outcome; two distinct keys occupy distinct slots and each replays its own totals; replay ignores the new request's amounts; recorded conserving totals replay conserving. |
+| WER-16 | `proof/smt/wer16_pdf.smt2` | 15 | Structural xref core of `build_pages` for k = 1..5: accumulating object lengths from a non-negative start with positive block lengths gives strictly increasing offsets (prefix-sum lemma), `o_k` and `xref_offset` equal the summed lengths, and xref entries equal `o_i`, are distinct and strictly ordered before `startxref`, so following `startxref` reads exactly k objects in order. |
+
+Caveats (same discipline as §5): these are unbounded-integer statements about
+manual abstractions of the kernels; the model-to-source link remains the T2
+differential/exhaustive artifacts (`proof/wer08_parse.json`,
+`proof/wer16_pdf.json`, `proof/wer19_billing.json`, `proof/wer24_cycle.json`)
+and the dependency assumptions in `PROOF_HOLES.md`. WER-08 is integer-level
+(no string theory); WER-16 is the structural xref/prefix-sum core only and
+byte-level validation through `pkg/pdf` remains the T2/T4 oracle; WER-24's
+saturating-literal behaviour is covered by the non-negativity and
+`Cycle.new`-guard claims rather than a full `i64` bitvector model.

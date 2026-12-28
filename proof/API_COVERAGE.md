@@ -1,15 +1,21 @@
-# weregild — API-invariant coverage (LANE Q2, 2026-12-28)
+# weregild — API-invariant coverage (LANE Q2, refreshed LANE T2, WAVE 11, 2026-12-28)
 
 Doctrine: every public API must have at least one invariant from `inv.toml`.
 Scope: the public functions of package `weregild` (12 library modules, 148 `pub fn`
 declarations). `weregild/currency.blood` exports zero-sized marker types and the `Currency`
 trait (no `pub fn`); facade constant `weregild.VERSION` is not a function.
 
+WAVE 11 refresh: the public function set is unchanged since the W9 gate landed (148
+`pub fn` across the 12 library modules; the `weregild.gates`/`weregild.fuzz`/other edge
+packages are out of scope, as before). Re-running the gate reports 148/148 mapped, 0
+uncovered, 0 stale; no row below changed. `docs/API.md` lists all 148 symbols.
+
 ## Gate command
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
-blood --db /tmp/wg-Q2-db run weregild.gates.main -- --api-coverage weregild
+blood --db /tmp/wg-T2-db run weregild.gates.main -- --api-coverage weregild
+# API coverage gate: OK (148/148 public functions mapped, 148 entries, 0 uncovered, 0 stale)
 ```
 
 The gate is implemented in `weregild.gates/api_coverage.blood` and selected by
@@ -256,11 +262,13 @@ was added to `inv.toml`. Accessors inherit the invariant of the representation t
 ## Verification (measured)
 
 ```text
-blood --db /tmp/wg-Q2-db check weregild.gates   -> ok: check
-blood --db /tmp/wg-Q2-db lint weregild.gates    -> ok: 0 lint findings
-blood --db /tmp/wg-Q2-db test weregild.gates    -> 15 passed, 0 failed (7 new API-coverage tests)
-blood --db /tmp/wg-Q2-db run weregild.gates.main -- --api-coverage weregild
+blood --db /tmp/wg-T2-db check weregild.gates   -> ok: check
+blood --db /tmp/wg-T2-db lint weregild.gates    -> ok: 0 lint findings
+blood --db /tmp/wg-T2-db test weregild.gates    -> ok listed=0 picked=15 executed=15 passed=15 failed=0
+blood --db /tmp/wg-T2-db run weregild.gates.main -- --api-coverage weregild
   -> API coverage gate: OK (148/148 public functions mapped, 148 entries, 0 uncovered, 0 stale)
+blood --db /tmp/wg-T2-db run weregild.gates.main -- weregild
+  -> G0 no-float: OK (43 files scanned)
 ```
 
 Gate self-tests live in `weregild.gates/api_coverage_tests.blood` and cite WER-25 (gate

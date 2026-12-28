@@ -504,6 +504,32 @@ through `cli.report`, and an I/O error (for example an unwritable `--out` path) 
 Example handling from a shell caller: check the process exit status first; on failure the
 `tax error:`/`fx error:` line on stdout names the input that was rejected.
 
+## Wave 9–10 boundary evidence
+
+The W9 financial edge suite (`weregild/financial_edge_tests.blood`, 17 tests) and the W10
+adversarial edge suite (`weregild/adversarial_edge_tests.blood`, 12 tests) re-exercise the
+declared error surfaces at the extreme boundaries; no `fails` set changed.
+
+- **96-bit `Decimal` boundary** (`adv 96-bit boundary *`, WER-09/WER-06): `add`, `sub`,
+  `scale_by`, `mul` and `div` at `±792281625142643375935439503.35` EUR (and the zero-decimal
+  JPY boundary) fail `std.Overflow` on magnitude growth in both signs instead of wrapping;
+  `max / 0` fails `std.DivByZero`; `max + min` and `max - max` yield exact zero.
+- **Proration day-count validation** (`q3 proration refuses invalid day counts and zero
+  period`, WER-12/WER-17): `total_days == 0` fails `std.DivByZero`; negative kept days and
+  negative total days fail `std.Malformed`.
+- **Wire large / deeply nested inputs** (`adv wire deeply nested arrays rejected without
+  trap`, `adv wire 1MiB strings rejected by declared error`, WER-15): 1000-deep arrays or
+  objects, a 1 MiB garbage string, a 1 MiB amount and a 1 MiB quantity all fail a declared
+  error (`std.json.Bad`, `WireError.*`, `std.Malformed`, `std.Overflow`, `decimal.*`) with
+  no trap; a valid `EUR 12.34` document still decodes next to them.
+- **Invoice / billing / store at scale** (`adv invoice with 1000 lines totals exact`,
+  `billing edge 200-line run ...`, `billing q3 ...`, `store scale ...`, WER-01/WER-19/WER-26):
+  1000-line invoice totals, 200-line billing run, 50 mixed VAT lines and 200/500-store
+  round-trips either succeed with exact conserved totals or hit their existing declared
+  error surfaces; no new error variant was introduced.
+- Every new test cites its INV-id; the mapping is in `proof/INV_MAP.md`, and the
+  invariant/artifact audit is `proof/TIER_AUDIT.md`.
+
 ## Proof-first error discipline
 
 Errors are part of the invariant surface, not an afterthought:

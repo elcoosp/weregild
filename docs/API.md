@@ -2,8 +2,10 @@
 
 Source-derived reference for weregild `0.1.0` on Blood `0.0.25`. Everything listed here is
 `pub` in the workspace; private helpers are omitted. Signatures, `fails` sets and `needs`
-sets are copied from the source at the WAVE 7 snapshot; `ensures` contracts are summarised
-(see [CONTRACTS.md](CONTRACTS.md) for the full clauses).
+sets are copied from the source at the WAVE 10 snapshot (refreshed for the W9 API-coverage
+gate surface); `ensures` contracts are summarised (see [CONTRACTS.md](CONTRACTS.md) for the
+full clauses). The 148 public functions of package `weregild` are mapped to INV-ids in
+`proof/API_COVERAGE.md`.
 
 Conventions used below:
 
@@ -904,13 +906,15 @@ blood build weregild.cli.main -o /tmp/weregild
 
 ## weregild.gates
 
-Two gates in package `weregild.gates` (`caps: [.Fs, .Env, .Stdio, .Process]`), both
+Three gates in package `weregild.gates` (`caps: [.Fs, .Env, .Stdio, .Process]`), all
 token-level (no regex; comments and string literals are skipped) and read-only:
 
 1. **G0 no-float scanner** (`main.blood`): forbids binary-float identifiers in library source.
 2. **INV-id gate** (`invmap.blood`): every `test "..."` must cite a `WER-xx` invariant in its
    title, the contiguous standalone comment block above it, or the first contiguous comment
    block in its body.
+3. **API-coverage gate** (`api_coverage.blood`): every `pub fn` in package `weregild` must be
+   mapped to at least one `WER-xx` id in the declared table; selected by `--api-coverage`.
 
 ```blood
 pub const FLOATING_TOKENS: [str; 6] = ["f32", "f64", "to_f32", "to_f64", "from_f32", "from_f64"]
@@ -941,13 +945,42 @@ pub fn scan_tests(src: str) -> Vec<TestInfo>
 pub fn run_inv_map(roots: Vec<str>, markdown: bool) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed }
 ```
 
+```blood
+pub struct ApiEntry { pub symbol: str, pub invs: Vec<str> }
+pub struct ApiTable { pub entries: Vec<ApiEntry>, pub errors: Vec<str> }
+pub struct ApiReport {
+    pub public_total: u64,
+    pub covered: u64,
+    pub mapped_entries: u64,
+    pub uncovered: Vec<str>,
+    pub stale: Vec<str>,
+    pub empty_invs: Vec<str>,
+    pub duplicates: Vec<str>,
+    pub errors: Vec<str>
+}
+
+pub const API_TABLE: [str; 148]
+
+pub fn is_inv_id(token: str) -> bool
+pub fn scan_public_fns(src: str) -> Vec<str>
+pub fn parse_api_table(rows: [str]) -> ApiTable
+pub fn check_api_coverage(table: [str], public_fns: [str]) -> ApiReport
+pub fn run_api_coverage(roots: Vec<str>, table: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed }
+```
+
 | Item | Description |
 |---|---|
 | `scan(src)` | Returns every forbidden floating-point identifier occurrence in `src`, in source order. |
-| `main()` | Without `--inv-map`: scans every `.blood` file under each argument root (default root `weregild`; a `.blood` argument is treated as a file). Prints one `G0 no-float violation: <token> in <file>` line per hit; exits `1` via `std.sys.Process.exit` if any hit, otherwise prints `G0 no-float: OK (<n> files scanned)`. With `--inv-map`: treats remaining arguments as roots (default `weregild`), runs `run_inv_map`, supports `--map` to emit the markdown table (`# weregild INV map`, one row per test with `MISSING` for gaps, ending `Tests scanned: <n>; missing INV-id: <m>`). Missing ids exit `1`; otherwise prints `INV-id gate: OK (<n> tests scanned)`. |
+| `main()` | Without flags: scans every `.blood` file under each argument root (default root `weregild`; a `.blood` argument is treated as a file). Prints one `G0 no-float violation: <token> in <file>` line per hit; exits `1` via `std.sys.Process.exit` if any hit, otherwise prints `G0 no-float: OK (<n> files scanned)`. With `--inv-map`: treats remaining arguments as roots (default `weregild`), runs `run_inv_map`, supports `--map` to emit the markdown table (`# weregild INV map`, one row per test with `MISSING` for gaps, ending `Tests scanned: <n>; missing INV-id: <m>`). Missing ids exit `1`; otherwise prints `INV-id gate: OK (<n> tests scanned)`. With `--api-coverage`: runs `run_api_coverage` over the remaining roots and prints the API coverage summary. |
 | `tokenize(src)` | Lexes Blood source enough to find tests, comments, strings and identifiers. |
 | `scan_tests(src)` | Returns every `test "..."` declaration with its title, line and attached `WER-xx` ids (near-miss tokens such as `WER-1x` are rejected; duplicate ids are collapsed). |
 | `run_inv_map(roots, markdown)` | Runs the gate over the roots (files or directories, recursively), printing `INV-id missing: <file>: <title> (line <n>)` per gap or the markdown map; returns `0` when all tests cite an id and `1` otherwise. |
+| `is_inv_id(token)` | True for a `WER-<digits>` invariant token (digits only after the prefix). |
+| `scan_public_fns(src)` | Returns every public function declared in `src`, in source order; a companion declaration `pub fn Type.method` yields `"Type.method"`. |
+| `parse_api_table(rows)` | Parses `symbol|WER-xx[,WER-yy...]` rows into `ApiEntry` values and collects malformed-row errors. |
+| `check_api_coverage(table, public_fns)` | Checks the table against the scanned public functions and reports uncovered, stale, duplicate and empty mappings (`ApiReport`). |
+| `run_api_coverage(roots, table)` | Scans non-test `.blood` files under the roots, runs the check, prints diagnostics and `API coverage gate: OK (n/n public functions mapped, ...)` or `FAIL (...)`; returns `0`/`1`. |
+| `API_TABLE` | The declared mapping for the 148 public functions of package `weregild`; see `proof/API_COVERAGE.md`. |
 
 Run the gates from the repo root:
 
@@ -956,6 +989,8 @@ blood run weregild.gates.main -- weregild
 blood run weregild.gates.main -- --inv-map --map \
   weregild weregild.model weregild.pdf weregild.cli weregild.billing \
   weregild.store weregild.fuzz weregild.bench weregild.gates
+blood run weregild.gates.main -- --api-coverage weregild
+# API coverage gate: OK (148/148 public functions mapped, 148 entries, 0 uncovered, 0 stale)
 ```
 
 ---

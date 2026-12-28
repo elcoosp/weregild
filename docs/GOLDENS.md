@@ -326,6 +326,84 @@ All strings are exact compact RFC 8259 JSON (field order fixed).
 - The all-tests INV-id gate (`weregild.gates` `--inv-map`) is expected to report
   `INV-id gate: OK (<n> tests scanned)` with `missing INV-id: 0`; `proof/INV_MAP.md` is the
   last checked-in map snapshot, regenerated with `--inv-map --map`.
+- The API-coverage gate (`blood run weregild.gates.main -- --api-coverage weregild`) is
+  expected to report `API coverage gate: OK (148/148 public functions mapped, 148 entries,
+  0 uncovered, 0 stale)`; the mapping is `proof/API_COVERAGE.md`.
+- The SMT proof runner (`sh proof/smt/run.sh`) is expected to end `files=24 checks=178
+  failed=0` on the current tree (20 files / 134 checks are the W10 registry set; the W11 T1
+  additions add the four `wer08/16/19/24` files), every obligation `unsat` under Z3
+  `5.5.0 - 64 bit`; the machine-readable results and per-file assumptions are in
+  `docs/SMT_PROOFS.md` and `proof/z3_proofs.json`.
+
+## 13. Wave 9–10 additions (financial edge, adversarial edge, scaling, SMT)
+
+### Rounding ties and single rounding (`weregild/financial_edge_tests.blood`, 17 tests)
+
+Rounding-mode order in the vectors below is `[HalfEven, HalfAwayFromZero, HalfTowardZero,
+TowardZero, AwayFromZero, Ceiling, Floor]`.
+
+| Golden | Exact expectation | Asserted by |
+|---|---|---|
+| EUR `from_decimal` half-cent ties | `1.005` → minor `[100,101,100,100,101,101,100]`; `1.015` → `[102,102,101,101,102,102,101]`; `-1.005` → `[-100,-101,-100,-100,-101,-100,-101]`; `-1.015` → `[-102,-102,-101,-101,-102,-101,-102]` | `weregild/financial_edge_tests.blood` → `q3 EUR half-cent ties across seven rounding modes` |
+| JPY/KWD half-unit ties | JPY `1.5` → `[2,2,1,1,2,2,1]`; JPY `2.5` → `[2,3,2,2,3,3,2]`; KWD `1.2345` → `[1234,1235,1234,1234,1235,1235,1234]`; KWD `1.2355` → `[1236,1236,1235,1235,1236,1236,1235]` (negatives mirror) | `weregild/financial_edge_tests.blood` → `q3 JPY and KWD half-unit ties across seven rounding modes` |
+| Multi-currency invoice totals | EUR `37.02 / 7.40 / 44.42`; USD `39.98 / 4.00 / 43.98`; JPY `3000 / 300 / 3300`; KWD `3.702 / 0.740 / 4.442` (subtotal / tax / total) | `weregild/financial_edge_tests.blood` → `q3 multi-currency invoices preserve minor-unit scales` |
+| FX three-hop rounding | EUR `120.00` → USD `129.88` → JPY `19261` → EUR `120.01` | `weregild/financial_edge_tests.blood` → `q3 FX invoice total USD JPY EUR round trip within one minor unit` |
+| Credit note cancels a sale | EUR `120.00` / `-120.00`; USD `110.00` / `-110.00`; JPY `1100` / `-1100`; KWD `5.923` / `-5.923` | `weregild/financial_edge_tests.blood` → `q3 credit note cancels a sale exactly in four currencies` |
+| Mixed reverse charge | subtotal `EUR 150.00`, tax `EUR 20.00`, total `EUR 170.00`; domestic line tax `EUR 20.00` | `weregild/financial_edge_tests.blood` → `q3 mixed reverse charge and domestic lines conserve tax` |
+| Zero and credit lines | subtotal `EUR 50.00`, tax `EUR 10.00`, total `EUR 60.00`; credit net `EUR -50.00`, tax `EUR -10.00` | `weregild/financial_edge_tests.blood` → `q3 zero-value and negative credit lines conserve invoice totals` |
+| Calendar proration | days: Jan 31, leap Feb 29, Apr 30, common Feb 28, 2024 366, 2025 365; `prorate(EUR 100.00, 1, total)` minor `[323,345,333,357,27,27]`; last-day minor `[9677,9655,9667,9643,9973,9973]`; full period == `EUR 100.00` exactly | `weregild/financial_edge_tests.blood` → `q3 proration calendar month lengths leap day and year boundaries` |
+| One-cent proration tie | `EUR 0.01` over 30 days: HalfEven is 0 for `kept <= 15` else 1; HalfAwayFromZero is 0 for `kept < 15` else 1; Floor is 0 except `kept == 30`; Ceiling is 0 only at `kept == 0` | `weregild/financial_edge_tests.blood` → `q3 one cent proration over 30 days rounds by policy` |
+| Invalid proration days | `total == 0` → `std.DivByZero`; negative kept or negative total → `std.Malformed` | `weregild/financial_edge_tests.blood` → `q3 proration refuses invalid day counts and zero period` |
+
+### 96-bit boundary, FX ties and scaling (`weregild/adversarial_edge_tests.blood`, 12 tests)
+
+| Golden | Exact expectation | Asserted by |
+|---|---|---|
+| 96-bit decimal boundary | max EUR `792281625142643375935439503.35`, min `-792281625142643375935439503.35`; `max / 2` HalfEven `...751.68`, TowardZero/Floor `...751.67`; `min / 2` HalfEven `...751.68`, TowardZero `...751.67`, Floor `...751.68`, Ceiling `...751.67`; `min / -1` is the positive max | `weregild/adversarial_edge_tests.blood` → `adv 96-bit boundary add and sub overflow both signs`, `adv 96-bit boundary scale_by overflow both signs`, `adv 96-bit boundary mul overflow and ties both signs`, `adv 96-bit boundary div overflow and ties both signs` |
+| 96-bit overflow | `±max` add/sub / scale_by / mul out of range → `std.Overflow`; `max / 0.5` and `max / 0.000001` overflow; `max / 0` → `std.DivByZero` | same four tests |
+| KWD → JPY documented ties | `0.331 KWD` → JPY `160` (HalfEven, HalfTowardZero, TowardZero, Floor) / `161` (HalfAwayFromZero, AwayFromZero, Ceiling); negative tie `-160` / `-161`; `0.993 KWD` → `482` HalfEven; `1.655 KWD` → `802` HalfEven / `803` HalfAwayFromZero; `1.000 KWD` → `485` HalfEven, `484` Floor | `weregild/adversarial_edge_tests.blood` → `adv FX KWD to JPY half ties documented golden` |
+| JPY → KWD documented parity | `1 JPY` → `KWD 0.002`; `160 JPY` → `KWD 0.330`; `1000 JPY` → `KWD 2.062`; `313 JPY` → `KWD 0.646` HalfEven, `0.645` TowardZero/Floor; two-leg `0.331 KWD -> 160 JPY -> 0.330 KWD`; no exact half tie for `1..500 JPY` | `weregild/adversarial_edge_tests.blood` → `adv FX JPY to KWD parity golden with no exact tie` |
+| 1000-line invoice | `line_count == 1000`; subtotal `EUR 4617.50` (minor `461750`), tax `EUR 715.00` (`71500`), total `EUR 5332.50` (`533250`); independent per-line sum matches | `weregild/adversarial_edge_tests.blood` → `adv invoice with 1000 lines totals exact` |
+| Wire 1000-line round trip | decoded invoice has `number == "INV-ADV-1000"`, status `Draft`, 1000 lines; `totals.total == EUR 5332.50` | `weregild/adversarial_edge_tests.blood` → `adv wire 1000-line invoice round trip exact` |
+| Wire nesting / 1 MiB inputs | 1000-deep arrays/objects and `{...}` nesting rejected (declared error, no trap); 1 MiB garbage, 1 MiB amount digits and 1 MiB quantity rejected by a declared error; valid `EUR 12.34` still decodes | `weregild/adversarial_edge_tests.blood` → `adv wire deeply nested arrays rejected without trap`, `adv wire 1MiB strings rejected by declared error` |
+| Proration spans | 366-day leap year exhaustive `kept = 0..=366` against an independent half-even integer oracle, monotone and bounded; 400-year `146097`-day span samples and full-period identity | `weregild/adversarial_edge_tests.blood` → `adv proration leap year 366 days exhaustive kept 0 to 366`, `adv proration 400-year 146097-day span` |
+
+### Billing at scale and rounding ties (`weregild.billing`)
+
+| Golden | Exact expectation | Asserted by |
+|---|---|---|
+| 50 mixed VAT lines | subtotal `EUR 50.50`, tax `EUR 5.50`, total `EUR 56.00`; per-line sums equal totals; audit verifies | `weregild.billing/billing_financial_tests.blood` → `billing q3 fifty mixed VAT lines exact totals` |
+| Reverse charge vs domestic | domestic `EUR 150.00 / 20.00 / 170.00`; reverse charge `EUR 150.00 / 0.00 / 150.00` with `vat_bps == 0` and zero line tax | `weregild.billing/billing_financial_tests.blood` → `billing q3 reverse charge zeroes mixed rates in one invoice` |
+| Zero/credit lines in a run | `EUR 50.00 / 10.00 / 60.00`; credit line net `EUR -50.00`, tax `EUR -10.00`; cancel-all run totals `EUR 0.00 / 0.00 / 0.00` | `weregild.billing/billing_financial_tests.blood` → `billing q3 zero-value line and negative credit line conserve totals` |
+| EUR/JPY rounding ties | EUR subtotal `100.52`, tax `19.03`, total `119.55`; JPY subtotal `1605`, tax `160`, total `1765`; JPY line net `500`, half-yen tax line `10` | `weregild.billing/billing_financial_tests.blood` → `billing q3 EUR and JPY runs exact at rounding ties` |
+| 200-line billing run | 200 lines of `2 x 10.50 @ 20%`; subtotal `EUR 4200.00`, tax `EUR 840.00`, total `EUR 5040.00`; 7 PDF pages (`Page 7 of 7`); 2 audit entries; same-key replay returns byte-identical PDF and totals | `weregild.billing/billing_edge_tests.blood` → `billing edge 200-line run conserves totals, verifies audit and replays bytes` |
+
+### Scaling benchmarks and zero-allocation budgets
+
+- `weregild.bench/bench_scaling.blood` now holds 13 scaling benchmarks: PDF at 1/32/64/128
+  lines, wire encode/decode at 200 lines, store save/load of 200 events (MemFs), audit
+  verification of 500 entries, `billing.run` with 50 usage lines (W9), and 1000-line
+  invoice totals plus wire encode/decode at 1000 lines (W10). Budget keys
+  `budget_ns_*_1000` are `173525` / `998813` / `2842029` ns; see `docs/PERF.md` for the
+  measured medians and all budget verdicts.
+- `weregild.bench/budget_tests.blood` (`@budget(max_heap_allocs: 0)`, WER-20) covers the
+  W9 paths `Money.sub/neg/abs/div/parse/format`, `proration.prorate/change_plan`,
+  `fx.to_target`, `Invoice.totals`, `pdf.text_width`, `pdf.page_count_for_rows` and the
+  W10 paths `vat.rule_for`, `vat.code_of`, `LineItem.net/tax/gross`, `tax.breakdown`,
+  `UsageEvent.new`, `FxTable.lookup` and `pdf.clip_text` (short fast path); all report zero
+  heap allocations. `pdf.clip_text` on text that needs clipping allocates and is not
+  budgeted.
+- `weregild.bench/store_scale_tests.blood` (2 tests, WER-26/WER-13/WER-05) round-trips a
+  500-event ledger and a 200-entry audit chain under `std.sys.MemFs`.
+
+### SMT proof goldens (not string goldens)
+
+`docs/SMT_PROOFS.md` records the `proof/smt/*.smt2` files: 20 files / 134 `(check-sat)`
+obligations were recorded against `inv.toml` at W10 (WER-01/02/04/05/06/07/11/12/13/14/15/22/23/26/27),
+and the W11 T1 additions for WER-08/16/19/24 bring the current tree to 24 files / 178
+obligations; all obligations are `unsat` under Z3 `5.5.0 - 64 bit` and `sh proof/smt/run.sh`
+reproduces the counts. They are machine-checked mathematical statements about encoded
+models, not runtime output.
 
 ## Keeping the catalogue honest
 

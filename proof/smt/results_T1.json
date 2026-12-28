@@ -1,0 +1,62 @@
+{
+  "lane": "T1",
+  "invariants": ["WER-08", "WER-16", "WER-19", "WER-24"],
+  "solver": "z3",
+  "solver_version": "Z3 version 5.5.0 - 64 bit",
+  "method": "z3 SMT-LIB2",
+  "command": "sh proof/smt/run.sh",
+  "generated": "2026-12-28",
+  "total_files": 4,
+  "total_checks": 44,
+  "failures": 0,
+  "full_suite": {
+    "files": 24,
+    "checks": 178,
+    "failed": 0
+  },
+  "proofs": [
+    {
+      "inv": "WER-24",
+      "file": "proof/smt/wer24_cycle_geometry.smt2",
+      "result": "unsat",
+      "checks": 10,
+      "logic": "QF_NIA",
+      "domain": "unbounded integers Z; valid half-open cycles [start,end) with end >= start; overlap = max(0, min(a.end,b.end) - max(a.start,b.start)); contains(c,d) = c.start <= d < c.end; plus i64 bounds for the saturating-subtraction boundary",
+      "notes": "Valid cycles have days >= 0, and non-empty cycles have days >= 1. Overlap is non-negative, bounded above by min(days(a), days(b)), symmetric, and zero for disjoint cycles; a day contained in both cycles forces overlap >= 1 (also positive overlap with the unit day [d,d+1)). Saturating subtraction on a valid i64 range never goes negative, and a Cycle.new-accepted range (start >= 0 or end <= start + i64.MAX) keeps end - start inside i64, so the exact subtraction model equals the implementation."
+    },
+    {
+      "inv": "WER-08",
+      "file": "proof/smt/wer08_parse.smt2",
+      "result": "unsat",
+      "checks": 9,
+      "logic": "QF_NIA",
+      "domain": "bounded digit grammar encoded as integers: optional sign in {-1,+1}, 1..6 integer digits (0 <= ip <= 999999), 0..2 fraction digits (0 <= fd < 10^kd); EUR fixed 2-decimal formatting; non-digit, empty, sign-only and bare-dot tokens are outside the accepted language and have no tuple in the model",
+      "notes": "Parse-format-parse round-trips for k = 0, 1, 2 fraction digits; formatting is canonical (integer part ip, fraction = hundredths with zero padding), stays inside the 1..6 digit / 2 fraction digit bounds, preserves |minor| <= 99999999, and canonicalises zero to positive 0.00; formatting is injective on the value range; a third fractional digit with a non-zero last digit is inexact at EUR scale (no integer minor value satisfies 10*m = 1000*ip + fd3 when fd3 mod 10 != 0)."
+    },
+    {
+      "inv": "WER-19",
+      "file": "proof/smt/wer19_billing_conservation.smt2",
+      "result": "unsat",
+      "checks": 10,
+      "logic": "QF_NIA",
+      "domain": "unbounded integers Z; symbolic line nets/taxes/grosses n = 1..3; 2-key InvoiceBook journal with slots 0..1, recorded totals triple (subtotal,tax,total), symbolic initial history length 0..2, candidate invoice totals conserving",
+      "notes": "Composes WER-01 totals with the WER-02 journal model: for n = 1..3 symbolic lines run() totals equal invoice totals and total = subtotal + tax. A key already in the journal replays its recorded totals and leaves length, keys and payloads unchanged; a fresh key is recorded once; applying the same key twice replays the first outcome; two distinct keys occupy distinct slots and each replays its own totals; replay ignores the new request's candidate amounts; recorded conserving totals replay conserving."
+    },
+    {
+      "inv": "WER-16",
+      "file": "proof/smt/wer16_pdf.smt2",
+      "result": "unsat",
+      "checks": 15,
+      "logic": "QF_LIA",
+      "domain": "unbounded integers Z; k = 1..5 object blocks with start offset st >= 0 and lengths l_i >= 1; xref_offset = st + sum(l_i); xref length lx >= 1; startxref = xref_offset",
+      "notes": "Structural xref core of weregild.pdf/write.blood::build_pages: accumulating object lengths yields strictly increasing offsets (prefix-sum lemma for k = 1..5), o_k and xref_offset equal the summed lengths, and xref entries equal o_i, are pairwise distinct and strictly ordered before startxref, so a reader following startxref reads exactly k objects in order. Byte-level PDF validation through pkg/pdf remains the T2/T4 oracle (proof/wer16_pdf.json); offsets fit in the emitted u64 range (no wraparound)."
+    }
+  ],
+  "caveats": [
+    "All four proofs are unbounded-integer (QF_NIA/QF_LIA) statements about manual abstractions of the Blood kernels; the kernel-to-model refinement remains the T2 differential/exhaustive artifacts (proof/wer08_parse.json, proof/wer16_pdf.json, proof/wer19_billing.json, proof/wer24_cycle.json) and the dependency assumptions in PROOF_HOLES.md.",
+    "WER-08 models the bounded digit grammar at the integer level; string-level tokenizer classification (non-digit, empty, sign-only, bare dot) is outside the SMT model and stated as the accepted language in the file header.",
+    "WER-16 is the structural xref/prefix-sum core only; byte-level header/trailer/page validation through pkg/pdf is unchanged and stays the T2/T4 oracle.",
+    "WER-24 proves the geometry on valid cycles; saturating behaviour at extreme direct literals is covered by the non-negativity and Cycle.new-guard claims, not by a full i64 bitvector model.",
+    "sh proof/smt/run.sh: 24 files, 178 checks, failed=0 (44 checks added by this lane)."
+  ]
+}

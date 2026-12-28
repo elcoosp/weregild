@@ -93,13 +93,14 @@ extra_artifacts = ["proof/smt/wer07_allocate_n2.smt2", "proof/smt/wer07_allocate
 [[inv]]
 id = "WER-08"
 statement = "Money.parse is total and exact: every input either fails a declared error or yields a Money whose format re-parses to the same value."
-tier = "T2"
+tier = "T3"
 target = "T0"
-mechanism = "declared fails surface + exact parse_exact + bounded exhaustive over a generated grammar"
+mechanism = "declared fails surface + exact parse_exact + bounded exhaustive over a generated grammar; z3 SMT-LIB2 proof at the integer level of the bounded digit grammar parse-format-parse round-trip and inexact refusal"
 artifact = "proof/wer08_parse.json"
 artifact_hash = "sha256:6e019f7c7ce0c306f0e760c24d8cdb5c44b8b44f7792fe37a20cf8835c78df1d"
 gate = "G0"
-status = "modeled"
+status = "proven"
+extra_artifacts = ["proof/smt/wer08_parse.smt2"]
 
 [[inv]]
 id = "WER-09"
@@ -186,13 +187,14 @@ extra_artifacts = ["proof/wer15_wire_contracts.json", "proof/smt/wer15_wire_roun
 [[inv]]
 id = "WER-16"
 statement = "PDF well-formedness: every emitted document starts with %PDF-1.7, ends with %%EOF, carries a byte-accurate xref, validates through pkg/pdf with the expected page count, and is deterministic for identical inputs."
-tier = "T2"
+tier = "T3"
 target = "T2"
-mechanism = "self-output translation validation through pkg/pdf (parse + page count) over exhaustive small layouts + determinism check; external oracle residue T4 (pkg/pdf validator is the T4 oracle, proof/wer16_pdf.json)"
+mechanism = "self-output translation validation through pkg/pdf (parse + page count) over exhaustive small layouts + determinism check; external oracle residue T4 (pkg/pdf validator is the T4 oracle, proof/wer16_pdf.json); z3 SMT-LIB2 prefix-sum proof that accumulated object offsets are strictly increasing and the xref reader walks k objects in order (byte-level pkg/pdf validation stays the oracle)"
 artifact = "proof/wer16_pdf.json"
 artifact_hash = "sha256:30cd5671fe2baf6b3efd15678634fb3bff03ea528ccb2e12b3c90b9677f6e6cf"
 gate = "G6"
-status = "modeled"
+status = "proven"
+extra_artifacts = ["proof/smt/wer16_pdf.smt2"]
 
 [[inv]]
 id = "WER-17"
@@ -219,13 +221,14 @@ status = "enforced"
 [[inv]]
 id = "WER-19"
 statement = "Billing run conservation and replay: run() totals equal the sum of line nets/taxes, and a replayed key returns the identical invoice, totals and PDF bytes."
-tier = "T2"
+tier = "T3"
 target = "T1"
-mechanism = "orchestrator built only from conserving kernels + exhaustive replay differential + T1 ensures on totals"
+mechanism = "orchestrator built only from conserving kernels (Invoice.totals with T1 ensures subtotal+tax==total) + exhaustive replay differential + z3 SMT-LIB2 composition proof: run totals == invoice totals and replay returns identical totals for a 2-key journal"
 artifact = "proof/wer19_billing.json"
 artifact_hash = "sha256:ed8f6aba728893a362e26c45554e49c953306b7925578473425632844bcc834c"
 gate = "G2"
-status = "modeled"
+status = "proven"
+extra_artifacts = ["proof/smt/wer19_billing_conservation.smt2"]
 
 [[inv]]
 id = "WER-20"
@@ -278,13 +281,14 @@ extra_artifacts = ["proof/smt/wer23_tier_rating.smt2"]
 [[inv]]
 id = "WER-24"
 statement = "Cycle geometry and subscription status: days/overlap/contains are exact on valid cycles, saturate on extreme direct literals, and trial -> active -> canceled transitions stay within the allowed relation."
-tier = "T2"
+tier = "T3"
 target = "T2"
-mechanism = "bounded exhaustive cycle geometry differential vs weregild.model + exhaustive status transition table"
+mechanism = "bounded exhaustive cycle geometry differential vs weregild.model + exhaustive status transition table; z3 SMT-LIB2 proof: days >= 1 for valid non-empty cycles, 0 <= overlap <= min(days), symmetric, disjoint => 0, contain => overlap >= 1"
 artifact = "proof/wer24_cycle.json"
 artifact_hash = "sha256:671cd04e2197d335448afb2dd4394125ebe390752dfb3a35fafa608f2a9a2434"
 gate = "G3"
-status = "stated"
+status = "proven"
+extra_artifacts = ["proof/smt/wer24_cycle_geometry.smt2"]
 
 [[inv]]
 id = "WER-25"

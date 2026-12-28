@@ -302,13 +302,16 @@ See "Dependency trust".
   file and appends a per-target ledger under the work directory. The work directory and
   output path are caller-supplied CLI arguments.
 - `weregild.gates` is a read-only scanner edge (`caps: [.Fs, .Env, .Stdio, .Process]`). The
-  G0 no-float scanner and the INV-id gate are token-level lexers (no regex) that skip
-  comments and string literals; they never execute scanned source and never write files.
-  The INV-id gate scans test declarations, preceding standalone comments and the first body
-  comment block, and rejects near-miss tokens such as `WER-1x` or embedded identifiers
-  (WER-25, covered by `weregild.gates/invmap_tests.blood`). Its output is advisory until a
-  CI step runs it; a missing INV-id exits `1` and the finish gate is part of the repository
-  workflow.
+  G0 no-float scanner, the INV-id gate and the API-coverage gate are token-level lexers (no
+  regex) that skip comments and string literals; they never execute scanned source and never
+  write files. The INV-id gate scans test declarations, preceding standalone comments and
+  the first body comment block, and rejects near-miss tokens such as `WER-1x` or embedded
+  identifiers (WER-25, covered by `weregild.gates/invmap_tests.blood`). The API-coverage
+  gate (`--api-coverage weregild`) scans every non-test `pub fn` in package `weregild` and
+  requires each to be mapped to at least one INV-id in a hardened string table
+  (`API_TABLE`, 148 rows; see `proof/API_COVERAGE.md`). Its output is advisory until a CI
+  step runs it; a missing INV-id or uncovered public function exits `1` and the finish gate
+  is part of the repository workflow.
 - `weregild.model` is a pure reference model (`caps: []`) with no I/O and no dependency on
   kernel code paths; its differential tests are evidence, not a runtime trust boundary.
 
@@ -316,22 +319,35 @@ See "Dependency trust".
 
 - `SPEC.md` is the frozen semantics and `inv.toml` is the invariant registry: 27 invariants
   (WER-01..WER-27), each with a tier, target tier, mechanism, artifact and gate. Current
-  tier counts are reported in `docs/STATUS.md`; every T4 entry carries a `justification`
-  (WER-21's third-party CLDR data is the only T4 entry).
+  tier counts are reported in `docs/STATUS.md` (T0: 6, T2: 5, T3: 15, T4: 1) and audited
+  in `proof/TIER_AUDIT.md`; every T4 entry carries a `justification` (WER-21's third-party
+  CLDR data is the only T4 entry).
 - Every claimed invariant is backed by at least one of: a compiler/type-level construction
   (currency type parameters, private `Money` fields, `linear OneShotKey`, typed invoice
   states), a T1 `ensures` contract (see `docs/CONTRACTS.md` and the signatures in
   `docs/API.md`), a bounded exhaustive/model-checked differential against
-  `weregild.model`, a paper lemma (`docs/LEMMAS.md`, none machine-checked), or a justified
-  T4 campaign (`weregild/fuzz_tests.blood` and `weregild.fuzz`).
+  `weregild.model`, an unbounded SMT-LIB2 proof (`proof/smt/*.smt2`: 20 files / 134
+  obligations recorded in `inv.toml` at W10, 24 files / 178 obligations on the current
+  tree with the W11 additions, all `unsat` under Z3 `5.5.0 - 64 bit`, see
+  `docs/SMT_PROOFS.md`), a paper
+  lemma (`docs/LEMMAS.md`, none machine-checked), or a justified T4 campaign
+  (`weregild/fuzz_tests.blood` and `weregild.fuzz`).
+- **SMT model caveat:** each `proof/smt/*.smt2` file proves a statement about a manual
+  encoding of the kernel's logic (transition table, journal rule, hash structure, integer
+  rounding/allocation). The link from that model back to the Blood implementation is the
+  T2 differential/FSM/exhaustive artifacts and the dependency assumptions in
+  `PROOF_HOLES.md` (H-01 `decimal`, H-02 `merkle`, H-06 `std.crypto`, H-07
+  `minor_units <= 28`, H-10 toolchain). The volume-tier monotonicity proof assumes
+  non-decreasing unit prices (`p1 <= p2`); volume pricing is not monotone in general.
 - Every test must cite an INV-id (enforced by the INV-id gate); the current map is
-  `proof/INV_MAP.md`. `PROOF_HOLES.md` lists the accepted dependency/model holes (H-01
-  `decimal`, H-02 `merkle`, H-07 scale bound, H-10 toolchain); none is a hidden escape from
-  the declared error surfaces.
+  `proof/INV_MAP.md`, and every public function of package `weregild` is mapped to an
+  INV-id by the API-coverage gate (`proof/API_COVERAGE.md`). `PROOF_HOLES.md` lists the
+  accepted dependency/model holes (H-01 `decimal`, H-02 `merkle`, H-07 scale bound, H-10
+  toolchain); none is a hidden escape from the declared error surfaces.
 - A property is not "proved" merely because a test passes: artifacts under `proof/` are
   deterministic summaries of bounded domains, and the tier ladder only lowers with a
   mechanism change. The honest gaps are listed in `PROOF_HOLES.md`, `docs/TRAP_AUDIT.md`
-  (83 trap sites audited, 0 open) and `docs/LEMMAS.md`.
+  (83 trap sites audited, 0 open), `docs/LEMMAS.md` and `proof/TIER_AUDIT.md`.
 
 ## Residual risks and limitations
 
@@ -356,7 +372,8 @@ See "Dependency trust".
 | **Wire JSON is syntactic, not authenticated** | The wire codecs validate currency, status, scale and types, but JSON carries no signature/MAC or schema version; a canonical encoder output can be edited to any valid value of the same type. | Authenticate/authorise transport at your service boundary, tag schema versions yourself if you evolve them, and verify business invariants (idempotency keys, totals) after decoding. |
 | **Billing DB-key derivation** | `billing.derive_key` is deterministic from customer name and period; two different runs for the same customer and period reuse the same key (by design, replay), and two customers with the same name share a key namespace. | Use explicit unique keys when the customer name/period is not unique, and never rely on the derived key as an authentication or uniqueness token. |
 | **Fuzzing is T4 residue** | The `weregild.fuzz` campaign and `fuzz_tests.blood` are seeded, bounded reproducible searches; they can miss inputs outside the generated domain and prove no unbounded property. | Keep the campaign in CI as a regression net, not a proof; treat T2 model differentials and T1 contracts as the machine-checked evidence. Do not run untrusted campaign arguments as a privileged process. |
-| **Gate findings are advisory** | `weregild.gates.main` exits non-zero on findings but is a separate binary; nothing in the library stops a build that ignores its exit code. The scanner skips comments and string literals by design and is not a general static analyser. | Wire both gates (`G0` and `--inv-map`) into the repository's CI/finish gate and fail the build on a non-zero exit; review manual trade-offs for any code the token scanner cannot see. |
+| **Gate findings are advisory** | `weregild.gates.main` exits non-zero on findings but is a separate binary; nothing in the library stops a build that ignores its exit code. The scanner skips comments and string literals by design and is not a general static analyser. | Wire all three gates (`G0`, `--inv-map` and `--api-coverage`) into the repository's CI/finish gate and fail the build on a non-zero exit; review manual trade-offs for any code the token scanner cannot see. |
+| **SMT proofs are model-level** | `proof/smt/*.smt2` proves mathematical statements over hand-written encodings of the kernel logic (transition table, journal, hash structure, integer arithmetic), not over the Blood code. The model-to-kernel link is the T2 differential/FSM evidence and the H-01/H-02/H-06/H-07/H-10 assumptions. Volume-tier monotonicity is proved only for non-decreasing unit prices (`p1 <= p2`). | Treat T3 as "the statement is machine-checked under the stated encoding", not end-to-end verification; keep the T2 differentials and re-run `sh proof/smt/run.sh` on changes, and enforce non-decreasing volume prices if you rely on monotonic bills. |
 | **Typed invoice is a compile-time layer** | `weregild.typed_invoice` (if present) rejects illegal transitions at compile time, but it wraps the runtime `InvoiceStatus` enum; callers can still use the untyped API, and the pinned compiler's acceptance is the evidence for its rejection cases. | Prefer `TypedInvoice` in new code, and keep the runtime status checks as the backstop for deserialised or untyped values. |
 
 ## Verification
@@ -365,30 +382,38 @@ Commands run from the repository root with the isolated lane store:
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
-blood --db /tmp/wg-N5-db check weregild
-blood --db /tmp/wg-N5-db lint weregild
-blood --db /tmp/wg-N5-db test weregild
-blood --db /tmp/wg-N5-db run weregild.gates.main -- weregild
-blood --db /tmp/wg-N5-db run weregild.gates.main -- --inv-map \
+blood --db /tmp/wg-T2-db check
+blood --db /tmp/wg-T2-db lint
+blood --db /tmp/wg-T2-db test
+blood --db /tmp/wg-T2-db run weregild.gates.main -- weregild
+blood --db /tmp/wg-T2-db run weregild.gates.main -- --api-coverage weregild
+blood --db /tmp/wg-T2-db run weregild.gates.main -- --inv-map \
   weregild weregild.model weregild.pdf weregild.cli weregild.billing \
   weregild.store weregild.fuzz weregild.bench weregild.gates
+sh proof/smt/run.sh
 ```
 
-Observed at the end of the WAVE 7 docs sync (with concurrent lane work in the same
-checkout; the test count includes all nine workspace members):
+Observed at the WAVE 10 snapshot (LANE T2 docs sync; the test count includes all nine
+workspace members):
 
-- `check`: `ok` (all members cited in `docs/STATUS.md`);
-- `lint`: exit 0 (only warnings in concurrently added adversarial test helpers);
-- `test`: 423 passed, 0 failed across the workspace test files (six coag target
-  regression tests, eight property tests and the adversarial suites included);
-- `weregild.gates.main -- weregild`: `G0 no-float: OK (41 files scanned)`;
-- `weregild.gates.main -- --inv-map ...`: `INV-id gate: OK (423 tests scanned)` with
+- `check`: `ok`;
+- `lint`: `ok: 0 lint findings`;
+- `test`: 496 passed, 0 failed across the workspace test files (six coag target
+  regression tests, eight property tests, the W9 financial edge suite, the W10 adversarial
+  edge suite and the budget suites included);
+- `weregild.gates.main -- weregild`: `G0 no-float: OK (43 files scanned)`;
+- `weregild.gates.main -- --api-coverage weregild`: `API coverage gate: OK (148/148 public
+  functions mapped, 148 entries, 0 uncovered, 0 stale)`;
+- `weregild.gates.main -- --inv-map ...`: `INV-id gate: OK (496 tests scanned)` with
   `missing INV-id: 0`; `proof/INV_MAP.md` is the last checked-in map snapshot (regenerate
-  it with `--inv-map --map`).
+  it with `--inv-map --map`);
+- `sh proof/smt/run.sh`: `files=24 checks=178 failed=0` on the current tree (the 20 files /
+  134 checks recorded at W10 plus the four W11 T1 files), every obligation `unsat` under Z3
+  `5.5.0 - 64 bit`.
 
-The G0 scan, the INV-id gate and the per-mitigation tests named in `CLAIMS.md` are the
-evidence for the claims above. The stamping commands in this review use the isolated
-`/tmp/wg-N5-db` store so parallel lane work does not contend.
+The G0 scan, the INV-id gate, the API-coverage gate, the SMT runner and the per-mitigation
+tests named in `CLAIMS.md` are the evidence for the claims above. The stamping commands in
+this review use the isolated `/tmp/wg-T2-db` store so parallel lane work does not contend.
 
 ## Summary
 
