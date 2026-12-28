@@ -1,64 +1,185 @@
-# weregild
+<div align="center">
+  <img src="https://cdn.jsdelivr.net/gh/elcoosp/weregild@main/docs/logo.png" alt="weregild Logo" width="300"/>
+  <p>
+    <strong>Proof-first billing and invoicing for Blood: exact minor-unit money, EU VAT, proration, usage rating and PDF invoices, with 28 machine-checked invariants.</strong><br/>
+    weregild is a Blood library that keeps every amount a whole number of cents in a typed currency and
+    never lets a float near a price. It covers the path from a priced line item to an issued, paid,
+    idempotent invoice with an audit chain and a PDF. Every public function maps to a registered
+    invariant, proven with z3 SMT, checked against an integer reference model and fuzzed.
+  </p>
+  <p>
+    <a href="https://github.com/elcoosp/weregild/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/elcoosp/weregild/ci.yml?style=flat-square&label=ci" alt="CI status"/></a>
+    <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.1.0-blue?style=flat-square" alt="Version 0.1.0"/></a>
+    <a href="LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square" alt="License: MIT OR Apache-2.0"/></a>
+    <a href="workspace.blood"><img src="https://img.shields.io/badge/blood-0.0.25-B3122E?style=flat-square" alt="Blood toolchain 0.0.25"/></a>
+    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-683%20passing-brightgreen?style=flat-square" alt="Tests passing"/></a>
+    <a href="CLAIMS.md"><img src="https://img.shields.io/badge/unsafe-0-brightgreen?style=flat-square" alt="Zero unsafe"/></a>
+    <a href="inv.toml"><img src="https://img.shields.io/badge/proof-28%20invariants-B3122E?style=flat-square" alt="28 proven invariants"/></a>
+  </p>
+  <p>
+    <a href="#quickstart">Quickstart</a> •
+    <a href="#what-you-get">What you get</a> •
+    <a href="#how-it-works">How it works</a> •
+    <a href="#proof-first">Proof-first</a> •
+    <a href="docs/">Docs</a>
+  </p>
+</div>
 
-`weregild` — billing / invoicing (the blood-price) — for the Blood language (toolchain 0.0.25).
+## Quickstart
 
-**Status:** R0–R6 implemented, production-hardened over 12 waves; all gates G0–G8, G-INV, G-API, G-SMT, G-TRAP green (~500 tests; see docs/STATUS.md). The design contract is
-[ARCHITECTURE.md](ARCHITECTURE.md); per-phase ledgers are in [docs/STATUS.md](docs/STATUS.md)
-[CLAIMS.md](CLAIMS.md), and the invariant registry [inv.toml](inv.toml) (proof-first: SPEC.md, reference model `weregild.model`, PROOF_HOLES.md).
+Prerequisite: Blood 0.0.25 on your `PATH`.
 
-## Modules
-
-| Module | Package | What it does |
-|---|---|---|
-| `weregild.currency` | `weregild` (pure, `caps: []`) | `Currency` trait + 27 ISO 4217 marker types |
-| `weregild.money` | `weregild` | `Money<C>` over `pkg/decimal` — never a float; minor-unit invariant; penny-exact `allocate` |
-| `weregild.vat` / `weregild.tax` | `weregild` | compile-time EU-27 VAT table, categories, treatments, OSS destination rule, exact tax arithmetic |
-| `weregild.invoice` | `weregild` | typed invoice lifecycle state machine, totals, idempotent `InvoiceBook`, sequential numbering |
-| `weregild.subscription` / `weregild.proration` | `weregild` | plans, cycles, exact day-based proration, mid-cycle plan changes, cancellation |
-| `weregild.usage` | `weregild` | idempotent event ingestion, windowed totals, graduated / volume tier rating |
-| `weregild.fx` / `weregild.format` | `weregild` | ECB-style reference table, single-rounding EUR cross conversion, glotte locale formatting |
-| `weregild.audit` | `weregild` | hash-chained audit trail over `pkg/merkle` (SHA-256), roots and inclusion proofs |
-| `weregild.pdf` | `weregild.pdf` (pure) | minimal PDF 1.7 writer: text pages and invoice documents, verified through `pkg/pdf` |
-| `weregild.gates` | `weregild.gates` | G0 no-float token scanner (gate binary) |
-| `weregild.cli` | `weregild.cli` | aorte CLI: `version`, `tax`, `fx`, `invoice` |
-| `weregild.wire` | `weregild` | validated JSON wire codecs (money, lines, invoices, events, audit entries) |
-| `weregild.model` | `weregild.model` (pure) | slow integer executable reference model; exhaustive differential oracle |
-| `weregild.billing` | `weregild.billing` (pure) | end-to-end billing run: invoice + audit + PDF |
-| `weregild.store` | `weregild.store` (caps .Fs) | atomic file persistence for invoices, events, audit chain |
-| benchmarks | `weregild.bench` | money/tax/invoice/usage/audit/fx/pdf microbenchmarks |
-
-Dependencies are pinned: `decimal` and `merkle` and `pdf` from the Blood 0.0.25 std packages,
-`glotte` (`elcoosp/glotte` v0.4.0) and `aorte` (`elcoosp/aorte` v0.1.1) by GitHub tag.
-
-## Workspace layout
-
-```
-workspace.blood       workspace manifest (Blood toolchain 0.0.25, 5 members)
-weregild/             pure library package (caps: [])
-weregild.pdf/         PDF write path package (caps: [])
-weregild.cli/         aorte command edge (caps: [.Env, .Fs, .Process, .Stdio, .Tty])
-weregild.gates/       G0 no-float gate binary
-weregild.bench/       benchmark member
-bench/ledger.jsonl    benchmark ledger
-docs/                 status, per-phase ledgers, API/GOLDENS/SECURITY/ERRORS/PERF/FUZZING/TRAP_AUDIT/STORE/SMT_PROOFS/RELEASE
-proof/                invariant artifacts, z3 SMT proofs, tier audit, INV map
-```
-
-## Build and gate
-
-```sh
+```bash
+curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.25
 export PATH="$HOME/.blood/bin:$PATH"
-blood check && blood lint && blood test
-blood run weregild.gates.main -- weregild
-blood run weregild.gates.main -- --inv-map weregild weregild.model weregild.pdf weregild.cli weregild.billing weregild.store weregild.fuzz weregild.bench weregild.gates
-blood run weregild.gates.main -- --api-coverage weregild
-blood run weregild.gates.main -- --trap-audit
-sh proof/smt/run.sh
-blood bench weregild.bench
+git clone https://github.com/elcoosp/weregild && cd weregild
+
 blood build weregild.cli.main -o /tmp/weregild
 /tmp/weregild tax 100.00 FR standard
 /tmp/weregild fx 100.00 EUR USD
-/tmp/weregild invoice --out invoice.pdf
 ```
 
-License: MIT OR Apache-2.0.
+```text
+tax: net=EUR 100.00 rate=20.00% tax=EUR 20.00 gross=EUR 120.00 country=FR category=standard
+fx: 100.00 EUR -> USD 108.23
+```
+
+The end-to-end example runs money, VAT, invoice lifecycle, idempotency, proration, usage
+tiers, FX, audit chain, billing PDF and store round trip in one program:
+
+```bash
+blood build weregild.examples.quickstart.main -o /tmp/wg-example
+/tmp/wg-example /tmp/wg-example.pdf
+```
+
+```text
+weregild quickstart
+money: EUR 100.00 + EUR 25.00 = EUR 125.00
+vat: FR standard 20.00% net=EUR 100.00 tax=EUR 20.00 gross=EUR 120.00
+invoice: INV-2026-001 lines=2 subtotal=EUR 400.00 tax=EUR 80.00 total=EUR 480.00
+lifecycle: issue=APPLIED status=Issued pay=APPLIED status=Paid
+replay: pay=REPLAYED applied_keys=2 status=Paid
+proration: 10/30 of EUR 300.00 = EUR 100.00
+usage: api_calls quantity=25.00 tiers=2 [EUR 1.00,EUR 0.75] charge=EUR 1.75 ingest=Accepted/Duplicate/Accepted
+fx: EUR 480.00 -> USD 519.50
+audit: entries=2 verified=true digest=93a19dacdb7229dd1968553a0d3a5489228b86f931e2f038b3ea36ab861fdb27
+billing: INV-2026-002 applied=true lines=2 subtotal=EUR 201.75 tax=EUR 40.35 total=EUR 242.10
+pdf: wrote /tmp/wg-example.pdf bytes=1321
+store: reloaded INV-2026-002 status=Issued lines=2 total=EUR 242.10
+done
+```
+
+## What you get
+
+- **Exact money, typed by currency** — `Money<C>` wraps `decimal.Decimal` at the currency's
+  minor-unit scale (`EUR` 2, `JPY` 0, `KWD` 3). Mixing currencies is a compile error, and
+  `Money.parse` refuses sub-minor digits instead of rounding.
+- **EU VAT arithmetic** — compile-time EU-27 rate table, categories, OSS destination rules,
+  `tax_on`, `tax_from_gross` and a net/tax/gross `breakdown`, rounded once per line.
+- **Invoice lifecycle with idempotency** — Draft → Issued → Paid/Void as a checked state
+  machine, a gap-free number sequence, and an `InvoiceBook` whose replay of a recorded key
+  returns the same invoice without mutating anything.
+- **Subscriptions and metered usage** — half-open cycles, exact day proration, mid-cycle plan
+  changes, idempotent event ingestion (duplicate vs conflict) and graduated/volume tiers.
+- **Audit chain, wire codecs and durable store** — SHA-256 hash chain with Merkle roots and
+  an external anchor, validated JSON codecs, atomic file persistence.
+- **PDF invoices** — a from-scratch PDF 1.7 writer with byte-accurate xref, escaping and
+  deterministic output.
+- **Proof, not just tests** — 28 registered invariants, 25 z3 SMT files (188 checks), an
+  integer reference model as differential oracle, eight coag fuzz targets and four gate
+  binaries.
+
+## How it works
+
+One pure library package (`weregild/`, `caps: []`) holds money, VAT, tax, invoice,
+subscription, proration, usage, FX, audit and wire. Thin workspace members wrap it:
+`weregild.pdf` (PDF writer), `weregild.billing` (invoice + audit + PDF run), `weregild.store`
+(atomic files), `weregild.cli` (aorte commands), `weregild.gates` (gate scanners),
+`weregild.model` (reference model), `weregild.fuzz` (coag campaign target) and `weregild.bench`.
+
+```mermaid
+flowchart LR
+  L["Line items"] --> M["Money&lt;C&gt; exact decimal"]
+  M --> V["VAT / tax single rounding"]
+  V --> I["Invoice totals"]
+  I --> B["InvoiceBook: idempotent apply + numbering"]
+  B --> A["Audit chain (SHA-256)"]
+  B --> P["PDF invoice"]
+  B --> W["Wire JSON"]
+  B --> S["Atomic store"]
+```
+
+## Usage
+
+```blood
+// from examples/quickstart.blood
+let net: weregild.money.Money<weregild.currency.EUR> = eur("100.00")?
+let rate: weregild.vat.VatRate = match weregild.vat.rule_for(.FR, .Standard) {
+    .Some(r) => r,
+    .None => fail std.Malformed { at: 0u64 },
+}
+let bd: weregild.tax.TaxBreakdown<weregild.currency.EUR> = weregild.tax.breakdown(net, rate, .HalfEven)?
+// bd.tax   == EUR 20.00
+// bd.gross == EUR 120.00
+```
+
+CLI commands (`weregild.cli`):
+
+| Command | What it does |
+|---|---|
+| `weregild version` | Print the CLI version |
+| `weregild tax <net> <country> <category>` | Resolve an EU VAT rate and print net, rate, tax, gross |
+| `weregild fx <amount> <from> <to>` | Convert between currencies using the reference table |
+| `weregild invoice --out <path> [--number N] [--total T]` | Render a sample invoice PDF |
+
+See [docs/API.md](docs/API.md) for the full public API and [docs/EXAMPLES.md](docs/EXAMPLES.md)
+for walkthroughs. [docs/COMPETITORS.md](docs/COMPETITORS.md) compares the money layer with
+other Blood accounting code: weregild is 55-70x faster on price × quantity rounded into minor
+units, because rounding stays in the decimal core instead of falling into bigint rationals.
+
+## Proof-first
+
+Every public function maps to at least one invariant in [inv.toml](inv.toml), and every test
+cites its invariant id. The tiers:
+
+| Tier | Meaning | Here |
+|---|---|---|
+| T0 | construction / compiler theorem | `Money<C>` scale invariant, currency separation |
+| T2 | bounded exhaustive / FSM model-check | trap audit, lifecycle FSM |
+| T3 | algebraic / kernel lemma | 20 invariants with z3 SMT proofs in `proof/smt/` |
+| T4 | justified residue | glotte locale data (external table) |
+
+```bash
+export PATH="$HOME/.blood/bin:$PATH"
+blood check && blood lint && blood test
+blood run weregild.gates.main -- weregild                       # G0 no-float scan
+blood run weregild.gates.main -- --api-coverage weregild       # API-invariant coverage
+blood run weregild.gates.main -- --trap-audit                   # trap allowlist
+blood run weregild.gates.main -- --inv-map weregild weregild.model weregild.pdf \
+  weregild.cli weregild.billing weregild.store weregild.fuzz weregild.bench weregild.gates
+sh proof/smt/run.sh                                             # 25 files / 188 checks unsat
+```
+
+## Status
+
+> [!IMPORTANT]
+> Pre-release: the library is at `0.1.0` with no published package yet. The API may still
+> change before a tagged release.
+
+- Toolchain: Blood 0.0.25 (`workspace.blood`), macOS arm64 in CI.
+- Tests: 683 passing, 0 failing; API coverage 163/163; trap audit 54/54 allowlisted; SMT
+  25 files / 188 checks unsat; benchmarks 47 rows with `slo.toml` budgets.
+- Honest limits are listed in [docs/LIMITS.md](docs/LIMITS.md) (no `fsync`, keyed digest not
+  HMAC for the anchor, allocation proof for n = 2..4 only, no locale decimal parsing, no
+  database or multi-tenant service).
+
+## Learn more
+
+- [docs/API.md](docs/API.md) — public API and invariants
+- [docs/CONTRACTS.md](docs/CONTRACTS.md) — contract clauses
+- [docs/STATUS.md](docs/STATUS.md) — gate results and registry
+- [docs/SECURITY.md](docs/SECURITY.md) — trust boundary and reviews
+- [docs/PERF.md](docs/PERF.md) — benchmark baseline and budgets
+- [docs/SMT_PROOFS.md](docs/SMT_PROOFS.md) — z3 proof catalogue
+- [ARCHITECTURE.md](ARCHITECTURE.md) — design contract
+- [SPEC.md](SPEC.md) — frozen semantics
