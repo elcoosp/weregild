@@ -1,11 +1,11 @@
 {
   "inv": "WER-15",
   "tier": "T1",
-  "method": "compiled runtime ensures contracts on the weregild.wire encoders (each returns a JSON object string starting with '{' and ending with '}') and on weregild.fx (minor units equal the target currency's minor units, same-currency conversion preserves the exact amount, reciprocal sign correspondence); decode(encode(x)) equality is not expressible on this contract surface and remains T2",
-  "domain": "all successful calls of weregild.wire.encode_money, encode_line_item, encode_totals, encode_invoice, encode_usage_event, encode_audit_entry and weregild.fx.FxRate.eur_per_unit, to_target, eur_to exercised by the weregild test suite (264 tests)",
-  "checks": 264,
+  "method": "compiled runtime ensures contracts on the weregild.wire encoders and decoders and on weregild.fx (encoders return a JSON object string starting with '{' and ending with '}'; decoders return values at the decoded currency's minor-unit scale with validated status/event fields; fx carries minor-unit and identity clauses); decode(encode(x)) equality is not expressible on this contract surface and remains T2",
+  "domain": "all successful calls of weregild.wire.encode_money, encode_line_item, encode_totals, encode_invoice, encode_usage_event, encode_audit_entry, decode_money, decode_line_item, decode_totals, decode_invoice, decode_usage_event and weregild.fx.FxRate.eur_per_unit, to_target, eur_to exercised by the weregild package test suite (296 tests, 26 test files)",
+  "checks": 296,
   "failures": 0,
-  "clauses_compiled": 9,
+  "clauses_compiled": 14,
   "functions": {
     "weregild.wire.encode_money": "ensures: result is non-empty JSON object text (starts '{', ends '}')",
     "weregild.wire.encode_line_item": "ensures: result is non-empty JSON object text (starts '{', ends '}')",
@@ -13,15 +13,29 @@
     "weregild.wire.encode_invoice": "ensures: result is non-empty JSON object text (starts '{', ends '}')",
     "weregild.wire.encode_usage_event": "ensures: result is non-empty JSON object text (starts '{', ends '}')",
     "weregild.wire.encode_audit_entry": "ensures: result is non-empty JSON object text (starts '{', ends '}')",
+    "weregild.wire.decode_money": "ensures: result.minor_units == cur.minor_units() (the decoded amount is at the marker currency's exact scale)",
+    "weregild.wire.decode_line_item": "ensures: result.unit_price.minor_units == cur.minor_units()",
+    "weregild.wire.decode_totals": "ensures: subtotal, tax and total each have minor_units == cur.minor_units(), and all three share one minor-unit scale",
+    "weregild.wire.decode_invoice": "ensures: result.status is one of Draft, Issued, Paid, Void; every line's unit_price has minor_units == cur.minor_units() (checked by a total loop helper over the decoded lines)",
+    "weregild.wire.decode_usage_event": "ensures: id is non-empty, metric is non-empty and quantity is strictly positive (UsageEvent.new validation)",
     "weregild.fx.FxRate.eur_per_unit": "ensures: a non-negative per_eur gives a non-negative reciprocal (negative or zero rates are not claimed)",
     "weregild.fx.to_target": "ensures: result.minor_units == target.minor_units; when source and target currency codes and minor-unit scales match, exact_eq(result.amount, amount.amount) (EUR -> EUR identity and same-currency identity)",
     "weregild.fx.eur_to": "ensures: result.minor_units == target.minor_units"
   },
   "not_expressible_in_contract_surface": [
     "decode(encode(x)) == x: the encoder allocates new strings, the decoder can fail, and structured equality over generic Money/LineItem/Totals/Invoice/UsageEvent/AuditEntry cannot be shown total by the contract totality checker; round-trip stays T2 in proof/wer15_wire.json.",
-    "encode_* field-order/canonical-content properties: inspecting a newly allocated string with std.json or string search is refused by the contract totality checker; only the leading/trailing object shape is expressed."
+    "encode_* field-order/canonical-content properties: inspecting a newly allocated string with std.json or string search is refused by the contract totality checker; only the leading/trailing object shape is expressed.",
+    "decode_audit_entry digest validity: no total bool predicate over merkle.Digest exists without String/to_hex conversion, and string-returning calls are refused in ensures; hex validation remains covered by the adversarial tests and T2 artifact.",
+    "decode_totals total == subtotal + tax: the decoder intentionally accepts any three well-formed amounts (consistency is a producer obligation, not a wire syntax check), so claiming it in an ensures would be false; conservation is stated on Invoice.totals (WER-01) instead."
   ],
   "refused_clauses": [
+    {
+      "module": "weregild.wire",
+      "function": "decode_money, decode_line_item, decode_totals, decode_invoice, decode_usage_event",
+      "attempted": "requires { !json.is_empty() } (non-empty input precondition)",
+      "compiler_result": "not added (compiles, but changes observable behavior)",
+      "reason": "the decoders are total on malformed input by contract (WER-17): empty and garbage strings must return declared failures (std.json.Bad). wire_adversarial_tests.blood feeds \"\" and huge garbage expecting a catchable declared error; a requires would trap with RequiresViolation instead. No requires added."
+    },
     {
       "module": "weregild.fx",
       "function": "weregild.fx.to_eur",
@@ -40,6 +54,7 @@
   "test_files": [
     "weregild/wire_tests.blood",
     "weregild/wire_model_tests.blood",
+    "weregild/wire_adversarial_tests.blood",
     "weregild/fx_tests.blood",
     "weregild/fx_edge_tests.blood",
     "weregild/fuzz_tests.blood"

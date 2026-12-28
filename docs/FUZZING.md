@@ -133,36 +133,47 @@ Arguments are `seed execs_per_target workers work_dir out_json`; defaults are
 `20261228 512 2 /tmp/wg-fuzz-work /tmp/wg-fuzz-evidence.json`. Use a fresh work directory
 for a clean corpus store (the ledger is appended under `work_dir/ledger.jsonl`).
 
+Exact command used for the saved deeper campaign (lane O4, fresh work directory):
+
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
-blood --db /tmp/wg-N5-db check weregild.fuzz
-blood --db /tmp/wg-N5-db lint weregild.fuzz
-blood --db /tmp/wg-N5-db test weregild.fuzz
-blood --db /tmp/wg-N5-db build weregild.fuzz.main -o /tmp/wg-fuzz
+blood --db /tmp/wg-O4-db check weregild.fuzz
+blood --db /tmp/wg-O4-db lint weregild.fuzz
+blood --db /tmp/wg-O4-db test weregild.fuzz
+blood --db /tmp/wg-O4-db build weregild.fuzz.main -o /tmp/wg-O4-fuzz
 
-rm -rf /tmp/wg-fuzz-work /tmp/wg-fuzz-evidence.json
-/tmp/wg-fuzz 20261228 512 2 /tmp/wg-fuzz-work /tmp/wg-fuzz-evidence.json
-cp /tmp/wg-fuzz-evidence.json proof/coag_campaign.json
+rm -rf /tmp/wg-O4-fuzz-work /tmp/wg-O4-evidence.json
+/tmp/wg-O4-fuzz 20261228 2048 2 /tmp/wg-O4-fuzz-work /tmp/wg-O4-evidence.json
+cp /tmp/wg-O4-evidence.json proof/coag_campaign.json
 ```
 
 ### Latest saved campaign numbers (from `proof/coag_campaign.json`)
 
-Seed `20261228`, 512 execs per target, 2 workers, six targets / 3072 execs total;
-corpus + ledger in `/tmp/wg-fuzz-work`:
+Seed `20261228`, 2048 execs per target, 2 workers, six targets / 12,288 execs total;
+corpus + ledger in `/tmp/wg-O4-fuzz-work` (fresh directory, `corpus_before = 0`):
 
 | Target | INV | execs | failures | edges | corpus | exec/s | verdict |
 |---|---|---:|---:|---:|---:|---:|---|
-| `wer-08-parse` | WER-08/WER-06 | 512 | 0 | 750 | 141 | 158,882 | Sampled |
-| `wer-06-add-sub` | WER-09/WER-06 | 512 | 0 | 503 | 256 | 30,440 | Sampled |
-| `wer-07-allocate` | WER-07 | 512 | 0 | 169 | 93 | 69,008 | Sampled |
-| `wer-11-tax` | WER-11 | 512 | 0 | 380 | 215 | 78,438 | Sampled |
-| `wer-15-wire` | WER-15 | 512 | 0 | 3121 | 118 | 1,530 | Sampled |
-| `wer-16-pdf` | WER-16 | 512 | 0 | 46 | 28 | 75,636 | Sampled |
+| `wer-08-parse` | WER-08/WER-06 | 2048 | 0 | 1904 | 256 | 43,424 | Sampled |
+| `wer-06-add-sub` | WER-09/WER-06 | 2048 | 0 | 1527 | 256 | 6,419 | Sampled |
+| `wer-07-allocate` | WER-07 | 2048 | 0 | 493 | 256 | 27,449 | Sampled |
+| `wer-11-tax` | WER-11 | 2048 | 0 | 1067 | 256 | 8,820 | Sampled |
+| `wer-15-wire` | WER-15 | 2048 | 0 | 6484 | 256 | 29,749 | Sampled |
+| `wer-16-pdf` | WER-16 | 2048 | 0 | 58 | 35 | 50,387 | Sampled |
 
-Totals: 3072 cases, 0 failures, 0 replayed witnesses, 0 drifts. Evidence is saved at
-`proof/coag_campaign.json`. `blood test weregild.fuzz` runs six deterministic target
-regression tests (`weregild.fuzz/targets_tests.blood`, 16 fresh tape seeds each, citing
-WER-06/07/08/09/11/15/16) -> 6 passed. `weregild.fuzz` check -> ok; lint -> 0 findings.
+Totals: 12,288 cases, 0 failures, 0 replayed witnesses, 0 drifts; no witness token
+(shrink/report not needed). Evidence is saved at `proof/coag_campaign.json`.
+
+`blood --db /tmp/wg-O4-db test weregild.fuzz` -> `ok listed=0 picked=6 executed=6
+passed=6 failed=0 skipped=0 refused=0` (six deterministic target regression tests,
+`weregild.fuzz/targets_tests.blood`, 16 fresh tape seeds each, citing
+WER-06/07/08/09/11/15/16). `check` -> ok; `lint` -> 0 findings.
+
+The previous saved campaign (seed `20261228`, 512 execs per target, 2 workers / 3072
+execs) is superseded by this run; the earlier table had the same six targets, 0 failures,
+and corpus 141/256/93/215/118/28. `wer-15-wire` exec/s differs because the fresh work
+directory started with an empty corpus and hit the 256-entry cap; absolute rates also move
+with concurrent machine load.
 
 This is the T4 justified residue in `inv.toml`: the campaign and property suites are a
 seeded regression net, while the B-tier evidence for the same invariants is the T2

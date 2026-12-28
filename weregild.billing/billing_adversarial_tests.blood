@@ -87,7 +87,7 @@ test "billing adversarial replay with a different request returns the recorded i
     let first: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, req1, badv_key("adversarial-replay")) ?? badv_fallback()
     let req2: weregild.billing.BillingRequest<weregild.currency.EUR> = badv_req(
         "INV-ADV-SECOND",
-        badv_customer("Acme SA", .FR, .DomesticTaxable),
+        badv_customer("Evil Corp", .DE, .IntraEuB2BReverseCharge),
         .Some(badv_line("Different plan", "9", "999.00", 1000u32)),
         badv_many_usage(3u64),
         weregild.billing.BillingPeriod { start_day: 1i64, end_day: 2i64 }
@@ -102,6 +102,10 @@ test "billing adversarial replay with a different request returns the recorded i
     assert weregild.money.Money.format(second.totals.tax) == "EUR 20.00"
     assert weregild.money.Money.format(second.totals.total) == "EUR 120.00"
     assert second.pdf == first.pdf
+    let raw: str = weregild.pdf.bytes_to_str(second.pdf.view_of()) ?? ""
+    assert raw.contains("Buyer: INV-ADV-FIRST")
+    assert !raw.contains("Evil Corp")
+    assert !raw.contains("Different plan")
     assert book.applied_count() == 1u64
 }
 

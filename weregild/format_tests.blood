@@ -1,7 +1,10 @@
 namespace weregild
 
-// WER-21 — locale money formatting: glotte goldens for valid tags, deterministic fallback
-// to Money.format on unparseable or adversarial tags, never a trap.
+// WER-21 — locale money formatting: glotte v0.4.0 goldens for the fifteen bundled locales,
+// deterministic fallback to Money.format on unparseable or adversarial tags, never a trap.
+// Escape conventions in this file: \u{a0} no-break space, \u{202f} narrow no-break space,
+// \u{200f} right-to-left mark, \u{61c} Arabic letter mark, \u{066c} Arabic thousands
+// separator, \u{066b} Arabic decimal separator.
 
 priv fn fmt_eur(minor: i64) -> weregild.money.Money<weregild.currency.EUR> {
     weregild.money.Money.from_minor(minor, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
@@ -17,6 +20,46 @@ priv fn fmt_jpy(minor: i64) -> weregild.money.Money<weregild.currency.JPY> {
 
 priv fn fmt_kwd(minor: i64) -> weregild.money.Money<weregild.currency.KWD> {
     weregild.money.Money.from_minor(minor, move weregild.currency.KWD {}) ?? weregild.money.Money.zero(move weregild.currency.KWD {})
+}
+
+@derive(Copy)
+priv struct TestCLF {}
+impl weregild.currency.Currency for TestCLF {
+    fn code(c: Self) -> str { "CLF" }
+    fn minor_units(c: Self) -> u8 { 4u8 }
+    fn symbol(c: Self) -> str { "CLF" }
+}
+
+priv fn fmt_clf(minor: i64) -> weregild.money.Money<TestCLF> {
+    weregild.money.Money.from_minor(minor, move TestCLF {}) ?? weregild.money.Money.zero(move TestCLF {})
+}
+
+priv fn rt_euro(tag: str, expected: str) -> bool {
+    weregild.format.format_money(fmt_eur(123456i64), tag) == expected
+}
+
+priv fn rt_zero(tag: str, expected: str) -> bool {
+    weregild.format.format_money(fmt_eur(0i64), tag) == expected
+}
+
+priv fn rt_negative(tag: str, expected: str) -> bool {
+    weregild.format.format_money(fmt_eur(-5i64), tag) == expected
+}
+
+priv fn rt_jpy(tag: str, expected: str) -> bool {
+    weregild.format.format_money(fmt_jpy(1234i64), tag) == expected
+}
+
+priv fn rt_kwd(tag: str, expected: str) -> bool {
+    weregild.format.format_money(fmt_kwd(1234i64), tag) == expected
+}
+
+priv fn rt_clf(tag: str, expected: str) -> bool {
+    weregild.format.format_money(fmt_clf(12345i64), tag) == expected
+}
+
+priv fn rt_huge_eur(tag: str, expected: str) -> bool {
+    weregild.format.format_money(fmt_eur(92233720368547758i64), tag) == expected
 }
 
 test "format WER-21 valid en-US and fr-FR tags use glotte currency style" {
@@ -82,4 +125,166 @@ test "format WER-21 adversarial tags fall back on every minor-unit scale" {
     assert weregild.format.format_money(euro, "!!") == "EUR 1234.56"
     assert weregild.format.format_money(jpy, "!!") == "JPY 1234"
     assert weregild.format.format_money(kwd, "!!") == "KWD 1.234"
+}
+
+test "format WER-21 all fifteen locales euro positive goldens" {
+    // INV-id: WER-21
+    assert rt_euro("en", "EUR1,234.56")
+    assert rt_euro("fr", "1\u{202f}234,56\u{a0}EUR")
+    assert rt_euro("ar", "\u{200f}١٬٢٣٤٫٥٦\u{a0}EUR")
+    assert rt_euro("ja", "EUR1,234.56")
+    assert rt_euro("ru", "1\u{a0}234,56\u{a0}EUR")
+    assert rt_euro("de", "1.234,56\u{a0}EUR")
+    assert rt_euro("es", "1234,56\u{a0}EUR")
+    assert rt_euro("it", "1234,56\u{a0}EUR")
+    assert rt_euro("pt", "\u{a0}EUR1.234,56")
+    assert rt_euro("zh", "EUR1,234.56")
+    assert rt_euro("ko", "EUR1,234.56")
+    assert rt_euro("hi", "EUR1,234.56")
+    assert rt_euro("pl", "1234,56\u{a0}EUR")
+    assert rt_euro("tr", "EUR1.234,56")
+    assert rt_euro("id", "EUR1.234,56")
+}
+
+test "format WER-21 all fifteen locales zero and negative goldens" {
+    // INV-id: WER-21
+    assert rt_zero("en", "EUR0.00")
+    assert rt_zero("fr", "0,00\u{a0}EUR")
+    assert rt_zero("ar", "\u{200f}٠٫٠٠\u{a0}EUR")
+    assert rt_zero("ja", "EUR0.00")
+    assert rt_zero("ru", "0,00\u{a0}EUR")
+    assert rt_zero("de", "0,00\u{a0}EUR")
+    assert rt_zero("es", "0,00\u{a0}EUR")
+    assert rt_zero("it", "0,00\u{a0}EUR")
+    assert rt_zero("pt", "\u{a0}EUR0,00")
+    assert rt_zero("zh", "EUR0.00")
+    assert rt_zero("ko", "EUR0.00")
+    assert rt_zero("hi", "EUR0.00")
+    assert rt_zero("pl", "0,00\u{a0}EUR")
+    assert rt_zero("tr", "EUR0,00")
+    assert rt_zero("id", "EUR0,00")
+    assert rt_negative("en", "-EUR0.05")
+    assert rt_negative("fr", "-0,05\u{a0}EUR")
+    assert rt_negative("ar", "\u{61c}-\u{200f}٠٫٠٥\u{a0}EUR")
+    assert rt_negative("ja", "-EUR0.05")
+    assert rt_negative("ru", "-0,05\u{a0}EUR")
+    assert rt_negative("de", "-0,05\u{a0}EUR")
+    assert rt_negative("es", "-0,05\u{a0}EUR")
+    assert rt_negative("it", "-0,05\u{a0}EUR")
+    assert rt_negative("pt", "-\u{a0}EUR0,05")
+    assert rt_negative("zh", "-EUR0.05")
+    assert rt_negative("ko", "-EUR0.05")
+    assert rt_negative("hi", "-EUR0.05")
+    assert rt_negative("pl", "-0,05\u{a0}EUR")
+    assert rt_negative("tr", "-EUR0,05")
+    assert rt_negative("id", "-EUR0,05")
+}
+
+test "format WER-21 zero-decimal and three-decimal currencies keep exact fraction digits" {
+    // INV-id: WER-21
+    assert rt_jpy("en", "JPY1,234")
+    assert rt_jpy("fr", "1\u{202f}234\u{a0}JPY")
+    assert rt_jpy("ar", "\u{200f}١٬٢٣٤\u{a0}JPY")
+    assert rt_jpy("ja", "JPY1,234")
+    assert rt_jpy("ru", "1\u{a0}234\u{a0}JPY")
+    assert rt_jpy("de", "1.234\u{a0}JPY")
+    assert rt_jpy("es", "1234\u{a0}JPY")
+    assert rt_jpy("it", "1234\u{a0}JPY")
+    assert rt_jpy("pt", "\u{a0}JPY1.234")
+    assert rt_jpy("zh", "JPY1,234")
+    assert rt_jpy("ko", "JPY1,234")
+    assert rt_jpy("hi", "JPY1,234")
+    assert rt_jpy("pl", "1234\u{a0}JPY")
+    assert rt_jpy("tr", "JPY1.234")
+    assert rt_jpy("id", "JPY1.234")
+    assert rt_kwd("en", "KWD1.234")
+    assert rt_kwd("fr", "1,234\u{a0}KWD")
+    assert rt_kwd("ar", "\u{200f}١٫٢٣٤\u{a0}KWD")
+    assert rt_kwd("ja", "KWD1.234")
+    assert rt_kwd("ru", "1,234\u{a0}KWD")
+    assert rt_kwd("de", "1,234\u{a0}KWD")
+    assert rt_kwd("es", "1,234\u{a0}KWD")
+    assert rt_kwd("it", "1,234\u{a0}KWD")
+    assert rt_kwd("pt", "\u{a0}KWD1,234")
+    assert rt_kwd("zh", "KWD1.234")
+    assert rt_kwd("ko", "KWD1.234")
+    assert rt_kwd("hi", "KWD1.234")
+    assert rt_kwd("pl", "1,234\u{a0}KWD")
+    assert rt_kwd("tr", "KWD1,234")
+    assert rt_kwd("id", "KWD1,234")
+}
+
+test "format WER-21 four-decimal currency formats without trapping" {
+    // INV-id: WER-21
+    assert rt_clf("en", "CLF1.2345")
+    assert rt_clf("fr", "1,2345\u{a0}CLF")
+    assert rt_clf("ar", "\u{200f}١٫٢٣٤٥\u{a0}CLF")
+    assert rt_clf("ja", "CLF1.2345")
+    assert rt_clf("ru", "1,2345\u{a0}CLF")
+    assert rt_clf("de", "1,2345\u{a0}CLF")
+    assert rt_clf("es", "1,2345\u{a0}CLF")
+    assert rt_clf("it", "1,2345\u{a0}CLF")
+    assert rt_clf("pt", "\u{a0}CLF1,2345")
+    assert rt_clf("zh", "CLF1.2345")
+    assert rt_clf("ko", "CLF1.2345")
+    assert rt_clf("hi", "CLF1.2345")
+    assert rt_clf("pl", "1,2345\u{a0}CLF")
+    assert rt_clf("tr", "CLF1,2345")
+    assert rt_clf("id", "CLF1,2345")
+}
+
+test "format WER-21 huge amounts format without trapping across locales" {
+    // INV-id: WER-21, WER-09
+    assert rt_huge_eur("en", "EUR922,337,203,685,477.58")
+    assert rt_huge_eur("fr", "922\u{202f}337\u{202f}203\u{202f}685\u{202f}477,58\u{a0}EUR")
+    assert rt_huge_eur("ar", "\u{200f}٩٢٢٬٣٣٧٬٢٠٣٬٦٨٥٬٤٧٧٫٥٨\u{a0}EUR")
+    assert rt_huge_eur("ja", "EUR922,337,203,685,477.58")
+    assert rt_huge_eur("ru", "922\u{a0}337\u{a0}203\u{a0}685\u{a0}477,58\u{a0}EUR")
+    assert rt_huge_eur("de", "922.337.203.685.477,58\u{a0}EUR")
+    assert rt_huge_eur("es", "922.337.203.685.477,58\u{a0}EUR")
+    assert rt_huge_eur("it", "922.337.203.685.477,58\u{a0}EUR")
+    assert rt_huge_eur("pt", "\u{a0}EUR922.337.203.685.477,58")
+    assert rt_huge_eur("zh", "EUR922,337,203,685,477.58")
+    assert rt_huge_eur("ko", "EUR922,337,203,685,477.58")
+    assert rt_huge_eur("hi", "EUR92,23,37,20,36,85,477.58")
+    assert rt_huge_eur("pl", "922\u{a0}337\u{a0}203\u{a0}685\u{a0}477,58\u{a0}EUR")
+    assert rt_huge_eur("tr", "EUR922.337.203.685.477,58")
+    assert rt_huge_eur("id", "EUR922.337.203.685.477,58")
+    assert weregild.format.format_money(fmt_jpy(std.i64.MAX), "en") == "JPY9,223,372,036,854,775,807"
+    assert weregild.format.format_money(fmt_kwd(std.i64.MAX), "en") == "KWD9,223,372,036,854,775.807"
+    assert weregild.format.format_money(fmt_clf(std.i64.MAX), "en") == "CLF922,337,203,685,477.5807"
+}
+
+test "format WER-21 negative zero never renders a minus sign" {
+    // INV-id: WER-21
+    let zero = fmt_eur(0i64)
+    let neg_zero = weregild.money.Money.neg(zero)
+    let parsed_zero = weregild.money.Money.parse("-0.00", move weregild.currency.EUR {}) ?? fmt_eur(1i64)
+    assert weregild.format.format_money(neg_zero, "en") == "EUR0.00"
+    assert weregild.format.format_money(neg_zero, "fr") == "0,00\u{a0}EUR"
+    assert weregild.format.format_money(neg_zero, "de") == "0,00\u{a0}EUR"
+    assert weregild.format.format_money(neg_zero, "ar") == "\u{200f}٠٫٠٠\u{a0}EUR"
+    assert weregild.format.format_money(parsed_zero, "en") == "EUR0.00"
+    assert weregild.format.format_money(parsed_zero, "fr") == "0,00\u{a0}EUR"
+    assert weregild.format.format_money(parsed_zero, "de") == "0,00\u{a0}EUR"
+    assert weregild.format.format_money(parsed_zero, "ar") == "\u{200f}٠٫٠٠\u{a0}EUR"
+}
+
+test "format WER-21 extreme negative amounts format without trapping" {
+    // INV-id: WER-21, WER-09
+    assert weregild.format.format_money(fmt_eur(std.i64.MIN), "en") == "-EUR92,233,720,368,547,758.08"
+    assert weregild.format.format_money(fmt_eur(std.i64.MIN), "de") == "-92.233.720.368.547.758,08\u{a0}EUR"
+    assert weregild.format.format_money(fmt_eur(std.i64.MIN), "ar") == "\u{61c}-\u{200f}٩٢٬٢٣٣٬٧٢٠٬٣٦٨٬٥٤٧٬٧٥٨٫٠٨\u{a0}EUR"
+    assert weregild.format.format_money(fmt_eur(std.i64.MIN), "fr") == "-92\u{202f}233\u{202f}720\u{202f}368\u{202f}547\u{202f}758,08\u{a0}EUR"
+    assert weregild.format.format_money(fmt_eur(std.i64.MIN), "pt") == "-\u{a0}EUR92.233.720.368.547.758,08"
+    assert weregild.format.format_money(fmt_eur(std.i64.MIN), "hi") == "-EUR92,23,37,20,36,85,47,758.08"
+    assert weregild.format.format_money(fmt_jpy(std.i64.MIN), "en") == "-JPY9,223,372,036,854,775,808"
+    assert weregild.format.format_money(fmt_kwd(std.i64.MIN), "en") == "-KWD9,223,372,036,854,775.808"
+}
+
+test "format WER-21 well formed unknown locale formats through glotte root" {
+    // INV-id: WER-21
+    let euro = fmt_eur(123456i64)
+    assert weregild.format.format_money(euro, "xx-YY") == "EUR1,234.56"
+    assert weregild.format.format_money(euro, "en-GB") == "EUR1,234.56"
 }

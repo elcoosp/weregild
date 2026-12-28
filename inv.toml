@@ -17,7 +17,7 @@ artifact = "proof/wer01_conservation.json"
 artifact_hash = "sha256:ae414f66b0329d94ebf520d5dc36d6f6d1b1b0444724bbfa16f9d21bf078edf0"
 gate = "G2"
 status = "modeled"
-extra_artifacts = ["proof/wer01_contracts.json"]
+extra_artifacts = ["proof/wer01_contracts.json", "proof/wer01_invoice_contracts.json"]
 
 [[inv]]
 id = "WER-02"
@@ -51,6 +51,7 @@ artifact = "proof/wer04_lifecycle.json"
 artifact_hash = "sha256:5e28f7d73a80a335cf9ad28f3cf708970fc24ac0232014f00c1f67a8913fa381"
 gate = "G2"
 status = "modeled"
+extra_artifacts = ["proof/wer04_typed_contracts.json"]
 
 [[inv]]
 id = "WER-05"
@@ -62,6 +63,7 @@ artifact = "proof/wer05_audit_chain.json"
 artifact_hash = "sha256:6feca7065ff859baceaa92bbc332b747f58224db7fe726355f5784ba816d0175"
 gate = "G7"
 status = "modeled"
+extra_artifacts = ["proof/wer05_audit_chain.json"]
 
 [[inv]]
 id = "WER-06"
@@ -151,6 +153,7 @@ artifact = "proof/wer13_usage.json"
 artifact_hash = "sha256:17a56927690b2aa1850dcff1ea14618427a110e011a11448071f1d0efb09eb71"
 gate = "G4"
 status = "modeled"
+extra_artifacts = ["proof/wer13_usage_contracts.json"]
 
 [[inv]]
 id = "WER-14"
@@ -173,13 +176,14 @@ artifact = "proof/wer15_wire.json"
 artifact_hash = "sha256:75e37092c8e5e84b56365ffebb3824773f61b18048ef353a8aed6ac21d14fe70"
 gate = "G8"
 status = "modeled"
+extra_artifacts = ["proof/wer15_wire_contracts.json"]
 
 [[inv]]
 id = "WER-16"
 statement = "PDF well-formedness: every emitted document starts with %PDF-1.7, ends with %%EOF, carries a byte-accurate xref, validates through pkg/pdf with the expected page count, and is deterministic for identical inputs."
 tier = "T2"
 target = "T2"
-mechanism = "self-output translation validation through pkg/pdf (parse + page count) over exhaustive small layouts + determinism check; external oracle residue T4"
+mechanism = "self-output translation validation through pkg/pdf (parse + page count) over exhaustive small layouts + determinism check; external oracle residue T4 (pkg/pdf validator is the T4 oracle, proof/wer16_pdf.json)"
 artifact = "proof/wer16_pdf.json"
 artifact_hash = "sha256:30cd5671fe2baf6b3efd15678634fb3bff03ea528ccb2e12b3c90b9677f6e6cf"
 gate = "G6"
@@ -214,7 +218,7 @@ tier = "T2"
 target = "T1"
 mechanism = "orchestrator built only from conserving kernels + exhaustive replay differential + T1 ensures on totals"
 artifact = "proof/wer19_billing.json"
-artifact_hash = "sha256:fc287dabad571f90be3e7fa654a6dde90685ee5ee385e8a3f8bfd43cf9efb2c5"
+artifact_hash = "sha256:ed8f6aba728893a362e26c45554e49c953306b7925578473425632844bcc834c"
 gate = "G2"
 status = "modeled"
 
@@ -234,19 +238,20 @@ id = "WER-21"
 statement = "Locale money formatting delegates to glotte with the currency's exact minor-unit digits and falls back to Money.format for an unparseable locale tag."
 tier = "T4"
 target = "T2"
-mechanism = "glotte v0.4.0 currency-style goldens (en/fr/ru/ja) + adversarial tag tests + deterministic fallback test"
+mechanism = "glotte v0.4.0 currency-style goldens (15 locales) (en/fr/ru/ja) + adversarial tag tests + deterministic fallback test"
 artifact = ""
 artifact_hash = ""
 gate = "G5"
 status = "stated"
-justification = "External CLDR-derived data in glotte v0.3.0 is a conformance oracle; the library cannot prove a third-party dataset's correctness, only pin its version and test its golden output. Fallback path is exact and covered."
+justification = "External CLDR-derived data in glotte v0.4.0 is a conformance oracle; the library cannot prove a third-party dataset's correctness, only pin its version and test its golden output. Fallback path is exact and covered."
+extra_artifacts = ["proof/wer21_format.json"]
 
 [[inv]]
 id = "WER-22"
 statement = "Invoice numbering is sequential, gap-free and zero-padded: PREFIX-000001, PREFIX-000002, ... per InvoiceBook."
 tier = "T2"
 target = "T1"
-mechanism = "bounded exhaustive numbering test (1..12) + T1 ensures on next_number format"
+mechanism = "bounded exhaustive numbering test (1..12, 0-12) asserting PREFIX-%06d format and gap-free sequence per book"
 artifact = ""
 artifact_hash = ""
 gate = "G2"

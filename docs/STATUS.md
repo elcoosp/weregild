@@ -3,7 +3,7 @@
 Toolchain Blood 0.0.25. Proof-first: the library is defined by `inv.toml` (27 invariants),
 `SPEC.md` (frozen semantics), `weregild.model` (slow integer reference model), `PROOF_HOLES.md`
 (dependency assumptions), `docs/TRAP_AUDIT.md` (83 trap sites, 0 open), `docs/LEMMAS.md`
-(paper proofs), `proof/` (artifacts with sha256 hashes), `proof/INV_MAP.md` (424 tests mapped).
+(paper proofs), `proof/` (artifacts with sha256 hashes), `proof/INV_MAP.md` (434 tests mapped).
 
 ## Gates
 
@@ -18,11 +18,11 @@ Toolchain Blood 0.0.25. Proof-first: the library is defined by `inv.toml` (27 in
 | G6 | PDF write path (WER-16) | pass |
 | G7 | hash-chained audit (WER-05) | pass |
 | G8 | aorte CLI + wire + store (WER-15/26) | pass |
-| G-INV | INV-id gate: 424 tests scanned, 0 missing | pass |
+| G-INV | INV-id gate: 434 tests scanned, 0 missing | pass |
 
 ## Test totals
 
-`blood test`: 424 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (9 members).
+`blood test`: 434 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (9 members).
 `blood run weregild.gates.main -- weregild`: G0 no-float OK (36 files).
 
 ## Proof-first registry (inv.toml)
@@ -76,6 +76,7 @@ Toolchain Blood 0.0.25. Proof-first: the library is defined by `inv.toml` (27 in
 | W5 | trap fixes, coag campaign, lemmas, INV-id gate | — | done |
 | W6 | INV gate cleared (0 missing), WER-23/24/26/27 discharges | — | done |
 | W7 | bench checksum closed + hot-path budgets, linear OneShotKey + typed invoice, VAT table ensures, adversarial tests, 6 coag targets, docs/GOLDENS | — | done |
+| W8 | billing replay identity fix, glotte v0.4.0 15-locale goldens, wire/typed T1 contracts, deeper coag campaign (12,288 execs), tier audit | — | done |
 
 ## Finish gate (run from the repo root)
 

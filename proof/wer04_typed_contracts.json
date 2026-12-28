@@ -1,0 +1,44 @@
+{
+  "inv": "WER-04",
+  "tier": "T1",
+  "method": "compiled runtime ensures contracts on the phantom type-state wrapper weregild.typed_invoice: every transition returns a wrapper whose runtime InvoiceStatus matches the returned type-state (Draft/Issued/Paid/Void) and preserves the invoice number and line count; TypedInvoice.totals states subtotal + tax = total exactly via a total 96-bit mantissa helper and one shared minor-unit scale. Illegal transitions remain compile errors (T0) plus the runtime enum backstop",
+  "domain": "all successful calls of weregild.typed_invoice.TypedInvoice.new, add_line, issue, pay, void and totals exercised by the weregild package test suite (296 tests, including the 14 typed-invoice tests and the FSM model tests)",
+  "checks": 296,
+  "failures": 0,
+  "clauses_compiled": 6,
+  "functions": {
+    "weregild.typed_invoice.TypedInvoice.new": "ensures: inner.status == Draft",
+    "weregild.typed_invoice.TypedInvoice.add_line": "ensures: inner.status == Draft and inner.number == typed.inner.number",
+    "weregild.typed_invoice.TypedInvoice.issue": "ensures: inner.status == Issued, inner.number == typed.inner.number and inner.lines.len() == typed.inner.lines.len()",
+    "weregild.typed_invoice.TypedInvoice.pay": "ensures: inner.status == Paid, inner.number == typed.inner.number and inner.lines.len() == typed.inner.lines.len()",
+    "weregild.typed_invoice.TypedInvoice.void": "ensures: inner.status == Void, inner.number == typed.inner.number and inner.lines.len() == typed.inner.lines.len()",
+    "weregild.typed_invoice.TypedInvoice.totals": "ensures: subtotal + tax == total exactly (96-bit limb helper) and subtotal, tax and total share one minor-unit scale"
+  },
+  "not_expressible_in_contract_surface": [
+    "totals equality with the inner invoice (TypedInvoice.totals result == weregild.invoice.Invoice.totals(typed.inner)): Invoice.totals has a declared fails set and a clause may only call functions with no fails and borrowing arguments (compiler refusal), and Invoice.Totals has no Eq. The delegation in TypedInvoice.totals plus its compiled subtotal + tax == total clause is the T1 surface; equality with Invoice.totals stays asserted in weregild/typed_invoice_tests.blood.",
+    "type-state tying: an ensures clause cannot name the generic marker S (type-level, not a value); which transitions exist is enforced at T0 by the methods defined per state and by the Voidable impls for DraftState/IssuedState only, not by a runtime clause."
+  ],
+  "refused_clauses": [
+    {
+      "module": "weregild.typed_invoice",
+      "function": "weregild.typed_invoice.TypedInvoice.issue",
+      "attempted": "ensures { r => r.inner.status == Issued && weregild.invoice.Invoice.totals(r.inner) == weregild.invoice.Invoice.totals(typed.inner) }",
+      "compiler_result": "unsupported construct in contract: a rule may only call a function that borrows its arguments and has no needs or fails; Totals also has no Eq",
+      "reason": "totals equality with the inner invoice cannot be stated; status, number and line-count preservation plus TypedInvoice.totals' own sum clause cover the observable surface, and the equality test stays in weregild/typed_invoice_tests.blood."
+    },
+    {
+      "module": "weregild.typed_invoice",
+      "function": "TypedInvoice.issue, TypedInvoice.pay, TypedInvoice.void",
+      "attempted": "requires preconditions mirroring the runtime refusals (non-empty number and at least one line for issue; not already Paid for void)",
+      "compiler_result": "not added (compiles, but changes observable behavior)",
+      "reason": "the existing refusals are declared failures (EmptyInvoice, MissingNumber, NotIssued, AlreadyPaid, InvalidTransition) that tests exercise through try/catch; a requires would trap with RequiresViolation instead (WER-17). The type-state plus trait bound already excludes illegal transitions at compile time for typed callers."
+    }
+  ],
+  "test_files": [
+    "weregild/typed_invoice_tests.blood",
+    "weregild/fsm_model_tests.blood",
+    "weregild/invoice_tests.blood",
+    "weregild/invoice_edge_tests.blood"
+  ],
+  "generated": "2026-12-28"
+}

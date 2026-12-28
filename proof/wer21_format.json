@@ -1,0 +1,16 @@
+{
+  "inv": "WER-21",
+  "tier": "T4",
+  "target": "T2",
+  "method": "glotte v0.4.0 exact locale goldens across all 15 bundled locales (en, fr, ar, ja, ru, de, es, it, pt, zh, ko, hi, pl, tr, id), currency minor-unit scale tests (0-, 3-, 4-decimal synthetic CLF marker), extreme i64 minor amounts, negative zero, and adversarial tag fallback to Money.format",
+  "justification": "Locale separators, currency placement, native digits and minus signs are external CLDR/glotte data, not algebraic properties; exact golden strings pinned to glotte v0.4.0 plus deterministic adversarial-tag fallback and totality checks are the justified residue until glotte offers a proven formatter contract.",
+  "domain": "15 locales x {EUR 1234.56, EUR 0, EUR -0.05, JPY 1234, KWD 1.234, CLF 1.2345, EUR max/min i64 minor}, 9 adversarial tags x 3 equality checks, 4 adversarial tags x 3 minor-unit scales, unresolved-locale root cases, and negative-zero cases",
+  "checks": 247,
+  "failures": 0,
+  "test_files": [
+    "weregild/format_tests.blood",
+    "weregild/fx_edge_tests.blood",
+    "weregild/fx_tests.blood"
+  ],
+  "generated": "2026-12-28"
+}

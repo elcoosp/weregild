@@ -1,12 +1,14 @@
 {
   "inv": "WER-19",
   "tier": "T2",
-  "method": "exhaustive differential over billing run requests: totals equal the exact sum of line nets/taxes/grosses, audit log verifies, and a replay under the same key returns the identical invoice, totals and PDF bytes without mutating the book",
-  "domain": "subscription {present, absent} x usage lines {0,1,2,3} x treatments {DomesticTaxable, IntraEuB2BReverseCharge} x currencies {EUR, JPY} = 32 cells (28 applied + replayed, 4 refused EmptyInvoice)",
-  "checks": 639,
+  "method": "exhaustive differential over billing run requests: totals equal the exact sum of line nets/taxes/grosses, audit log verifies, and a replay under the same key returns the identical invoice, totals and PDF bytes without mutating the book; replay identity differential over different customer name, lines, treatment and period with the same explicit key",
+  "domain": "subscription {present, absent} x usage lines {0,1,2,3} x treatments {DomesticTaxable, IntraEuB2BReverseCharge} x currencies {EUR, JPY} = 32 cells (28 applied + replayed, 4 refused EmptyInvoice); plus same-key replay with a different request payload (customer name, lines, treatment, period) for EUR and typed EUR/JPY books",
+  "checks": 664,
   "failures": 0,
   "test_files": [
-    "weregild.billing/billing_invariant_tests.blood"
+    "weregild.billing/billing_invariant_tests.blood",
+    "weregild.billing/billing_tests.blood",
+    "weregild.billing/billing_adversarial_tests.blood"
   ],
   "generated": "2026-12-28",
   "cells": 32,
@@ -17,13 +19,17 @@
     "reverse_charge_zero_tax_assertions": 28,
     "empty_invoice_refusal_assertions": 8,
     "loop_completeness_assertions": 33,
-    "failed_run_records_nothing_assertions": 2
+    "failed_run_records_nothing_assertions": 2,
+    "replay_identity_assertions": 25
   },
   "assertions": [
     "totals.subtotal = sum(line net), totals.tax = sum(line tax), totals.total = sum(line gross) = subtotal + tax exactly in minor units",
     "DomesticTaxable keeps every line at its original VAT bps; IntraEuB2BReverseCharge zeroes every line rate and yields zero tax",
     "audit log verifies and carries two entries",
     "replay with the same key is Replayed, keeps invoice number, line count and totals identical, and returns byte-identical PDF and audit digest while the book records one applied key",
+    "replay with the same key but a different customer name, lines, treatment or period derives the outcome only from the recorded invoice: identical invoice, totals, audit digest and PDF bytes, and the new customer/lines never appear in the PDF",
+    "the PDF buyer label is re-derived deterministically from the recorded invoice number, so a replay cannot adopt the new request's buyer name",
+    "the same key text on a EUR book and a JPY book stays within each currency type (WER-03)",
     "an empty request (no subscription and no usage) fails EmptyInvoice and records nothing"
   ]
 }

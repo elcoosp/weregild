@@ -264,7 +264,7 @@ test "billing PDF starts with PDF-1.7 header and parses with pkg/pdf" {
     assert raw.starts_with("%PDF-1.7")
     assert raw.ends_with("%%EOF")
     assert raw.contains("INV-PDF-001")
-    assert raw.contains("Buyer: Acme SA")
+    assert raw.contains("Buyer: INV-PDF-001")
     let doc = pdf.parse_doc(result.pdf.view_of())?
     let summary = pdf.check_doc(result.pdf.view_of(), mut doc)?
     assert summary.pages == 1u64
@@ -411,7 +411,7 @@ test "billing replay with a different request returns the recorded invoice" {
     )
     let req2: weregild.billing.BillingRequest<weregild.currency.EUR> = bt_req_eur(
         "INV-SECOND-002",
-        customer,
+        bt_customer("Evil Corp", .DE, .IntraEuB2BReverseCharge),
         .Some(bt_line_eur("Other plan", "1", "999.00", 2000u32)),
         Vec.new<weregild.invoice.LineItem<weregild.currency.EUR>>()
     )
@@ -420,8 +420,78 @@ test "billing replay with a different request returns the recorded invoice" {
     assert first.outcome.is_applied()
     assert second.outcome.is_replayed()
     assert second.outcome.invoice().number == "INV-FIRST-001"
+    assert second.outcome.invoice().lines[0u64].description == "Pro plan"
     assert weregild.money.Money.format(second.totals.total) == "EUR 120.00"
     assert second.pdf == first.pdf
+    let raw: str = weregild.pdf.bytes_to_str(second.pdf.view_of()) ?? ""
+    assert raw.contains("Buyer: INV-FIRST-001")
+    assert !raw.contains("Evil Corp")
+}
+
+test "billing replay with different customer name lines and period returns identical bytes" {
+    // INV-id: WER-19, WER-02, WER-16
+    let customer1: weregild.billing.BillingCustomer = bt_customer("Acme SA", .FR, .DomesticTaxable)
+    let customer2: weregild.billing.BillingCustomer = bt_customer("Evil Corp", .DE, .Exempt)
+    let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = bt_book_eur()
+    let req1: weregild.billing.BillingRequest<weregild.currency.EUR> = bt_req_eur(
+        "INV-IDENT-001",
+        customer1,
+        .Some(bt_line_eur("Pro plan", "1", "100.00", 2000u32)),
+        bt_usage_eur()
+    )
+    let first: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, req1, bt_key("identity-key")) ?? bt_fallback_eur()
+    let usage2: Vec<weregild.invoice.LineItem<weregild.currency.EUR>> = Vec.new<weregild.invoice.LineItem<weregild.currency.EUR>>()
+    usage2.push(bt_line_eur("Hostile line", "7", "13.37", 1500u32))
+    let req2: weregild.billing.BillingRequest<weregild.currency.EUR> = weregild.billing.BillingRequest {
+        number: "INV-IDENT-SECOND",
+        customer: customer2,
+        subscription_line: .Some(bt_line_eur("Different plan", "3", "999.00", 1000u32)),
+        usage_lines: usage2,
+        period: weregild.billing.BillingPeriod { start_day: 1i64, end_day: 2i64 }
+    }
+    let second: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, req2, bt_key("identity-key")) ?? bt_fallback_eur()
+    assert first.outcome.is_applied()
+    assert second.outcome.is_replayed()
+    assert second.outcome.invoice().number == "INV-IDENT-001"
+    assert second.outcome.invoice().line_count() == 3u64
+    assert second.outcome.invoice().lines[0u64].description == "Pro plan"
+    assert weregild.money.Money.exact_eq(second.totals.subtotal, first.totals.subtotal)
+    assert weregild.money.Money.exact_eq(second.totals.tax, first.totals.tax)
+    assert weregild.money.Money.exact_eq(second.totals.total, first.totals.total)
+    assert second.pdf == first.pdf
+    assert weregild.AuditLog.digest_hex(second.audit) == weregild.AuditLog.digest_hex(first.audit)
+    let raw: str = weregild.pdf.bytes_to_str(second.pdf.view_of()) ?? ""
+    assert !raw.contains("Evil Corp")
+    assert !raw.contains("Different plan")
+    assert book.applied_count() == 1u64
+}
+
+test "billing same key on two typed books keeps each currency" {
+    // INV-id: WER-19, WER-03
+    let book_eur: weregild.invoice.InvoiceBook<weregild.currency.EUR> = bt_book_eur()
+    let book_jpy: weregild.invoice.InvoiceBook<weregild.currency.JPY> = bt_book_jpy()
+    let req_eur: weregild.billing.BillingRequest<weregild.currency.EUR> = bt_req_eur(
+        "INV-CUR-EUR",
+        bt_customer("Acme SA", .FR, .DomesticTaxable),
+        .Some(bt_line_eur("Pro plan", "1", "100.00", 2000u32)),
+        Vec.new<weregild.invoice.LineItem<weregild.currency.EUR>>()
+    )
+    let usage_jpy: Vec<weregild.invoice.LineItem<weregild.currency.JPY>> = Vec.new<weregild.invoice.LineItem<weregild.currency.JPY>>()
+    usage_jpy.push(bt_line_jpy("Hosting", "1", "500", 1000u32))
+    let req_jpy: weregild.billing.BillingRequest<weregild.currency.JPY> = bt_req_jpy(
+        "INV-CUR-JPY",
+        bt_customer("Kuroi KK", .DE, .DomesticTaxable),
+        .Some(bt_line_jpy("Harness", "2", "500", 1000u32)),
+        usage_jpy
+    )
+    let out_eur: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book_eur, req_eur, bt_key("shared-key")) ?? bt_fallback_eur()
+    let out_jpy: weregild.billing.BillingOutcome<weregild.currency.JPY> = weregild.billing.run(mut book_jpy, req_jpy, bt_key("shared-key")) ?? bt_fallback_jpy()
+    assert out_eur.outcome.is_applied()
+    assert out_jpy.outcome.is_applied()
+    assert weregild.money.Money.currency_code(out_eur.totals.total) == "EUR"
+    assert weregild.money.Money.currency_code(out_jpy.totals.total) == "JPY"
+    assert weregild.money.Money.format(out_eur.totals.total) == "EUR 120.00"
+    assert weregild.money.Money.format(out_jpy.totals.total) == "JPY 1650"
 }
 
 test "billing currency stays within its type per request" {

@@ -206,6 +206,16 @@ test "h5 format all supported locales positive" {
     assert weregild.format.format_money(euro, "ru") == "1\u{a0}234,56\u{a0}EUR"
     assert weregild.format.format_money(euro, "ja") == "EUR1,234.56"
     assert weregild.format.format_money(euro, "ar") == "\u{200f}١٬٢٣٤٫٥٦\u{a0}EUR"
+    assert weregild.format.format_money(euro, "de") == "1.234,56\u{a0}EUR"
+    assert weregild.format.format_money(euro, "es") == "1234,56\u{a0}EUR"
+    assert weregild.format.format_money(euro, "it") == "1234,56\u{a0}EUR"
+    assert weregild.format.format_money(euro, "pt") == "\u{a0}EUR1.234,56"
+    assert weregild.format.format_money(euro, "zh") == "EUR1,234.56"
+    assert weregild.format.format_money(euro, "ko") == "EUR1,234.56"
+    assert weregild.format.format_money(euro, "hi") == "EUR1,234.56"
+    assert weregild.format.format_money(euro, "pl") == "1234,56\u{a0}EUR"
+    assert weregild.format.format_money(euro, "tr") == "EUR1.234,56"
+    assert weregild.format.format_money(euro, "id") == "EUR1.234,56"
 }
 
 test "h5 format all supported locales zero and negative" {
@@ -222,6 +232,26 @@ test "h5 format all supported locales zero and negative" {
     assert weregild.format.format_money(negative, "ja") == "-EUR0.05"
     assert weregild.format.format_money(zero, "ar") == "\u{200f}٠٫٠٠\u{a0}EUR"
     assert weregild.format.format_money(negative, "ar") == "\u{61c}-\u{200f}٠٫٠٥\u{a0}EUR"
+    assert weregild.format.format_money(zero, "de") == "0,00\u{a0}EUR"
+    assert weregild.format.format_money(negative, "de") == "-0,05\u{a0}EUR"
+    assert weregild.format.format_money(zero, "es") == "0,00\u{a0}EUR"
+    assert weregild.format.format_money(negative, "es") == "-0,05\u{a0}EUR"
+    assert weregild.format.format_money(zero, "it") == "0,00\u{a0}EUR"
+    assert weregild.format.format_money(negative, "it") == "-0,05\u{a0}EUR"
+    assert weregild.format.format_money(zero, "pt") == "\u{a0}EUR0,00"
+    assert weregild.format.format_money(negative, "pt") == "-\u{a0}EUR0,05"
+    assert weregild.format.format_money(zero, "zh") == "EUR0.00"
+    assert weregild.format.format_money(negative, "zh") == "-EUR0.05"
+    assert weregild.format.format_money(zero, "ko") == "EUR0.00"
+    assert weregild.format.format_money(negative, "ko") == "-EUR0.05"
+    assert weregild.format.format_money(zero, "hi") == "EUR0.00"
+    assert weregild.format.format_money(negative, "hi") == "-EUR0.05"
+    assert weregild.format.format_money(zero, "pl") == "0,00\u{a0}EUR"
+    assert weregild.format.format_money(negative, "pl") == "-0,05\u{a0}EUR"
+    assert weregild.format.format_money(zero, "tr") == "EUR0,00"
+    assert weregild.format.format_money(negative, "tr") == "-EUR0,05"
+    assert weregild.format.format_money(zero, "id") == "EUR0,00"
+    assert weregild.format.format_money(negative, "id") == "-EUR0,05"
 }
 
 test "h5 format unknown tags fall back to canonical format" {

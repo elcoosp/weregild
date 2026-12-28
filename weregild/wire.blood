@@ -85,6 +85,28 @@ priv fn money_json<C: weregild.currency.Currency + std.Copy>(m: weregild.money.M
     body
 }
 
+priv fn money_scale_ok<C: weregild.currency.Currency + std.Copy>(m: weregild.money.Money<C>, cur: C) -> bool {
+    weregild.money.Money.minor_units(m) == cur.minor_units()
+}
+
+priv fn lines_scale_ok<C: weregild.currency.Currency + std.Copy>(lines: Vec<weregild.invoice.LineItem<C>>, cur: C) -> bool {
+    for item in lines {
+        if !money_scale_ok(item.unit_price, cur) { return false }
+    }
+    true
+}
+
+priv fn status_valid(status: weregild.invoice.InvoiceStatus) -> bool {
+    status == weregild.invoice.InvoiceStatus.Draft
+        || status == weregild.invoice.InvoiceStatus.Issued
+        || status == weregild.invoice.InvoiceStatus.Paid
+        || status == weregild.invoice.InvoiceStatus.Void
+}
+
+priv fn event_valid(event: weregild.usage.UsageEvent) -> bool {
+    !event.id.is_empty() && !event.metric.is_empty() && event.quantity.is_positive()
+}
+
 priv fn money_from_json<C: weregild.currency.Currency + std.Copy>(mj: MoneyJson, move cur: C) -> weregild.money.Money<C> fails { WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact } {
     if !(mj.currency == cur.code()) {
         fail WireError.CurrencyMismatch
@@ -103,7 +125,8 @@ pub fn encode_money<C: weregild.currency.Currency + std.Copy>(m: weregild.money.
 
 /// Decodes a money object into `Money<C>`. The JSON `currency` must equal `cur.code()`;
 /// more fractional digits than the currency's minor unit fail `decimal.Inexact`.
-pub fn decode_money<C: weregild.currency.Currency + std.Copy>(json: str, move cur: C) -> weregild.money.Money<C> fails { std.json.Bad, WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact } {
+pub fn decode_money<C: weregild.currency.Currency + std.Copy>(json: str, move cur: C) -> weregild.money.Money<C> fails { std.json.Bad, WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact }
+    ensures { r => money_scale_ok(r, cur) } {
     let parsed: MoneyJson = std.json.decode<MoneyJson>(json)?
     money_from_json(parsed, move cur)?
 }
@@ -137,7 +160,8 @@ pub fn encode_line_item<C: weregild.currency.Currency + std.Copy>(item: weregild
 }
 
 /// Decodes a line item into `C`; the unit price currency must equal `cur.code()`.
-pub fn decode_line_item<C: weregild.currency.Currency + std.Copy>(json: str, move cur: C) -> weregild.invoice.LineItem<C> fails { std.json.Bad, WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact } {
+pub fn decode_line_item<C: weregild.currency.Currency + std.Copy>(json: str, move cur: C) -> weregild.invoice.LineItem<C> fails { std.json.Bad, WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact }
+    ensures { r => money_scale_ok(r.unit_price, cur) } {
     let parsed: LineItemJson = std.json.decode<LineItemJson>(json)?
     line_item_from_json(parsed, move cur)?
 }
@@ -156,7 +180,8 @@ pub fn encode_totals<C: weregild.currency.Currency + std.Copy>(t: weregild.invoi
 }
 
 /// Decodes totals into `C`; the JSON `currency` must equal `cur.code()`.
-pub fn decode_totals<C: weregild.currency.Currency + std.Copy>(json: str, move cur: C) -> weregild.invoice.Totals<C> fails { std.json.Bad, WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact } {
+pub fn decode_totals<C: weregild.currency.Currency + std.Copy>(json: str, move cur: C) -> weregild.invoice.Totals<C> fails { std.json.Bad, WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact }
+    ensures { r => money_scale_ok(r.subtotal, cur) && money_scale_ok(r.tax, cur) && money_scale_ok(r.total, cur) && weregild.money.Money.minor_units(r.subtotal) == weregild.money.Money.minor_units(r.tax) && weregild.money.Money.minor_units(r.tax) == weregild.money.Money.minor_units(r.total) } {
     let parsed: TotalsJson = std.json.decode<TotalsJson>(json)?
     if !(parsed.currency == cur.code()) {
         fail WireError.CurrencyMismatch
@@ -214,7 +239,8 @@ pub fn encode_invoice<C: weregild.currency.Currency + std.Copy>(inv: weregild.in
 
 /// Decodes an invoice into `C`. The top-level `currency` and every line's unit-price
 /// currency must equal `cur.code()`; an unknown status fails `WireError.InvalidStatus`.
-pub fn decode_invoice<C: weregild.currency.Currency + std.Copy>(json: str, move cur: C) -> weregild.invoice.Invoice<C> fails { std.json.Bad, WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact } {
+pub fn decode_invoice<C: weregild.currency.Currency + std.Copy>(json: str, move cur: C) -> weregild.invoice.Invoice<C> fails { std.json.Bad, WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact }
+    ensures { r => status_valid(r.status) && lines_scale_ok(r.lines, cur) } {
     let parsed: InvoiceJson = std.json.decode<InvoiceJson>(json)?
     if !(parsed.currency == cur.code()) {
         fail WireError.CurrencyMismatch
@@ -243,7 +269,8 @@ pub fn encode_usage_event(event: weregild.usage.UsageEvent) -> str
 
 /// Decodes a usage event and validates it (`UsageEvent.new`): non-empty id and metric and a
 /// strictly positive quantity.
-pub fn decode_usage_event(json: str) -> weregild.usage.UsageEvent fails { std.json.Bad, std.Malformed, std.Overflow, decimal.Inexact, weregild.usage.UsageError } {
+pub fn decode_usage_event(json: str) -> weregild.usage.UsageEvent fails { std.json.Bad, std.Malformed, std.Overflow, decimal.Inexact, weregild.usage.UsageError }
+    ensures { r => event_valid(r) } {
     let parsed: UsageEventJson = std.json.decode<UsageEventJson>(json)?
     let quantity: decimal.Decimal = decimal.Decimal.parse_exact(parsed.quantity)?
     weregild.usage.UsageEvent.new(parsed.id, parsed.metric, quantity, parsed.at)?

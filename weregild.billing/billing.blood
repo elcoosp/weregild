@@ -130,13 +130,27 @@ pub fn invoice_doc<C: weregild.currency.Currency + std.Copy>(
     }
 }
 
+/// Stable PDF buyer label derived from the recorded invoice alone. The booking journal
+/// carries only the recorded invoice (number, status, lines, currency), not the original
+/// request's customer name, so the invoice number is the deterministic buyer identity.
+/// Rendering from the recorded invoice keeps replay bytes identical even when the new
+/// request names a different customer (WER-19; SPEC section 9 determinism).
+priv fn recorded_buyer<C: weregild.currency.Currency + std.Copy>(
+    invoice: weregild.invoice.Invoice<C>
+) -> str {
+    invoice.number.clone()
+}
+
 /// Runs one complete billing cycle: build the Draft invoice, issue it under the
 /// idempotency book, compute exact totals, append audit entries and render the PDF.
 ///
 /// An empty `key` is replaced by `derive_key(customer, period)`. A replay (same key)
 /// returns the recorded invoice as `Outcome.Replayed` and leaves the book untouched;
-/// the audit log and PDF are rebuilt deterministically from that invoice, so a replay
-/// returns byte-identical audit and PDF content.
+/// the outcome is then derived only from that recorded invoice, never from the new
+/// request's customer name or lines. The audit log and PDF are rebuilt deterministically
+/// from the recorded invoice, with the buyer label re-derived from the invoice number
+/// (`recorded_buyer`), so a replay is byte-identical to the original run (WER-02,
+/// WER-19; SPEC section 9).
 ///
 /// The run owns the book's current invoice: when the book does not already hold the
 /// requested Draft, the book is rebound to it (preserving the number sequence counter),
@@ -157,10 +171,10 @@ pub fn run<C: weregild.currency.Currency + std.Copy>(
     } else {
         key.clone()
     }
-    let cur: C = book.current().cur
-    let draft: weregild.invoice.Invoice<C> = draft_invoice(request, move cur)?
 
-    // Probe a clone so a replay never mutates the caller's book.
+    // Probe a clone so a replay never mutates the caller's book. The probe runs before
+    // the Draft is built: a recorded key must not consult the new request's lines or
+    // customer (WER-02, WER-19).
     let probe: weregild.invoice.InvoiceBook<C> = book.clone()
     let recorded: Option<weregild.invoice.Outcome<C>> = try {
         let probed: weregild.invoice.Outcome<C> = probe.apply(effective_key.clone(), weregild.invoice.InvoiceCommand.Issue)?
@@ -180,6 +194,8 @@ pub fn run<C: weregild.currency.Currency + std.Copy>(
     let outcome: weregild.invoice.Outcome<C> = match recorded {
         .Some(replayed) => replayed,
         .None => {
+            let cur: C = book.current().cur
+            let draft: weregild.invoice.Invoice<C> = draft_invoice(request, move cur)?
             let seq: u64 = book.sequence()
             let fresh: weregild.invoice.InvoiceBook<C> = weregild.invoice.InvoiceBook.new(draft)
             let j: u64 = 0u64
@@ -200,7 +216,7 @@ pub fn run<C: weregild.currency.Currency + std.Copy>(
     let _ = audit.append("invoice ${invoice.number} created")
     let _ = audit.append("invoice ${invoice.number} issued ${weregild.money.Money.format(totals.total)}")
 
-    let doc: weregild.pdf.InvoiceDoc = invoice_doc(invoice, SELLER, customer.name.clone())?
+    let doc: weregild.pdf.InvoiceDoc = invoice_doc(invoice, SELLER, recorded_buyer(invoice))?
     let pdf: Vec<u8> = weregild.pdf.render_invoice(doc)
 
     BillingOutcome { outcome, totals, audit, pdf }
