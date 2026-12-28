@@ -213,7 +213,7 @@ See "Dependency trust".
   hash:
   - `decimal`, `merkle`, `pdf`, `config`, `toml`, `verify` from `anomalyco/blood` tag
     `v0.0.25` (commit `427981f4d5a53da52eaa1f70b75170bd23c2de46`), Blood std packages;
-  - `glotte` (`elcoosp/glotte` tag `v0.3.0`, commit `15a8905e...`) with `glotte.data`;
+  - `glotte` (`elcoosp/glotte` tag `v0.4.0`) with `glotte.data`;
   - `aorte` (`elcoosp/aorte` tag `v0.1.1`, commit `0bf98f17...`), with `config` and `verify`.
 - Capability grants are minimal: library deps are `caps: []`; `aorte` has
   `[.Env, .Fs, .Stdio, .Tty]`; `workspace.blood` grants `aorte -> config` only `.Env, .Fs`.

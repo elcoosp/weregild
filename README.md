@@ -28,7 +28,7 @@
 | benchmarks | `weregild.bench` | money/tax/invoice/usage/audit/fx/pdf microbenchmarks |
 
 Dependencies are pinned: `decimal` and `merkle` and `pdf` from the Blood 0.0.25 std packages,
-`glotte` (`elcoosp/glotte` v0.3.0) and `aorte` (`elcoosp/aorte` v0.1.1) by GitHub tag.
+`glotte` (`elcoosp/glotte` v0.4.0) and `aorte` (`elcoosp/aorte` v0.1.1) by GitHub tag.
 
 ## Workspace layout
 
