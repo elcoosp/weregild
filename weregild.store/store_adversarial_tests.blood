@@ -276,3 +276,301 @@ test "store adversarial repeated atomic overwrite never leaves a torn file" {
     }
     }
 }
+
+test "store adversarial huge declared counts fail Malformed without overflow" {
+    // INV-id: WER-26, WER-17
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-adv-count")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let huge = "18446744073709551615"
+        let inv = "${dir}/huge-inv.wg"
+        sadv_write(inv, "WEREGILD-STORE\t1\n@invoice\nCUR\tEUR\nNUMBER\tX\nSTATUS\tDraft\nLINES\t${huge}\n")
+        assert sadv_expect_invoice_malformed(inv)
+        let ev = "${dir}/huge-ev.wg"
+        sadv_write(ev, "WEREGILD-STORE\t1\n@events\nCOUNT\t${huge}\n")
+        assert sadv_expect_events_malformed(ev)
+        let aud = "${dir}/huge-aud.wg"
+        sadv_write(aud, "WEREGILD-STORE\t1\n@audit\nCOUNT\t${huge}\n")
+        try {
+            let _ = weregild.store.load_audit(aud)?
+            assert false
+        } catch {
+            std.Malformed { .. } => assert true,
+            _ => assert false,
+        }
+        try {
+            let _ = weregild.store.verify_audit_file(aud)?
+            assert false
+        } catch {
+            std.Malformed { .. } => assert true,
+            _ => assert false,
+        }
+        let odd = "${dir}/odd-aud.wg"
+        sadv_write(odd, "WEREGILD-STORE\t1\n@audit\nCOUNT\t2\nENTRY\t0\t00\t00\t00\n")
+        try {
+            let _ = weregild.store.load_audit(odd)?
+            assert false
+        } catch {
+            std.Malformed { .. } => assert true,
+            _ => assert false,
+        }
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store adversarial oversized fields lines and documents fail Malformed" {
+    // INV-id: WER-26, WER-17
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-adv-bigfield")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let evil: str = ""
+        let i: u64 = 0u64
+        while i < 140000u64 {
+            evil.push("A")
+            i += 1u64
+        }
+        let long_line = "${dir}/long-line.wg"
+        sadv_write(long_line, "WEREGILD-STORE\t1\n@invoice\nCUR\tEUR\nNUMBER\t${evil}\nSTATUS\tDraft\nLINES\t0\n")
+        assert sadv_expect_invoice_malformed(long_line)
+        let long_events = "${dir}/long-events.wg"
+        sadv_write(long_events, "WEREGILD-STORE\t1\n@events\nCOUNT\t1\nEVENT\t${evil}\tm\t1\t1\n")
+        assert sadv_expect_events_malformed(long_events)
+        let long_audit = "${dir}/long-audit.wg"
+        sadv_write(long_audit, "WEREGILD-STORE\t1\n@audit\nCOUNT\t1\nENTRY\t0\t00\t00\t00\nPAYLOAD\t${evil}\n")
+        try {
+            let _ = weregild.store.load_audit(long_audit)?
+            assert false
+        } catch {
+            std.Malformed { .. } => assert true,
+            _ => assert false,
+        }
+
+        // A save refuses an oversized text field before touching the target.
+        let target = "${dir}/target.wg"
+        weregild.store.save_invoice(target, sadv_inv("INV-KEEP"))?
+        let before: str = sadv_read(target)
+        let big_desc: str = ""
+        let j: u64 = 0u64
+        while j < 70000u64 {
+            big_desc.push("B")
+            j += 1u64
+        }
+        let inv = weregild.invoice.Invoice.new("INV-BIG", move weregild.currency.EUR {})
+        let line = weregild.invoice.LineItem.new(big_desc, sadv_dec("1"), sadv_eur("1.00"), 0u32)
+        let built: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(line) ?? inv.clone()
+        try {
+            weregild.store.save_invoice(target, built)?
+            assert false
+        } catch {
+            std.Malformed { .. } => assert true,
+            _ => assert false,
+        }
+        assert sadv_read(target) == before
+        assert sadv_temp_leftovers(dir) == 0u64
+
+        // Numeric fields beyond their declared ranges are refused.
+        let bad_bps = "${dir}/bad-bps.wg"
+        sadv_write(bad_bps, "WEREGILD-STORE\t1\n@invoice\nCUR\tEUR\nNUMBER\tX\nSTATUS\tDraft\nLINES\t1\nLINE\tD\t1\t1.00\t4294967296\n")
+        assert sadv_expect_invoice_malformed(bad_bps)
+        let bad_amount = "${dir}/bad-amount.wg"
+        sadv_write(bad_amount, "WEREGILD-STORE\t1\n@invoice\nCUR\tEUR\nNUMBER\tX\nSTATUS\tDraft\nLINES\t1\nLINE\tD\t1\t9999999999999999999999999999999999999999.00\t0\n")
+        assert sadv_expect_invoice_malformed(bad_amount)
+        let bad_count = "${dir}/bad-count.wg"
+        sadv_write(bad_count, "WEREGILD-STORE\t1\n@events\nCOUNT\t999999999999999999999999999999\n")
+        assert sadv_expect_events_malformed(bad_count)
+
+        // A whole document above the 16 MiB cap is refused before section parsing.
+        let massive = "${dir}/massive.wg"
+        let body: str = "WEREGILD-STORE\t1\n@events\nCOUNT\t0\n"
+        let k: u64 = 0u64
+        while k < 17000000u64 {
+            body.push("A")
+            k += 1u64
+        }
+        body.push("\n")
+        sadv_write(massive, body)
+        assert sadv_expect_events_malformed(massive)
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store adversarial invalid currency codes and truncated escapes fail Malformed" {
+    // INV-id: WER-26, WER-17
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-adv-code")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let codes: [str] = ["eur", "EU1", "EURO", "E R", ""]
+        let i: u64 = 0u64
+        while i < codes.len() {
+            let path = "${dir}/code-${i}.wg"
+            sadv_write(path, "WEREGILD-STORE\t1\n@invoice\nCUR\t${codes[i]}\nNUMBER\tX\nSTATUS\tDraft\nLINES\t0\n")
+            assert sadv_expect_invoice_malformed(path)
+            i += 1u64
+        }
+        let dangling = "${dir}/dangling.wg"
+        sadv_write(dangling, "WEREGILD-STORE\t1\n@invoice\nCUR\tEUR\nNUMBER\tbad\\\nSTATUS\tDraft\nLINES\t0\n")
+        assert sadv_expect_invoice_malformed(dangling)
+        let short_line = "${dir}/short-line.wg"
+        sadv_write(short_line, "WEREGILD-STORE\t1\n@invoice\nCUR\tEUR\nNUMBER\tX\nSTATUS\tDraft\nLINES\t1\nLINE\tD\n")
+        assert sadv_expect_invoice_malformed(short_line)
+        let bad_escape = "${dir}/bad-escape.wg"
+        sadv_write(bad_escape, "WEREGILD-STORE\t1\n@events\nCOUNT\t1\nEVENT\tbad\\q\tm\t1\t1\n")
+        assert sadv_expect_events_malformed(bad_escape)
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store adversarial path with spaces and unicode round trips cleanly" {
+    // INV-id: WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-adv-path")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let spaced = "${dir}/dir with spaces"
+        std.sys.Fs.make_dir_all(spaced)?
+        let inv_path = "${spaced}/facture été 2026 (final).wg"
+        let ev_path = "${spaced}/événements été.wg"
+        let aud_path = "${spaced}/journal été.wg"
+        weregild.store.save_invoice(inv_path, sadv_inv("INV-UNI"))?
+        let back: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.store.load_invoice(inv_path, move weregild.currency.EUR {})?
+        assert back.number == "INV-UNI"
+        let events: Vec<weregild.usage.UsageEvent> = Vec.new<weregild.usage.UsageEvent>()
+        events.push(weregild.usage.UsageEvent { id: "evt", metric: "m", quantity: sadv_dec("1"), at: 1u64 })
+        weregild.store.save_events(ev_path, events)?
+        let ev_back: Vec<weregild.usage.UsageEvent> = weregild.store.load_events(ev_path)?
+        assert ev_back.len() == 1u64
+        weregild.store.save_audit(aud_path, sadv_log())?
+        assert weregild.store.verify_audit_file(aud_path)?
+        let leftovers = std.sys.Fs.list(spaced)?
+        assert leftovers.len() == 3u64
+        assert sadv_temp_leftovers(spaced) == 0u64
+        assert sadv_temp_leftovers(dir) == 0u64
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store adversarial reading a directory path fails cleanly with IoError" {
+    // INV-id: WER-26, WER-17
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-adv-dirpath")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let as_dir = "${dir}/not a file"
+        std.sys.Fs.make_dir_all(as_dir)?
+        try {
+            let _ = weregild.store.load_invoice(as_dir, move weregild.currency.EUR {})?
+            assert false
+        } catch {
+            std.sys.IoError { .. } => assert true,
+            _ => assert false,
+        }
+        try {
+            let _ = weregild.store.load_events(as_dir)?
+            assert false
+        } catch {
+            std.sys.IoError { .. } => assert true,
+            _ => assert false,
+        }
+        try {
+            let _ = weregild.store.load_audit(as_dir)?
+            assert false
+        } catch {
+            std.sys.IoError { .. } => assert true,
+            _ => assert false,
+        }
+        try {
+            let _ = weregild.store.verify_audit_file(as_dir)?
+            assert false
+        } catch {
+            std.sys.IoError { .. } => assert true,
+            _ => assert false,
+        }
+        // Saving onto a directory fails with IoError and leaves it untouched.
+        std.sys.Fs.make_dir_all("${as_dir}/keep")?
+        sadv_write("${as_dir}/keep/keep.txt", "keep")
+        try {
+            weregild.store.save_events(as_dir, Vec.new<weregild.usage.UsageEvent>())?
+            assert false
+        } catch {
+            std.sys.IoError { .. } => assert true,
+            _ => assert false,
+        }
+        assert sadv_read("${as_dir}/keep/keep.txt") == "keep"
+        assert sadv_temp_leftovers(dir) == 0u64
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store adversarial failed save never deletes or alters unrelated files" {
+    // INV-id: WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-adv-unrelated")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let target = "${dir}/doc.wg"
+        let before: str = "WEREGILD-STORE\t1\n@invoice\nCUR\tEUR\nNUMBER\tOLD\nSTATUS\tDraft\nLINES\t0\n"
+        sadv_write(target, before)
+        let unrelated_tmp = "${target}.tmp"
+        let unrelated_seed = "${dir}/.doc.wg.blood-tmp-0-0"
+        sadv_write(unrelated_tmp, "unrelated-tmp")
+        sadv_write(unrelated_seed, "unrelated-seed")
+
+        // A content validation failure (empty event id) never reaches write_atomic.
+        let events: Vec<weregild.usage.UsageEvent> = Vec.new<weregild.usage.UsageEvent>()
+        events.push(weregild.usage.UsageEvent { id: "", metric: "m", quantity: sadv_dec("1"), at: 1u64 })
+        try {
+            weregild.store.save_events(target, events)?
+            assert false
+        } catch {
+            std.Malformed { .. } => assert true,
+            _ => assert false,
+        }
+        assert sadv_read(target) == before
+
+        // A successful save to another path leaves the unrelated temp-looking files alone.
+        let other = "${dir}/other.wg"
+        weregild.store.save_invoice(other, sadv_inv("INV-OK"))?
+        assert sadv_read(target) == before
+        assert sadv_read(unrelated_tmp) == "unrelated-tmp"
+        assert sadv_read(unrelated_seed) == "unrelated-seed"
+        assert sadv_temp_leftovers(dir) == 2u64
+
+        // A failed rename over a directory leaves the directory and its contents intact.
+        let blocked = "${dir}/blocked"
+        std.sys.Fs.make_dir_all(blocked)?
+        sadv_write("${blocked}/keep.txt", "keep")
+        try {
+            weregild.store.save_invoice(blocked, sadv_inv("INV-NO"))?
+            assert false
+        } catch {
+            std.sys.IoError { .. } => assert true,
+            _ => assert false,
+        }
+        assert sadv_read("${blocked}/keep.txt") == "keep"
+        let in_blocked = std.sys.Fs.list(blocked)?
+        assert in_blocked.len() == 1u64
+        assert in_blocked[0].name == "keep.txt"
+    } catch {
+        _ => assert false
+    }
+    }
+}

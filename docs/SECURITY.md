@@ -427,3 +427,110 @@ reproducible. It is **not yet a production security boundary on its own**: there
 key-backed signing, no concurrency control, no authentication, no `fsync` durability, and
 the Merkle dependency is pre-alpha. Those gaps are integration responsibilities and are
 listed above so they are not mistaken for library guarantees.
+
+## Wave 13 review (trust-boundary hardening)
+
+Source-level review of the wire codecs (`weregild/wire.blood`), the durable store adapter
+(`weregild.store/store.blood`) and the CLI edge (`weregild.cli/main.blood`) against attacker
+controlled JSON, attacker controlled store files and attacker controlled CLI arguments.
+Adversarial tests live in `weregild/wire_adversarial_tests.blood` and
+`weregild.store/store_adversarial_tests.blood` (all citing WER-15/17/26).
+
+### Findings and fixes
+
+1. **Store parsed `LINES` / `COUNT` before bounding it (high, fixed).** A hostile document
+   declaring `LINES 18446744073709551615` (or `COUNT` in `@events`/`@audit`) made
+   `4u64 + count` / `1u64 + count` / `2u64 * count` overflow; the native build trapped with
+   `blood trap: integer_overflow` in `parse_invoice_section` (WER-17 violation, reachable
+   from every load path). Each section now range-checks the declared count against the
+   parsed row count (`count > rows.len()`, `count > (rows.len() - 1) / 2`) before any
+   arithmetic or `Vec.with_capacity`, turning the input into `std.Malformed`. Tested with
+   `u64::MAX` in all three sections and in `verify_audit_file`.
+2. **Wire decoders had no input-size bound (medium, fixed).** `std.json.decode` accepted a
+   ~9 MB invoice with 100,000 line items and parsed all of them before any semantic check;
+   a multi-megabyte amount string was also fully allocated before `Money.parse` refused it.
+   `weregild.wire` now exports `MAX_DECODE_BYTES = 4 MiB` and every public decoder
+   (`decode_money`, `decode_line_item`, `decode_totals`, `decode_invoice`,
+   `decode_usage_event`, `decode_audit_entry`) returns `std.Malformed` before JSON parsing
+   when `json.len()` exceeds the cap. `decode_audit_entry`'s declared `fails` set gained
+   `std.Malformed`; the `ensures` clauses are unchanged. Tested just-over-cap payloads for
+   all six entry points, a 4,000,000-byte description that still decodes, and a
+   4,194,304+ byte valid line item that is refused.
+3. **Store format had no size bounds (medium, fixed).** `split_doc` now rejects documents
+   over 16 MiB (`MAX_DOC_BYTES`) and lines over 128 KiB (`MAX_LINE_BYTES`) with
+   `std.Malformed`; the builders refuse text fields whose escaped form exceeds 64 KiB
+   (`MAX_FIELD_BYTES`), so a save can never write a document the loader will refuse.
+   Tested oversized lines, oversized saved descriptions (target preserved on failure),
+   out-of-range numeric fields (`vat_bps > u32::MAX`, overflowing decimal, overflowing
+   count) and a 17 MB document.
+4. **CLI echoed untrusted arguments with raw control characters (low, fixed).** `tax` and
+   `fx` diagnostics interpolated `net`/`amount`/`country`/`category`/`from`/`to` directly
+   into stdout, letting an attacker-controlled argument inject ANSI escape sequences or
+   newlines into a terminal/log and amplify output. A `echo_arg` helper replaces control
+   characters (`< 0x20`, `0x7F`) with `?`, keeps UTF-8 text, and truncates the echo to 64
+   characters (plus `...`). Applied to every diagnostic and status line in
+   `weregild.cli/main.blood`.
+5. **CLI `invoice --out` truncated the target before writing (low, fixed).**
+   `std.sys.Fs.write` opens with truncation, so a failed or interrupted write destroyed an
+   existing PDF. The CLI now uses `std.sys.Fs.write_atomic` (temp + rename) for `--out`.
+
+### Verified without code change
+
+- **Duplicate keys and unknown fields:** every wire JSON struct carries
+  `@std.Json(deny_unknown_fields)`; duplicate `number`/`status`/line-description keys and
+  unknown nested fields are rejected (existing adversarial test).
+- **Deep nesting:** 20,000 nested arrays/objects in both known and unknown fields are
+  rejected with a declared error (no stack overflow or trap), complementing the 500-deep
+  test.
+- **Store magic/version, truncation, invalid currency codes, escapes:** wrong magic,
+  wrong version, wrong separator, empty files, blank lines, leading/indented whitespace,
+  trailing whitespace, dangling backslash escapes, unknown escape letters, short `LINE`
+  rows and invalid currency codes (`eur`, `EU1`, `EURO`, `E R`, empty) all fail
+  `std.Malformed`; a missing file and a directory path both fail `std.sys.IoError` cleanly
+  (tested for `load_invoice`, `load_events`, `load_audit`, `verify_audit_file`).
+- **Store paths and temp naming:** saving and loading invoices, events and audit files in a
+  directory and file name containing spaces and Unicode (`facture été 2026 (final).wg`)
+  round-trips with no temp leftovers. A failed save over a directory preserves the
+  directory and its contents; a failed validation save leaves the prior target
+  byte-identical; pre-existing unrelated temp-looking sibling files
+  (`doc.wg.tmp`, `.doc.wg.blood-tmp-0-0`) are never deleted by a successful or failed save.
+- **PDF text escaping** remains as reviewed: `--number`/`--total` are escaped into PDF
+  literal strings by `weregild.pdf.escape_pdf_text`, so CLI text cannot break the content
+  stream.
+
+### Residual risks after Wave 13
+
+- **Wire size cap is a policy boundary:** `encode_*` has no cap, so a caller can encode a
+  document that `decode_*` will refuse (`std.Malformed`). Split or stream documents larger
+  than 4 MiB at the application boundary, and authenticate transport separately (JSON is
+  still unauthenticated).
+- **Store read path buffers before checking size:** `load_*` calls `std.sys.Fs.read_text`
+  before the 16 MiB check in `split_doc`, so a multi-gigabyte file still allocates in
+  memory. Use a size check on file metadata at the embedding edge if files are untrusted.
+- **Store audit is still self-consistent under whole-file rewrite:** an attacker who can
+  rewrite payloads and recompute the chain produces a valid file; anchor the head/root
+  externally. `write_atomic` still has no `fsync` and no cross-writer lock.
+- **CLI is still a trusted local tool:** `--out PATH` writes to any path the caller can
+  write (now atomically), and `--number`/`--total` are unvalidated free text echoed into
+  the sample PDF. Do not expose the CLI directly to untrusted users.
+- **`std.json` and `std.sys.Fs` internals were not audited:** the 4 MiB pre-check bounds
+  what reaches `std.json.decode`; the probes confirm deep nesting, duplicate keys and
+  unknown fields fail with declared errors on Blood 0.0.25, but the toolchain remains an
+  assumption (H-10).
+
+### Wave 13 verification
+
+```sh
+export PATH="$HOME/.blood/bin:$PATH"
+blood --db /tmp/wg-V1-db check weregild weregild.store weregild.cli
+blood --db /tmp/wg-V1-db lint
+blood --db /tmp/wg-V1-db test weregild weregild.store weregild.cli
+blood --db /tmp/wg-V1-db run weregild.gates.main -- --inv-map weregild
+blood --db /tmp/wg-V1-db run weregild.gates.main -- weregild
+blood --db /tmp/wg-V1-db run weregild.gates.main -- --api-coverage weregild
+```
+
+Observed: `check` ok; `lint` `0 lint findings`; lane tests pass (incl. 12 wire adversarial,
+34 store tests); INV-id gate `OK` on `weregild` (and on `weregild.store`/`weregild.cli`);
+G0 no-float `OK (45 files scanned)`; API coverage `OK (148/148 public functions mapped, 0
+uncovered, 0 stale)`.

@@ -1,0 +1,332 @@
+namespace weregild
+
+// T4 external-oracle differential residue: Python decimal golden fixtures.
+// Fixture: fixtures/goldens.json; regenerate with `python3 tools/gen_goldens.py`.
+// The fixture is read at test time through the package's test_caps [.Fs, .Env];
+// `weregild` library code remains caps: [] and never reads files.
+
+@derive(std.Json, Copy)
+@std.Json(deny_unknown_fields)
+priv struct GoldenCounts {
+    tax_on: u64
+    tax_from_gross: u64
+    prorate: u64
+    allocate: u64
+    fx: u64
+    total: u64
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct GoldenTax {
+    op: str
+    cur: str
+    bps: u32
+    minor: i64
+    mode: str
+    expect: str
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct GoldenProrate {
+    cur: str
+    amount_minor: i64
+    kept: i64
+    total: i64
+    mode: str
+    expect: str
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct GoldenAllocate {
+    cur: str
+    amount_minor: i64
+    weights: Vec<u64>
+    expect: Vec<str>
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct GoldenFx {
+    to: str
+    amount_minor: i64
+    mode: str
+    expect: str
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct GoldenFile {
+    schema: u64
+    oracle: str
+    generated_by: str
+    invariants: Vec<str>
+    rounding_modes: Vec<str>
+    counts: GoldenCounts
+    tax: Vec<GoldenTax>
+    prorate: Vec<GoldenProrate>
+    allocate: Vec<GoldenAllocate>
+    fx: Vec<GoldenFx>
+}
+
+priv fn golden_empty() -> GoldenFile {
+    GoldenFile {
+        schema: 0u64,
+        oracle: "",
+        generated_by: "",
+        invariants: Vec.new<str>(),
+        rounding_modes: Vec.new<str>(),
+        counts: GoldenCounts { tax_on: 0u64, tax_from_gross: 0u64, prorate: 0u64, allocate: 0u64, fx: 0u64, total: 0u64 },
+        tax: Vec.new<GoldenTax>(),
+        prorate: Vec.new<GoldenProrate>(),
+        allocate: Vec.new<GoldenAllocate>(),
+        fx: Vec.new<GoldenFx>(),
+    }
+}
+
+priv fn golden_read() -> str needs { std.sys.Fs } {
+    let first: str = std.sys.Fs.read_text("fixtures/goldens.json") ?? ""
+    if first.len() > 0u64 { return first }
+    std.sys.Fs.read_text("../fixtures/goldens.json") ?? ""
+}
+
+priv fn golden_load() -> GoldenFile needs { std.sys.Fs } {
+    let raw: str = golden_read()
+    std.json.decode<GoldenFile>(raw) catch {
+        std.json.Bad { .. } => golden_empty(),
+    }
+}
+
+priv fn golden_mode(name: str) -> decimal.Rounding {
+    if name == "HalfAwayFromZero" { return .HalfAwayFromZero }
+    if name == "HalfTowardZero" { return .HalfTowardZero }
+    if name == "TowardZero" { return .TowardZero }
+    if name == "AwayFromZero" { return .AwayFromZero }
+    if name == "Ceiling" { return .Ceiling }
+    if name == "Floor" { return .Floor }
+    .HalfEven
+}
+
+priv fn golden_want(cur: str, expect: str) -> str {
+    "${cur} ${expect}"
+}
+
+priv fn golden_from_minor<C: weregild.currency.Currency + std.Copy>(minor: i64, move cur: C) -> weregild.money.Money<C> {
+    weregild.money.Money.from_minor(minor, move cur) ?? weregild.money.Money.zero(move cur)
+}
+
+priv fn golden_tax_result<C: weregild.currency.Currency + std.Copy>(
+    op: str,
+    minor: i64,
+    bps: u32,
+    mode: str,
+    move cur: C,
+) -> str {
+    let net: weregild.money.Money<C> = golden_from_minor(minor, move cur)
+    let rate: weregild.vat.VatRate = weregild.vat.VatRate.from_bps(bps)
+    let r: decimal.Rounding = golden_mode(mode)
+    if op == "tax_on" {
+        let out: weregild.money.Money<C> = weregild.tax.tax_on(net, rate, r) ?? weregild.money.Money.zero(move cur)
+        return weregild.money.Money.format(out)
+    }
+    let out: weregild.money.Money<C> = weregild.tax.tax_from_gross(net, rate, r) ?? weregild.money.Money.zero(move cur)
+    weregild.money.Money.format(out)
+}
+
+priv fn golden_prorate_result<C: weregild.currency.Currency + std.Copy>(
+    amount_minor: i64,
+    kept: i64,
+    total: i64,
+    mode: str,
+    move cur: C,
+) -> str {
+    let amount: weregild.money.Money<C> = golden_from_minor(amount_minor, move cur)
+    let r: decimal.Rounding = golden_mode(mode)
+    let out: weregild.money.Money<C> = weregild.proration.prorate(amount, kept, total, r) ?? weregild.money.Money.zero(move cur)
+    weregild.money.Money.format(out)
+}
+
+priv fn golden_allocate_result<C: weregild.currency.Currency + std.Copy>(
+    amount_minor: i64,
+    weights: [u64],
+    move cur: C,
+) -> Vec<str> {
+    let amount: weregild.money.Money<C> = golden_from_minor(amount_minor, move cur)
+    let shares: Vec<weregild.money.Money<C>> =
+        weregild.money.Money.allocate(amount, weights) catch {
+            decimal.InvalidScale { .. } => Vec.new<weregild.money.Money<C>>(),
+            std.Malformed { .. } => Vec.new<weregild.money.Money<C>>(),
+            decimal.Inexact { .. } => Vec.new<weregild.money.Money<C>>(),
+            std.Overflow { .. } => Vec.new<weregild.money.Money<C>>(),
+        }
+    let out: Vec<str> = Vec.with_capacity<str>(shares.len())
+    for i in 0u64..shares.len() {
+        let body: str = weregild.money.Money.format(shares[i])
+        // Strip the "CODE " prefix so the comparison uses the fixture's bare decimal text.
+        let code_len: u64 = weregild.money.Money.currency_code(shares[i]).len() + 1u64
+        out.push(body[code_len..body.len()].clone())
+    }
+    out
+}
+
+priv fn golden_fx_result(
+    to: str,
+    amount_minor: i64,
+    mode: str,
+) -> str {
+    let eur: weregild.money.Money<weregild.currency.EUR> = golden_from_minor(amount_minor, move weregild.currency.EUR {})
+    let table: weregild.fx.FxTable = weregild.fx.FxTable.reference()
+    let r: decimal.Rounding = golden_mode(mode)
+    if to == "USD" {
+        let out: weregild.money.Money<weregild.currency.USD> = weregild.fx.eur_to(eur, table, move weregild.currency.USD {}, r) ?? weregild.money.Money.zero(move weregild.currency.USD {})
+        return weregild.money.Money.format(out)
+    }
+    if to == "JPY" {
+        let out: weregild.money.Money<weregild.currency.JPY> = weregild.fx.eur_to(eur, table, move weregild.currency.JPY {}, r) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+        return weregild.money.Money.format(out)
+    }
+    let out: weregild.money.Money<weregild.currency.KWD> = weregild.fx.eur_to(eur, table, move weregild.currency.KWD {}, r) ?? weregild.money.Money.zero(move weregild.currency.KWD {})
+    weregild.money.Money.format(out)
+}
+
+test "oracle fixture header matches declared counts" {
+    // INV-id: WER-06
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let g: GoldenFile = golden_load()
+        assert g.schema == 1u64
+        assert g.oracle == "python decimal"
+        assert g.generated_by == "tools/gen_goldens.py"
+        assert g.invariants.len() == 4u64
+        assert g.rounding_modes.len() == 7u64
+        assert g.tax.len() == g.counts.tax_on + g.counts.tax_from_gross
+        assert g.prorate.len() == g.counts.prorate
+        assert g.allocate.len() == g.counts.allocate
+        assert g.fx.len() == g.counts.fx
+        let split_tax_on: u64 = 0u64
+        let split_tax_gross: u64 = 0u64
+        for row in g.tax {
+            if row.op == "tax_on" { split_tax_on += 1u64 } else { split_tax_gross += 1u64 }
+        }
+        assert split_tax_on == g.counts.tax_on
+        assert split_tax_gross == g.counts.tax_from_gross
+        assert g.counts.tax_on + g.counts.tax_from_gross + g.counts.prorate + g.counts.allocate + g.counts.fx == g.counts.total
+    }
+}
+
+test "oracle tax_on matches python decimal" {
+    // INV-id: WER-06
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let g: GoldenFile = golden_load()
+        let checks: u64 = 0u64
+        let failures: u64 = 0u64
+        for row in g.tax {
+            if row.op == "tax_on" {
+                checks += 1u64
+                let got: str = if row.cur == "EUR" {
+                    golden_tax_result(row.op, row.minor, row.bps, row.mode, move weregild.currency.EUR {})
+                } else if row.cur == "JPY" {
+                    golden_tax_result(row.op, row.minor, row.bps, row.mode, move weregild.currency.JPY {})
+                } else {
+                    golden_tax_result(row.op, row.minor, row.bps, row.mode, move weregild.currency.KWD {})
+                }
+                if got != golden_want(row.cur, row.expect) { failures += 1u64 }
+            }
+        }
+        assert checks == g.counts.tax_on
+        assert failures == 0u64
+    }
+}
+
+test "oracle tax_from_gross matches python decimal" {
+    // INV-id: WER-06
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let g: GoldenFile = golden_load()
+        let checks: u64 = 0u64
+        let failures: u64 = 0u64
+        for row in g.tax {
+            if row.op == "tax_from_gross" {
+                checks += 1u64
+                let got: str = if row.cur == "EUR" {
+                    golden_tax_result(row.op, row.minor, row.bps, row.mode, move weregild.currency.EUR {})
+                } else if row.cur == "JPY" {
+                    golden_tax_result(row.op, row.minor, row.bps, row.mode, move weregild.currency.JPY {})
+                } else {
+                    golden_tax_result(row.op, row.minor, row.bps, row.mode, move weregild.currency.KWD {})
+                }
+                if got != golden_want(row.cur, row.expect) { failures += 1u64 }
+            }
+        }
+        assert checks == g.counts.tax_from_gross
+        assert failures == 0u64
+    }
+}
+
+test "oracle prorate matches python decimal" {
+    // INV-id: WER-12
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let g: GoldenFile = golden_load()
+        let checks: u64 = 0u64
+        let failures: u64 = 0u64
+        for row in g.prorate {
+            checks += 1u64
+            let got: str = if row.cur == "EUR" {
+                golden_prorate_result(row.amount_minor, row.kept, row.total, row.mode, move weregild.currency.EUR {})
+            } else if row.cur == "JPY" {
+                golden_prorate_result(row.amount_minor, row.kept, row.total, row.mode, move weregild.currency.JPY {})
+            } else {
+                golden_prorate_result(row.amount_minor, row.kept, row.total, row.mode, move weregild.currency.KWD {})
+            }
+            if got != golden_want(row.cur, row.expect) { failures += 1u64 }
+        }
+        assert checks == g.counts.prorate
+        assert failures == 0u64
+    }
+}
+
+test "oracle allocate matches python decimal" {
+    // INV-id: WER-07
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let g: GoldenFile = golden_load()
+        let checks: u64 = 0u64
+        let failures: u64 = 0u64
+        for row in g.allocate {
+            checks += 1u64
+            let got: Vec<str> = if row.cur == "EUR" {
+                golden_allocate_result(row.amount_minor, row.weights.view_of(), move weregild.currency.EUR {})
+            } else if row.cur == "JPY" {
+                golden_allocate_result(row.amount_minor, row.weights.view_of(), move weregild.currency.JPY {})
+            } else {
+                golden_allocate_result(row.amount_minor, row.weights.view_of(), move weregild.currency.KWD {})
+            }
+            if got.len() != row.expect.len() {
+                failures += 1u64
+            } else {
+                let i: u64 = 0u64
+                while i < got.len() {
+                    if got[i] != row.expect[i] { failures += 1u64 }
+                    i += 1u64
+                }
+            }
+        }
+        assert checks == g.counts.allocate
+        assert failures == 0u64
+    }
+}
+
+test "oracle fx EUR conversions match python decimal" {
+    // INV-id: WER-14
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let g: GoldenFile = golden_load()
+        let checks: u64 = 0u64
+        let failures: u64 = 0u64
+        for row in g.fx {
+            checks += 1u64
+            let got: str = golden_fx_result(row.to, row.amount_minor, row.mode)
+            if got != golden_want(row.to, row.expect) { failures += 1u64 }
+        }
+        assert checks == g.counts.fx
+        assert failures == 0u64
+    }
+}

@@ -2,14 +2,16 @@
   "schema": "weregild-fuzz/1",
   "campaign": "weregild-fuzz",
   "seed": 20261228,
-  "execs_per_target": 2048,
+  "execs_per_target": 4096,
   "workers": 2,
   "targets": [
-    {"target": "wer-08-parse", "execs": 2048, "accepted": 2048, "rejected": 0, "failures": 0, "recorded": 256, "replayed": 0, "drifts": 0, "novel_edges": 1904, "corpus_before": 0, "corpus_after": 256, "workers": 2, "elapsed_ns": 47162417, "exec_per_s": 43424, "verdict": "Sampled", "witness_token": ""},
-    {"target": "wer-06-add-sub", "execs": 2048, "accepted": 2048, "rejected": 0, "failures": 0, "recorded": 256, "replayed": 0, "drifts": 0, "novel_edges": 1527, "corpus_before": 0, "corpus_after": 256, "workers": 2, "elapsed_ns": 319025208, "exec_per_s": 6419, "verdict": "Sampled", "witness_token": ""},
-    {"target": "wer-07-allocate", "execs": 2048, "accepted": 2048, "rejected": 0, "failures": 0, "recorded": 256, "replayed": 0, "drifts": 0, "novel_edges": 493, "corpus_before": 0, "corpus_after": 256, "workers": 2, "elapsed_ns": 74608583, "exec_per_s": 27449, "verdict": "Sampled", "witness_token": ""},
-    {"target": "wer-11-tax", "execs": 2048, "accepted": 2048, "rejected": 0, "failures": 0, "recorded": 256, "replayed": 0, "drifts": 0, "novel_edges": 1067, "corpus_before": 0, "corpus_after": 256, "workers": 2, "elapsed_ns": 232186958, "exec_per_s": 8820, "verdict": "Sampled", "witness_token": ""},
-    {"target": "wer-15-wire", "execs": 2048, "accepted": 2048, "rejected": 0, "failures": 0, "recorded": 256, "replayed": 0, "drifts": 0, "novel_edges": 6484, "corpus_before": 0, "corpus_after": 256, "workers": 2, "elapsed_ns": 68841250, "exec_per_s": 29749, "verdict": "Sampled", "witness_token": ""},
-    {"target": "wer-16-pdf", "execs": 2048, "accepted": 2048, "rejected": 0, "failures": 0, "recorded": 35, "replayed": 0, "drifts": 0, "novel_edges": 58, "corpus_before": 0, "corpus_after": 35, "workers": 2, "elapsed_ns": 40645250, "exec_per_s": 50387, "verdict": "Sampled", "witness_token": ""}
+    {"target": "wer-08-parse", "execs": 4096, "accepted": 4096, "rejected": 0, "failures": 0, "recorded": 256, "replayed": 0, "drifts": 0, "novel_edges": 2575, "corpus_before": 0, "corpus_after": 256, "workers": 2, "elapsed_ns": 26224792, "exec_per_s": 156188, "verdict": "Sampled", "witness_token": ""},
+    {"target": "wer-06-add-sub", "execs": 4096, "accepted": 4096, "rejected": 0, "failures": 0, "recorded": 256, "replayed": 0, "drifts": 0, "novel_edges": 3092, "corpus_before": 0, "corpus_after": 256, "workers": 2, "elapsed_ns": 1656275041, "exec_per_s": 2473, "verdict": "Sampled", "witness_token": ""},
+    {"target": "wer-07-allocate", "execs": 4096, "accepted": 4096, "rejected": 0, "failures": 0, "recorded": 256, "replayed": 0, "drifts": 0, "novel_edges": 672, "corpus_before": 0, "corpus_after": 256, "workers": 2, "elapsed_ns": 1200971292, "exec_per_s": 3410, "verdict": "Sampled", "witness_token": ""},
+    {"target": "wer-11-tax", "execs": 4096, "accepted": 4096, "rejected": 0, "failures": 0, "recorded": 256, "replayed": 0, "drifts": 0, "novel_edges": 2181, "corpus_before": 0, "corpus_after": 256, "workers": 2, "elapsed_ns": 1852849083, "exec_per_s": 2210, "verdict": "Sampled", "witness_token": ""},
+    {"target": "wer-15-wire", "execs": 4096, "accepted": 4096, "rejected": 0, "failures": 0, "recorded": 256, "replayed": 0, "drifts": 0, "novel_edges": 9738, "corpus_before": 0, "corpus_after": 256, "workers": 2, "elapsed_ns": 25195792, "exec_per_s": 162566, "verdict": "Sampled", "witness_token": ""},
+    {"target": "wer-01-invoice-totals", "execs": 4096, "accepted": 4096, "rejected": 0, "failures": 0, "recorded": 256, "replayed": 0, "drifts": 0, "novel_edges": 6232, "corpus_before": 0, "corpus_after": 256, "workers": 2, "elapsed_ns": 38620000, "exec_per_s": 106059, "verdict": "Sampled", "witness_token": ""},
+    {"target": "wer-15-money-wire", "execs": 4096, "accepted": 4096, "rejected": 0, "failures": 0, "recorded": 256, "replayed": 0, "drifts": 0, "novel_edges": 8506, "corpus_before": 0, "corpus_after": 256, "workers": 2, "elapsed_ns": 519784916, "exec_per_s": 7880, "verdict": "Sampled", "witness_token": ""},
+    {"target": "wer-16-pdf", "execs": 4096, "accepted": 4096, "rejected": 0, "failures": 0, "recorded": 36, "replayed": 0, "drifts": 0, "novel_edges": 59, "corpus_before": 0, "corpus_after": 36, "workers": 2, "elapsed_ns": 43763291, "exec_per_s": 93594, "verdict": "Sampled", "witness_token": ""}
   ]
 }

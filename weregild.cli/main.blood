@@ -34,6 +34,30 @@ pub enum Command {
     },
 }
 
+
+priv const ECHO_MAX_CHARS: u64 = 64u64
+
+// Sanitises caller-supplied text echoed in diagnostics: control characters (ANSI escapes,
+// newlines, tabs) become `?` and the echo is truncated to 64 characters so a hostile
+// argument cannot forge log lines or amplify output.
+priv fn echo_arg(text: str) -> str {
+    let out: str = ""
+    let n: u64 = 0u64
+    for c in text.chars() {
+        if n >= ECHO_MAX_CHARS {
+            out.push("...")
+            return out
+        }
+        if c < 32u32 || c == 127u32 {
+            out.push("?")
+        } else {
+            std.text.push_scalar(mut out, c)
+        }
+        n += 1u64
+    }
+    out
+}
+
 priv fn fx_to_eur(
     amount: str,
     from: str,
@@ -146,14 +170,14 @@ priv fn dispatch(cmd: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails {
             let country_e: weregild.vat.EuCountry = match parse_country(country) {
                 .Some(c) => c,
                 .None => {
-                    std.sys.Stdio.write_out("tax error: unknown country code '${country}' (expected an EU-27 code such as DE, FR, IT)\n")?
+                    std.sys.Stdio.write_out("tax error: unknown country code '${echo_arg(country)}' (expected an EU-27 code such as DE, FR, IT)\n")?
                     return 1u8
                 },
             }
             let cat: weregild.vat.VatCategory = match parse_category(category) {
                 .Some(c) => c,
                 .None => {
-                    std.sys.Stdio.write_out("tax error: unknown VAT category '${category}' (expected standard, reduced, super_reduced, parking, zero or exempt)\n")?
+                    std.sys.Stdio.write_out("tax error: unknown VAT category '${echo_arg(category)}' (expected standard, reduced, super_reduced, parking, zero or exempt)\n")?
                     return 1u8
                 },
             }
@@ -161,30 +185,30 @@ priv fn dispatch(cmd: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails {
                 weregild.money.Money.parse<weregild.currency.EUR>(net, move weregild.currency.EUR {})?
             } catch {
                 std.Malformed { .. } => {
-                    std.sys.Stdio.write_out("tax error: invalid net amount '${net}' (expected a decimal such as 100.00)\n")?
+                    std.sys.Stdio.write_out("tax error: invalid net amount '${echo_arg(net)}' (expected a decimal such as 100.00)\n")?
                     return 1u8
                 },
                 decimal.Inexact { .. } => {
-                    std.sys.Stdio.write_out("tax error: net amount has too many fraction digits '${net}' (EUR has 2)\n")?
+                    std.sys.Stdio.write_out("tax error: net amount has too many fraction digits '${echo_arg(net)}' (EUR has 2)\n")?
                     return 1u8
                 },
                 decimal.InvalidScale { .. } => {
-                    std.sys.Stdio.write_out("tax error: invalid decimal scale '${net}'\n")?
+                    std.sys.Stdio.write_out("tax error: invalid decimal scale '${echo_arg(net)}'\n")?
                     return 1u8
                 },
                 std.Overflow { .. } => {
-                    std.sys.Stdio.write_out("tax error: net amount out of range '${net}'\n")?
+                    std.sys.Stdio.write_out("tax error: net amount out of range '${echo_arg(net)}'\n")?
                     return 1u8
                 },
             }
             if weregild.money.Money.is_negative(m) {
-                std.sys.Stdio.write_out("tax error: net amount must not be negative '${net}'\n")?
+                std.sys.Stdio.write_out("tax error: net amount must not be negative '${echo_arg(net)}'\n")?
                 return 1u8
             }
             let rate: weregild.vat.VatRate = match weregild.vat.rule_for(country_e, cat) {
                 .Some(r) => r,
                 .None => {
-                    std.sys.Stdio.write_out("tax error: no VAT rate for country '${country}' category '${category}'\n")?
+                    std.sys.Stdio.write_out("tax error: no VAT rate for country '${echo_arg(country)}' category '${echo_arg(category)}'\n")?
                     return 1u8
                 },
             }
@@ -192,28 +216,28 @@ priv fn dispatch(cmd: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails {
                 weregild.tax.breakdown(m, rate, .HalfEven)?
             } catch {
                 decimal.InvalidScale { .. } => {
-                    std.sys.Stdio.write_out("tax error: invalid decimal scale '${net}'\n")?
+                    std.sys.Stdio.write_out("tax error: invalid decimal scale '${echo_arg(net)}'\n")?
                     return 1u8
                 },
                 std.Overflow { .. } => {
-                    std.sys.Stdio.write_out("tax error: tax computation out of range '${net}'\n")?
+                    std.sys.Stdio.write_out("tax error: tax computation out of range '${echo_arg(net)}'\n")?
                     return 1u8
                 },
             }
             let net_text = weregild.money.Money.format(b.net)
             let tax_text = weregild.money.Money.format(b.tax)
             let gross_text = weregild.money.Money.format(b.gross)
-            let msg = "tax: net=${net_text} rate=${rate.text()}% tax=${tax_text} gross=${gross_text} country=${country} category=${category}\n"
+            let msg = "tax: net=${net_text} rate=${rate.text()}% tax=${tax_text} gross=${gross_text} country=${echo_arg(country)} category=${echo_arg(category)}\n"
             std.sys.Stdio.write_out(msg)?
             0u8
         },
         .Fx { amount, from, to } => {
             if !known_currency(from) {
-                std.sys.Stdio.write_out("fx error: unknown source currency code '${from}'\n")?
+                std.sys.Stdio.write_out("fx error: unknown source currency code '${echo_arg(from)}'\n")?
                 return 1u8
             }
             if !known_currency(to) {
-                std.sys.Stdio.write_out("fx error: unknown target currency code '${to}'\n")?
+                std.sys.Stdio.write_out("fx error: unknown target currency code '${echo_arg(to)}'\n")?
                 return 1u8
             }
             let table = weregild.fx.FxTable.reference()
@@ -221,15 +245,15 @@ priv fn dispatch(cmd: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails {
                 fx_to_eur(amount, from, table)?
             } catch {
                 std.Malformed { .. } => {
-                    std.sys.Stdio.write_out("fx error: invalid amount '${amount}'\n")?
+                    std.sys.Stdio.write_out("fx error: invalid amount '${echo_arg(amount)}'\n")?
                     return 1u8
                 },
                 decimal.Inexact { .. } => {
-                    std.sys.Stdio.write_out("fx error: amount has too many fraction digits '${amount}'\n")?
+                    std.sys.Stdio.write_out("fx error: amount has too many fraction digits '${echo_arg(amount)}'\n")?
                     return 1u8
                 },
                 decimal.InvalidScale { .. } => {
-                    std.sys.Stdio.write_out("fx error: invalid decimal scale '${amount}'\n")?
+                    std.sys.Stdio.write_out("fx error: invalid decimal scale '${echo_arg(amount)}'\n")?
                     return 1u8
                 },
                 std.DivByZero { .. } => {
@@ -237,23 +261,23 @@ priv fn dispatch(cmd: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails {
                     return 1u8
                 },
                 std.Overflow { .. } => {
-                    std.sys.Stdio.write_out("fx error: amount out of range '${amount}'\n")?
+                    std.sys.Stdio.write_out("fx error: amount out of range '${echo_arg(amount)}'\n")?
                     return 1u8
                 },
             }
             if weregild.money.Money.is_negative(eur) {
-                std.sys.Stdio.write_out("fx error: amount must not be negative '${amount}'\n")?
+                std.sys.Stdio.write_out("fx error: amount must not be negative '${echo_arg(amount)}'\n")?
                 return 1u8
             }
             let out: str = try {
                 fx_from_eur(eur, to, table)?
             } catch {
                 std.Malformed { .. } => {
-                    std.sys.Stdio.write_out("fx error: invalid amount '${amount}'\n")?
+                    std.sys.Stdio.write_out("fx error: invalid amount '${echo_arg(amount)}'\n")?
                     return 1u8
                 },
                 decimal.InvalidScale { .. } => {
-                    std.sys.Stdio.write_out("fx error: invalid decimal scale '${amount}'\n")?
+                    std.sys.Stdio.write_out("fx error: invalid decimal scale '${echo_arg(amount)}'\n")?
                     return 1u8
                 },
                 std.DivByZero { .. } => {
@@ -261,19 +285,19 @@ priv fn dispatch(cmd: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails {
                     return 1u8
                 },
                 std.Overflow { .. } => {
-                    std.sys.Stdio.write_out("fx error: amount out of range '${amount}'\n")?
+                    std.sys.Stdio.write_out("fx error: amount out of range '${echo_arg(amount)}'\n")?
                     return 1u8
                 },
             }
-            let msg = "fx: ${amount} ${from} -> ${out}\n"
+            let msg = "fx: ${echo_arg(amount)} ${from} -> ${out}\n"
             std.sys.Stdio.write_out(msg)?
             0u8
         },
         .Invoice { out, number, total } => {
             let bytes = weregild.pdf.render_invoice(sample_invoice(number, total))
             if out.len() > 0u64 {
-                std.sys.Fs.write(out, bytes)?
-                std.sys.Stdio.write_out("wrote invoice PDF to ${out}\n")?
+                std.sys.Fs.write_atomic(out, bytes)?
+                std.sys.Stdio.write_out("wrote invoice PDF to ${echo_arg(out)}\n")?
             } else {
                 std.sys.Stdio.write_out(bytes.view_of())?
             }

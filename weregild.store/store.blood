@@ -39,6 +39,12 @@ namespace weregild.store
 // in-memory chain, an attacker who rewrites payloads and recomputes every hash can
 // still produce a self-consistent file; anchor `AuditLog.head` externally.
 //
+// Resource bounds: a stored document is rejected with `std.Malformed` when the whole file
+// exceeds 16 MiB, when any line exceeds 128 KiB, or when a text field escapes to more than
+// 64 KiB. Saves enforce the field bound before writing, so anything this adapter writes can
+// be loaded back. Counts are range-checked before any arithmetic, so a hostile `LINES` /
+// `COUNT` value cannot overflow.
+//
 // Atomicity: every write goes through `std.sys.Fs.write_atomic`, which creates a
 // sibling temporary file (`O_EXCL`, seeded by `std.sys.Fs.temp_seed`), writes all
 // bytes, closes it and renames it over the target; a failure before the rename
@@ -63,6 +69,9 @@ pub struct AuditFile {
 
 priv const STORE_MAGIC: str = "WEREGILD-STORE"
 priv const STORE_VERSION: str = "1"
+priv const MAX_DOC_BYTES: u64 = 16777216u64
+priv const MAX_LINE_BYTES: u64 = 131072u64
+priv const MAX_FIELD_BYTES: u64 = 65536u64
 
 priv struct Doc {
     invoice: Option<Vec<str>>,
@@ -104,6 +113,14 @@ priv fn valid_currency_code(code: str) -> bool {
 
 priv fn esc(text: str) -> str {
     text.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "\\r")
+}
+
+priv fn fit_field(text: str) -> str fails { std.Malformed } {
+    let e: str = esc(text)
+    if e.len() > MAX_FIELD_BYTES {
+        fail std.Malformed { at: 0u64 }
+    }
+    e
 }
 
 priv fn unesc(field: str) -> Option<str> {
@@ -190,6 +207,9 @@ priv fn parse_money_opt<C: weregild.currency.Currency + std.Copy>(
 }
 
 priv fn split_doc(text: str) -> Option<Doc> {
+    if text.len() > MAX_DOC_BYTES {
+        return .None
+    }
     let lines: Vec<str> = text.lines()
     if lines.len() == 0u64 {
         return .None
@@ -212,6 +232,9 @@ priv fn split_doc(text: str) -> Option<Doc> {
     let i: u64 = 1u64
     while i < lines.len() {
         let line: str = lines[i].clone()
+        if line.len() > MAX_LINE_BYTES {
+            return .None
+        }
         if line.is_empty() {
             return .None
         }
@@ -265,7 +288,8 @@ priv fn build_invoice_section<C: weregild.currency.Currency + std.Copy>(
     let out: str = ""
     push_line(mut out, "@invoice")
     push_line(mut out, "CUR\t${code}")
-    push_line(mut out, "NUMBER\t${esc(invoice.number)}")
+    let number_field: str = fit_field(invoice.number)?
+    push_line(mut out, "NUMBER\t${number_field}")
     push_line(mut out, "STATUS\t${status_text(invoice.status)}")
     let n: u64 = invoice.lines.len()
     push_line(mut out, "LINES\t${n}")
@@ -273,7 +297,8 @@ priv fn build_invoice_section<C: weregild.currency.Currency + std.Copy>(
         let q: str = decimal.Decimal.to_str(line.quantity)
         let amount: str = decimal.Decimal.to_str(weregild.money.Money.amount(line.unit_price))
         let bps: str = "${line.vat_bps}"
-        push_line(mut out, "LINE\t${esc(line.description)}\t${q}\t${amount}\t${bps}")
+        let description_field: str = fit_field(line.description)?
+        push_line(mut out, "LINE\t${description_field}\t${q}\t${amount}\t${bps}")
     }
     out
 }
@@ -320,6 +345,9 @@ priv fn parse_invoice_section<C: weregild.currency.Currency + std.Copy>(
     let count: u64 = match parse_u64_opt(r3[1].clone()) {
         .Some(v) => v,
         .None => fail std.Malformed { at: 0u64 }
+    }
+    if count > rows.len() {
+        fail std.Malformed { at: 0u64 }
     }
     if rows.len() != 4u64 + count {
         fail std.Malformed { at: 0u64 }
@@ -402,7 +430,9 @@ priv fn build_events_section(
             weregild.usage.UsageError.NonPositiveQuantity { .. } => fail std.Malformed { at: 0u64 }
         }
         let q: str = decimal.Decimal.to_str(event.quantity)
-        push_line(mut out, "EVENT\t${esc(event.id)}\t${esc(event.metric)}\t${q}\t${event.at}")
+        let id_field: str = fit_field(event.id)?
+        let metric_field: str = fit_field(event.metric)?
+        push_line(mut out, "EVENT\t${id_field}\t${metric_field}\t${q}\t${event.at}")
     }
     out
 }
@@ -419,6 +449,9 @@ priv fn parse_events_section(rows: Vec<str>) -> Vec<weregild.usage.UsageEvent> f
     let count: u64 = match parse_u64_opt(r0[1].clone()) {
         .Some(v) => v,
         .None => fail std.Malformed { at: 0u64 }
+    }
+    if count > rows.len() {
+        fail std.Malformed { at: 0u64 }
     }
     if rows.len() != 1u64 + count {
         fail std.Malformed { at: 0u64 }
@@ -505,7 +538,8 @@ priv fn build_audit_section(
         let e: weregild.AuditEntry = entries[i]
         let row: str = "ENTRY\t${e.seq}\t${e.prev.to_hex()}\t${e.payload_hash.to_hex()}\t${e.hash.to_hex()}"
         push_line(mut out, row)
-        push_line(mut out, "PAYLOAD\t${esc(payloads[i].clone())}")
+        let payload_field: str = fit_field(payloads[i].clone())?
+        push_line(mut out, "PAYLOAD\t${payload_field}")
         i += 1u64
     }
     out
@@ -523,6 +557,10 @@ priv fn parse_audit_section(rows: Vec<str>) -> Vec<RawAudit> fails { std.Malform
     let count: u64 = match parse_u64_opt(r0[1].clone()) {
         .Some(v) => v,
         .None => fail std.Malformed { at: 0u64 }
+    }
+    let remaining: u64 = rows.len() - 1u64
+    if count > remaining / 2u64 {
+        fail std.Malformed { at: 0u64 }
     }
     if rows.len() != 1u64 + 2u64 * count {
         fail std.Malformed { at: 0u64 }

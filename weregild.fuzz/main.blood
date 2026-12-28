@@ -8,6 +8,8 @@ namespace weregild.fuzz
 //   AllocateTarget    WER-07           allocate shares sum exactly to the total
 //   TaxTarget         WER-11           breakdown gross == net + tax and tax == tax_on
 //   WireRoundTripTarget WER-15         decode(encode(invoice)) re-encodes identically
+//   InvoiceTotalsTarget WER-01/WER-19  totals equal sum of line net/tax/gross and subtotal+tax
+//   MoneyWireTarget   WER-15           money/invoice wire round-trip with arbitrary tape strings
 //   PdfTarget         WER-16           rendered document has a PDF header, %%EOF, xref and pages
 
 priv const SUITE: str = "weregild.fuzz"
@@ -26,6 +28,12 @@ pub struct TaxTarget {}
 
 @derive(Copy)
 pub struct WireRoundTripTarget {}
+
+@derive(Copy)
+pub struct InvoiceTotalsTarget {}
+
+@derive(Copy)
+pub struct MoneyWireTarget {}
 
 @derive(Copy)
 pub struct PdfTarget {}
@@ -361,6 +369,255 @@ impl coag.campaign.Target for WireRoundTripTarget {
     }
 }
 
+priv fn invoice_totals_ok<C: weregild.currency.Currency + std.Copy>(
+    inv: weregild.invoice.Invoice<C>
+) -> bool {
+    let c0: C = inv.cur
+    let c1: C = inv.cur
+    let c2: C = inv.cur
+    let sum_net: weregild.money.Money<C> = weregild.money.Money.zero(move c0)
+    let sum_tax: weregild.money.Money<C> = weregild.money.Money.zero(move c1)
+    let sum_gross: weregild.money.Money<C> = weregild.money.Money.zero(move c2)
+    try {
+        let totals: weregild.invoice.Totals<C> = inv.totals()?
+        for line in inv.lines {
+            let net: weregild.money.Money<C> = weregild.invoice.LineItem.net(line)?
+            let tax: weregild.money.Money<C> = weregild.invoice.LineItem.tax(line)?
+            let gross: weregild.money.Money<C> = weregild.invoice.LineItem.gross(line)?
+            let net_plus_tax: weregild.money.Money<C> = weregild.money.Money.add(net, tax)?
+            if !weregild.money.Money.exact_eq(gross, net_plus_tax) { return false }
+            sum_net = weregild.money.Money.add(sum_net, net)?
+            sum_tax = weregild.money.Money.add(sum_tax, tax)?
+            sum_gross = weregild.money.Money.add(sum_gross, gross)?
+        }
+        if !weregild.money.Money.exact_eq(totals.subtotal, sum_net) { return false }
+        if !weregild.money.Money.exact_eq(totals.tax, sum_tax) { return false }
+        if !weregild.money.Money.exact_eq(totals.total, sum_gross) { return false }
+        let subtotal_plus_tax: weregild.money.Money<C> = weregild.money.Money.add(totals.subtotal, totals.tax)?
+        weregild.money.Money.exact_eq(totals.total, subtotal_plus_tax)
+    } catch {
+        decimal.InvalidScale { .. } => false,
+        std.Overflow { .. } => false,
+    }
+}
+
+priv fn invoice_totals_coverage<C: weregild.currency.Currency + std.Copy>(
+    mut tape: std.Tape,
+    move cur: C
+) -> coag.campaign.Coverage {
+    let n: u64 = tape.pick(5u64)
+    let number: str = "INV-T-${tape.pick(1000000u64)}"
+    let inv: weregild.invoice.Invoice<C> = weregild.invoice.Invoice.new(number, move cur)
+    let i: u64 = 0u64
+    while i < n {
+        let desc: str = draw_text(mut tape)
+        let qty: decimal.Decimal = decimal.Decimal.from_i64_scale(tape.int_span(0i64, 100000i64), 2u8) ?? decimal.Decimal.ZERO
+        let c: C = inv.cur
+        let minor: i64 = tape.int_span(-10_000_000i64, 10_000_000i64)
+        let price: weregild.money.Money<C> = weregild.money.Money.from_minor(minor, move c) ?? weregild.money.Money.zero(move inv.cur)
+        let bps: u32 = tape.uint_span(0u64, 4000u64).to_u32()
+        let line = weregild.invoice.LineItem.new(desc, qty, price, bps)
+        let next: weregild.invoice.Invoice<C> = inv.add_line(line) ?? inv
+        inv = next
+        i += 1u64
+    }
+    let json: str = weregild.wire.encode_invoice(inv.clone())
+    let edges: Vec<coag.corpus.EdgeBucket> = edges_of_text(json)
+    if !invoice_totals_ok(inv) {
+        return coag.campaign.Coverage {
+            edges: edges,
+            failure: Option.Some(coag.campaign.Failure {
+                id: fid("invoice_totals_conservation"),
+                detail: "invoice totals do not conserve the sum of line net, tax and gross",
+            }),
+            rejected: false,
+        }
+    }
+    coag.campaign.Coverage.hit(edges)
+}
+
+impl coag.campaign.Target for InvoiceTotalsTarget {
+    fn name() -> str { "wer-01-invoice-totals" }
+    fn run(mut tape: std.Tape, mut ctx: coag.campaign.Ctx) -> coag.campaign.Coverage {
+        let _ = ctx
+        let kind: u64 = tape.pick(3u64)
+        if kind == 0u64 {
+            return invoice_totals_coverage(mut tape, move weregild.currency.EUR {})
+        }
+        if kind == 1u64 {
+            return invoice_totals_coverage(mut tape, move weregild.currency.JPY {})
+        }
+        invoice_totals_coverage(mut tape, move weregild.currency.KWD {})
+    }
+}
+
+priv fn money_wire_ok<C: weregild.currency.Currency + std.Copy>(minor: i64, move cur: C) -> bool {
+    let c1: C = cur
+    let c2: C = cur
+    try {
+        let m = weregild.money.Money.from_minor(minor, move c1)?
+        let json: str = weregild.wire.encode_money(m)
+        let back = weregild.wire.decode_money(json, move c2)?
+        if !weregild.money.Money.exact_eq(m, back) { return false }
+        weregild.wire.encode_money(back) == json
+    } catch {
+        std.json.Bad { .. } => false,
+        weregild.wire.WireError.CurrencyMismatch { .. } => false,
+        weregild.wire.WireError.InvalidStatus { .. } => false,
+        std.Malformed { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        decimal.Inexact { .. } => false,
+    }
+}
+
+priv fn money_wire_text_ok<C: weregild.currency.Currency + std.Copy>(text: str, move cur: C) -> bool {
+    let c1: C = cur
+    let c2: C = cur
+    let parsed: Option<weregild.money.Money<C>> = try {
+        .Some(weregild.money.Money.parse(text, move c1)?)
+    } catch {
+        std.Malformed { .. } => Option.None,
+        std.Overflow { .. } => Option.None,
+        decimal.InvalidScale { .. } => Option.None,
+        decimal.Inexact { .. } => Option.None,
+    }
+    match parsed {
+        .None => true,
+        .Some(m) => {
+            try {
+                let json: str = weregild.wire.encode_money(m)
+                let back = weregild.wire.decode_money(json, move c2)?
+                if !weregild.money.Money.exact_eq(m, back) { return false }
+                weregild.wire.encode_money(back) == json
+            } catch {
+                std.json.Bad { .. } => false,
+                weregild.wire.WireError.CurrencyMismatch { .. } => false,
+                weregild.wire.WireError.InvalidStatus { .. } => false,
+                std.Malformed { .. } => false,
+                std.Overflow { .. } => false,
+                decimal.InvalidScale { .. } => false,
+                decimal.Inexact { .. } => false,
+            }
+        }
+    }
+}
+
+priv fn money_wire_raw_ok<C: weregild.currency.Currency + std.Copy>(text: str, move cur: C) -> bool {
+    let c1: C = cur
+    let c2: C = cur
+    try {
+        let m = weregild.wire.decode_money(text, move c1)?
+        let json: str = weregild.wire.encode_money(m)
+        let back = weregild.wire.decode_money(json, move c2)?
+        if !weregild.money.Money.exact_eq(m, back) { return false }
+        let again: str = weregild.wire.encode_money(back)
+        again == json
+    } catch {
+        std.json.Bad { .. } => true,
+        weregild.wire.WireError.CurrencyMismatch { .. } => true,
+        weregild.wire.WireError.InvalidStatus { .. } => true,
+        std.Malformed { .. } => true,
+        std.Overflow { .. } => true,
+        decimal.InvalidScale { .. } => true,
+        decimal.Inexact { .. } => true,
+    }
+}
+
+priv fn draw_money_wire_invoice<C: weregild.currency.Currency + std.Copy>(
+    mut t: std.Tape,
+    move cur: C
+) -> weregild.invoice.Invoice<C> {
+    let number: str = draw_text(mut t)
+    let inv: weregild.invoice.Invoice<C> = weregild.invoice.Invoice.new(number, move cur)
+    let n: u64 = t.pick(5u64)
+    let i: u64 = 0u64
+    while i < n {
+        let desc: str = draw_text(mut t)
+        let qty: decimal.Decimal = decimal.Decimal.from_i64_scale(t.int_span(0i64, 100000i64), 2u8) ?? decimal.Decimal.ZERO
+        let c: C = inv.cur
+        let minor: i64 = t.int_span(-10_000_000i64, 10_000_000i64)
+        let price: weregild.money.Money<C> = weregild.money.Money.from_minor(minor, move c) ?? weregild.money.Money.zero(move inv.cur)
+        let bps: u32 = t.uint_span(0u64, 4000u64).to_u32()
+        let line = weregild.invoice.LineItem.new(desc, qty, price, bps)
+        let next: weregild.invoice.Invoice<C> = inv.add_line(line) ?? inv
+        inv = next
+        i += 1u64
+    }
+    inv
+}
+
+priv fn invoice_wire_ok<C: weregild.currency.Currency + std.Copy>(
+    inv: weregild.invoice.Invoice<C>,
+    move cur: C
+) -> bool {
+    try {
+        let json: str = weregild.wire.encode_invoice(inv.clone())
+        let back = weregild.wire.decode_invoice(json, move cur)?
+        let again: str = weregild.wire.encode_invoice(back.clone())
+        if !(again == json) { return false }
+        let t1: weregild.invoice.Totals<C> = inv.totals()?
+        let t2: weregild.invoice.Totals<C> = back.totals()?
+        weregild.money.Money.exact_eq(t1.subtotal, t2.subtotal)
+            && weregild.money.Money.exact_eq(t1.tax, t2.tax)
+            && weregild.money.Money.exact_eq(t1.total, t2.total)
+    } catch {
+        std.json.Bad { .. } => false,
+        weregild.wire.WireError.CurrencyMismatch { .. } => false,
+        weregild.wire.WireError.InvalidStatus { .. } => false,
+        std.Malformed { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        decimal.Inexact { .. } => false,
+    }
+}
+
+priv fn money_wire_coverage<C: weregild.currency.Currency + std.Copy>(
+    mut tape: std.Tape,
+    move cur: C
+) -> coag.campaign.Coverage {
+    let c1: C = cur
+    let c2: C = cur
+    let c3: C = cur
+    let c4: C = cur
+    let c5: C = cur
+    let text: str = draw_text(mut tape)
+    let minor: i64 = tape.int_span(-100_000_000i64, 100_000_000i64)
+    let inv = draw_money_wire_invoice(mut tape, move c1)
+    let json: str = weregild.wire.encode_invoice(inv.clone())
+    let edges: Vec<coag.corpus.EdgeBucket> = edges_of_text(json)
+    let ok: bool = money_wire_ok(minor, move c2)
+        && money_wire_text_ok(text.clone(), move c3)
+        && money_wire_raw_ok(text, move c4)
+        && invoice_wire_ok(inv, move c5)
+    if !ok {
+        return coag.campaign.Coverage {
+            edges: edges,
+            failure: Option.Some(coag.campaign.Failure {
+                id: fid("money_wire_roundtrip"),
+                detail: "money or invoice wire round-trip changed the value",
+            }),
+            rejected: false,
+        }
+    }
+    coag.campaign.Coverage.hit(edges)
+}
+
+impl coag.campaign.Target for MoneyWireTarget {
+    fn name() -> str { "wer-15-money-wire" }
+    fn run(mut tape: std.Tape, mut ctx: coag.campaign.Ctx) -> coag.campaign.Coverage {
+        let _ = ctx
+        let kind: u64 = tape.pick(3u64)
+        if kind == 0u64 {
+            return money_wire_coverage(mut tape, move weregild.currency.EUR {})
+        }
+        if kind == 1u64 {
+            return money_wire_coverage(mut tape, move weregild.currency.JPY {})
+        }
+        money_wire_coverage(mut tape, move weregild.currency.KWD {})
+    }
+}
+
 priv fn draw_pdf_text(mut t: std.Tape) -> str {
     let mode: u64 = t.pick(4u64)
     if mode == 0u64 {
@@ -484,6 +741,8 @@ priv fn campaign_lines(
     lines.push(target_json<AllocateTarget>("wer-07-allocate", seed, execs, workers, "${work}/corpus-allocate", ledger.clone())?)
     lines.push(target_json<TaxTarget>("wer-11-tax", seed, execs, workers, "${work}/corpus-tax", ledger.clone())?)
     lines.push(target_json<WireRoundTripTarget>("wer-15-wire", seed, execs, workers, "${work}/corpus-wire", ledger.clone())?)
+    lines.push(target_json<InvoiceTotalsTarget>("wer-01-invoice-totals", seed, execs, workers, "${work}/corpus-invoice-totals", ledger.clone())?)
+    lines.push(target_json<MoneyWireTarget>("wer-15-money-wire", seed, execs, workers, "${work}/corpus-money-wire", ledger.clone())?)
     lines.push(target_json<PdfTarget>("wer-16-pdf", seed, execs, workers, "${work}/corpus-pdf", ledger.clone())?)
     lines
 }

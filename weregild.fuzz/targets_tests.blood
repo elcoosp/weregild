@@ -63,6 +63,38 @@ test "WER-15 wire round-trip target passes 16 fixed tape seeds" {
     }
 }
 
+test "WER-01/WER-19 invoice totals target passes 16 fixed tape seeds deterministically" {
+    let i: u64 = 0u64
+    while i < 16u64 {
+        let tape1: std.Tape = std.tape.fresh(7000u64 + i)
+        let tape2: std.Tape = std.tape.fresh(7000u64 + i)
+        let ctx1: coag.campaign.Ctx = fresh_ctx(i)
+        let ctx2: coag.campaign.Ctx = fresh_ctx(i)
+        let cov1: coag.campaign.Coverage = InvoiceTotalsTarget.run(mut tape1, mut ctx1)
+        let cov2: coag.campaign.Coverage = InvoiceTotalsTarget.run(mut tape2, mut ctx2)
+        assert cov1.failure is .None
+        assert cov2.failure is .None
+        assert cov1.edges.len() == cov2.edges.len()
+        i += 1u64
+    }
+}
+
+test "WER-15 money wire target passes 16 fixed tape seeds deterministically" {
+    let i: u64 = 0u64
+    while i < 16u64 {
+        let tape1: std.Tape = std.tape.fresh(8000u64 + i)
+        let tape2: std.Tape = std.tape.fresh(8000u64 + i)
+        let ctx1: coag.campaign.Ctx = fresh_ctx(i)
+        let ctx2: coag.campaign.Ctx = fresh_ctx(i)
+        let cov1: coag.campaign.Coverage = MoneyWireTarget.run(mut tape1, mut ctx1)
+        let cov2: coag.campaign.Coverage = MoneyWireTarget.run(mut tape2, mut ctx2)
+        assert cov1.failure is .None
+        assert cov2.failure is .None
+        assert cov1.edges.len() == cov2.edges.len()
+        i += 1u64
+    }
+}
+
 test "WER-16 pdf target passes 16 fixed tape seeds" {
     let i: u64 = 0u64
     while i < 16u64 {

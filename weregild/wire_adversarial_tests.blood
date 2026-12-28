@@ -99,6 +99,7 @@ priv fn wadv_audit_rejects(text: str) -> bool {
         false
     } catch {
         std.json.Bad { .. } => true,
+        std.Malformed { .. } => true,
         merkle.Error.EmptyTree { .. } => true,
         merkle.Error.IndexOutOfRange { .. } => true,
         merkle.Error.InvalidProofLength { .. } => true,
@@ -317,4 +318,124 @@ test "wire adversarial numbers are never silently coerced between string and num
     assert wadv_usage_rejects(at_string)
     let at_number = "{\"id\":\"e\",\"metric\":\"m\",\"quantity\":\"1\",\"at\":1}"
     assert !wadv_usage_rejects(at_number)
+}
+
+priv fn wadv_line_malformed_only(text: str) -> bool {
+    try {
+        let _ = weregild.wire.decode_line_item(text, move weregild.currency.EUR {})?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+        std.json.Bad { .. } => false,
+        weregild.wire.WireError.CurrencyMismatch { .. } => false,
+        weregild.wire.WireError.InvalidStatus { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        decimal.Inexact { .. } => false,
+    }
+}
+
+priv fn wadv_invoice_malformed_only(text: str) -> bool {
+    try {
+        let _ = weregild.wire.decode_invoice(text, move weregild.currency.EUR {})?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+        std.json.Bad { .. } => false,
+        weregild.wire.WireError.CurrencyMismatch { .. } => false,
+        weregild.wire.WireError.InvalidStatus { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        decimal.Inexact { .. } => false,
+    }
+}
+
+priv fn wadv_usage_malformed_only(text: str) -> bool {
+    try {
+        let _ = weregild.wire.decode_usage_event(text)?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+        std.json.Bad { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.Inexact { .. } => false,
+        weregild.usage.UsageError.EmptyId { .. } => false,
+        weregild.usage.UsageError.EmptyMetric { .. } => false,
+        weregild.usage.UsageError.NonPositiveQuantity { .. } => false,
+    }
+}
+
+test "wire adversarial oversized payloads fail Malformed at the 4 MiB cap" {
+    // INV-id: WER-15, WER-17
+    let over: str = wadv_repeat("A", 4194305u64)
+    // A line item, invoice, usage event and audit entry whose only problem is size:
+    // the description / number / id are valid strings, so the cap is what rejects them.
+    let line: str = "{\"description\":\"${over}\",\"quantity\":\"1\",\"unit_price\":{\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":0}"
+    assert wadv_line_malformed_only(line)
+    let invoice: str = "{\"number\":\"${over}\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[]}"
+    assert wadv_invoice_malformed_only(invoice)
+    let event: str = "{\"id\":\"${over}\",\"metric\":\"m\",\"quantity\":\"1\",\"at\":1}"
+    assert wadv_usage_malformed_only(event)
+    // Money, totals and audit entries embed the oversized value in a validated field.
+    let money: str = "{\"currency\":\"EUR\",\"amount\":\"${over}\"}"
+    try {
+        let _ = weregild.wire.decode_money(money, move weregild.currency.EUR {})?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true,
+        _ => assert false,
+    }
+    let totals: str = "{\"currency\":\"EUR\",\"subtotal\":\"${over}\",\"tax\":\"0.00\",\"total\":\"0.00\"}"
+    try {
+        let _ = weregild.wire.decode_totals(totals, move weregild.currency.EUR {})?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true,
+        _ => assert false,
+    }
+    let audit: str = "{\"seq\":0,\"prev\":\"${over}\",\"hash\":\"00\",\"payload_hash\":\"00\"}"
+    try {
+        let _ = weregild.wire.decode_audit_entry(audit)?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true,
+        _ => assert false,
+    }
+}
+
+test "wire adversarial a payload under the 4 MiB cap still decodes" {
+    // INV-id: WER-15
+    let big: str = wadv_repeat("A", 4000000u64)
+    let line: str = "{\"description\":\"${big}\",\"quantity\":\"1\",\"unit_price\":{\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":0}"
+    assert line.len() < 4194304u64
+    let item = weregild.wire.decode_line_item(line, move weregild.currency.EUR {}) ?? weregild.invoice.LineItem.new("", decimal.Decimal.ONE, wadv_eur(0i64), 0u32)
+    assert item.description.len() == 4000000u64
+    // One byte over the cap is refused even if the JSON is otherwise well formed.
+    let just_over: str = wadv_repeat("A", 4194304u64)
+    let line_over: str = "{\"description\":\"${just_over}\",\"quantity\":\"1\",\"unit_price\":{\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":0}"
+    assert wadv_line_malformed_only(line_over)
+}
+
+test "wire adversarial 100k-element arrays fail a declared error without trapping" {
+    // INV-id: WER-15
+    let zeros: str = wadv_repeat("0,", 99999u64)
+    let lines_array: str = "{\"number\":\"INV-1\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[${zeros}0]}"
+    assert lines_array.len() < 4194304u64
+    assert wadv_invoice_rejects(lines_array)
+    let unknown_array: str = "{\"currency\":\"EUR\",\"amount\":\"12.34\",\"x\":[${zeros}0]}"
+    assert wadv_money_rejects(unknown_array)
+    let empty_objects: str = wadv_repeat("{},", 99999u64)
+    let huge_array: str = "{\"number\":\"INV-1\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[${empty_objects}{}]}"
+    assert wadv_invoice_rejects(huge_array)
+}
+
+test "wire adversarial deep nesting is rejected without trapping" {
+    // INV-id: WER-15, WER-17
+    let deep: str = "${wadv_repeat("[", 20000u64)}${wadv_repeat("]", 20000u64)}"
+    let nested_known: str = "{\"currency\":${deep},\"amount\":\"12.34\"}"
+    assert wadv_money_rejects(nested_known)
+    let nested_unknown: str = "{\"currency\":\"EUR\",\"amount\":\"12.34\",\"x\":${deep}}"
+    assert wadv_money_rejects(nested_unknown)
+    let deep_objects: str = "${wadv_repeat("{\"a\":", 20000u64)}null${wadv_repeat("}", 20000u64)}"
+    assert wadv_money_rejects(deep_objects)
 }
