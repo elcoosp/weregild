@@ -1,0 +1,779 @@
+namespace weregild
+
+// Q3 — financial-correctness adversarial tests: rounding boundaries (WER-06),
+// multi-currency invoices and FX (WER-03/WER-14/WER-18/WER-19), proration edges
+// (WER-12/WER-24). Exact decimal strings and integer minor units only; no binary float.
+
+const Q3_BAD: i64 = 999999999999i64
+
+priv fn q3_rounding_at(i: u64) -> decimal.Rounding {
+    match i {
+        0u64 => .HalfEven,
+        1u64 => .HalfAwayFromZero,
+        2u64 => .HalfTowardZero,
+        3u64 => .TowardZero,
+        4u64 => .AwayFromZero,
+        5u64 => .Ceiling,
+        _ => .Floor,
+    }
+}
+
+priv fn q3_dec(text: str) -> decimal.Decimal {
+    decimal.Decimal.parse(text) ?? decimal.Decimal.ZERO
+}
+
+priv fn q3_eur(minor: i64) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn q3_usd(minor: i64) -> weregild.money.Money<weregild.currency.USD> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.USD {}) ?? weregild.money.Money.zero(move weregild.currency.USD {})
+}
+
+priv fn q3_jpy(minor: i64) -> weregild.money.Money<weregild.currency.JPY> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+}
+
+priv fn q3_kwd(minor: i64) -> weregild.money.Money<weregild.currency.KWD> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.KWD {}) ?? weregild.money.Money.zero(move weregild.currency.KWD {})
+}
+
+priv fn q3_minor<C: weregild.currency.Currency + std.Copy>(m: weregild.money.Money<C>) -> i64 {
+    weregild.money.Money.minor(m) catch {
+        std.Overflow { .. } => Q3_BAD,
+    }
+}
+
+priv fn q3_eur_line(description: str, quantity: str, unit_price: str, vat_bps: u32) -> weregild.invoice.LineItem<weregild.currency.EUR> {
+    weregild.invoice.LineItem.new(description, q3_dec(quantity), weregild.money.Money.parse(unit_price, move weregild.currency.EUR {}) ?? q3_eur(0), vat_bps)
+}
+
+priv fn q3_usd_line(description: str, quantity: str, unit_price: str, vat_bps: u32) -> weregild.invoice.LineItem<weregild.currency.USD> {
+    weregild.invoice.LineItem.new(description, q3_dec(quantity), weregild.money.Money.parse(unit_price, move weregild.currency.USD {}) ?? q3_usd(0), vat_bps)
+}
+
+priv fn q3_jpy_line(description: str, quantity: str, unit_price: str, vat_bps: u32) -> weregild.invoice.LineItem<weregild.currency.JPY> {
+    weregild.invoice.LineItem.new(description, q3_dec(quantity), weregild.money.Money.parse(unit_price, move weregild.currency.JPY {}) ?? q3_jpy(0), vat_bps)
+}
+
+priv fn q3_kwd_line(description: str, quantity: str, unit_price: str, vat_bps: u32) -> weregild.invoice.LineItem<weregild.currency.KWD> {
+    weregild.invoice.LineItem.new(description, q3_dec(quantity), weregild.money.Money.parse(unit_price, move weregild.currency.KWD {}) ?? q3_kwd(0), vat_bps)
+}
+
+priv fn q3_eur_totals(inv: weregild.invoice.Invoice<weregild.currency.EUR>) -> weregild.invoice.Totals<weregild.currency.EUR> {
+    inv.totals() ?? weregild.invoice.Totals { subtotal: q3_eur(0), tax: q3_eur(0), total: q3_eur(0) }
+}
+
+priv fn q3_eur_plan(code: str, minor: i64, days: i64) -> weregild.subscription.Plan<weregild.currency.EUR> {
+    weregild.subscription.Plan.new(code, q3_eur(minor), days) ?? weregild.subscription.Plan {
+        code: "fallback",
+        period_amount: q3_eur(0),
+        period_days: 1i64,
+    }
+}
+
+priv fn q3_cycle(start: i64, end: i64) -> weregild.subscription.Cycle {
+    weregild.subscription.Cycle.new(start, end) ?? weregild.subscription.Cycle { start_day: 0i64, end_day: 0i64 }
+}
+
+priv fn q3_zero_proration() -> weregild.proration.Proration<weregild.currency.EUR> {
+    weregild.proration.Proration { credit: q3_eur(0), charge: q3_eur(0), net: q3_eur(0) }
+}
+
+// ---------------------------------------------------------------------------
+// WER-06 — rounding boundaries across all seven decimal.Rounding modes
+// ---------------------------------------------------------------------------
+
+test "q3 EUR half-cent ties across seven rounding modes" {
+    // INV-id: WER-06
+    let v1: decimal.Decimal = q3_dec("1.005")
+    let v2: decimal.Decimal = q3_dec("1.015")
+    let v3: decimal.Decimal = q3_dec("-1.005")
+    let v4: decimal.Decimal = q3_dec("-1.015")
+    let w1: [i64; 7] = [100i64, 101i64, 100i64, 100i64, 101i64, 101i64, 100i64]
+    let w2: [i64; 7] = [102i64, 102i64, 101i64, 101i64, 102i64, 102i64, 101i64]
+    let w3: [i64; 7] = [-100i64, -101i64, -100i64, -100i64, -101i64, -100i64, -101i64]
+    let w4: [i64; 7] = [-102i64, -102i64, -101i64, -101i64, -102i64, -101i64, -102i64]
+    for i in 0u64..7u64 {
+        let r: decimal.Rounding = q3_rounding_at(i)
+        let m1 = weregild.money.Money.from_decimal(v1, move weregild.currency.EUR {}, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(m1) == w1[i]
+        let m2 = weregild.money.Money.from_decimal(v2, move weregild.currency.EUR {}, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(m2) == w2[i]
+        let m3 = weregild.money.Money.from_decimal(v3, move weregild.currency.EUR {}, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(m3) == w3[i]
+        let m4 = weregild.money.Money.from_decimal(v4, move weregild.currency.EUR {}, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(m4) == w4[i]
+    }
+}
+
+test "q3 JPY and KWD half-unit ties across seven rounding modes" {
+    // INV-id: WER-06, WER-18
+    let j1: decimal.Decimal = q3_dec("1.5")
+    let j2: decimal.Decimal = q3_dec("2.5")
+    let j3: decimal.Decimal = q3_dec("-1.5")
+    let j4: decimal.Decimal = q3_dec("-2.5")
+    let jw1: [i64; 7] = [2i64, 2i64, 1i64, 1i64, 2i64, 2i64, 1i64]
+    let jw2: [i64; 7] = [2i64, 3i64, 2i64, 2i64, 3i64, 3i64, 2i64]
+    let jw3: [i64; 7] = [-2i64, -2i64, -1i64, -1i64, -2i64, -1i64, -2i64]
+    let jw4: [i64; 7] = [-2i64, -3i64, -2i64, -2i64, -3i64, -2i64, -3i64]
+    let k1: decimal.Decimal = q3_dec("1.2345")
+    let k2: decimal.Decimal = q3_dec("1.2355")
+    let k3: decimal.Decimal = q3_dec("-1.2345")
+    let k4: decimal.Decimal = q3_dec("-1.2355")
+    let kw1: [i64; 7] = [1234i64, 1235i64, 1234i64, 1234i64, 1235i64, 1235i64, 1234i64]
+    let kw2: [i64; 7] = [1236i64, 1236i64, 1235i64, 1235i64, 1236i64, 1236i64, 1235i64]
+    let kw3: [i64; 7] = [-1234i64, -1235i64, -1234i64, -1234i64, -1235i64, -1234i64, -1235i64]
+    let kw4: [i64; 7] = [-1236i64, -1236i64, -1235i64, -1235i64, -1236i64, -1235i64, -1236i64]
+    for i in 0u64..7u64 {
+        let r: decimal.Rounding = q3_rounding_at(i)
+        let a = weregild.money.Money.from_decimal(j1, move weregild.currency.JPY {}, r) ?? q3_jpy(Q3_BAD)
+        assert q3_minor(a) == jw1[i]
+        let b = weregild.money.Money.from_decimal(j2, move weregild.currency.JPY {}, r) ?? q3_jpy(Q3_BAD)
+        assert q3_minor(b) == jw2[i]
+        let c = weregild.money.Money.from_decimal(j3, move weregild.currency.JPY {}, r) ?? q3_jpy(Q3_BAD)
+        assert q3_minor(c) == jw3[i]
+        let d = weregild.money.Money.from_decimal(j4, move weregild.currency.JPY {}, r) ?? q3_jpy(Q3_BAD)
+        assert q3_minor(d) == jw4[i]
+        let e = weregild.money.Money.from_decimal(k1, move weregild.currency.KWD {}, r) ?? q3_kwd(Q3_BAD)
+        assert q3_minor(e) == kw1[i]
+        let f = weregild.money.Money.from_decimal(k2, move weregild.currency.KWD {}, r) ?? q3_kwd(Q3_BAD)
+        assert q3_minor(f) == kw2[i]
+        let g = weregild.money.Money.from_decimal(k3, move weregild.currency.KWD {}, r) ?? q3_kwd(Q3_BAD)
+        assert q3_minor(g) == kw3[i]
+        let h = weregild.money.Money.from_decimal(k4, move weregild.currency.KWD {}, r) ?? q3_kwd(Q3_BAD)
+        assert q3_minor(h) == kw4[i]
+    }
+}
+
+test "q3 just below and above half ties for EUR JPY KWD" {
+    // INV-id: WER-06
+    let e1: decimal.Decimal = q3_dec("1.0049")
+    let e2: decimal.Decimal = q3_dec("1.0051")
+    let e3: decimal.Decimal = q3_dec("-1.0049")
+    let e4: decimal.Decimal = q3_dec("-1.0051")
+    let ew1: [i64; 7] = [100i64, 100i64, 100i64, 100i64, 101i64, 101i64, 100i64]
+    let ew2: [i64; 7] = [101i64, 101i64, 101i64, 100i64, 101i64, 101i64, 100i64]
+    let ew3: [i64; 7] = [-100i64, -100i64, -100i64, -100i64, -101i64, -100i64, -101i64]
+    let ew4: [i64; 7] = [-101i64, -101i64, -101i64, -100i64, -101i64, -100i64, -101i64]
+    let j1: decimal.Decimal = q3_dec("1.4")
+    let j2: decimal.Decimal = q3_dec("1.6")
+    let j3: decimal.Decimal = q3_dec("-1.4")
+    let j4: decimal.Decimal = q3_dec("-1.6")
+    let jw1: [i64; 7] = [1i64, 1i64, 1i64, 1i64, 2i64, 2i64, 1i64]
+    let jw2: [i64; 7] = [2i64, 2i64, 2i64, 1i64, 2i64, 2i64, 1i64]
+    let jw3: [i64; 7] = [-1i64, -1i64, -1i64, -1i64, -2i64, -1i64, -2i64]
+    let jw4: [i64; 7] = [-2i64, -2i64, -2i64, -1i64, -2i64, -1i64, -2i64]
+    let k1: decimal.Decimal = q3_dec("1.2344")
+    let k2: decimal.Decimal = q3_dec("1.2346")
+    let k3: decimal.Decimal = q3_dec("-1.2344")
+    let k4: decimal.Decimal = q3_dec("-1.2346")
+    let kw1: [i64; 7] = [1234i64, 1234i64, 1234i64, 1234i64, 1235i64, 1235i64, 1234i64]
+    let kw2: [i64; 7] = [1235i64, 1235i64, 1235i64, 1234i64, 1235i64, 1235i64, 1234i64]
+    let kw3: [i64; 7] = [-1234i64, -1234i64, -1234i64, -1234i64, -1235i64, -1234i64, -1235i64]
+    let kw4: [i64; 7] = [-1235i64, -1235i64, -1235i64, -1234i64, -1235i64, -1234i64, -1235i64]
+    for i in 0u64..7u64 {
+        let r: decimal.Rounding = q3_rounding_at(i)
+        let a = weregild.money.Money.from_decimal(e1, move weregild.currency.EUR {}, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(a) == ew1[i]
+        let b = weregild.money.Money.from_decimal(e2, move weregild.currency.EUR {}, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(b) == ew2[i]
+        let c = weregild.money.Money.from_decimal(e3, move weregild.currency.EUR {}, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(c) == ew3[i]
+        let d = weregild.money.Money.from_decimal(e4, move weregild.currency.EUR {}, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(d) == ew4[i]
+        let e = weregild.money.Money.from_decimal(j1, move weregild.currency.JPY {}, r) ?? q3_jpy(Q3_BAD)
+        assert q3_minor(e) == jw1[i]
+        let f = weregild.money.Money.from_decimal(j2, move weregild.currency.JPY {}, r) ?? q3_jpy(Q3_BAD)
+        assert q3_minor(f) == jw2[i]
+        let g = weregild.money.Money.from_decimal(j3, move weregild.currency.JPY {}, r) ?? q3_jpy(Q3_BAD)
+        assert q3_minor(g) == jw3[i]
+        let h = weregild.money.Money.from_decimal(j4, move weregild.currency.JPY {}, r) ?? q3_jpy(Q3_BAD)
+        assert q3_minor(h) == jw4[i]
+        let m = weregild.money.Money.from_decimal(k1, move weregild.currency.KWD {}, r) ?? q3_kwd(Q3_BAD)
+        assert q3_minor(m) == kw1[i]
+        let n = weregild.money.Money.from_decimal(k2, move weregild.currency.KWD {}, r) ?? q3_kwd(Q3_BAD)
+        assert q3_minor(n) == kw2[i]
+        let o = weregild.money.Money.from_decimal(k3, move weregild.currency.KWD {}, r) ?? q3_kwd(Q3_BAD)
+        assert q3_minor(o) == kw3[i]
+        let p = weregild.money.Money.from_decimal(k4, move weregild.currency.KWD {}, r) ?? q3_kwd(Q3_BAD)
+        assert q3_minor(p) == kw4[i]
+    }
+}
+
+test "q3 Money.mul at half ties and near ties across seven modes" {
+    // INV-id: WER-06
+    let cent: weregild.money.Money<weregild.currency.EUR> = q3_eur(1i64)
+    let neg_cent: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.neg(cent)
+    let three: weregild.money.Money<weregild.currency.EUR> = q3_eur(3i64)
+    let neg_three: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.neg(three)
+    let half: decimal.Decimal = q3_dec("0.5")
+    let below: decimal.Decimal = q3_dec("0.499")
+    let above: decimal.Decimal = q3_dec("0.501")
+    let w1: [i64; 7] = [0i64, 1i64, 0i64, 0i64, 1i64, 1i64, 0i64]
+    let w2: [i64; 7] = [0i64, -1i64, 0i64, 0i64, -1i64, 0i64, -1i64]
+    let w3: [i64; 7] = [2i64, 2i64, 1i64, 1i64, 2i64, 2i64, 1i64]
+    let w4: [i64; 7] = [-2i64, -2i64, -1i64, -1i64, -2i64, -1i64, -2i64]
+    let wb: [i64; 7] = [0i64, 0i64, 0i64, 0i64, 1i64, 1i64, 0i64]
+    let wa: [i64; 7] = [1i64, 1i64, 1i64, 0i64, 1i64, 1i64, 0i64]
+    let one_jpy: weregild.money.Money<weregild.currency.JPY> = q3_jpy(1i64)
+    let one_kwd: weregild.money.Money<weregild.currency.KWD> = q3_kwd(1i64)
+    for i in 0u64..7u64 {
+        let r: decimal.Rounding = q3_rounding_at(i)
+        let a = weregild.money.Money.mul(cent, half, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(a) == w1[i]
+        let b = weregild.money.Money.mul(neg_cent, half, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(b) == w2[i]
+        let c = weregild.money.Money.mul(three, half, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(c) == w3[i]
+        let d = weregild.money.Money.mul(neg_three, half, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(d) == w4[i]
+        let e = weregild.money.Money.mul(cent, below, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(e) == wb[i]
+        let f = weregild.money.Money.mul(cent, above, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(f) == wa[i]
+        let g = weregild.money.Money.mul(one_jpy, half, r) ?? q3_jpy(Q3_BAD)
+        assert q3_minor(g) == w1[i]
+        let h = weregild.money.Money.mul(one_jpy, q3_dec("0.6"), r) ?? q3_jpy(Q3_BAD)
+        assert q3_minor(h) == wa[i]
+        let k = weregild.money.Money.mul(one_kwd, half, r) ?? q3_kwd(Q3_BAD)
+        assert q3_minor(k) == w1[i]
+    }
+}
+
+test "q3 Money.div at half ties and near ties across seven modes" {
+    // INV-id: WER-06
+    let cent: weregild.money.Money<weregild.currency.EUR> = q3_eur(1i64)
+    let neg_cent: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.neg(cent)
+    let three: weregild.money.Money<weregild.currency.EUR> = q3_eur(3i64)
+    let neg_three: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.neg(three)
+    let two: decimal.Decimal = q3_dec("2")
+    let low: decimal.Decimal = q3_dec("2.001")
+    let high: decimal.Decimal = q3_dec("1.999")
+    let w1: [i64; 7] = [0i64, 1i64, 0i64, 0i64, 1i64, 1i64, 0i64]
+    let w2: [i64; 7] = [0i64, -1i64, 0i64, 0i64, -1i64, 0i64, -1i64]
+    let w3: [i64; 7] = [2i64, 2i64, 1i64, 1i64, 2i64, 2i64, 1i64]
+    let w4: [i64; 7] = [-2i64, -2i64, -1i64, -1i64, -2i64, -1i64, -2i64]
+    let wb: [i64; 7] = [0i64, 0i64, 0i64, 0i64, 1i64, 1i64, 0i64]
+    let wa: [i64; 7] = [1i64, 1i64, 1i64, 0i64, 1i64, 1i64, 0i64]
+    let one_jpy: weregild.money.Money<weregild.currency.JPY> = q3_jpy(1i64)
+    let one_kwd: weregild.money.Money<weregild.currency.KWD> = q3_kwd(1i64)
+    for i in 0u64..7u64 {
+        let r: decimal.Rounding = q3_rounding_at(i)
+        let a = weregild.money.Money.div(cent, two, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(a) == w1[i]
+        let b = weregild.money.Money.div(neg_cent, two, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(b) == w2[i]
+        let c = weregild.money.Money.div(three, two, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(c) == w3[i]
+        let d = weregild.money.Money.div(neg_three, two, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(d) == w4[i]
+        let e = weregild.money.Money.div(cent, low, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(e) == wb[i]
+        let f = weregild.money.Money.div(cent, high, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(f) == wa[i]
+        let g = weregild.money.Money.div(one_jpy, two, r) ?? q3_jpy(Q3_BAD)
+        assert q3_minor(g) == w1[i]
+        let h = weregild.money.Money.div(one_kwd, two, r) ?? q3_kwd(Q3_BAD)
+        assert q3_minor(h) == w1[i]
+    }
+}
+
+test "q3 tax_on ties at 1900 bps and near-half 2000 bps" {
+    // INV-id: WER-06
+    // 1900 bps on 0.50 EUR = 0.095 -> exact half-minor tie (9.5 cents).
+    // 2000 bps = 1/5 has no integer half-cent tie, so 0.03 -> 0.6 cent (above half)
+    // and 0.02 -> 0.4 cent (below half) pin the boundary either side.
+    let rate1900: weregild.vat.VatRate = weregild.vat.VatRate.from_bps(1900u32)
+    let rate2000: weregild.vat.VatRate = weregild.vat.VatRate.from_bps(2000u32)
+    let n1: weregild.money.Money<weregild.currency.EUR> = q3_eur(50i64)
+    let n2: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.neg(n1)
+    let n3: weregild.money.Money<weregild.currency.EUR> = q3_eur(150i64)
+    let n4: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.neg(n3)
+    let n5: weregild.money.Money<weregild.currency.EUR> = q3_eur(250i64)
+    let n6: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.neg(n5)
+    let w1: [i64; 7] = [10i64, 10i64, 9i64, 9i64, 10i64, 10i64, 9i64]
+    let w2: [i64; 7] = [-10i64, -10i64, -9i64, -9i64, -10i64, -9i64, -10i64]
+    let w3: [i64; 7] = [28i64, 29i64, 28i64, 28i64, 29i64, 29i64, 28i64]
+    let w4: [i64; 7] = [-28i64, -29i64, -28i64, -28i64, -29i64, -28i64, -29i64]
+    let w5: [i64; 7] = [48i64, 48i64, 47i64, 47i64, 48i64, 48i64, 47i64]
+    let w6: [i64; 7] = [-48i64, -48i64, -47i64, -47i64, -48i64, -47i64, -48i64]
+    let p1: weregild.money.Money<weregild.currency.EUR> = q3_eur(2i64)
+    let p2: weregild.money.Money<weregild.currency.EUR> = q3_eur(3i64)
+    let p3: weregild.money.Money<weregild.currency.EUR> = q3_eur(8i64)
+    let p4: weregild.money.Money<weregild.currency.EUR> = q3_eur(-3i64)
+    let pw1: [i64; 7] = [0i64, 0i64, 0i64, 0i64, 1i64, 1i64, 0i64]
+    let pw2: [i64; 7] = [1i64, 1i64, 1i64, 0i64, 1i64, 1i64, 0i64]
+    let pw3: [i64; 7] = [2i64, 2i64, 2i64, 1i64, 2i64, 2i64, 1i64]
+    let pw4: [i64; 7] = [-1i64, -1i64, -1i64, 0i64, -1i64, 0i64, -1i64]
+    for i in 0u64..7u64 {
+        let r: decimal.Rounding = q3_rounding_at(i)
+        let a = weregild.tax.tax_on(n1, rate1900, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(a) == w1[i]
+        let b = weregild.tax.tax_on(n2, rate1900, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(b) == w2[i]
+        let c = weregild.tax.tax_on(n3, rate1900, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(c) == w3[i]
+        let d = weregild.tax.tax_on(n4, rate1900, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(d) == w4[i]
+        let e = weregild.tax.tax_on(n5, rate1900, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(e) == w5[i]
+        let f = weregild.tax.tax_on(n6, rate1900, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(f) == w6[i]
+        let g = weregild.tax.tax_on(p1, rate2000, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(g) == pw1[i]
+        let h = weregild.tax.tax_on(p2, rate2000, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(h) == pw2[i]
+        let k = weregild.tax.tax_on(p3, rate2000, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(k) == pw3[i]
+        let m = weregild.tax.tax_on(p4, rate2000, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(m) == pw4[i]
+    }
+}
+
+test "q3 tax_from_gross half ties at 2000 and 10000 bps" {
+    // INV-id: WER-06
+    // 2000 bps: gross 0.03 EUR -> 0.005 -> exact half-cent tie; gross 0.09 -> 0.015.
+    // 10000 bps: tax = gross / 2, so any odd minor unit is an exact half tie.
+    let rate2000: weregild.vat.VatRate = weregild.vat.VatRate.from_bps(2000u32)
+    let rate10000: weregild.vat.VatRate = weregild.vat.VatRate.from_bps(10000u32)
+    let rate1900: weregild.vat.VatRate = weregild.vat.VatRate.from_bps(1900u32)
+    let g1: weregild.money.Money<weregild.currency.EUR> = q3_eur(3i64)
+    let g2: weregild.money.Money<weregild.currency.EUR> = q3_eur(9i64)
+    let g3: weregild.money.Money<weregild.currency.EUR> = q3_eur(-3i64)
+    let g4: weregild.money.Money<weregild.currency.EUR> = q3_eur(1i64)
+    let g5: weregild.money.Money<weregild.currency.EUR> = q3_eur(2i64)
+    let g6: weregild.money.Money<weregild.currency.EUR> = q3_eur(5i64)
+    let w1: [i64; 7] = [0i64, 1i64, 0i64, 0i64, 1i64, 1i64, 0i64]
+    let w2: [i64; 7] = [2i64, 2i64, 1i64, 1i64, 2i64, 2i64, 1i64]
+    let w3: [i64; 7] = [0i64, -1i64, 0i64, 0i64, -1i64, 0i64, -1i64]
+    let w4: [i64; 7] = [0i64, 0i64, 0i64, 0i64, 1i64, 1i64, 0i64]
+    let w5: [i64; 7] = [0i64, 0i64, 0i64, 0i64, 1i64, 1i64, 0i64]
+    let w6: [i64; 7] = [1i64, 1i64, 1i64, 0i64, 1i64, 1i64, 0i64]
+    let w7: [i64; 7] = [0i64, 1i64, 0i64, 0i64, 1i64, 1i64, 0i64]
+    let w8: [i64; 7] = [2i64, 2i64, 1i64, 1i64, 2i64, 2i64, 1i64]
+    let w9: [i64; 7] = [8i64, 8i64, 8i64, 7i64, 8i64, 8i64, 7i64]
+    let g7: weregild.money.Money<weregild.currency.EUR> = q3_eur(1i64)
+    let g8: weregild.money.Money<weregild.currency.EUR> = q3_eur(3i64)
+    let g9: weregild.money.Money<weregild.currency.EUR> = q3_eur(50i64)
+    for i in 0u64..7u64 {
+        let r: decimal.Rounding = q3_rounding_at(i)
+        let a = weregild.tax.tax_from_gross(g1, rate2000, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(a) == w1[i]
+        let b = weregild.tax.tax_from_gross(g2, rate2000, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(b) == w2[i]
+        let c = weregild.tax.tax_from_gross(g3, rate2000, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(c) == w3[i]
+        let d = weregild.tax.tax_from_gross(g4, rate2000, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(d) == w4[i]
+        let e = weregild.tax.tax_from_gross(g5, rate2000, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(e) == w5[i]
+        let f = weregild.tax.tax_from_gross(g6, rate2000, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(f) == w6[i]
+        let g = weregild.tax.tax_from_gross(g7, rate10000, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(g) == w7[i]
+        let h = weregild.tax.tax_from_gross(g8, rate10000, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(h) == w8[i]
+        let k = weregild.tax.tax_from_gross(g9, rate1900, r) ?? q3_eur(Q3_BAD)
+        assert q3_minor(k) == w9[i]
+    }
+}
+
+// ---------------------------------------------------------------------------
+// WER-03 / WER-14 / WER-18 / WER-19 — multi-currency and FX
+// ---------------------------------------------------------------------------
+
+test "q3 multi-currency invoices preserve minor-unit scales" {
+    // INV-id: WER-03, WER-18, WER-01
+    // EUR 2 decimals: 12.34 * 3 = 37.02, 20% tax = 7.404 -> 7.40, total 44.42.
+    let eur_inv: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("INV-Q3-EUR", move weregild.currency.EUR {})
+    let eur_inv2: weregild.invoice.Invoice<weregild.currency.EUR> = eur_inv.add_line(q3_eur_line("EUR item", "3", "12.34", 2000u32)) ?? eur_inv
+    assert eur_inv2.line_count() == 1u64
+    let et = q3_eur_totals(eur_inv2)
+    assert weregild.money.Money.format(et.subtotal) == "EUR 37.02"
+    assert weregild.money.Money.format(et.tax) == "EUR 7.40"
+    assert weregild.money.Money.format(et.total) == "EUR 44.42"
+    assert weregild.money.Money.minor_units(et.total) == 2u8
+    assert weregild.money.Money.minor_units(et.subtotal) == 2u8
+    assert weregild.money.Money.minor_units(et.tax) == 2u8
+
+    // USD 2 decimals: 19.99 * 2 = 39.98, 10% tax = 3.998 -> 4.00, total 43.98.
+    let usd_inv: weregild.invoice.Invoice<weregild.currency.USD> = weregild.invoice.Invoice.new("INV-Q3-USD", move weregild.currency.USD {})
+    let usd_inv2: weregild.invoice.Invoice<weregild.currency.USD> = usd_inv.add_line(q3_usd_line("USD item", "2", "19.99", 1000u32)) ?? usd_inv
+    let ut: weregild.invoice.Totals<weregild.currency.USD> = usd_inv2.totals() ?? weregild.invoice.Totals { subtotal: q3_usd(0), tax: q3_usd(0), total: q3_usd(0) }
+    assert weregild.money.Money.format(ut.subtotal) == "USD 39.98"
+    assert weregild.money.Money.format(ut.tax) == "USD 4.00"
+    assert weregild.money.Money.format(ut.total) == "USD 43.98"
+    assert weregild.money.Money.minor_units(ut.total) == 2u8
+
+    // JPY 0 decimals: 1000 * 3 = 3000, 10% tax = 300, total 3300.
+    let jpy_inv: weregild.invoice.Invoice<weregild.currency.JPY> = weregild.invoice.Invoice.new("INV-Q3-JPY", move weregild.currency.JPY {})
+    let jpy_inv2: weregild.invoice.Invoice<weregild.currency.JPY> = jpy_inv.add_line(q3_jpy_line("JPY item", "3", "1000", 1000u32)) ?? jpy_inv
+    let jt: weregild.invoice.Totals<weregild.currency.JPY> = jpy_inv2.totals() ?? weregild.invoice.Totals { subtotal: q3_jpy(0), tax: q3_jpy(0), total: q3_jpy(0) }
+    assert weregild.money.Money.format(jt.subtotal) == "JPY 3000"
+    assert weregild.money.Money.format(jt.tax) == "JPY 300"
+    assert weregild.money.Money.format(jt.total) == "JPY 3300"
+    assert weregild.money.Money.minor_units(jt.total) == 0u8
+    assert weregild.money.Money.minor_units(jt.tax) == 0u8
+
+    // KWD 3 decimals: 1.234 * 3 = 3.702, 20% tax = 0.7404 -> 0.740, total 4.442.
+    let kwd_inv: weregild.invoice.Invoice<weregild.currency.KWD> = weregild.invoice.Invoice.new("INV-Q3-KWD", move weregild.currency.KWD {})
+    let kwd_inv2: weregild.invoice.Invoice<weregild.currency.KWD> = kwd_inv.add_line(q3_kwd_line("KWD item", "3", "1.234", 2000u32)) ?? kwd_inv
+    let kt: weregild.invoice.Totals<weregild.currency.KWD> = kwd_inv2.totals() ?? weregild.invoice.Totals { subtotal: q3_kwd(0), tax: q3_kwd(0), total: q3_kwd(0) }
+    assert weregild.money.Money.format(kt.subtotal) == "KWD 3.702"
+    assert weregild.money.Money.format(kt.tax) == "KWD 0.740"
+    assert weregild.money.Money.format(kt.total) == "KWD 4.442"
+    assert weregild.money.Money.minor_units(kt.total) == 3u8
+    assert weregild.money.Money.minor_units(kt.tax) == 3u8
+
+    // Half-even line rounding at each scale: 0.5 x 1 cent -> 0; 0.5 x 3 cents -> 2.
+    let usd_half_even: weregild.invoice.LineItem<weregild.currency.USD> = q3_usd_line("half even", "0.5", "0.01", 0u32)
+    assert weregild.money.Money.is_zero(weregild.invoice.LineItem.net(usd_half_even) ?? q3_usd(Q3_BAD))
+    let usd_half_up: weregild.invoice.LineItem<weregild.currency.USD> = q3_usd_line("half up", "0.5", "0.03", 0u32)
+    assert weregild.money.Money.format(weregild.invoice.LineItem.net(usd_half_up) ?? q3_usd(Q3_BAD)) == "USD 0.02"
+}
+
+test "q3 FX invoice total USD JPY EUR round trip within one minor unit" {
+    // INV-id: WER-14, WER-03, WER-01
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("INV-Q3-FX", move weregild.currency.EUR {})
+    let inv2: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(q3_eur_line("FX base", "1", "100.00", 2000u32)) ?? inv
+    let et = q3_eur_totals(inv2)
+    assert weregild.money.Money.format(et.total) == "EUR 120.00"
+    let table: weregild.fx.FxTable = weregild.fx.FxTable.reference()
+    let in_usd: weregild.money.Money<weregild.currency.USD> = weregild.fx.to_target(et.total, table, move weregild.currency.USD {}, .HalfEven) ?? q3_usd(0)
+    assert weregild.money.Money.format(in_usd) == "USD 129.88"
+    let in_jpy: weregild.money.Money<weregild.currency.JPY> = weregild.fx.to_target(in_usd, table, move weregild.currency.JPY {}, .HalfEven) ?? q3_jpy(0)
+    assert weregild.money.Money.format(in_jpy) == "JPY 19261"
+    let back: weregild.money.Money<weregild.currency.EUR> = weregild.fx.to_target(in_jpy, table, move weregild.currency.EUR {}, .HalfEven) ?? q3_eur(0)
+    assert weregild.money.Money.format(back) == "EUR 120.01"
+    let delta: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.abs(weregild.money.Money.sub(back, et.total) ?? q3_eur(Q3_BAD))
+    assert weregild.money.Money.exact_eq(delta, q3_eur(1i64))
+    assert weregild.money.Money.le(delta, q3_eur(1i64))
+    let identity: weregild.money.Money<weregild.currency.EUR> = weregild.fx.to_target(et.total, table, move weregild.currency.EUR {}, .HalfEven) ?? q3_eur(Q3_BAD)
+    assert weregild.money.Money.exact_eq(identity, et.total)
+}
+
+test "q3 credit note cancels a sale exactly in four currencies" {
+    // INV-id: WER-01, WER-03, WER-18
+    // EUR sale vs credit note.
+    let e1: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("INV-Q3-E-SALE", move weregild.currency.EUR {})
+    let e1b: weregild.invoice.Invoice<weregild.currency.EUR> = e1.add_line(q3_eur_line("Sale", "1", "100.00", 2000u32)) ?? e1
+    let e2: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("INV-Q3-E-CREDIT", move weregild.currency.EUR {})
+    let e2b: weregild.invoice.Invoice<weregild.currency.EUR> = e2.add_line(q3_eur_line("Credit", "-1", "100.00", 2000u32)) ?? e2
+    let et1 = q3_eur_totals(e1b)
+    let et2 = q3_eur_totals(e2b)
+    assert weregild.money.Money.format(et1.total) == "EUR 120.00"
+    assert weregild.money.Money.format(et2.total) == "EUR -120.00"
+    assert weregild.money.Money.is_zero(weregild.money.Money.add(et1.total, et2.total) ?? q3_eur(Q3_BAD))
+    assert weregild.money.Money.is_zero(weregild.money.Money.add(et1.subtotal, et2.subtotal) ?? q3_eur(Q3_BAD))
+    assert weregild.money.Money.is_zero(weregild.money.Money.add(et1.tax, et2.tax) ?? q3_eur(Q3_BAD))
+
+    // USD sale vs credit note.
+    let u1: weregild.invoice.Invoice<weregild.currency.USD> = weregild.invoice.Invoice.new("INV-Q3-U-SALE", move weregild.currency.USD {})
+    let u1b: weregild.invoice.Invoice<weregild.currency.USD> = u1.add_line(q3_usd_line("Sale", "2", "50.00", 1000u32)) ?? u1
+    let u2: weregild.invoice.Invoice<weregild.currency.USD> = weregild.invoice.Invoice.new("INV-Q3-U-CREDIT", move weregild.currency.USD {})
+    let u2b: weregild.invoice.Invoice<weregild.currency.USD> = u2.add_line(q3_usd_line("Credit", "-2", "50.00", 1000u32)) ?? u2
+    let ut1: weregild.invoice.Totals<weregild.currency.USD> = u1b.totals() ?? weregild.invoice.Totals { subtotal: q3_usd(Q3_BAD), tax: q3_usd(Q3_BAD), total: q3_usd(Q3_BAD) }
+    let ut2: weregild.invoice.Totals<weregild.currency.USD> = u2b.totals() ?? weregild.invoice.Totals { subtotal: q3_usd(Q3_BAD), tax: q3_usd(Q3_BAD), total: q3_usd(Q3_BAD) }
+    assert weregild.money.Money.format(ut1.total) == "USD 110.00"
+    assert weregild.money.Money.format(ut2.total) == "USD -110.00"
+    assert weregild.money.Money.is_zero(weregild.money.Money.add(ut1.total, ut2.total) ?? q3_usd(Q3_BAD))
+
+    // JPY sale vs credit note.
+    let j1: weregild.invoice.Invoice<weregild.currency.JPY> = weregild.invoice.Invoice.new("INV-Q3-J-SALE", move weregild.currency.JPY {})
+    let j1b: weregild.invoice.Invoice<weregild.currency.JPY> = j1.add_line(q3_jpy_line("Sale", "1", "1000", 1000u32)) ?? j1
+    let j2: weregild.invoice.Invoice<weregild.currency.JPY> = weregild.invoice.Invoice.new("INV-Q3-J-CREDIT", move weregild.currency.JPY {})
+    let j2b: weregild.invoice.Invoice<weregild.currency.JPY> = j2.add_line(q3_jpy_line("Credit", "-1", "1000", 1000u32)) ?? j2
+    let jt1: weregild.invoice.Totals<weregild.currency.JPY> = j1b.totals() ?? weregild.invoice.Totals { subtotal: q3_jpy(Q3_BAD), tax: q3_jpy(Q3_BAD), total: q3_jpy(Q3_BAD) }
+    let jt2: weregild.invoice.Totals<weregild.currency.JPY> = j2b.totals() ?? weregild.invoice.Totals { subtotal: q3_jpy(Q3_BAD), tax: q3_jpy(Q3_BAD), total: q3_jpy(Q3_BAD) }
+    assert weregild.money.Money.format(jt1.total) == "JPY 1100"
+    assert weregild.money.Money.format(jt2.total) == "JPY -1100"
+    assert weregild.money.Money.is_zero(weregild.money.Money.add(jt1.total, jt2.total) ?? q3_jpy(Q3_BAD))
+
+    // KWD sale vs credit note.
+    let k1: weregild.invoice.Invoice<weregild.currency.KWD> = weregild.invoice.Invoice.new("INV-Q3-K-SALE", move weregild.currency.KWD {})
+    let k1b: weregild.invoice.Invoice<weregild.currency.KWD> = k1.add_line(q3_kwd_line("Sale", "4", "1.234", 2000u32)) ?? k1
+    let k2: weregild.invoice.Invoice<weregild.currency.KWD> = weregild.invoice.Invoice.new("INV-Q3-K-CREDIT", move weregild.currency.KWD {})
+    let k2b: weregild.invoice.Invoice<weregild.currency.KWD> = k2.add_line(q3_kwd_line("Credit", "-4", "1.234", 2000u32)) ?? k2
+    let kt1: weregild.invoice.Totals<weregild.currency.KWD> = k1b.totals() ?? weregild.invoice.Totals { subtotal: q3_kwd(Q3_BAD), tax: q3_kwd(Q3_BAD), total: q3_kwd(Q3_BAD) }
+    let kt2: weregild.invoice.Totals<weregild.currency.KWD> = k2b.totals() ?? weregild.invoice.Totals { subtotal: q3_kwd(Q3_BAD), tax: q3_kwd(Q3_BAD), total: q3_kwd(Q3_BAD) }
+    assert weregild.money.Money.format(kt1.total) == "KWD 5.923"
+    assert weregild.money.Money.format(kt2.total) == "KWD -5.923"
+    assert weregild.money.Money.is_zero(weregild.money.Money.add(kt1.total, kt2.total) ?? q3_kwd(Q3_BAD))
+    assert weregild.money.Money.is_zero(weregild.money.Money.add(kt1.subtotal, kt2.subtotal) ?? q3_kwd(Q3_BAD))
+    assert weregild.money.Money.is_zero(weregild.money.Money.add(kt1.tax, kt2.tax) ?? q3_kwd(Q3_BAD))
+}
+
+test "q3 mixed reverse charge and domestic lines conserve tax" {
+    // INV-id: WER-01, WER-11, WER-03
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("INV-Q3-MIX", move weregild.currency.EUR {})
+    let inv1: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(q3_eur_line("Domestic", "1", "100.00", 2000u32)) ?? inv
+    let inv2: weregild.invoice.Invoice<weregild.currency.EUR> = inv1.add_line(q3_eur_line("Reverse charge", "1", "50.00", 0u32)) ?? inv1
+    let t = q3_eur_totals(inv2)
+    assert weregild.money.Money.format(t.subtotal) == "EUR 150.00"
+    assert weregild.money.Money.format(t.tax) == "EUR 20.00"
+    assert weregild.money.Money.format(t.total) == "EUR 170.00"
+    let reverse_line: weregild.invoice.LineItem<weregild.currency.EUR> = inv2.lines[1u64]
+    assert weregild.money.Money.is_zero(weregild.invoice.LineItem.tax(reverse_line) ?? q3_eur(Q3_BAD))
+    let domestic_line: weregild.invoice.LineItem<weregild.currency.EUR> = inv2.lines[0u64]
+    assert weregild.money.Money.format(weregild.invoice.LineItem.tax(domestic_line) ?? q3_eur(Q3_BAD)) == "EUR 20.00"
+    let sum: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.add(
+        weregild.invoice.LineItem.net(domestic_line) ?? q3_eur(Q3_BAD),
+        weregild.invoice.LineItem.net(reverse_line) ?? q3_eur(Q3_BAD)
+    ) ?? q3_eur(Q3_BAD)
+    assert weregild.money.Money.exact_eq(sum, t.subtotal)
+}
+
+test "q3 zero-value and negative credit lines conserve invoice totals" {
+    // INV-id: WER-01, WER-03
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("INV-Q3-CREDITLINE", move weregild.currency.EUR {})
+    let inv1: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(q3_eur_line("Sale", "1", "100.00", 2000u32)) ?? inv
+    let inv2: weregild.invoice.Invoice<weregild.currency.EUR> = inv1.add_line(q3_eur_line("Zero", "5", "0.00", 2000u32)) ?? inv1
+    let inv3: weregild.invoice.Invoice<weregild.currency.EUR> = inv2.add_line(q3_eur_line("Credit", "-1", "50.00", 2000u32)) ?? inv2
+    let t = q3_eur_totals(inv3)
+    assert inv3.line_count() == 3u64
+    assert weregild.money.Money.format(t.subtotal) == "EUR 50.00"
+    assert weregild.money.Money.format(t.tax) == "EUR 10.00"
+    assert weregild.money.Money.format(t.total) == "EUR 60.00"
+    let zero_line: weregild.invoice.LineItem<weregild.currency.EUR> = inv3.lines[1u64]
+    let credit_line: weregild.invoice.LineItem<weregild.currency.EUR> = inv3.lines[2u64]
+    assert weregild.money.Money.is_zero(weregild.invoice.LineItem.net(zero_line) ?? q3_eur(Q3_BAD))
+    assert weregild.money.Money.is_zero(weregild.invoice.LineItem.tax(zero_line) ?? q3_eur(Q3_BAD))
+    assert weregild.money.Money.format(weregild.invoice.LineItem.net(credit_line) ?? q3_eur(Q3_BAD)) == "EUR -50.00"
+    assert weregild.money.Money.format(weregild.invoice.LineItem.tax(credit_line) ?? q3_eur(Q3_BAD)) == "EUR -10.00"
+    let sale_net: weregild.money.Money<weregild.currency.EUR> = weregild.invoice.LineItem.net(inv3.lines[0u64]) ?? q3_eur(Q3_BAD)
+    let credit_net: weregild.money.Money<weregild.currency.EUR> = weregild.invoice.LineItem.net(credit_line) ?? q3_eur(Q3_BAD)
+    let zero_net: weregild.money.Money<weregild.currency.EUR> = weregild.invoice.LineItem.net(zero_line) ?? q3_eur(Q3_BAD)
+    let sum_net: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.add(
+        weregild.money.Money.add(sale_net, credit_net) ?? q3_eur(Q3_BAD),
+        zero_net
+    ) ?? q3_eur(Q3_BAD)
+    assert weregild.money.Money.exact_eq(sum_net, t.subtotal)
+    let sale_tax: weregild.money.Money<weregild.currency.EUR> = weregild.invoice.LineItem.tax(inv3.lines[0u64]) ?? q3_eur(Q3_BAD)
+    let credit_tax: weregild.money.Money<weregild.currency.EUR> = weregild.invoice.LineItem.tax(credit_line) ?? q3_eur(Q3_BAD)
+    let zero_tax: weregild.money.Money<weregild.currency.EUR> = weregild.invoice.LineItem.tax(zero_line) ?? q3_eur(Q3_BAD)
+    let sum_tax: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.add(
+        weregild.money.Money.add(sale_tax, credit_tax) ?? q3_eur(Q3_BAD),
+        zero_tax
+    ) ?? q3_eur(Q3_BAD)
+    assert weregild.money.Money.exact_eq(sum_tax, t.tax)
+}
+
+// ---------------------------------------------------------------------------
+// WER-12 / WER-24 — proration edges
+// ---------------------------------------------------------------------------
+
+test "q3 proration calendar month lengths leap day and year boundaries" {
+    // INV-id: WER-12, WER-24
+    // Epoch days: 19723 = 2024-01-01, 19782 = 2024-02-29, 20088 = 2024-12-31,
+    // 20089 = 2025-01-01, 20454 = 2026-01-01.
+    let leap_cycle = q3_cycle(19782i64, 19783i64)
+    assert leap_cycle.days() == 1i64
+    let leap_pr = weregild.proration.prorate(q3_eur(10000i64), 1i64, 1i64, .HalfEven) ?? q3_eur(Q3_BAD)
+    assert weregild.money.Money.format(leap_pr) == "EUR 100.00"
+    let jan = q3_cycle(19723i64, 19754i64)
+    let feb_leap = q3_cycle(19754i64, 19783i64)
+    let apr = q3_cycle(19814i64, 19844i64)
+    let feb_common = q3_cycle(20120i64, 20148i64)
+    let y2024 = q3_cycle(19723i64, 20089i64)
+    let y2025 = q3_cycle(20089i64, 20454i64)
+    let boundary = q3_cycle(20088i64, 20090i64)
+    assert jan.days() == 31i64
+    assert feb_leap.days() == 29i64
+    assert apr.days() == 30i64
+    assert feb_common.days() == 28i64
+    assert y2024.days() == 366i64
+    assert y2025.days() == 365i64
+    assert boundary.days() == 2i64
+
+    let totals: [i64; 6] = [31i64, 29i64, 30i64, 28i64, 366i64, 365i64]
+    let one_exp: [i64; 6] = [323i64, 345i64, 333i64, 357i64, 27i64, 27i64]
+    let last_exp: [i64; 6] = [9677i64, 9655i64, 9667i64, 9643i64, 9973i64, 9973i64]
+    let amount: weregild.money.Money<weregild.currency.EUR> = q3_eur(10000i64)
+    for i in 0u64..6u64 {
+        let total: i64 = totals[i]
+        let zero = weregild.proration.prorate(amount, 0i64, total, .HalfEven) ?? q3_eur(Q3_BAD)
+        assert q3_minor(zero) == 0i64
+        let one = weregild.proration.prorate(amount, 1i64, total, .HalfEven) ?? q3_eur(Q3_BAD)
+        assert q3_minor(one) == one_exp[i]
+        let last = weregild.proration.prorate(amount, total - 1i64, total, .HalfEven) ?? q3_eur(Q3_BAD)
+        assert q3_minor(last) == last_exp[i]
+        let full = weregild.proration.prorate(amount, total, total, .HalfEven) ?? q3_eur(Q3_BAD)
+        assert q3_minor(full) == 10000i64
+        assert weregild.money.Money.exact_eq(full, amount)
+        assert weregild.money.Money.le(zero, one)
+        assert weregild.money.Money.le(one, amount)
+        assert weregild.money.Money.le(last, amount)
+    }
+    let half_y = weregild.proration.prorate(amount, 1i64, 2i64, .HalfEven) ?? q3_eur(Q3_BAD)
+    assert weregild.money.Money.format(half_y) == "EUR 50.00"
+    let other_half = weregild.money.Money.sub(amount, half_y) ?? q3_eur(Q3_BAD)
+    assert weregild.money.Money.format(other_half) == "EUR 50.00"
+}
+
+test "q3 change_plan every day boundary of a 30-day cycle" {
+    // INV-id: WER-12
+    let sub: weregild.subscription.Subscription<weregild.currency.EUR> = weregild.subscription.Subscription.new(
+        q3_eur_plan("basic", 1000i64, 30i64),
+        q3_cycle(100i64, 130i64)
+    )
+    let next: weregild.subscription.Plan<weregild.currency.EUR> = q3_eur_plan("pro", 3000i64, 30i64)
+    let last_credit: i64 = 1001i64
+    for d in 0u64..=30u64 {
+        let at_day: i64 = 100i64 + d.to_i64()
+        let p = weregild.proration.change_plan(sub, next, at_day, .HalfEven) ?? q3_zero_proration()
+        let credit: i64 = q3_minor(p.credit)
+        let charge: i64 = q3_minor(p.charge)
+        let net: i64 = q3_minor(p.net)
+        assert net == charge - credit
+        assert credit >= 0i64
+        assert credit <= 1000i64
+        assert charge >= 0i64
+        assert charge <= 3000i64
+        assert credit <= last_credit
+        last_credit = credit
+        if d == 0u64 {
+            assert credit == 1000i64
+            assert charge == 3000i64
+            assert net == 2000i64
+        }
+        if d == 1u64 {
+            assert credit == 967i64
+            assert charge == 2900i64
+            assert net == 1933i64
+        }
+        if d == 15u64 {
+            assert credit == 500i64
+            assert charge == 1500i64
+            assert net == 1000i64
+        }
+        if d == 29u64 {
+            assert credit == 33i64
+            assert charge == 100i64
+            assert net == 67i64
+        }
+        if d == 30u64 {
+            assert credit == 0i64
+            assert charge == 0i64
+            assert net == 0i64
+        }
+    }
+    let before = weregild.proration.change_plan(sub, next, 99i64, .HalfEven) ?? q3_zero_proration()
+    assert q3_minor(before.credit) == 1000i64
+    assert q3_minor(before.charge) == 3000i64
+    assert q3_minor(before.net) == 2000i64
+    let after = weregild.proration.change_plan(sub, next, 130i64, .HalfEven) ?? q3_zero_proration()
+    assert q3_minor(after.credit) == 0i64
+    assert q3_minor(after.charge) == 0i64
+    assert q3_minor(after.net) == 0i64
+    let past = weregild.proration.change_plan(sub, next, 131i64, .HalfEven) ?? q3_zero_proration()
+    assert q3_minor(past.credit) == 0i64
+    assert q3_minor(past.charge) == 0i64
+    assert q3_minor(past.net) == 0i64
+}
+
+test "q3 cancel_at every day boundary of a 30-day cycle" {
+    // INV-id: WER-12
+    let sub: weregild.subscription.Subscription<weregild.currency.EUR> = weregild.subscription.Subscription.new(
+        q3_eur_plan("basic", 1000i64, 30i64),
+        q3_cycle(100i64, 130i64)
+    )
+    let last_credit: i64 = 1001i64
+    for d in 0u64..=30u64 {
+        let at_day: i64 = 100i64 + d.to_i64()
+        let p = weregild.proration.cancel_at(sub, at_day, .HalfEven) ?? q3_zero_proration()
+        let credit: i64 = q3_minor(p.credit)
+        let charge: i64 = q3_minor(p.charge)
+        let net: i64 = q3_minor(p.net)
+        assert charge == 0i64
+        assert net == -credit
+        assert credit >= 0i64
+        assert credit <= 1000i64
+        assert credit <= last_credit
+        last_credit = credit
+        if d == 0u64 {
+            assert credit == 1000i64
+            assert net == -1000i64
+        }
+        if d == 1u64 {
+            assert credit == 967i64
+            assert net == -967i64
+        }
+        if d == 15u64 {
+            assert credit == 500i64
+            assert net == -500i64
+        }
+        if d == 29u64 {
+            assert credit == 33i64
+            assert net == -33i64
+        }
+        if d == 30u64 {
+            assert credit == 0i64
+            assert net == 0i64
+        }
+    }
+    let after = weregild.proration.cancel_at(sub, 131i64, .HalfEven) ?? q3_zero_proration()
+    assert q3_minor(after.credit) == 0i64
+    assert q3_minor(after.net) == 0i64
+    let before = weregild.proration.cancel_at(sub, 99i64, .HalfEven) ?? q3_zero_proration()
+    assert q3_minor(before.credit) == 1000i64
+    assert q3_minor(before.net) == -1000i64
+}
+
+test "q3 one cent proration over 30 days rounds by policy" {
+    // INV-id: WER-12, WER-18
+    // 1 minor unit over 30 days: kept/30 crosses the half at kept = 15.
+    let one_eur: weregild.money.Money<weregild.currency.EUR> = q3_eur(1i64)
+    let one_jpy: weregild.money.Money<weregild.currency.JPY> = q3_jpy(1i64)
+    let one_kwd: weregild.money.Money<weregild.currency.KWD> = q3_kwd(1i64)
+    for k in 0u64..=30u64 {
+        let kept: i64 = k.to_i64()
+        let half_tie_lo: bool = k <= 15u64
+        let want_even: i64 = if half_tie_lo { 0i64 } else { 1i64 }
+        let want_away: i64 = if k < 15u64 { 0i64 } else { 1i64 }
+        let want_floor: i64 = if k == 30u64 { 1i64 } else { 0i64 }
+        let want_ceil: i64 = if k == 0u64 { 0i64 } else { 1i64 }
+        let e_even = weregild.proration.prorate(one_eur, kept, 30i64, .HalfEven) ?? q3_eur(Q3_BAD)
+        assert q3_minor(e_even) == want_even
+        let e_away = weregild.proration.prorate(one_eur, kept, 30i64, .HalfAwayFromZero) ?? q3_eur(Q3_BAD)
+        assert q3_minor(e_away) == want_away
+        let e_toward = weregild.proration.prorate(one_eur, kept, 30i64, .HalfTowardZero) ?? q3_eur(Q3_BAD)
+        assert q3_minor(e_toward) == want_even
+        let e_floor = weregild.proration.prorate(one_eur, kept, 30i64, .Floor) ?? q3_eur(Q3_BAD)
+        assert q3_minor(e_floor) == want_floor
+        let e_ceil = weregild.proration.prorate(one_eur, kept, 30i64, .Ceiling) ?? q3_eur(Q3_BAD)
+        assert q3_minor(e_ceil) == want_ceil
+        let j_even = weregild.proration.prorate(one_jpy, kept, 30i64, .HalfEven) ?? q3_jpy(Q3_BAD)
+        assert q3_minor(j_even) == want_even
+        let k_even = weregild.proration.prorate(one_kwd, kept, 30i64, .HalfEven) ?? q3_kwd(Q3_BAD)
+        assert q3_minor(k_even) == want_even
+        let j_away = weregild.proration.prorate(one_jpy, kept, 30i64, .HalfAwayFromZero) ?? q3_jpy(Q3_BAD)
+        assert q3_minor(j_away) == want_away
+    }
+}
+
+test "q3 proration refuses invalid day counts and zero period" {
+    // INV-id: WER-12, WER-17
+    let amount: weregild.money.Money<weregild.currency.EUR> = q3_eur(1000i64)
+    try {
+        let _ = weregild.proration.prorate(amount, 1i64, 0i64, .HalfEven)?
+        assert false
+    } catch {
+        std.DivByZero { .. } => assert true,
+        _ => assert false,
+    }
+    try {
+        let _ = weregild.proration.prorate(amount, -1i64, 30i64, .HalfEven)?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true,
+        _ => assert false,
+    }
+    try {
+        let _ = weregild.proration.prorate(amount, 1i64, -30i64, .HalfEven)?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true,
+        _ => assert false,
+    }
+}

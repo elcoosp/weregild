@@ -1,0 +1,377 @@
+namespace weregild.gates
+
+// API-to-invariant coverage gate (doctrine: every public API has >= 1 INV-id).
+// The map is a token/table-driven table of "symbol|WER-xx[,WER-yy...]" rows.
+// Source scanning is token based (no regular expressions): it reads the token
+// stream for `pub fn`, including companion methods (`Type.method`).
+
+pub struct ApiEntry {
+    pub symbol: str,
+    pub invs: Vec<str>
+}
+
+pub struct ApiTable {
+    pub entries: Vec<ApiEntry>,
+    pub errors: Vec<str>
+}
+
+pub struct ApiReport {
+    pub public_total: u64,
+    pub covered: u64,
+    pub mapped_entries: u64,
+    pub uncovered: Vec<str>,
+    pub stale: Vec<str>,
+    pub empty_invs: Vec<str>,
+    pub duplicates: Vec<str>,
+    pub errors: Vec<str>
+}
+
+priv fn has_str(xs: [str], want: str) -> bool {
+    let i: u64 = 0u64
+    while i < xs.len() {
+        if xs[i] == want { return true }
+        i += 1u64
+    }
+    false
+}
+
+/// True for a `WER-<digits>` invariant token.
+pub fn is_inv_id(token: str) -> bool {
+    if !token.starts_with("WER-") { return false }
+    let buf: [u8] = std.bytes.of_str(token)
+    if buf.len() <= 4u64 { return false }
+    let i: u64 = 4u64
+    while i < buf.len() {
+        if buf[i] < 48u8 || buf[i] > 57u8 { return false }
+        i += 1u64
+    }
+    true
+}
+
+/// Every public function declared in `src`, in source order. A companion
+/// declaration `pub fn Type.method` yields `"Type.method"`.
+pub fn scan_public_fns(src: str) -> Vec<str> {
+    let toks: Vec<Tok> = tokenize(src)
+    let out: Vec<str> = Vec.new<str>()
+    let i: u64 = 0u64
+    while i + 2u64 < toks.len() {
+        if toks[i].kind is .Ident && toks[i].text == "pub" && toks[i + 1u64].kind is .Ident && toks[i + 1u64].text == "fn" && toks[i + 2u64].kind is .Ident {
+            let name: str = toks[i + 2u64].text.clone()
+            let j: u64 = i + 3u64
+            if j + 1u64 < toks.len() && toks[j].kind is .Punct && toks[j].text == "." && toks[j + 1u64].kind is .Ident {
+                name.push(".")
+                name.push(toks[j + 1u64].text.clone())
+                i = j + 2u64
+            } else {
+                i = j
+            }
+            if !has_str(out.view_of(), name) { out.push(name) }
+        } else {
+            i += 1u64
+        }
+    }
+    out
+}
+
+/// Parses mapping rows `"symbol|WER-01,WER-06"`. Malformed rows and invalid
+/// or empty INV-id lists are recorded in `errors` and produce no coverage.
+pub fn parse_api_table(rows: [str]) -> ApiTable {
+    let entries: Vec<ApiEntry> = Vec.new<ApiEntry>()
+    let errors: Vec<str> = Vec.new<str>()
+    let i: u64 = 0u64
+    while i < rows.len() {
+        let row: str = rows[i]
+        let parts: Vec<str> = row.split("|")
+        if parts.len() != 2u64 {
+            errors.push("row ${i + 1u64}: expected symbol|INV[,INV...]")
+        } else {
+            let symbol: str = parts[0u64].trim().clone()
+            let inv_text: str = parts[1u64].trim().clone()
+            let invs: Vec<str> = Vec.new<str>()
+            if symbol.len() == 0u64 {
+                errors.push("row ${i + 1u64}: missing symbol")
+            }
+            if inv_text.len() > 0u64 {
+                for raw in inv_text.split(",") {
+                    let tok: str = raw.trim().clone()
+                    if tok.len() > 0u64 {
+                        if is_inv_id(tok) {
+                            if !has_str(invs.view_of(), tok) { invs.push(tok.clone()) }
+                        } else {
+                            errors.push("row ${i + 1u64}: invalid INV-id '${tok}'")
+                        }
+                    }
+                }
+            }
+            if invs.len() == 0u64 {
+                errors.push("row ${i + 1u64}: no INV-id for ${symbol}")
+            }
+            entries.push(ApiEntry { symbol: symbol, invs: invs })
+        }
+        i += 1u64
+    }
+    ApiTable { entries: entries, errors: errors }
+}
+
+/// Compares a mapping table against the scanned public functions. Any public
+/// function without a mapped INV-id is `uncovered`; any mapping row for a
+/// symbol that is not a public function is `stale`.
+pub fn check_api_coverage(table: [str], public_fns: [str]) -> ApiReport {
+    let ApiTable { entries, errors } = parse_api_table(table)
+    let uncovered: Vec<str> = Vec.new<str>()
+    let stale: Vec<str> = Vec.new<str>()
+    let empty_invs: Vec<str> = Vec.new<str>()
+    let duplicates: Vec<str> = Vec.new<str>()
+    let seen: Vec<str> = Vec.new<str>()
+    let covered: u64 = 0u64
+    let i: u64 = 0u64
+    while i < public_fns.len() {
+        let name: str = public_fns[i]
+        let mapped: bool = false
+        let has_inv: bool = false
+        let j: u64 = 0u64
+        while j < entries.len() {
+            if entries[j].symbol == name {
+                mapped = true
+                if entries[j].invs.len() > 0u64 { has_inv = true }
+            }
+            j += 1u64
+        }
+        if !mapped {
+            uncovered.push(name.clone())
+        } else if has_inv {
+            covered += 1u64
+        }
+        i += 1u64
+    }
+    let k: u64 = 0u64
+    while k < entries.len() {
+        let sym: str = entries[k].symbol
+        if !has_str(public_fns, sym) {
+            if !has_str(stale.view_of(), sym) { stale.push(sym.clone()) }
+        }
+        if entries[k].invs.len() == 0u64 {
+            if !has_str(empty_invs.view_of(), sym) { empty_invs.push(sym.clone()) }
+        }
+        if has_str(seen.view_of(), sym) {
+            if !has_str(duplicates.view_of(), sym) { duplicates.push(sym.clone()) }
+        } else {
+            seen.push(sym.clone())
+        }
+        k += 1u64
+    }
+    ApiReport {
+        public_total: public_fns.len(),
+        covered: covered,
+        mapped_entries: entries.len(),
+        uncovered: uncovered,
+        stale: stale,
+        empty_invs: empty_invs,
+        duplicates: duplicates,
+        errors: errors
+    }
+}
+
+/// The declared mapping table for the public API of package `weregild`.
+pub const API_TABLE: [str; 148] = [
+    "AuditLog.new|WER-05",
+    "AuditLog.append|WER-05",
+    "AuditLog.len|WER-05",
+    "AuditLog.entry|WER-05",
+    "AuditLog.payload|WER-05",
+    "AuditLog.entries|WER-05",
+    "AuditLog.payloads|WER-05",
+    "AuditLog.head|WER-05",
+    "verify_chain|WER-05",
+    "AuditLog.verify|WER-05",
+    "AuditLog.root|WER-05",
+    "AuditLog.tree_head|WER-05",
+    "AuditLog.proof|WER-05",
+    "AuditLog.verify_inclusion|WER-05",
+    "AuditLog.digest_hex|WER-05",
+    "format_money|WER-21",
+    "format_money_fallback|WER-21",
+    "FxTable.reference|WER-14",
+    "FxTable.from_date|WER-14",
+    "FxTable.date|WER-14",
+    "FxTable.lookup|WER-14",
+    "FxRate.eur_per_unit|WER-14,WER-17",
+    "to_target|WER-06,WER-09,WER-14,WER-17,WER-18",
+    "to_eur|WER-06,WER-09,WER-14,WER-17,WER-18",
+    "eur_to|WER-06,WER-09,WER-14,WER-17,WER-18",
+    "LineItem.new|WER-01,WER-18",
+    "LineItem.net|WER-01,WER-06,WER-18",
+    "LineItem.tax|WER-01,WER-06,WER-11,WER-18",
+    "LineItem.gross|WER-01,WER-06,WER-18",
+    "Invoice.new|WER-04",
+    "Invoice.line_count|WER-01,WER-04",
+    "Invoice.add_line|WER-01,WER-04",
+    "Invoice.issue|WER-04",
+    "Invoice.pay|WER-04",
+    "Invoice.void|WER-04",
+    "Invoice.totals|WER-01,WER-06,WER-18",
+    "IdempotencyKey.from|WER-02",
+    "IdempotencyKey.value|WER-02",
+    "IdempotencyKey.is_empty|WER-02",
+    "IdempotencyKey.matches|WER-02",
+    "OneShotKey.from|WER-02",
+    "OneShotKey.into_key|WER-02",
+    "OneShotKey.value|WER-02",
+    "Outcome.invoice|WER-02",
+    "Outcome.key|WER-02",
+    "Outcome.is_applied|WER-02",
+    "Outcome.is_replayed|WER-02",
+    "InvoiceBook.new|WER-02,WER-22",
+    "InvoiceBook.current|WER-02",
+    "InvoiceBook.sequence|WER-22",
+    "InvoiceBook.applied_count|WER-02",
+    "InvoiceBook.next_number|WER-22",
+    "InvoiceBook.apply|WER-02,WER-04,WER-22",
+    "InvoiceBook.apply_once|WER-02",
+    "Money.zero|WER-03,WER-18",
+    "Money.from_minor|WER-03,WER-18",
+    "Money.from_major|WER-03,WER-06,WER-18",
+    "Money.from_decimal|WER-06,WER-09,WER-18",
+    "Money.parse|WER-06,WER-08,WER-18",
+    "Money.amount|WER-18",
+    "Money.minor_units|WER-03,WER-18",
+    "Money.currency_code|WER-03,WER-18",
+    "Money.symbol|WER-03,WER-18",
+    "Money.minor|WER-09,WER-18",
+    "Money.add|WER-01,WER-06,WER-09,WER-18,WER-20,WER-27",
+    "Money.sub|WER-06,WER-09,WER-18,WER-20",
+    "Money.neg|WER-06,WER-18",
+    "Money.abs|WER-06,WER-18",
+    "Money.scale_by|WER-06,WER-09,WER-18",
+    "Money.mul|WER-06,WER-09,WER-18,WER-20",
+    "Money.div|WER-06,WER-09,WER-17,WER-18",
+    "Money.allocate|WER-07,WER-17,WER-18",
+    "Money.sum|WER-01,WER-06,WER-09,WER-18",
+    "Money.cmp|WER-03,WER-18,WER-20",
+    "Money.lt|WER-18,WER-20",
+    "Money.le|WER-18,WER-20",
+    "Money.gt|WER-18,WER-20",
+    "Money.ge|WER-18,WER-20",
+    "Money.min|WER-18,WER-20",
+    "Money.max|WER-18,WER-20",
+    "Money.is_zero|WER-18",
+    "Money.is_negative|WER-18",
+    "Money.is_positive|WER-18",
+    "Money.exact_eq|WER-18",
+    "Money.format|WER-21",
+    "prorate|WER-06,WER-09,WER-12,WER-17,WER-18",
+    "change_plan|WER-06,WER-09,WER-12,WER-17",
+    "cancel_at|WER-06,WER-09,WER-12,WER-17",
+    "Cycle.new|WER-17,WER-24",
+    "Cycle.days|WER-17,WER-24",
+    "Cycle.overlap|WER-17,WER-24",
+    "Cycle.contains|WER-24",
+    "Plan.new|WER-17,WER-24",
+    "Subscription.new|WER-24",
+    "Subscription.trial|WER-24",
+    "activate|WER-24",
+    "cancel|WER-24",
+    "tax_on|WER-06,WER-11,WER-18,WER-20",
+    "tax_from_gross|WER-06,WER-11,WER-18",
+    "breakdown|WER-06,WER-11,WER-18",
+    "apply|WER-06,WER-11,WER-17",
+    "TypedInvoice.new|WER-04",
+    "TypedInvoice.add_line|WER-04",
+    "TypedInvoice.issue|WER-04",
+    "TypedInvoice.pay|WER-04",
+    "TypedInvoice.void|WER-04",
+    "TypedInvoice.invoice|WER-04",
+    "TypedInvoice.number|WER-04",
+    "TypedInvoice.runtime_status|WER-04",
+    "TypedInvoice.line_count|WER-04",
+    "TypedInvoice.totals|WER-01,WER-04",
+    "UsageEvent.new|WER-13,WER-17",
+    "UsageEvent.validate|WER-13,WER-17",
+    "UsageLedger.new|WER-13",
+    "UsageLedger.len|WER-13",
+    "UsageLedger.ids|WER-13",
+    "UsageLedger.ingest|WER-13",
+    "UsageLedger.total|WER-23",
+    "UsageLedger.total_between|WER-23",
+    "rate|WER-06,WER-17,WER-23",
+    "charge|WER-06,WER-23",
+    "charge_total|WER-06,WER-23",
+    "UsageLedger.rollup|WER-06,WER-23",
+    "VatRate.from_bps|WER-11",
+    "VatRate.bps|WER-11",
+    "VatRate.decimal|WER-11",
+    "VatRate.text|WER-11",
+    "code_of|WER-11",
+    "name_of|WER-11",
+    "row_valid|WER-11",
+    "table_valid|WER-11",
+    "eu27_table|WER-11",
+    "row_for|WER-11",
+    "rule_for|WER-11",
+    "oss_rule_for|WER-11",
+    "effective_rate|WER-11",
+    "encode_money|WER-15",
+    "decode_money|WER-06,WER-15",
+    "encode_line_item|WER-15",
+    "decode_line_item|WER-15",
+    "encode_totals|WER-15",
+    "decode_totals|WER-15",
+    "encode_invoice|WER-15",
+    "decode_invoice|WER-15",
+    "encode_usage_event|WER-15",
+    "decode_usage_event|WER-13,WER-15,WER-17",
+    "encode_audit_entry|WER-05,WER-15",
+    "decode_audit_entry|WER-05,WER-15",
+]
+
+/// Runs the API-coverage gate over the Blood sources under `roots`. Returns 0
+/// when every public function is mapped to at least one INV-id and the mapping
+/// has no malformed, stale, duplicate or empty entries; 1 otherwise.
+pub fn run_api_coverage(roots: Vec<str>, table: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let files: Vec<str> = Vec.new<str>()
+    for r in roots {
+        if r.ends_with(".blood") {
+            files.push(r.clone())
+        } else {
+            collect_sorted_blood_files(r, mut files)
+        }
+    }
+    files.sort()
+    let public_fns: Vec<str> = Vec.new<str>()
+    for f in files {
+        if f.ends_with("_tests.blood") { continue }
+        let text: str = std.sys.Fs.read_text(f)?
+        for name in scan_public_fns(text) {
+            if !has_str(public_fns.view_of(), name) { public_fns.push(name.clone()) }
+        }
+    }
+    let report: ApiReport = check_api_coverage(table, public_fns.view_of())
+    let errors_count: u64 = report.errors.len()
+    let uncovered_count: u64 = report.uncovered.len()
+    let stale_count: u64 = report.stale.len()
+    let empty_count: u64 = report.empty_invs.len()
+    let duplicate_count: u64 = report.duplicates.len()
+    for e in report.errors {
+        std.sys.Stdio.write_out("API coverage table: ${e}\n")?
+    }
+    for sym in report.uncovered {
+        std.sys.Stdio.write_out("API coverage: public function without mapping: ${sym}\n")?
+    }
+    for sym in report.stale {
+        std.sys.Stdio.write_out("API coverage: mapping for non-public symbol: ${sym}\n")?
+    }
+    for sym in report.empty_invs {
+        std.sys.Stdio.write_out("API coverage: mapping has no INV-id: ${sym}\n")?
+    }
+    for sym in report.duplicates {
+        std.sys.Stdio.write_out("API coverage: duplicate mapping: ${sym}\n")?
+    }
+    let bad: u64 = errors_count + uncovered_count + stale_count + empty_count + duplicate_count
+    if bad > 0u64 {
+        std.sys.Stdio.write_out("API coverage gate: FAIL (${report.covered}/${report.public_total} public functions mapped, ${uncovered_count} uncovered, ${stale_count} stale, ${errors_count} table errors, ${empty_count} empty, ${duplicate_count} duplicate)\n")?
+        1u8
+    } else {
+        std.sys.Stdio.write_out("API coverage gate: OK (${report.covered}/${report.public_total} public functions mapped, ${report.mapped_entries} entries, 0 uncovered, 0 stale)\n")?
+        0u8
+    }
+}

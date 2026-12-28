@@ -1,0 +1,104 @@
+namespace weregild.gates
+
+// Gate self-tests for the API-coverage gate. Like the INV-id gate self-tests,
+// these verify gate plumbing and cite WER-25 (gate self-consistency); they do
+// not assert a domain invariant of a single weregild function.
+
+test "API coverage scanner finds method and free public functions and skips decoys" {
+    // INV-id: WER-25
+    let src = "namespace demo\n// pub fn fake() {}\nlet s = \"pub fn nope() {}\"\npub fn free_fn(a: u64) -> u64 { a }\npub fn Money.add(a: u64, b: u64) -> u64 { a + b }\npub fn generic<T>(x: T) -> T { x }\npub fn Money.add(a: u64, b: u64) -> u64 { a + b }\n"
+    let fns = scan_public_fns(src)
+    assert fns.len() == 3u64
+    assert fns[0u64] == "free_fn"
+    assert fns[1u64] == "Money.add"
+    assert fns[2u64] == "generic"
+}
+
+test "API coverage scanner ignores non-public functions" {
+    // INV-id: WER-25
+    let src = "priv fn hidden() {}\npub struct S {}\npub const C: u64 = 1u64\n"
+    assert scan_public_fns(src).len() == 0u64
+}
+
+test "API coverage valid token check accepts exact WER ids only" {
+    // INV-id: WER-25
+    assert is_inv_id("WER-01")
+    assert is_inv_id("WER-27")
+    assert is_inv_id("WER-123")
+    assert !is_inv_id("WER-")
+    assert !is_inv_id("WER-0x")
+    assert !is_inv_id("WEB-01")
+    assert !is_inv_id("wer-01")
+}
+
+test "API coverage table parses rows and reports malformed entries" {
+    // INV-id: WER-25
+    let rows: [str; 5] = [
+        "Money.add|WER-01,WER-06",
+        "Money.parse|WER-08",
+        "Money.bad",
+        "Money.empty| ",
+        "Money.badid|WER-01,NOPE-02"
+    ]
+    let parsed = parse_api_table(rows)
+    assert parsed.entries.len() == 4u64
+    assert parsed.entries[0u64].symbol == "Money.add"
+    assert parsed.entries[0u64].invs.len() == 2u64
+    assert parsed.entries[1u64].symbol == "Money.parse"
+    assert parsed.entries[1u64].invs.len() == 1u64
+    assert parsed.entries[2u64].symbol == "Money.empty"
+    assert parsed.entries[2u64].invs.len() == 0u64
+    assert parsed.entries[3u64].invs.len() == 1u64
+    assert parsed.errors.len() == 3u64
+}
+
+test "API coverage report detects uncovered stale empty and duplicate rows" {
+    // INV-id: WER-25
+    let table: [str; 4] = [
+        "Money.add|WER-01",
+        "Money.parse|WER-08",
+        "Ghost.fn|WER-02",
+        "Money.add|WER-06"
+    ]
+    let fns: [str; 3] = ["Money.add", "Money.parse", "Cycle.new"]
+    let report = check_api_coverage(table, fns)
+    assert report.public_total == 3u64
+    assert report.covered == 2u64
+    assert report.mapped_entries == 4u64
+    assert report.uncovered.len() == 1u64
+    assert report.uncovered[0u64] == "Cycle.new"
+    assert report.stale.len() == 1u64
+    assert report.stale[0u64] == "Ghost.fn"
+    assert report.duplicates.len() == 1u64
+    assert report.duplicates[0u64] == "Money.add"
+    assert report.empty_invs.len() == 0u64
+    assert report.errors.len() == 0u64
+}
+
+test "API coverage report rejects an empty INV-id list as uncovered" {
+    // INV-id: WER-25
+    let table: [str; 1] = ["Money.add| "]
+    let fns: [str; 1] = ["Money.add"]
+    let report = check_api_coverage(table, fns)
+    assert report.public_total == 1u64
+    assert report.covered == 0u64
+    assert report.uncovered.len() == 0u64
+    assert report.empty_invs.len() == 1u64
+    assert report.empty_invs[0u64] == "Money.add"
+    assert report.errors.len() == 1u64
+}
+
+test "API coverage built-in table is unique and fully populated" {
+    // INV-id: WER-25
+    let parsed = parse_api_table(API_TABLE)
+    let symbols: Vec<str> = Vec.new<str>()
+    for e in parsed.entries { symbols.push(e.symbol.clone()) }
+    let report = check_api_coverage(API_TABLE, symbols.view_of())
+    assert parsed.errors.len() == 0u64
+    assert parsed.entries.len() == 148u64
+    assert report.covered == 148u64
+    assert report.uncovered.len() == 0u64
+    assert report.stale.len() == 0u64
+    assert report.duplicates.len() == 0u64
+    assert report.empty_invs.len() == 0u64
+}

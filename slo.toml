@@ -62,3 +62,26 @@ budget_ns_wire_decode_invoice = 18117
 budget_ns_pdf_render_invoice_60 = 130283
 # median 15210.29 ns: full hash-chain verification of a 100-entry audit log (weregild.audit)
 budget_ns_audit_verify_100 = 45631
+# W9 budgets (nanoseconds per op, arm64 Mac mini): ceil(3 x measured median) from the
+# W9 lane-Q4 baseline run with --samples 8 --warmup-ms 50 --min-ms 50. Existing budgets
+# above are unchanged (never lowered).
+# median 8711.43 ns: one-line invoice PDF render (1 page; weregild.pdf)
+budget_ns_pdf_render_invoice_1 = 26135
+# median 34326.68 ns: 32-line invoice PDF render (1 page; weregild.pdf)
+budget_ns_pdf_render_invoice_32 = 102981
+# median 54225.87 ns: 64-line invoice PDF render (2 pages; weregild.pdf)
+budget_ns_pdf_render_invoice_64 = 162678
+# median 118632.65 ns: 128-line invoice PDF render (4 pages; weregild.pdf)
+budget_ns_pdf_render_invoice_128 = 355898
+# median 107406.41 ns: wire.encode_invoice of a 200-line EUR invoice (weregild.wire)
+budget_ns_wire_encode_invoice_200 = 322220
+# median 123845.01 ns: wire.decode_invoice of a 200-line EUR invoice (weregild.wire)
+budget_ns_wire_decode_invoice_200 = 371536
+# median 413548.83 ns: store.save_events of a 200-event ledger over MemFs (weregild.store)
+budget_ns_store_save_events_200 = 1240647
+# median 422129.39 ns: store.load_events of a 200-event ledger over MemFs (weregild.store)
+budget_ns_store_load_events_200 = 1266389
+# median 263736.98 ns: full hash-chain verification of a 500-entry audit log (weregild.audit)
+budget_ns_audit_verify_500 = 791211
+# median 95160.24 ns: complete billing.run with 50 usage lines and PDF render (weregild.billing)
+budget_ns_billing_run_50 = 285481

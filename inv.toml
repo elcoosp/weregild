@@ -68,24 +68,26 @@ extra_artifacts = ["proof/wer05_audit_chain.json"]
 [[inv]]
 id = "WER-06"
 statement = "Single rounding: every money operation rounds once directly into the currency's minor unit with the declared Rounding mode; ties and half-cases are exact; parse is exact (no silent rounding)."
-tier = "T2"
+tier = "T3"
 target = "T3"
-mechanism = "pkg/decimal mul_rounded/div_rounded + exhaustive small-domain differential against weregild.model integer rounding"
+mechanism = "pkg/decimal mul_rounded/div_rounded + exhaustive small-domain differential against weregild.model integer rounding; z3 SMT-LIB2 unbounded QF_NIA proof of half-even ties/error bound and monotonicity (proof/smt/, docs/SMT_PROOFS.md) + bounded differential against pkg/decimal"
 artifact = "proof/wer06_rounding.json"
 artifact_hash = "sha256:9e1100970c47b4974f690a2c3a8b3692dc993ff16d41dcebc0bec72d4ba8ef70"
 gate = "G0"
-status = "modeled"
+status = "proven"
+extra_artifacts = ["proof/smt/wer06_rounding_half_even.smt2", "proof/smt/wer06_rounding_monotonic.smt2"]
 
 [[inv]]
 id = "WER-07"
 statement = "Allocation conservation: the shares of allocate(amount, weights) always sum exactly to amount."
-tier = "T2"
+tier = "T3"
 target = "T3"
-mechanism = "largest-remainder allocation in pkg/decimal + exhaustive small-domain differential against weregild.model + decimal conservation lemma"
+mechanism = "largest-remainder allocation in pkg/decimal + exhaustive small-domain differential against weregild.model + decimal conservation lemma; z3 SMT-LIB2 unbounded QF_NIA proof of largest-remainder conservation for n=2,3,4 (proof/smt/) + bounded differential against pkg/decimal"
 artifact = "proof/wer07_allocate.json"
 artifact_hash = "sha256:542755e0994f3a10b9eecdc5f7ebe36ea0139be3ea988d36f700914db77819ea"
 gate = "G0"
-status = "modeled"
+status = "proven"
+extra_artifacts = ["proof/smt/wer07_allocate_n2.smt2", "proof/smt/wer07_allocate_n3.smt2", "proof/smt/wer07_allocate_n4.smt2"]
 
 [[inv]]
 id = "WER-08"
@@ -123,25 +125,26 @@ status = "enforced"
 [[inv]]
 id = "WER-11"
 statement = "VAT table validity: EU-27 rows have unique codes and in-range basis points; for every row tax_on(net) yields gross = net + tax; reverse charge/export/exempt yield zero tax with the treatment tag."
-tier = "T2"
+tier = "T3"
 target = "T1"
-mechanism = "comptime table + exhaustive 27-state x category x treatment differential against weregild.model + T1 ensures on breakdown"
+mechanism = "comptime table + exhaustive 27-state x category x treatment differential against weregild.model + T1 ensures on breakdown; z3 SMT-LIB2 proof that gross >= net and is non-decreasing in net for bps >= 0 (proof/smt/) + exhaustive table differential"
 artifact = "proof/wer11_vat.json"
 artifact_hash = "sha256:03d3127ba42c99e129fcca48b249d821560cf93f3f4f7385cc932af6114033b3"
 gate = "G1"
-status = "modeled"
+status = "proven"
+extra_artifacts = ["proof/smt/wer11_tax_monotone.smt2"]
 
 [[inv]]
 id = "WER-12"
 statement = "Proration bounds: for amount >= 0 and 0 <= kept <= total, 0 <= prorate(amount, kept, total) <= amount; prorate(amount, total, total) = amount exactly; total = 0 fails std.DivByZero."
-tier = "T2"
+tier = "T3"
 target = "T3"
-mechanism = "single-rounding integer scaling + exhaustive small-domain differential against weregild.model + monotonic bound check"
+mechanism = "single-rounding integer scaling + exhaustive small-domain differential against weregild.model + monotonic bound check; z3 SMT-LIB2 unbounded QF_NIA proof of 0 <= prorate <= amount and full-period identity for all 7 modes (proof/smt/) + bounded differential"
 artifact = "proof/wer12_proration.json"
 artifact_hash = "sha256:17c264f3d5ab9640948f3ca2f6099c79ab4a29ad294b04208ef847aeea3a0999"
 gate = "G3"
-status = "modeled"
-extra_artifacts = ["proof/wer12_contracts.json"]
+status = "proven"
+extra_artifacts = ["proof/wer12_contracts.json", "proof/smt/wer12_proration_bounds.smt2"]
 
 [[inv]]
 id = "WER-13"

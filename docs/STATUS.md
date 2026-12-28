@@ -3,7 +3,7 @@
 Toolchain Blood 0.0.25. Proof-first: the library is defined by `inv.toml` (27 invariants),
 `SPEC.md` (frozen semantics), `weregild.model` (slow integer reference model), `PROOF_HOLES.md`
 (dependency assumptions), `docs/TRAP_AUDIT.md` (83 trap sites, 0 open), `docs/LEMMAS.md`
-(paper proofs), `proof/` (artifacts with sha256 hashes), `proof/INV_MAP.md` (434 tests mapped).
+(paper proofs), `proof/` (artifacts with sha256 hashes), `proof/INV_MAP.md` (474 tests mapped).
 
 ## Gates
 
@@ -18,18 +18,46 @@ Toolchain Blood 0.0.25. Proof-first: the library is defined by `inv.toml` (27 in
 | G6 | PDF write path (WER-16) | pass |
 | G7 | hash-chained audit (WER-05) | pass |
 | G8 | aorte CLI + wire + store (WER-15/26) | pass |
-| G-INV | INV-id gate: 434 tests scanned, 0 missing | pass |
+| G-INV | INV-id gate: 474 tests scanned, 0 missing | pass |
 
 ## Test totals
 
-`blood test`: 434 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (9 members).
+`blood test`: 474 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (9 members).
 `blood run weregild.gates.main -- weregild`: G0 no-float OK (36 files).
 
 ## Proof-first registry (inv.toml)
 
-27 invariants — tiers: T0: 6, T2: 20, T4: 1; statuses: enforced: 6, modeled: 15, stated: 6; 19 artifact hashes stamped.
+27 invariants — tiers: T0: 6, T2: 16, T3: 4, T4: 1; statuses: enforced: 6, modeled: 11, proven: 4, stated: 6; 19 artifact hashes stamped.
 
 | INV | Tier | Target | Status | Artifact |
+|---|---|---|---|---|
+| WER-01 | T2 | T3 | modeled | `proof/wer01_conservation.json` |
+| WER-02 | T2 | T0 | modeled | `proof/wer02_idempotency.json` |
+| WER-03 | T0 | T0 | enforced | — |
+| WER-04 | T2 | T0 | modeled | `proof/wer04_lifecycle.json` |
+| WER-05 | T2 | T3 | modeled | `proof/wer05_audit_chain.json` |
+| WER-06 | T3 | T3 | proven | `proof/wer06_rounding.json` |
+| WER-07 | T3 | T3 | proven | `proof/wer07_allocate.json` |
+| WER-08 | T2 | T0 | modeled | `proof/wer08_parse.json` |
+| WER-09 | T0 | T0 | enforced | — |
+| WER-10 | T0 | T0 | enforced | — |
+| WER-11 | T3 | T1 | proven | `proof/wer11_vat.json` |
+| WER-12 | T3 | T3 | proven | `proof/wer12_proration.json` |
+| WER-13 | T2 | T0 | modeled | `proof/wer13_usage.json` |
+| WER-14 | T2 | T1 | modeled | `proof/wer14_fx.json` |
+| WER-15 | T2 | T1 | modeled | `proof/wer15_wire.json` |
+| WER-16 | T2 | T2 | modeled | `proof/wer16_pdf.json` |
+| WER-17 | T2 | T0 | modeled | `proof/wer17_trap_audit.json` |
+| WER-18 | T0 | T0 | enforced | — |
+| WER-19 | T2 | T1 | modeled | `proof/wer19_billing.json` |
+| WER-20 | T0 | T0 | enforced | — |
+| WER-21 | T4 | T2 | stated | — |
+| WER-22 | T2 | T1 | stated | — |
+| WER-23 | T2 | T2 | stated | `proof/wer23_usage_pricing.json` |
+| WER-24 | T2 | T2 | stated | `proof/wer24_cycle.json` |
+| WER-25 | T0 | T0 | enforced | — |
+| WER-26 | T2 | T2 | stated | `proof/wer26_store_atomic.json` |
+| WER-27 | T2 | T1 | stated | `proof/wer27_add_algebra.json` |
 |---|---|---|---|---|
 | WER-01 | T2 | T3 | modeled | `proof/wer01_conservation.json` |
 | WER-02 | T2 | T0 | modeled | `proof/wer02_idempotency.json` |
@@ -77,6 +105,7 @@ Toolchain Blood 0.0.25. Proof-first: the library is defined by `inv.toml` (27 in
 | W6 | INV gate cleared (0 missing), WER-23/24/26/27 discharges | — | done |
 | W7 | bench checksum closed + hot-path budgets, linear OneShotKey + typed invoice, VAT table ensures, adversarial tests, 6 coag targets, docs/GOLDENS | — | done |
 | W8 | billing replay identity fix, glotte v0.4.0 15-locale goldens, wire/typed T1 contracts, deeper coag campaign (12,288 execs), tier audit | — | done |
+| W9 | z3 SMT proofs (4 INV to T3), API-coverage gate 148/148, financial edge tests, PDF/wire scaling budgets | — | done |
 
 ## Finish gate (run from the repo root)
 

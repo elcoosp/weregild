@@ -1,0 +1,13 @@
+{
+  "inv": "WER-06",
+  "tier": "T2",
+  "method": "Q3 boundary matrix: explicit minor-unit expectations for all 7 decimal.Rounding modes on exact half ties, negative ties, near-tie values below/above, Money.mul, Money.div, tax_on (1900 bps exact half ties; 2000 bps near-half because 1/5 has no half-cent tie) and tax_from_gross (2000 and 10000 bps exact half ties); plus deterministic EUR/JPY tie invoice totals in billing",
+  "domain": "EUR x.xx5 ties 1.005/1.015 and negatives; JPY x.5 ties 1.5/2.5 and negatives; KWD x.xxx5 ties 1.2345/1.2355 and negatives; near ties 1.0049/1.0051, 1.4/1.6, 1.2344/1.2346; Money.mul qty 0.5/0.499/0.501/0.6; Money.div 2/1.999/2.001; tax_on 1900 bps at 0.50/1.50/2.50 EUR minors and 2000 bps at 0.02/0.03/0.08; tax_from_gross 2000 bps at 0.01/0.02/0.03/0.05/0.09, 10000 bps at 0.01/0.03, 1900 bps at 0.50",
+  "checks": 420,
+  "failures": 0,
+  "test_files": [
+    "weregild/financial_edge_tests.blood",
+    "weregild.billing/billing_financial_tests.blood"
+  ],
+  "generated": "2026-12-28"
+}

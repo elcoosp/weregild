@@ -71,6 +71,51 @@ iteration-dependent checksum mismatch occurred in any run.
 
 Every row reports `buffer_copies = 0` and `peak_rss <= 2.2 MiB`.
 
+## W9 scaling baseline (33 benchmarks)
+
+The W9 lane-Q4 run refreshed `bench/baseline.json` with `--samples 8 --warmup-ms 50
+--min-ms 50 --save bench/baseline.json` (33 benchmarks; the W7 23-benchmark table above
+is kept as the historical W7 reference). Ten scaling benchmarks were added in
+`weregild.bench/bench_scaling.blood`; all return the last iteration's result:
+
+- PDF render of 1, 32, 64 and 128 lines (page counts 1, 1, 2, 4 at the 32-row capacity).
+- Wire encode/decode of a 200-line EUR invoice.
+- Store save/load of a 200-event usage ledger under `std.sys.MemFs`.
+- Full hash-chain audit verification of a 500-entry log.
+- Complete `billing.run` with 50 usage lines (2-page PDF output).
+
+| Benchmark | median ns/iter | p95 ns/iter | insts/iter | allocs/iter | heap bytes/iter | peak RSS |
+|---|---:|---:|---:|---:|---:|---:|
+| `bench_pdf_render_invoice_1` | 8711.43 | 27570.43 | 29272.7 | 39 | 8768 | 2128 KiB |
+| `bench_pdf_render_invoice_32` | 34326.68 | 42211.83 | 84085.6 | 102 | 22464 | 2128 KiB |
+| `bench_pdf_render_invoice_64` | 54225.87 | 251579.63 | 161090.9 | 187 | 47168 | 2240 KiB |
+| `bench_pdf_render_invoice_128` | 118632.65 | 166163.82 | 304431.4 | 356 | 96560 | 2288 KiB |
+| `bench_wire_encode_invoice_200` | 107406.41 | 325474.20 | 366349.1 | 2 | 45017 | 2352 KiB |
+| `bench_wire_decode_invoice_200` | 123845.01 | 219574.14 | 240472.3 | 8 | 67136 | 2512 KiB |
+| `bench_store_save_events_200` | 413548.83 | 618331.22 | 514042.9 | 371 | 63674 | 3456 KiB |
+| `bench_store_load_events_200` | 422129.39 | 1219643.88 | 814301.2 | 915 | 135509 | 2496 KiB |
+| `bench_audit_verify_500` | 263736.98 | 790885.42 | 933026.5 | 1000 | 52000 | 2224 KiB |
+| `bench_billing_run_50` | 95160.24 | 403468.91 | 420729.2 | 392 | 183736 | 2256 KiB |
+
+`buffer_copies = 0` on every scaling row except `bench_store_save_events_200` (8) and
+`bench_billing_run_50` (53), which copy buffers in the serialization/orchestration path. Wire decode, PDF render, audit verify,
+store save/load and billing allocate (as the alloc columns show), so they are measured
+but not subject to an allocation-free budget. The pure hot paths added to the WER-20
+`@budget(max_heap_allocs: 0)` suite are `Money.sub/neg/abs/div/parse/format`,
+`proration.prorate/change_plan`, `fx.to_target`, `Invoice.totals`,
+`pdf.text_width` and `pdf.page_count_for_rows`; all pass with zero heap allocations.
+
+## W9 compare result
+
+`blood --db /tmp/wg-Q4-db bench weregild.bench --samples 8 --warmup-ms 50 --min-ms 50
+--compare bench/baseline.json` exited 0 over all 33 benchmarks with no
+`CHECKSUM_MISMATCH`, no `BENCH_REGRESSION` and no `wall_suspect` lines. Compare-run
+medians for the ten new rows: 3545.5 (`pdf_1`), 4195.6 (`pdf_32`), 28214 (`pdf_64`),
+35388 (`pdf_128`), 23604 (`wire_encode_200`), 18266 (`wire_decode_200`), 87913
+(`store_save_events_200`), 72927 (`store_load_events_200`), 897818
+(`audit_verify_500`), 39848 (`billing_run_50`) ns/iter. Instruction and allocation
+counts match the saved baseline within run-to-run noise.
+
 The store benchmarks run under `std.sys.MemFs`: `blood bench` excludes entries declaring
 `needs` and refuses host layers inside a benchmark body, so only a non-host layer can be
 provided. They measure the store's exact serialization, parsing and atomic write path minus
@@ -105,6 +150,22 @@ the W7 baseline run.
 | `budget_ns_wire_decode_invoice` | 18117 | 6038.96 | pass |
 | `budget_ns_pdf_render_invoice_60` | 130283 | 43427.45 | pass |
 | `budget_ns_audit_verify_100` | 45631 | 15210.29 | pass |
+
+W9 budgets are `ceil(3 x measured median)` from the W9 baseline run; no existing budget
+was lowered.
+
+| Budget key | Budget (ns) | W9 baseline median (ns) | Verdict |
+|---|---:|---:|---|
+| `budget_ns_pdf_render_invoice_1` | 26135 | 8711.43 | pass |
+| `budget_ns_pdf_render_invoice_32` | 102981 | 34326.68 | pass |
+| `budget_ns_pdf_render_invoice_64` | 162678 | 54225.87 | pass |
+| `budget_ns_pdf_render_invoice_128` | 355898 | 118632.65 | pass |
+| `budget_ns_wire_encode_invoice_200` | 322220 | 107406.41 | pass |
+| `budget_ns_wire_decode_invoice_200` | 371536 | 123845.01 | pass |
+| `budget_ns_store_save_events_200` | 1240647 | 413548.83 | pass |
+| `budget_ns_store_load_events_200` | 1266389 | 422129.39 | pass |
+| `budget_ns_audit_verify_500` | 791211 | 263736.98 | pass |
+| `budget_ns_billing_run_50` | 285481 | 95160.24 | pass |
 
 Heap budgets: `max_heap_allocs_add = 0` (measured 0) and `max_heap_allocs_mul = 0`
 (measured 0) both hold.

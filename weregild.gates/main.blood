@@ -76,6 +76,22 @@ priv fn collect_blood_files(path: str, mut files: Vec<str>) needs { std.sys.Fs, 
 pub fn main() fails { std.sys.IoError, std.Malformed } {
     provide { std.sys.Host } {
         let args: Vec<str> = std.os.args()
+        if args.len() > 0u64 && args[0u64] == "--api-coverage" {
+            let roots: Vec<str> = Vec.new<str>()
+            let a: u64 = 1u64
+            while a < args.len() {
+                roots.push(args[a].clone())
+                a += 1u64
+            }
+            if roots.len() == 0u64 {
+                roots.push("weregild")
+            }
+            let code: u8 = run_api_coverage(roots, API_TABLE)?
+            if code != 0u8 {
+                std.sys.Process.exit(code)
+            }
+            return
+        }
         if args.len() > 0u64 && args[0u64] == "--inv-map" {
             let roots: Vec<str> = Vec.new<str>()
             let markdown: bool = false

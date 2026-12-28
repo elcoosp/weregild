@@ -1,0 +1,254 @@
+namespace weregild.billing
+
+// Q3 — adversarial financial billing tests: 50-line mixed VAT invoices, reverse-charge
+// mixed with domestic lines, zero-value and credit lines, and EUR/JPY runs at rounding
+// ties. Every test cites its INV-id.
+
+priv fn bq3_eur(minor: i64) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn bq3_jpy(minor: i64) -> weregild.money.Money<weregild.currency.JPY> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+}
+
+priv fn bq3_dec(text: str) -> decimal.Decimal {
+    decimal.Decimal.parse(text) ?? decimal.Decimal.ZERO
+}
+
+priv fn bq3_eur_line(description: str, quantity: str, unit_price: str, vat_bps: u32) -> weregild.invoice.LineItem<weregild.currency.EUR> {
+    weregild.invoice.LineItem.new("${description}", bq3_dec(quantity), weregild.money.Money.parse(unit_price, move weregild.currency.EUR {}) ?? bq3_eur(0), vat_bps)
+}
+
+priv fn bq3_jpy_line(description: str, quantity: str, unit_price: str, vat_bps: u32) -> weregild.invoice.LineItem<weregild.currency.JPY> {
+    weregild.invoice.LineItem.new("${description}", bq3_dec(quantity), weregild.money.Money.parse(unit_price, move weregild.currency.JPY {}) ?? bq3_jpy(0), vat_bps)
+}
+
+priv fn bq3_customer(name: str, country: weregild.vat.EuCountry, treatment: weregild.vat.VatTreatment) -> weregild.billing.BillingCustomer {
+    weregild.billing.BillingCustomer { name: name.clone(), vat_country: country, treatment }
+}
+
+priv fn bq3_period() -> weregild.billing.BillingPeriod {
+    weregild.billing.BillingPeriod { start_day: 19723i64, end_day: 19753i64 }
+}
+
+priv fn bq3_book_eur() -> weregild.invoice.InvoiceBook<weregild.currency.EUR> {
+    weregild.invoice.InvoiceBook.new(weregild.invoice.Invoice.new("", move weregild.currency.EUR {}))
+}
+
+priv fn bq3_book_jpy() -> weregild.invoice.InvoiceBook<weregild.currency.JPY> {
+    weregild.invoice.InvoiceBook.new(weregild.invoice.Invoice.new("", move weregild.currency.JPY {}))
+}
+
+priv fn bq3_key(text: str) -> weregild.invoice.IdempotencyKey {
+    weregild.invoice.IdempotencyKey.from(text)
+}
+
+priv fn bq3_fallback_eur() -> weregild.billing.BillingOutcome<weregild.currency.EUR> {
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("FALLBACK", move weregild.currency.EUR {})
+    weregild.billing.BillingOutcome {
+        outcome: weregild.invoice.Outcome.Replayed { invoice: inv, key: bq3_key("fallback") },
+        totals: weregild.invoice.Totals { subtotal: bq3_eur(0), tax: bq3_eur(0), total: bq3_eur(0) },
+        audit: weregild.AuditLog.new(),
+        pdf: Vec.new<u8>()
+    }
+}
+
+priv fn bq3_fallback_jpy() -> weregild.billing.BillingOutcome<weregild.currency.JPY> {
+    let inv: weregild.invoice.Invoice<weregild.currency.JPY> = weregild.invoice.Invoice.new("FALLBACK", move weregild.currency.JPY {})
+    weregild.billing.BillingOutcome {
+        outcome: weregild.invoice.Outcome.Replayed { invoice: inv, key: bq3_key("fallback") },
+        totals: weregild.invoice.Totals { subtotal: bq3_jpy(0), tax: bq3_jpy(0), total: bq3_jpy(0) },
+        audit: weregild.AuditLog.new(),
+        pdf: Vec.new<u8>()
+    }
+}
+
+priv fn bq3_req_eur(
+    number: str,
+    customer: weregild.billing.BillingCustomer,
+    sub: Option<weregild.invoice.LineItem<weregild.currency.EUR>>,
+    usage: Vec<weregild.invoice.LineItem<weregild.currency.EUR>>
+) -> weregild.billing.BillingRequest<weregild.currency.EUR> {
+    let cust: weregild.billing.BillingCustomer = weregild.billing.BillingCustomer {
+        name: customer.name.clone(),
+        vat_country: customer.vat_country,
+        treatment: customer.treatment
+    }
+    weregild.billing.BillingRequest {
+        number: number.clone(),
+        customer: cust,
+        subscription_line: sub.clone(),
+        usage_lines: usage.clone(),
+        period: bq3_period()
+    }
+}
+
+priv fn bq3_req_jpy(
+    number: str,
+    customer: weregild.billing.BillingCustomer,
+    sub: Option<weregild.invoice.LineItem<weregild.currency.JPY>>,
+    usage: Vec<weregild.invoice.LineItem<weregild.currency.JPY>>
+) -> weregild.billing.BillingRequest<weregild.currency.JPY> {
+    let cust: weregild.billing.BillingCustomer = weregild.billing.BillingCustomer {
+        name: customer.name.clone(),
+        vat_country: customer.vat_country,
+        treatment: customer.treatment
+    }
+    weregild.billing.BillingRequest {
+        number: number.clone(),
+        customer: cust,
+        subscription_line: sub.clone(),
+        usage_lines: usage.clone(),
+        period: bq3_period()
+    }
+}
+
+test "billing q3 fifty mixed VAT lines exact totals" {
+    // INV-id: WER-19, WER-01, WER-11
+    let customer: weregild.billing.BillingCustomer = bq3_customer("Acme SA", .FR, .DomesticTaxable)
+    let rates: [u32; 5] = [2000u32, 1900u32, 1000u32, 550u32, 0u32]
+    let usage: Vec<weregild.invoice.LineItem<weregild.currency.EUR>> = Vec.with_capacity(50u64)
+    let i: u64 = 0u64
+    while i < 50u64 {
+        let rate: u32 = rates[i % 5u64]
+        usage.push(bq3_eur_line("Mixed line", "1", "1.01", rate))
+        i += 1u64
+    }
+    let req: weregild.billing.BillingRequest<weregild.currency.EUR> = bq3_req_eur("INV-Q3-FIFTY", customer, .None, usage)
+    let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = bq3_book_eur()
+    let result: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, req, bq3_key("q3-fifty")) ?? bq3_fallback_eur()
+    assert result.outcome.is_applied()
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = result.outcome.invoice()
+    assert inv.line_count() == 50u64
+    assert weregild.money.Money.format(result.totals.subtotal) == "EUR 50.50"
+    assert weregild.money.Money.format(result.totals.tax) == "EUR 5.50"
+    assert weregild.money.Money.format(result.totals.total) == "EUR 56.00"
+    let net_sum: weregild.money.Money<weregild.currency.EUR> = bq3_eur(0)
+    let tax_sum: weregild.money.Money<weregild.currency.EUR> = bq3_eur(0)
+    let j: u64 = 0u64
+    while j < inv.lines.len() {
+        let line: weregild.invoice.LineItem<weregild.currency.EUR> = inv.lines[j]
+        net_sum = weregild.money.Money.add(net_sum, weregild.invoice.LineItem.net(line) ?? bq3_eur(0)) ?? bq3_eur(0)
+        tax_sum = weregild.money.Money.add(tax_sum, weregild.invoice.LineItem.tax(line) ?? bq3_eur(0)) ?? bq3_eur(0)
+        j += 1u64
+    }
+    assert weregild.money.Money.exact_eq(net_sum, result.totals.subtotal)
+    assert weregild.money.Money.exact_eq(tax_sum, result.totals.tax)
+    assert weregild.money.Money.exact_eq(
+        weregild.money.Money.add(result.totals.subtotal, result.totals.tax) ?? bq3_eur(0),
+        result.totals.total
+    )
+    assert result.audit.verify()
+}
+
+test "billing q3 reverse charge zeroes mixed rates in one invoice" {
+    // INV-id: WER-19, WER-11, WER-01
+    let domestic: weregild.billing.BillingCustomer = bq3_customer("Domestic SA", .FR, .DomesticTaxable)
+    let reverse: weregild.billing.BillingCustomer = bq3_customer("Reverse SA", .FR, .IntraEuB2BReverseCharge)
+    let usage_dom: Vec<weregild.invoice.LineItem<weregild.currency.EUR>> = Vec.new<weregild.invoice.LineItem<weregild.currency.EUR>>()
+    usage_dom.push(bq3_eur_line("Domestic services", "1", "100.00", 2000u32))
+    usage_dom.push(bq3_eur_line("Reverse-charge component", "1", "50.00", 0u32))
+    let req_dom: weregild.billing.BillingRequest<weregild.currency.EUR> = bq3_req_eur("INV-Q3-MIX-DOM", domestic, .None, usage_dom)
+    let book_dom: weregild.invoice.InvoiceBook<weregild.currency.EUR> = bq3_book_eur()
+    let out_dom: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book_dom, req_dom, bq3_key("q3-mix-dom")) ?? bq3_fallback_eur()
+    assert weregild.money.Money.format(out_dom.totals.subtotal) == "EUR 150.00"
+    assert weregild.money.Money.format(out_dom.totals.tax) == "EUR 20.00"
+    assert weregild.money.Money.format(out_dom.totals.total) == "EUR 170.00"
+
+    let usage_rev: Vec<weregild.invoice.LineItem<weregild.currency.EUR>> = Vec.new<weregild.invoice.LineItem<weregild.currency.EUR>>()
+    usage_rev.push(bq3_eur_line("Domestic services", "1", "100.00", 2000u32))
+    usage_rev.push(bq3_eur_line("Reduced services", "1", "50.00", 1000u32))
+    let req_rev: weregild.billing.BillingRequest<weregild.currency.EUR> = bq3_req_eur("INV-Q3-MIX-REV", reverse, .None, usage_rev)
+    let book_rev: weregild.invoice.InvoiceBook<weregild.currency.EUR> = bq3_book_eur()
+    let out_rev: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book_rev, req_rev, bq3_key("q3-mix-rev")) ?? bq3_fallback_eur()
+    assert weregild.money.Money.format(out_rev.totals.subtotal) == "EUR 150.00"
+    assert weregild.money.Money.format(out_rev.totals.tax) == "EUR 0.00"
+    assert weregild.money.Money.format(out_rev.totals.total) == "EUR 150.00"
+    let rev_inv: weregild.invoice.Invoice<weregild.currency.EUR> = out_rev.outcome.invoice()
+    assert rev_inv.lines[0u64].vat_bps == 0u32
+    assert rev_inv.lines[1u64].vat_bps == 0u32
+    assert weregild.money.Money.is_zero(weregild.invoice.LineItem.tax(rev_inv.lines[0u64]) ?? bq3_eur(0))
+    assert weregild.money.Money.is_zero(weregild.invoice.LineItem.tax(rev_inv.lines[1u64]) ?? bq3_eur(0))
+}
+
+test "billing q3 zero-value line and negative credit line conserve totals" {
+    // INV-id: WER-19, WER-01
+    let customer: weregild.billing.BillingCustomer = bq3_customer("Acme SA", .FR, .DomesticTaxable)
+    let usage: Vec<weregild.invoice.LineItem<weregild.currency.EUR>> = Vec.new<weregild.invoice.LineItem<weregild.currency.EUR>>()
+    usage.push(bq3_eur_line("Sale", "1", "100.00", 2000u32))
+    usage.push(bq3_eur_line("Zero", "5", "0.00", 2000u32))
+    usage.push(bq3_eur_line("Credit", "-1", "50.00", 2000u32))
+    let req: weregild.billing.BillingRequest<weregild.currency.EUR> = bq3_req_eur("INV-Q3-CREDIT", customer, .None, usage)
+    let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = bq3_book_eur()
+    let result: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, req, bq3_key("q3-credit")) ?? bq3_fallback_eur()
+    assert result.outcome.is_applied()
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = result.outcome.invoice()
+    assert inv.line_count() == 3u64
+    assert weregild.money.Money.format(result.totals.subtotal) == "EUR 50.00"
+    assert weregild.money.Money.format(result.totals.tax) == "EUR 10.00"
+    assert weregild.money.Money.format(result.totals.total) == "EUR 60.00"
+    assert weregild.money.Money.is_zero(weregild.invoice.LineItem.net(inv.lines[1u64]) ?? bq3_eur(0))
+    assert weregild.money.Money.is_zero(weregild.invoice.LineItem.tax(inv.lines[1u64]) ?? bq3_eur(0))
+    assert weregild.money.Money.format(weregild.invoice.LineItem.net(inv.lines[2u64]) ?? bq3_eur(0)) == "EUR -50.00"
+    assert weregild.money.Money.format(weregild.invoice.LineItem.tax(inv.lines[2u64]) ?? bq3_eur(0)) == "EUR -10.00"
+
+    let cancel_usage: Vec<weregild.invoice.LineItem<weregild.currency.EUR>> = Vec.new<weregild.invoice.LineItem<weregild.currency.EUR>>()
+    cancel_usage.push(bq3_eur_line("Sale", "1", "100.00", 2000u32))
+    cancel_usage.push(bq3_eur_line("Credit", "-1", "100.00", 2000u32))
+    let cancel_req: weregild.billing.BillingRequest<weregild.currency.EUR> = bq3_req_eur("INV-Q3-CANCEL", customer, .None, cancel_usage)
+    let cancel_book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = bq3_book_eur()
+    let cancel: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut cancel_book, cancel_req, bq3_key("q3-cancel")) ?? bq3_fallback_eur()
+    assert weregild.money.Money.format(cancel.totals.subtotal) == "EUR 0.00"
+    assert weregild.money.Money.format(cancel.totals.tax) == "EUR 0.00"
+    assert weregild.money.Money.format(cancel.totals.total) == "EUR 0.00"
+}
+
+test "billing q3 EUR and JPY runs exact at rounding ties" {
+    // INV-id: WER-19, WER-18, WER-06
+    // EUR: 100.00 @1900 = 19.00 tax; 1.00 x 0.5 @550 -> net 0.50, tax 0.0275 -> 0.03;
+    // 0.01 x 0.5 @2000 -> net 0.005 -> HalfEven 0.00; 0.03 x 0.5 @2000 -> net 0.015 -> 0.02.
+    let eur_customer: weregild.billing.BillingCustomer = bq3_customer("Euro SA", .FR, .DomesticTaxable)
+    let eur_usage: Vec<weregild.invoice.LineItem<weregild.currency.EUR>> = Vec.new<weregild.invoice.LineItem<weregild.currency.EUR>>()
+    eur_usage.push(bq3_eur_line("Tie 550 bps", "0.5", "1.00", 550u32))
+    eur_usage.push(bq3_eur_line("Half even down", "0.5", "0.01", 2000u32))
+    eur_usage.push(bq3_eur_line("Half even up", "0.5", "0.03", 2000u32))
+    let eur_req: weregild.billing.BillingRequest<weregild.currency.EUR> = bq3_req_eur(
+        "INV-Q3-EUR-TIE",
+        eur_customer,
+        .Some(bq3_eur_line("Subscription", "1", "100.00", 1900u32)),
+        eur_usage
+    )
+    let eur_book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = bq3_book_eur()
+    let eur_out: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut eur_book, eur_req, bq3_key("q3-eur-tie")) ?? bq3_fallback_eur()
+    assert eur_out.outcome.is_applied()
+    assert weregild.money.Money.currency_code(eur_out.totals.total) == "EUR"
+    assert weregild.money.Money.minor_units(eur_out.totals.total) == 2u8
+    assert weregild.money.Money.format(eur_out.totals.subtotal) == "EUR 100.52"
+    assert weregild.money.Money.format(eur_out.totals.tax) == "EUR 19.03"
+    assert weregild.money.Money.format(eur_out.totals.total) == "EUR 119.55"
+
+    // JPY: 1000 @1000 = 100 tax; 333 x 1.5 = 499.5 -> 500, tax 50;
+    // 105 @1000 -> tax 10.5 -> HalfEven 10.
+    let jpy_customer: weregild.billing.BillingCustomer = bq3_customer("Japan KK", .FR, .DomesticTaxable)
+    let jpy_usage: Vec<weregild.invoice.LineItem<weregild.currency.JPY>> = Vec.new<weregild.invoice.LineItem<weregild.currency.JPY>>()
+    jpy_usage.push(bq3_jpy_line("Half yen net", "1.5", "333", 1000u32))
+    jpy_usage.push(bq3_jpy_line("Half yen tax", "1", "105", 1000u32))
+    let jpy_req: weregild.billing.BillingRequest<weregild.currency.JPY> = bq3_req_jpy(
+        "INV-Q3-JPY-TIE",
+        jpy_customer,
+        .Some(bq3_jpy_line("Subscription", "1", "1000", 1000u32)),
+        jpy_usage
+    )
+    let jpy_book: weregild.invoice.InvoiceBook<weregild.currency.JPY> = bq3_book_jpy()
+    let jpy_out: weregild.billing.BillingOutcome<weregild.currency.JPY> = weregild.billing.run(mut jpy_book, jpy_req, bq3_key("q3-jpy-tie")) ?? bq3_fallback_jpy()
+    assert jpy_out.outcome.is_applied()
+    assert weregild.money.Money.currency_code(jpy_out.totals.total) == "JPY"
+    assert weregild.money.Money.minor_units(jpy_out.totals.total) == 0u8
+    assert weregild.money.Money.format(jpy_out.totals.subtotal) == "JPY 1605"
+    assert weregild.money.Money.format(jpy_out.totals.tax) == "JPY 160"
+    assert weregild.money.Money.format(jpy_out.totals.total) == "JPY 1765"
+    let jpy_inv: weregild.invoice.Invoice<weregild.currency.JPY> = jpy_out.outcome.invoice()
+    assert weregild.money.Money.format(weregild.invoice.LineItem.net(jpy_inv.lines[1u64]) ?? bq3_jpy(0)) == "JPY 500"
+    assert weregild.money.Money.format(weregild.invoice.LineItem.tax(jpy_inv.lines[2u64]) ?? bq3_jpy(0)) == "JPY 10"
+}

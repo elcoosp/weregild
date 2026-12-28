@@ -1,0 +1,82 @@
+{
+  "solver": "z3",
+  "solver_version": "Z3 version 5.5.0 - 64 bit",
+  "method": "z3 SMT-LIB2",
+  "command": "sh proof/smt/run.sh",
+  "generated": "2026-12-28",
+  "total_files": 7,
+  "total_checks": 21,
+  "failures": 0,
+  "proofs": [
+    {
+      "inv": "WER-06",
+      "method": "z3 SMT-LIB2",
+      "file": "proof/smt/wer06_rounding_half_even.smt2",
+      "result": "unsat",
+      "solver_version": "Z3 version 5.5.0 - 64 bit",
+      "checks": 4,
+      "domain": "unbounded integers Z (QF_NIA); numerator N in Z, denominator D > 0; Euclidean quotient/remainder Q, R with N = D*Q + R, 0 <= R < D",
+      "notes": "Half-even rounding P = Q + inc with inc = 1 iff 2R > D or (2R = D and Q odd). Proves: |P - N/D| <= 1/2; ties 2R = D pick an even P; any two integers satisfying the nearest-ties-to-even specification are equal (the rule is a function); integer fixed point N = D*K => P = K."
+    },
+    {
+      "inv": "WER-06",
+      "method": "z3 SMT-LIB2",
+      "file": "proof/smt/wer06_rounding_monotonic.smt2",
+      "result": "unsat",
+      "solver_version": "Z3 version 5.5.0 - 64 bit",
+      "checks": 1,
+      "domain": "unbounded integers Z (QF_NIA); a >= 0, t > 0, 0 <= k1 <= k2; all seven rounding modes via mode variable M in 0..6",
+      "notes": "Single-rounded scaling is monotone in the multiplier: round_div(a*k1, t) <= round_div(a*k2, t) for all seven decimal.Rounding modes (HalfEven, HalfAwayFromZero, HalfTowardZero, TowardZero, AwayFromZero, Ceiling, Floor)."
+    },
+    {
+      "inv": "WER-07",
+      "method": "z3 SMT-LIB2",
+      "file": "proof/smt/wer07_allocate_n2.smt2",
+      "result": "unsat",
+      "solver_version": "Z3 version 5.5.0 - 64 bit",
+      "checks": 4,
+      "domain": "unbounded integers Z (QF_NIA); n=2 shares; symbolic signed total A in Z and symbolic non-negative weights w_i with W = sum w_i > 0",
+      "notes": "General largest-remainder allocation model: q_i = floor(|A|*w_i/W), r_i = remainder, leftover L = |A| - sum q_i with L in [0,n); shares q_i + e_i selected by remainder rank (ties to lower index); signed shares sum exactly to A; for A >= 0 each share is floor or ceil; selected remainders outrank unselected."
+    },
+    {
+      "inv": "WER-07",
+      "method": "z3 SMT-LIB2",
+      "file": "proof/smt/wer07_allocate_n3.smt2",
+      "result": "unsat",
+      "solver_version": "Z3 version 5.5.0 - 64 bit",
+      "checks": 4,
+      "domain": "unbounded integers Z (QF_NIA); n=3 shares; symbolic signed total A in Z and symbolic non-negative weights w_i with W = sum w_i > 0",
+      "notes": "General largest-remainder allocation model for n=3: leftover L in [0,n); signed shares sum exactly to A; for A >= 0 each share is floor or ceil; selected remainders outrank unselected (ties to lower index)."
+    },
+    {
+      "inv": "WER-07",
+      "method": "z3 SMT-LIB2",
+      "file": "proof/smt/wer07_allocate_n4.smt2",
+      "result": "unsat",
+      "solver_version": "Z3 version 5.5.0 - 64 bit",
+      "checks": 4,
+      "domain": "unbounded integers Z (QF_NIA); n=4 shares; symbolic signed total A in Z and symbolic non-negative weights w_i with W = sum w_i > 0",
+      "notes": "General largest-remainder allocation model for n=4: leftover L in [0,n); signed shares sum exactly to A; for A >= 0 each share is floor or ceil; selected remainders outrank unselected (ties to lower index)."
+    },
+    {
+      "inv": "WER-11",
+      "method": "z3 SMT-LIB2",
+      "file": "proof/smt/wer11_tax_monotone.smt2",
+      "result": "unsat",
+      "solver_version": "Z3 version 5.5.0 - 64 bit",
+      "checks": 2,
+      "domain": "unbounded integers Z (QF_NIA); net >= 0, bps >= 0 (10000 bps = 100%), all seven rounding modes",
+      "notes": "gross = net + round(net*bps/10000): proves gross >= net and gross is non-decreasing in net for bps >= 0 in every rounding mode."
+    },
+    {
+      "inv": "WER-12",
+      "method": "z3 SMT-LIB2",
+      "file": "proof/smt/wer12_proration_bounds.smt2",
+      "result": "unsat",
+      "solver_version": "Z3 version 5.5.0 - 64 bit",
+      "checks": 2,
+      "domain": "unbounded integers Z (QF_NIA); amount A >= 0, total T > 0, 0 <= kept K <= T, all seven rounding modes",
+      "notes": "Proration bounds: 0 <= round(A*K/T) <= A in every rounding mode, and full-period identity round(A*T/T) = A exactly when K = T. Implementation i64 overflow is a declared std.Overflow (WER-09), so this covers every successful return."
+    }
+  ]
+}
