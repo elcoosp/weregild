@@ -38,13 +38,22 @@ pub struct BillingOutcome<C: weregild.currency.Currency + std.Copy> {
     pub pdf: Vec<u8>
 }
 
+/// Standard VAT rate in basis points of the customer's member state, used by the
+/// destination principle for intra-EU B2C supplies (OSS) (WER-11).
+priv fn destination_bps(country: weregild.vat.EuCountry) -> u32 {
+    match weregild.vat.oss_rule_for(country, weregild.vat.VatCategory.Standard) {
+        .Some(rate) => weregild.vat.VatRate.bps(rate),
+        .None => 0u32
+    }
+}
+
 /// Effective VAT rate in basis points for a line under the customer's treatment.
-/// Reverse charge, export and exemption charge zero; domestic and intra-EU B2C keep the
-/// line's own rate.
+/// Reverse charge, export and exemption charge zero; domestic keeps the line's own
+/// rate; intra-EU B2C uses the destination member state's standard rate.
 priv fn effective_bps(customer: BillingCustomer, line_bps: u32) -> u32 {
     match customer.treatment {
         weregild.vat.VatTreatment.DomesticTaxable => line_bps,
-        weregild.vat.VatTreatment.IntraEuB2C => line_bps,
+        weregild.vat.VatTreatment.IntraEuB2C => destination_bps(customer.vat_country),
         weregild.vat.VatTreatment.IntraEuB2BReverseCharge => 0u32,
         weregild.vat.VatTreatment.ExportZeroRated => 0u32,
         weregild.vat.VatTreatment.Exempt => 0u32
@@ -153,8 +162,9 @@ priv fn recorded_buyer<C: weregild.currency.Currency + std.Copy>(
 /// WER-19; SPEC section 9).
 ///
 /// The run owns the book's current invoice: when the book does not already hold the
-/// requested Draft, the book is rebound to it (preserving the number sequence counter),
-/// then the `Issue` command is applied.
+/// requested Draft, the book is rebound to it with `InvoiceBook.rebind`, preserving
+/// both the number sequence counter and the applied-key journal across periods, then
+/// the `Issue` command is applied.
 pub fn run<C: weregild.currency.Currency + std.Copy>(
     mut book: weregild.invoice.InvoiceBook<C>,
     request: BillingRequest<C>,
@@ -196,16 +206,8 @@ pub fn run<C: weregild.currency.Currency + std.Copy>(
         .None => {
             let cur: C = book.current().cur
             let draft: weregild.invoice.Invoice<C> = draft_invoice(request, move cur)?
-            let seq: u64 = book.sequence()
-            let fresh: weregild.invoice.InvoiceBook<C> = weregild.invoice.InvoiceBook.new(draft)
-            let j: u64 = 0u64
-            while j < seq {
-                let _ = fresh.next_number("INV")
-                j += 1u64
-            }
-            let applied: weregild.invoice.Outcome<C> = fresh.apply(effective_key.clone(), weregild.invoice.InvoiceCommand.Issue)?
-            book = fresh
-            applied
+            book = book.rebind(move draft)
+            book.apply(effective_key.clone(), weregild.invoice.InvoiceCommand.Issue)?
         }
     }
 

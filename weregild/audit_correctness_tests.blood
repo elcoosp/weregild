@@ -1,0 +1,750 @@
+namespace weregild
+
+// X3 — independent fresh-eyes correctness audit tests. Every expectation is an exact
+// decimal string or an exact integer comparison; no binary float, no regex.
+
+priv fn x3_eur(text: str) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn x3_jpy(text: str) -> weregild.money.Money<weregild.currency.JPY> {
+    weregild.money.Money.parse(text, move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+}
+
+priv fn x3_kwd(text: str) -> weregild.money.Money<weregild.currency.KWD> {
+    weregild.money.Money.parse(text, move weregild.currency.KWD {}) ?? weregild.money.Money.zero(move weregild.currency.KWD {})
+}
+
+priv fn x3_usd(text: str) -> weregild.money.Money<weregild.currency.USD> {
+    weregild.money.Money.parse(text, move weregild.currency.USD {}) ?? weregild.money.Money.zero(move weregild.currency.USD {})
+}
+
+priv fn x3_dec(text: str) -> decimal.Decimal {
+    decimal.Decimal.parse(text) ?? decimal.Decimal.ZERO
+}
+
+priv fn x3_std(country: weregild.vat.EuCountry) -> u32 {
+    let r = weregild.vat.rule_for(country, .Standard)
+    match r {
+        .Some(rate) => rate.bps
+        .None => 0u32
+    }
+}
+
+priv fn x3_line(desc: str, qty: str, price: str, bps: u32) -> weregild.invoice.LineItem<weregild.currency.EUR> {
+    weregild.invoice.LineItem.new(desc, x3_dec(qty), x3_eur(price), bps)
+}
+
+priv fn x3_draft(number: str) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    weregild.invoice.Invoice.new(number, move weregild.currency.EUR {})
+}
+
+priv fn x3_draft_line(number: str, item: weregild.invoice.LineItem<weregild.currency.EUR>) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    let inv = x3_draft(number)
+    inv.add_line(item) ?? inv
+}
+
+priv fn x3_totals_zero() -> weregild.invoice.Totals<weregild.currency.EUR> {
+    let z = x3_eur("0.00")
+    weregild.invoice.Totals { subtotal: z, tax: z, total: z }
+}
+
+priv fn x3_outcome_fallback() -> weregild.invoice.Outcome<weregild.currency.EUR> {
+    weregild.invoice.Outcome.Applied {
+        invoice: x3_draft("FALLBACK"),
+        key: weregild.invoice.IdempotencyKey.from("fallback")
+    }
+}
+
+priv fn x3_plan(mode: weregild.usage.TierMode) -> weregild.usage.PricePlan<weregild.currency.EUR> {
+    let tiers: Vec<weregild.usage.Tier<weregild.currency.EUR>> = Vec.new<weregild.usage.Tier<weregild.currency.EUR>>()
+    tiers.push(weregild.usage.Tier { up_to: .Some(x3_dec("10")), unit_price: x3_eur("0.10") })
+    tiers.push(weregild.usage.Tier { up_to: .Some(x3_dec("20")), unit_price: x3_eur("0.05") })
+    tiers.push(weregild.usage.Tier { up_to: .None, unit_price: x3_eur("0.02") })
+    weregild.usage.PricePlan { metric: "api_calls", tiers, mode }
+}
+
+priv fn x3_lines() -> Vec<weregild.money.Money<weregild.currency.EUR>> {
+    Vec.new<weregild.money.Money<weregild.currency.EUR>>()
+}
+
+priv fn x3_full_cycle() -> weregild.subscription.Cycle {
+    weregild.subscription.Cycle { start_day: 0i64, end_day: 100i64 }
+}
+
+priv fn x3_event(id: str, qty: str, at: u64) -> weregild.usage.UsageEvent {
+    weregild.usage.UsageEvent {
+        id: id.clone(),
+        metric: "api_calls",
+        quantity: x3_dec(qty),
+        at
+    }
+}
+
+test "x3 money minor boundaries from_major and from_minor scaling" {
+    // INV-id: WER-18, WER-09
+    let mn = weregild.money.Money.from_minor(std.i64.MIN, move weregild.currency.EUR {}) ?? x3_eur("0.00")
+    assert (weregild.money.Money.minor(mn) ?? 0i64) == std.i64.MIN
+    assert weregild.money.Money.format(mn) == "EUR -92233720368547758.08"
+    let mx = weregild.money.Money.from_minor(std.i64.MAX, move weregild.currency.EUR {}) ?? x3_eur("0.00")
+    assert (weregild.money.Money.minor(mx) ?? 0i64) == std.i64.MAX
+    assert weregild.money.Money.format(mx) == "EUR 92233720368547758.07"
+    let jmin = weregild.money.Money.from_minor(std.i64.MIN, move weregild.currency.JPY {}) ?? x3_jpy("0")
+    assert (weregild.money.Money.minor(jmin) ?? 0i64) == std.i64.MIN
+    assert weregild.money.Money.format(jmin) == "JPY -9223372036854775808"
+    let e12 = weregild.money.Money.from_major(12i64, move weregild.currency.EUR {}) ?? x3_eur("0.00")
+    assert weregild.money.Money.format(e12) == "EUR 12.00"
+    assert (weregild.money.Money.minor(e12) ?? 0i64) == 1200i64
+    let k12 = weregild.money.Money.from_major(12i64, move weregild.currency.KWD {}) ?? x3_kwd("0.000")
+    assert weregild.money.Money.format(k12) == "KWD 12.000"
+    assert (weregild.money.Money.minor(k12) ?? 0i64) == 12000i64
+    let j12 = weregild.money.Money.from_major(12i64, move weregild.currency.JPY {}) ?? x3_jpy("0")
+    assert weregild.money.Money.format(j12) == "JPY 12"
+    assert (weregild.money.Money.minor(j12) ?? 0i64) == 12i64
+    let neg3 = weregild.money.Money.from_major(-3i64, move weregild.currency.EUR {}) ?? x3_eur("0.00")
+    assert weregild.money.Money.format(neg3) == "EUR -3.00"
+    let big = weregild.money.Money.from_major(std.i64.MAX, move weregild.currency.EUR {}) ?? x3_eur("0.00")
+    try {
+        let _ = weregild.money.Money.minor(big)?
+        assert false
+    } catch {
+        std.Overflow { .. } => assert true
+    }
+    let jbig = weregild.money.Money.from_major(std.i64.MAX, move weregild.currency.JPY {}) ?? x3_jpy("0")
+    assert (weregild.money.Money.minor(jbig) ?? 0i64) == std.i64.MAX
+}
+
+test "x3 money add sub restore minor scale across EUR JPY KWD" {
+    // INV-id: WER-18, WER-27
+    let a = x3_eur("0.05")
+    let b = x3_eur("0.05")
+    let s = weregild.money.Money.add(a, b) ?? x3_eur("0.00")
+    let s2 = weregild.money.Money.add(b, a) ?? x3_eur("0.00")
+    assert weregild.money.Money.format(s) == "EUR 0.10"
+    assert weregild.money.Money.exact_eq(s, s2)
+    assert weregild.money.Money.minor_units(s) == 2u8
+    assert (weregild.money.Money.minor(s) ?? 0i64) == 10i64
+    let back = weregild.money.Money.sub(s, b) ?? x3_eur("0.00")
+    assert weregild.money.Money.exact_eq(back, a)
+    let k1 = x3_kwd("0.001")
+    let k2 = x3_kwd("0.002")
+    let ks = weregild.money.Money.add(k1, k2) ?? x3_kwd("0.000")
+    assert weregild.money.Money.format(ks) == "KWD 0.003"
+    assert weregild.money.Money.minor_units(ks) == 3u8
+    assert (weregild.money.Money.minor(ks) ?? 0i64) == 3i64
+    let j1 = x3_jpy("1")
+    let j2 = x3_jpy("2")
+    let js = weregild.money.Money.add(j1, j2) ?? x3_jpy("0")
+    assert weregild.money.Money.format(js) == "JPY 3"
+    assert weregild.money.Money.minor_units(js) == 0u8
+    let parts: Vec<weregild.money.Money<weregild.currency.EUR>> = Vec.new<weregild.money.Money<weregild.currency.EUR>>()
+    parts.push(x3_eur("0.01"))
+    parts.push(x3_eur("-0.01"))
+    parts.push(x3_eur("2.50"))
+    let total = weregild.money.Money.sum(parts.view_of(), move weregild.currency.EUR {}) ?? x3_eur("0.00")
+    assert weregild.money.Money.format(total) == "EUR 2.50"
+    assert weregild.money.Money.minor_units(total) == 2u8
+    let empty = x3_lines()
+    let z = weregild.money.Money.sum(empty.view_of(), move weregild.currency.EUR {}) ?? x3_eur("9.99")
+    assert weregild.money.Money.format(z) == "EUR 0.00"
+}
+
+test "x3 money from_decimal ties and parse edges" {
+    // INV-id: WER-06, WER-08
+    let even = weregild.money.Money.from_decimal(x3_dec("2.345"), move weregild.currency.EUR {}, .HalfEven) ?? x3_eur("0.00")
+    assert weregild.money.Money.format(even) == "EUR 2.34"
+    let away = weregild.money.Money.from_decimal(x3_dec("2.345"), move weregild.currency.EUR {}, .HalfAwayFromZero) ?? x3_eur("0.00")
+    assert weregild.money.Money.format(away) == "EUR 2.35"
+    let floor = weregild.money.Money.from_decimal(x3_dec("-2.345"), move weregild.currency.EUR {}, .Floor) ?? x3_eur("0.00")
+    assert weregild.money.Money.format(floor) == "EUR -2.35"
+    let ceil = weregild.money.Money.from_decimal(x3_dec("-2.345"), move weregild.currency.EUR {}, .Ceiling) ?? x3_eur("0.00")
+    assert weregild.money.Money.format(ceil) == "EUR -2.34"
+    let neg_even = weregild.money.Money.from_decimal(x3_dec("-2.345"), move weregild.currency.EUR {}, .HalfEven) ?? x3_eur("0.00")
+    assert weregild.money.Money.format(neg_even) == "EUR -2.34"
+    let kwd_even = weregild.money.Money.from_decimal(x3_dec("1.0005"), move weregild.currency.KWD {}, .HalfEven) ?? x3_kwd("0.000")
+    assert weregild.money.Money.format(kwd_even) == "KWD 1.000"
+    let kwd_away = weregild.money.Money.from_decimal(x3_dec("1.0005"), move weregild.currency.KWD {}, .HalfAwayFromZero) ?? x3_kwd("0.000")
+    assert weregild.money.Money.format(kwd_away) == "KWD 1.001"
+    let jpy_even = weregild.money.Money.from_decimal(x3_dec("2.5"), move weregild.currency.JPY {}, .HalfEven) ?? x3_jpy("0")
+    assert weregild.money.Money.format(jpy_even) == "JPY 2"
+    let jpy_up = weregild.money.Money.from_decimal(x3_dec("3.5"), move weregild.currency.JPY {}, .HalfEven) ?? x3_jpy("0")
+    assert weregild.money.Money.format(jpy_up) == "JPY 4"
+    let p1 = weregild.money.Money.parse("12", move weregild.currency.EUR {}) ?? x3_eur("0.00")
+    assert weregild.money.Money.format(p1) == "EUR 12.00"
+    let p2 = weregild.money.Money.parse("0.5", move weregild.currency.EUR {}) ?? x3_eur("0.00")
+    assert weregild.money.Money.format(p2) == "EUR 0.50"
+    let p3 = weregild.money.Money.parse("12.3400", move weregild.currency.EUR {}) ?? x3_eur("0.00")
+    assert weregild.money.Money.format(p3) == "EUR 12.34"
+    try {
+        let _ = weregild.money.Money.parse("12.345", move weregild.currency.EUR {})?
+        assert false
+    } catch {
+        decimal.Inexact { .. } => assert true
+        _ => assert false
+    }
+    try {
+        let _ = weregild.money.Money.parse("1.5", move weregild.currency.JPY {})?
+        assert false
+    } catch {
+        decimal.Inexact { .. } => assert true
+        _ => assert false
+    }
+}
+
+test "x3 money mul div single rounding and div by zero" {
+    // INV-id: WER-06
+    let cent = x3_eur("0.01")
+    let half = x3_dec("0.5")
+    let m_even = weregild.money.Money.mul(cent, half, .HalfEven) ?? x3_eur("9.99")
+    assert weregild.money.Money.format(m_even) == "EUR 0.00"
+    let m_away = weregild.money.Money.mul(cent, half, .HalfAwayFromZero) ?? x3_eur("9.99")
+    assert weregild.money.Money.format(m_away) == "EUR 0.01"
+    let m_neg = weregild.money.Money.mul(weregild.money.Money.neg(cent), half, .Floor) ?? x3_eur("9.99")
+    assert weregild.money.Money.format(m_neg) == "EUR -0.01"
+    let price = x3_eur("19.99")
+    let qty = x3_dec("3.5")
+    let product = weregild.money.Money.mul(price, qty, .HalfEven) ?? x3_eur("9.99")
+    assert weregild.money.Money.format(product) == "EUR 69.96"
+    let five = x3_eur("0.05")
+    let two = x3_dec("2")
+    let d_even = weregild.money.Money.div(five, two, .HalfEven) ?? x3_eur("9.99")
+    assert weregild.money.Money.format(d_even) == "EUR 0.02"
+    let d_away = weregild.money.Money.div(five, two, .HalfAwayFromZero) ?? x3_eur("9.99")
+    assert weregild.money.Money.format(d_away) == "EUR 0.03"
+    let three = x3_eur("0.03")
+    let d_toward = weregild.money.Money.div(three, two, .HalfTowardZero) ?? x3_eur("9.99")
+    assert weregild.money.Money.format(d_toward) == "EUR 0.01"
+    let d_neg = weregild.money.Money.div(weregild.money.Money.neg(three), two, .HalfEven) ?? x3_eur("9.99")
+    assert weregild.money.Money.format(d_neg) == "EUR -0.02"
+    let ten = x3_eur("10.00")
+    let d3 = weregild.money.Money.div(ten, x3_dec("3"), .HalfEven) ?? x3_eur("9.99")
+    assert weregild.money.Money.format(d3) == "EUR 3.33"
+    try {
+        let _ = weregild.money.Money.div(ten, x3_dec("0"), .HalfEven)?
+        assert false
+    } catch {
+        std.DivByZero { .. } => assert true
+        _ => assert false
+    }
+}
+
+test "x3 money allocate negative and zero totals penney exact" {
+    // INV-id: WER-07
+    let total = x3_eur("-10.00")
+    let shares = weregild.money.Money.allocate(total, [1u64, 1u64, 1u64]) ?? x3_lines()
+    assert shares.len() == 3u64
+    assert weregild.money.Money.format(shares[0u64]) == "EUR -3.34"
+    assert weregild.money.Money.format(shares[1u64]) == "EUR -3.33"
+    assert weregild.money.Money.format(shares[2u64]) == "EUR -3.33"
+    let sum = weregild.money.Money.sum(shares.view_of(), move weregild.currency.EUR {}) ?? x3_eur("0.00")
+    assert weregild.money.Money.exact_eq(sum, total)
+    let zero = x3_eur("0.00")
+    let zeros = weregild.money.Money.allocate(zero, [1u64, 2u64, 3u64]) ?? x3_lines()
+    assert zeros.len() == 3u64
+    for z in zeros {
+        assert weregild.money.Money.format(z) == "EUR 0.00"
+    }
+    let one = x3_eur("1.00")
+    let split = weregild.money.Money.allocate(one, [1u64, 1u64, 1u64]) ?? x3_lines()
+    assert weregild.money.Money.format(split[0u64]) == "EUR 0.34"
+    assert weregild.money.Money.format(split[1u64]) == "EUR 0.33"
+    assert weregild.money.Money.format(split[2u64]) == "EUR 0.33"
+    let kwd = x3_kwd("1.000")
+    let ksplit = weregild.money.Money.allocate(kwd, [1u64, 1u64, 1u64]) ?? Vec.new<weregild.money.Money<weregild.currency.KWD>>()
+    assert weregild.money.Money.format(ksplit[0u64]) == "KWD 0.334"
+    assert weregild.money.Money.format(ksplit[1u64]) == "KWD 0.333"
+    assert weregild.money.Money.format(ksplit[2u64]) == "KWD 0.333"
+}
+
+test "x3 tax from gross precision above 100 percent and negative net" {
+    // INV-id: WER-11, WER-06
+    let twenty = weregild.vat.VatRate.from_bps(2000u32)
+    let g1 = weregild.tax.tax_from_gross(x3_eur("0.15"), twenty, .HalfEven) ?? x3_eur("9.99")
+    assert weregild.money.Money.format(g1) == "EUR 0.02"
+    let g2 = weregild.tax.tax_from_gross(x3_eur("0.15"), twenty, .HalfAwayFromZero) ?? x3_eur("9.99")
+    assert weregild.money.Money.format(g2) == "EUR 0.03"
+    let g3 = weregild.tax.tax_from_gross(x3_eur("120.00"), twenty, .HalfEven) ?? x3_eur("9.99")
+    assert weregild.money.Money.format(g3) == "EUR 20.00"
+    let neg = weregild.tax.tax_from_gross(x3_eur("-0.15"), twenty, .HalfEven) ?? x3_eur("9.99")
+    assert weregild.money.Money.format(neg) == "EUR -0.02"
+    let neg_away = weregild.tax.tax_from_gross(x3_eur("-0.15"), twenty, .HalfAwayFromZero) ?? x3_eur("9.99")
+    assert weregild.money.Money.format(neg_away) == "EUR -0.03"
+    let above = weregild.vat.VatRate.from_bps(12500u32)
+    let g_above = weregild.tax.tax_from_gross(x3_eur("120.00"), above, .HalfEven) ?? x3_eur("9.99")
+    assert weregild.money.Money.format(g_above) == "EUR 66.67"
+    let t_above = weregild.tax.tax_on(x3_eur("-100.00"), above, .HalfEven) ?? x3_eur("9.99")
+    assert weregild.money.Money.format(t_above) == "EUR -125.00"
+    let b_neg = weregild.tax.breakdown(x3_eur("-100.00"), twenty, .HalfEven) ?? weregild.tax.TaxBreakdown { net: x3_eur("0.00"), tax: x3_eur("0.00"), gross: x3_eur("0.00") }
+    assert weregild.money.Money.format(b_neg.net) == "EUR -100.00"
+    assert weregild.money.Money.format(b_neg.tax) == "EUR -20.00"
+    assert weregild.money.Money.format(b_neg.gross) == "EUR -120.00"
+    let zero_rate = weregild.vat.VatRate.from_bps(0u32)
+    let gz = weregild.tax.tax_from_gross(x3_eur("-120.00"), zero_rate, .HalfEven) ?? x3_eur("9.99")
+    assert weregild.money.Money.format(gz) == "EUR 0.00"
+}
+
+test "x3 vat standard rate spot check all 27 and rate text" {
+    // INV-id: WER-11
+    assert x3_std(.AT) == 2000u32
+    assert x3_std(.BE) == 2100u32
+    assert x3_std(.BG) == 2000u32
+    assert x3_std(.CY) == 1900u32
+    assert x3_std(.CZ) == 2100u32
+    assert x3_std(.DE) == 1900u32
+    assert x3_std(.DK) == 2500u32
+    assert x3_std(.EE) == 2400u32
+    assert x3_std(.EL) == 2400u32
+    assert x3_std(.ES) == 2100u32
+    assert x3_std(.FI) == 2550u32
+    assert x3_std(.FR) == 2000u32
+    assert x3_std(.HR) == 2500u32
+    assert x3_std(.HU) == 2700u32
+    assert x3_std(.IE) == 2300u32
+    assert x3_std(.IT) == 2200u32
+    assert x3_std(.LT) == 2100u32
+    assert x3_std(.LU) == 1700u32
+    assert x3_std(.LV) == 2100u32
+    assert x3_std(.MT) == 1800u32
+    assert x3_std(.NL) == 2100u32
+    assert x3_std(.PL) == 2300u32
+    assert x3_std(.PT) == 2300u32
+    assert x3_std(.RO) == 2100u32
+    assert x3_std(.SE) == 2500u32
+    assert x3_std(.SI) == 2200u32
+    assert x3_std(.SK) == 2300u32
+    assert weregild.vat.code_of(.EL) == "EL"
+    assert weregild.vat.code_of(.CY) == "CY"
+    assert weregild.vat.VatRate.text(weregild.vat.VatRate.from_bps(550u32)) == "5.50"
+    assert weregild.vat.VatRate.text(weregild.vat.VatRate.from_bps(210u32)) == "2.10"
+    assert weregild.vat.VatRate.text(weregild.vat.VatRate.from_bps(2550u32)) == "25.50"
+}
+
+test "x3 vat apply destination reverse charge and missing category" {
+    // INV-id: WER-11
+    let net = x3_eur("100.00")
+    let b2c = weregild.tax.apply(net, .DE, .Standard, .IntraEuB2C, .HalfEven) ?? weregild.tax.Taxed { net, tax: x3_eur("0.00"), gross: net, rate: weregild.vat.VatRate.ZERO, treatment: .DomesticTaxable }
+    assert b2c.rate.bps == 1900u32
+    assert weregild.money.Money.format(b2c.tax) == "EUR 19.00"
+    assert weregild.money.Money.format(b2c.gross) == "EUR 119.00"
+    let rc = weregild.tax.apply(net, .DK, .Reduced, .IntraEuB2BReverseCharge, .HalfEven) ?? weregild.tax.Taxed { net, tax: x3_eur("0.00"), gross: net, rate: weregild.vat.VatRate.ZERO, treatment: .DomesticTaxable }
+    assert rc.rate.bps == 0u32
+    assert weregild.money.Money.format(rc.tax) == "EUR 0.00"
+    assert weregild.money.Money.format(rc.gross) == "EUR 100.00"
+    assert rc.treatment is .IntraEuB2BReverseCharge
+    let ex = weregild.tax.apply(net, .FR, .Standard, .Exempt, .HalfEven) ?? weregild.tax.Taxed { net, tax: x3_eur("0.00"), gross: net, rate: weregild.vat.VatRate.ZERO, treatment: .DomesticTaxable }
+    assert ex.rate.bps == 0u32
+    assert weregild.money.Money.format(ex.tax) == "EUR 0.00"
+    try {
+        let _ = weregild.tax.apply(net, .DK, .Reduced, .DomesticTaxable, .HalfEven)?
+        assert false
+    } catch {
+        weregild.vat.NoSuchRate { .. } => assert true
+        _ => assert false
+    }
+}
+
+test "x3 proration negative kept boundaries and clamping" {
+    // INV-id: WER-12
+    let amount = x3_eur("100.00")
+    try {
+        let _ = weregild.proration.prorate(amount, -1i64, 30i64, .HalfEven)?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    try {
+        let _ = weregild.proration.prorate(amount, 1i64, -30i64, .HalfEven)?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    try {
+        let _ = weregild.proration.prorate(amount, 1i64, 0i64, .HalfEven)?
+        assert false
+    } catch {
+        std.DivByZero { .. } => assert true
+        _ => assert false
+    }
+    let z = weregild.proration.prorate(amount, 0i64, 30i64, .HalfEven) ?? x3_eur("9.99")
+    assert weregild.money.Money.format(z) == "EUR 0.00"
+    let full = weregild.proration.prorate(amount, 30i64, 30i64, .HalfEven) ?? x3_eur("9.99")
+    assert weregild.money.Money.exact_eq(full, amount)
+    let half = weregild.proration.prorate(amount, 15i64, 30i64, .HalfEven) ?? x3_eur("9.99")
+    assert weregild.money.Money.format(half) == "EUR 50.00"
+    let over = weregild.proration.prorate(amount, 31i64, 30i64, .HalfEven) ?? x3_eur("9.99")
+    assert weregild.money.Money.format(over) == "EUR 103.33"
+    let neg = weregild.proration.prorate(x3_eur("-100.00"), 15i64, 30i64, .HalfEven) ?? x3_eur("9.99")
+    assert weregild.money.Money.format(neg) == "EUR -50.00"
+    let plan_a = weregild.subscription.Plan.new("monthly", x3_eur("100.00"), 30i64) ?? weregild.subscription.Plan { code: "monthly", period_amount: x3_eur("100.00"), period_days: 30i64 }
+    let plan_b = weregild.subscription.Plan.new("pro", x3_eur("300.00"), 30i64) ?? weregild.subscription.Plan { code: "pro", period_amount: x3_eur("300.00"), period_days: 30i64 }
+    let cycle = weregild.subscription.Cycle.new(100i64, 130i64) ?? weregild.subscription.Cycle { start_day: 100i64, end_day: 130i64 }
+    let sub = weregild.subscription.Subscription.new(plan_a, cycle)
+    let at_start = weregild.proration.cancel_at(sub, 100i64, .HalfEven) ?? weregild.proration.Proration { credit: x3_eur("0.00"), charge: x3_eur("0.00"), net: x3_eur("0.00") }
+    assert weregild.money.Money.format(at_start.credit) == "EUR 100.00"
+    assert weregild.money.Money.format(at_start.charge) == "EUR 0.00"
+    assert weregild.money.Money.format(at_start.net) == "EUR -100.00"
+    let at_last = weregild.proration.cancel_at(sub, 129i64, .HalfEven) ?? weregild.proration.Proration { credit: x3_eur("0.00"), charge: x3_eur("0.00"), net: x3_eur("0.00") }
+    assert weregild.money.Money.format(at_last.credit) == "EUR 3.33"
+    assert weregild.money.Money.format(at_last.net) == "EUR -3.33"
+    let at_end = weregild.proration.cancel_at(sub, 130i64, .HalfEven) ?? weregild.proration.Proration { credit: x3_eur("0.00"), charge: x3_eur("0.00"), net: x3_eur("0.00") }
+    assert weregild.money.Money.format(at_end.credit) == "EUR 0.00"
+    assert weregild.money.Money.format(at_end.net) == "EUR 0.00"
+    let after_end = weregild.proration.cancel_at(sub, 200i64, .HalfEven) ?? weregild.proration.Proration { credit: x3_eur("0.00"), charge: x3_eur("0.00"), net: x3_eur("0.00") }
+    assert weregild.money.Money.format(after_end.credit) == "EUR 0.00"
+    let before = weregild.proration.cancel_at(sub, 50i64, .HalfEven) ?? weregild.proration.Proration { credit: x3_eur("0.00"), charge: x3_eur("0.00"), net: x3_eur("0.00") }
+    assert weregild.money.Money.format(before.credit) == "EUR 100.00"
+    let change = weregild.proration.change_plan(sub, plan_b, 115i64, .HalfEven) ?? weregild.proration.Proration { credit: x3_eur("0.00"), charge: x3_eur("0.00"), net: x3_eur("0.00") }
+    assert weregild.money.Money.format(change.credit) == "EUR 50.00"
+    assert weregild.money.Money.format(change.charge) == "EUR 150.00"
+    assert weregild.money.Money.format(change.net) == "EUR 100.00"
+    let change_end = weregild.proration.change_plan(sub, plan_b, 130i64, .HalfEven) ?? weregild.proration.Proration { credit: x3_eur("0.00"), charge: x3_eur("0.00"), net: x3_eur("0.00") }
+    assert weregild.money.Money.format(change_end.credit) == "EUR 0.00"
+    assert weregild.money.Money.format(change_end.charge) == "EUR 0.00"
+    assert weregild.money.Money.format(change_end.net) == "EUR 0.00"
+}
+
+test "x3 proration saturates extreme direct cycles without trapping" {
+    // INV-id: WER-12, WER-24, WER-17
+    let extreme = weregild.subscription.Cycle { start_day: std.i64.MIN, end_day: std.i64.MAX }
+    assert weregild.subscription.Cycle.days(extreme) == std.i64.MAX
+    assert weregild.subscription.Cycle.overlap(extreme, extreme) == std.i64.MAX
+    assert weregild.subscription.Cycle.contains(extreme, 0i64)
+    let plan = weregild.subscription.Plan.new("free", x3_eur("0.00"), 30i64) ?? weregild.subscription.Plan { code: "free", period_amount: x3_eur("0.00"), period_days: 30i64 }
+    let sub = weregild.subscription.Subscription.new(plan, extreme)
+    let cancelled = weregild.proration.cancel_at(sub, 0i64, .HalfEven) ?? weregild.proration.Proration { credit: x3_eur("9.99"), charge: x3_eur("9.99"), net: x3_eur("9.99") }
+    assert weregild.money.Money.format(cancelled.credit) == "EUR 0.00"
+    assert weregild.money.Money.format(cancelled.net) == "EUR 0.00"
+    let at_min = weregild.proration.cancel_at(sub, std.i64.MIN, .HalfEven) ?? weregild.proration.Proration { credit: x3_eur("9.99"), charge: x3_eur("9.99"), net: x3_eur("9.99") }
+    assert weregild.money.Money.format(at_min.credit) == "EUR 0.00"
+    let inverted = weregild.subscription.Cycle { start_day: 20i64, end_day: 10i64 }
+    let full = weregild.subscription.Cycle { start_day: 0i64, end_day: 100i64 }
+    assert weregild.subscription.Cycle.overlap(inverted, full) == 0i64
+    assert !weregild.subscription.Cycle.contains(inverted, 15i64)
+}
+
+test "x3 subscription overlap boundaries symmetry and reversal" {
+    // INV-id: WER-24
+    let a = weregild.subscription.Cycle.new(10i64, 20i64) ?? weregild.subscription.Cycle { start_day: 10i64, end_day: 20i64 }
+    let b = weregild.subscription.Cycle.new(20i64, 30i64) ?? weregild.subscription.Cycle { start_day: 20i64, end_day: 30i64 }
+    let c = weregild.subscription.Cycle.new(15i64, 25i64) ?? weregild.subscription.Cycle { start_day: 15i64, end_day: 25i64 }
+    assert weregild.subscription.Cycle.overlap(a, a) == 10i64
+    assert weregild.subscription.Cycle.overlap(a, b) == 0i64
+    assert weregild.subscription.Cycle.overlap(b, a) == 0i64
+    assert weregild.subscription.Cycle.overlap(a, c) == 5i64
+    assert weregild.subscription.Cycle.overlap(c, a) == 5i64
+    assert weregild.subscription.Cycle.contains(a, 10i64)
+    assert !weregild.subscription.Cycle.contains(a, 20i64)
+    assert weregild.subscription.Cycle.contains(b, 20i64)
+    let left = weregild.subscription.Cycle.new(-5i64, 15i64) ?? weregild.subscription.Cycle { start_day: -5i64, end_day: 15i64 }
+    assert weregild.subscription.Cycle.overlap(a, left) == 5i64
+    let empty = weregild.subscription.Cycle.new(5i64, 5i64) ?? weregild.subscription.Cycle { start_day: 5i64, end_day: 5i64 }
+    assert weregild.subscription.Cycle.days(empty) == 0i64
+    assert weregild.subscription.Cycle.overlap(empty, x3_full_cycle()) == 0i64
+    try {
+        let _ = weregild.subscription.Cycle.new(20i64, 10i64)?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+    }
+}
+
+test "x3 usage tier boundaries graduated volume unbounded and zero price" {
+    // INV-id: WER-23
+    let g10 = weregild.usage.rate(x3_plan(.Graduated), x3_dec("10"), .HalfEven) ?? x3_lines()
+    assert g10.len() == 1u64
+    let t10 = weregild.money.Money.sum(g10.view_of(), move weregild.currency.EUR {}) ?? x3_eur("9.99")
+    assert weregild.money.Money.format(t10) == "EUR 1.00"
+    let g20 = weregild.usage.rate(x3_plan(.Graduated), x3_dec("20"), .HalfEven) ?? x3_lines()
+    assert g20.len() == 2u64
+    let t20 = weregild.money.Money.sum(g20.view_of(), move weregild.currency.EUR {}) ?? x3_eur("9.99")
+    assert weregild.money.Money.format(t20) == "EUR 1.50"
+    let g25 = weregild.usage.rate(x3_plan(.Graduated), x3_dec("25"), .HalfEven) ?? x3_lines()
+    assert g25.len() == 3u64
+    let t25 = weregild.money.Money.sum(g25.view_of(), move weregild.currency.EUR {}) ?? x3_eur("9.99")
+    assert weregild.money.Money.format(t25) == "EUR 1.60"
+    let ghalf = weregild.usage.rate(x3_plan(.Graduated), x3_dec("10.5"), .HalfEven) ?? x3_lines()
+    assert ghalf.len() == 2u64
+    let thalf = weregild.money.Money.sum(ghalf.view_of(), move weregild.currency.EUR {}) ?? x3_eur("9.99")
+    assert weregild.money.Money.format(thalf) == "EUR 1.02"
+    let gzero = weregild.usage.rate(x3_plan(.Graduated), x3_dec("0"), .HalfEven) ?? x3_lines()
+    assert gzero.len() == 0u64
+    let v10 = weregild.usage.rate(x3_plan(.Volume), x3_dec("10"), .HalfEven) ?? x3_lines()
+    assert v10.len() == 1u64
+    assert weregild.money.Money.format(v10[0u64]) == "EUR 1.00"
+    let v1001 = weregild.usage.rate(x3_plan(.Volume), x3_dec("10.01"), .HalfEven) ?? x3_lines()
+    assert v1001.len() == 1u64
+    assert weregild.money.Money.format(v1001[0u64]) == "EUR 0.50"
+    let v20 = weregild.usage.rate(x3_plan(.Volume), x3_dec("20"), .HalfEven) ?? x3_lines()
+    assert weregild.money.Money.format(v20[0u64]) == "EUR 1.00"
+    let v2001 = weregild.usage.rate(x3_plan(.Volume), x3_dec("20.01"), .HalfEven) ?? x3_lines()
+    assert weregild.money.Money.format(v2001[0u64]) == "EUR 0.40"
+    let v1000 = weregild.usage.rate(x3_plan(.Volume), x3_dec("1000"), .HalfEven) ?? x3_lines()
+    assert v1000.len() == 1u64
+    assert weregild.money.Money.format(v1000[0u64]) == "EUR 20.00"
+    let finite_tiers: Vec<weregild.usage.Tier<weregild.currency.EUR>> = Vec.new<weregild.usage.Tier<weregild.currency.EUR>>()
+    finite_tiers.push(weregild.usage.Tier { up_to: .Some(x3_dec("10")), unit_price: x3_eur("0.10") })
+    finite_tiers.push(weregild.usage.Tier { up_to: .Some(x3_dec("20")), unit_price: x3_eur("0.05") })
+    let finite_vol: weregild.usage.PricePlan<weregild.currency.EUR> = weregild.usage.PricePlan { metric: "api_calls", tiers: finite_tiers, mode: .Volume }
+    let vfinite = weregild.usage.rate(finite_vol, x3_dec("30"), .HalfEven) ?? x3_lines()
+    assert vfinite.len() == 1u64
+    assert weregild.money.Money.format(vfinite[0u64]) == "EUR 1.50"
+    let zero_tiers: Vec<weregild.usage.Tier<weregild.currency.EUR>> = Vec.new<weregild.usage.Tier<weregild.currency.EUR>>()
+    zero_tiers.push(weregild.usage.Tier { up_to: .Some(x3_dec("5")), unit_price: x3_eur("0.00") })
+    zero_tiers.push(weregild.usage.Tier { up_to: .None, unit_price: x3_eur("0.00") })
+    let zero_tiers2: Vec<weregild.usage.Tier<weregild.currency.EUR>> = Vec.new<weregild.usage.Tier<weregild.currency.EUR>>()
+    zero_tiers2.push(weregild.usage.Tier { up_to: .Some(x3_dec("5")), unit_price: x3_eur("0.00") })
+    zero_tiers2.push(weregild.usage.Tier { up_to: .None, unit_price: x3_eur("0.00") })
+    let zero_grad: weregild.usage.PricePlan<weregild.currency.EUR> = weregild.usage.PricePlan { metric: "api_calls", tiers: zero_tiers, mode: .Graduated }
+    let zero_vol: weregild.usage.PricePlan<weregild.currency.EUR> = weregild.usage.PricePlan { metric: "api_calls", tiers: zero_tiers2, mode: .Volume }
+    let zg = weregild.usage.rate(zero_grad, x3_dec("10"), .HalfEven) ?? x3_lines()
+    assert zg.len() == 2u64
+    let zgt = weregild.money.Money.sum(zg.view_of(), move weregild.currency.EUR {}) ?? x3_eur("9.99")
+    assert weregild.money.Money.format(zgt) == "EUR 0.00"
+    let zv = weregild.usage.rate(zero_vol, x3_dec("10"), .HalfEven) ?? x3_lines()
+    assert zv.len() == 1u64
+    assert weregild.money.Money.format(zv[0u64]) == "EUR 0.00"
+    let no_tiers: Vec<weregild.usage.Tier<weregild.currency.EUR>> = Vec.new<weregild.usage.Tier<weregild.currency.EUR>>()
+    let bad_plan: weregild.usage.PricePlan<weregild.currency.EUR> = weregild.usage.PricePlan { metric: "api_calls", tiers: no_tiers, mode: .Graduated }
+    try {
+        let _ = weregild.usage.rate(bad_plan, x3_dec("1"), .HalfEven)?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+}
+
+test "x3 usage window boundaries idempotency and charge_total" {
+    // INV-id: WER-13, WER-23
+    let ledger = weregild.usage.UsageLedger.new()
+    let r1 = weregild.usage.UsageLedger.ingest(mut ledger, x3_event("e1", "2.50", 100u64))?
+    assert r1 is .Accepted
+    let r2 = weregild.usage.UsageLedger.ingest(mut ledger, x3_event("e1", "2.50", 100u64))?
+    assert r2 is .Duplicate
+    let r3 = weregild.usage.UsageLedger.ingest(mut ledger, x3_event("e1", "2.51", 100u64))?
+    assert r3 is .Conflict
+    let r4 = weregild.usage.UsageLedger.ingest(mut ledger, x3_event("e2", "1.0", 200u64))?
+    assert r4 is .Accepted
+    assert weregild.usage.UsageLedger.len(ledger) == 2u64
+    let win = weregild.usage.UsageLedger.total_between(ledger, "api_calls", 100u64, 200u64)?
+    assert decimal.Decimal.cmp(win, x3_dec("2.50")) is .Equal
+    let tail = weregild.usage.UsageLedger.total_between(ledger, "api_calls", 101u64, 300u64)?
+    assert decimal.Decimal.cmp(tail, x3_dec("1")) is .Equal
+    let all = weregild.usage.UsageLedger.total(ledger, "api_calls")?
+    assert decimal.Decimal.cmp(all, x3_dec("3.5")) is .Equal
+    let due = weregild.usage.charge_total(x3_plan(.Graduated), ledger, 200u64, .HalfEven) ?? x3_eur("9.99")
+    assert weregild.money.Money.format(due) == "EUR 0.25"
+}
+
+test "x3 fx directional round trips identity and unknown currency" {
+    // INV-id: WER-14
+    let table = weregild.fx.FxTable.reference()
+    let eur100 = x3_eur("100.00")
+    let usd = weregild.fx.to_target(eur100, table, move weregild.currency.USD {}, .HalfEven) ?? x3_usd("0.00")
+    assert weregild.money.Money.format(usd) == "USD 108.23"
+    let back = weregild.fx.to_target(usd, table, move weregild.currency.EUR {}, .HalfEven) ?? x3_eur("0.00")
+    assert weregild.money.Money.exact_eq(back, eur100)
+    let usd100 = weregild.money.Money.from_minor(10000i64, move weregild.currency.USD {}) ?? x3_usd("0.00")
+    let to_eur = weregild.fx.to_eur(usd100, table, .HalfEven) ?? x3_eur("0.00")
+    assert weregild.money.Money.format(to_eur) == "EUR 92.40"
+    let jpy = weregild.fx.eur_to(eur100, table, move weregild.currency.JPY {}, .HalfEven) ?? x3_jpy("0")
+    assert weregild.money.Money.format(jpy) == "JPY 16050"
+    let jpy_back = weregild.fx.to_target(jpy, table, move weregild.currency.EUR {}, .HalfEven) ?? x3_eur("0.00")
+    assert weregild.money.Money.exact_eq(jpy_back, eur100)
+    let kwd = weregild.fx.eur_to(eur100, table, move weregild.currency.KWD {}, .HalfEven) ?? x3_kwd("0.000")
+    assert weregild.money.Money.format(kwd) == "KWD 33.100"
+    let kwd_back = weregild.fx.to_target(kwd, table, move weregild.currency.EUR {}, .HalfEven) ?? x3_eur("0.00")
+    assert weregild.money.Money.exact_eq(kwd_back, eur100)
+    let modes: [decimal.Rounding; 7] = [.HalfEven, .HalfAwayFromZero, .HalfTowardZero, .TowardZero, .AwayFromZero, .Ceiling, .Floor]
+    let odd = x3_eur("123.45")
+    for mode in modes {
+        let same = weregild.fx.eur_to(odd, table, move weregild.currency.EUR {}, mode) ?? x3_eur("0.00")
+        assert weregild.money.Money.exact_eq(same, odd)
+        let same2 = weregild.fx.to_eur(odd, table, mode) ?? x3_eur("0.00")
+        assert weregild.money.Money.exact_eq(same2, odd)
+    }
+    for code in ["EUR", "USD", "GBP", "CHF", "JPY", "SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "RON", "BGN", "KWD"] {
+        let r = table.lookup(code)
+        let .Some(rate) = r else { assert false; return }
+        assert decimal.Decimal.is_positive(rate.per_eur)
+    }
+    assert table.lookup("XXX") is .None
+    let aed = weregild.money.Money.from_minor(100i64, move weregild.currency.AED {}) ?? weregild.money.Money.zero(move weregild.currency.AED {})
+    try {
+        let _ = weregild.fx.to_target(aed, table, move weregild.currency.EUR {}, .HalfEven)?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    try {
+        let _ = weregild.fx.to_eur(aed, table, .HalfEven)?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+}
+
+test "x3 invoice guard order and terminals" {
+    // INV-id: WER-04
+    let both = x3_draft("")
+    let empty_wins: bool = try {
+        let _ = both.issue()?
+        false
+    } catch {
+        weregild.invoice.InvoiceError.EmptyInvoice => true
+        weregild.invoice.InvoiceError.MissingNumber => false
+        weregild.invoice.InvoiceError.InvalidTransition { .. } => false
+        weregild.invoice.InvoiceError.NotIssued => false
+        weregild.invoice.InvoiceError.AlreadyPaid => false
+    }
+    assert empty_wins
+    let no_number = x3_draft_line("", x3_line("Hosting", "1", "100.00", 2000u32))
+    let number_refused: bool = try {
+        let _ = no_number.issue()?
+        false
+    } catch {
+        weregild.invoice.InvoiceError.MissingNumber => true
+        weregild.invoice.InvoiceError.EmptyInvoice => false
+        weregild.invoice.InvoiceError.InvalidTransition { .. } => false
+        weregild.invoice.InvoiceError.NotIssued => false
+        weregild.invoice.InvoiceError.AlreadyPaid => false
+    }
+    assert number_refused
+    let draft = x3_draft_line("INV-X-001", x3_line("Hosting", "1", "100.00", 2000u32))
+    let pay_draft: bool = try {
+        let _ = draft.pay()?
+        false
+    } catch {
+        weregild.invoice.InvoiceError.NotIssued => true
+        weregild.invoice.InvoiceError.InvalidTransition { .. } => false
+        weregild.invoice.InvoiceError.AlreadyPaid => false
+        weregild.invoice.InvoiceError.EmptyInvoice => false
+        weregild.invoice.InvoiceError.MissingNumber => false
+    }
+    assert pay_draft
+    let issued = draft.issue() ?? draft
+    let paid = issued.pay() ?? issued
+    assert paid.status == weregild.invoice.InvoiceStatus.Paid
+    let pay_paid: bool = try {
+        let _ = paid.pay()?
+        false
+    } catch {
+        weregild.invoice.InvoiceError.AlreadyPaid => true
+        weregild.invoice.InvoiceError.InvalidTransition { .. } => false
+        weregild.invoice.InvoiceError.NotIssued => false
+        weregild.invoice.InvoiceError.EmptyInvoice => false
+        weregild.invoice.InvoiceError.MissingNumber => false
+    }
+    assert pay_paid
+    let void_paid: bool = try {
+        let _ = paid.void()?
+        false
+    } catch {
+        weregild.invoice.InvoiceError.InvalidTransition { .. } => true
+        weregild.invoice.InvoiceError.NotIssued => false
+        weregild.invoice.InvoiceError.AlreadyPaid => false
+        weregild.invoice.InvoiceError.EmptyInvoice => false
+        weregild.invoice.InvoiceError.MissingNumber => false
+    }
+    assert void_paid
+    let voided = issued.void() ?? issued
+    assert voided.status == weregild.invoice.InvoiceStatus.Void
+    let void_void: bool = try {
+        let _ = voided.void()?
+        false
+    } catch {
+        weregild.invoice.InvoiceError.InvalidTransition { .. } => true
+        weregild.invoice.InvoiceError.NotIssued => false
+        weregild.invoice.InvoiceError.AlreadyPaid => false
+        weregild.invoice.InvoiceError.EmptyInvoice => false
+        weregild.invoice.InvoiceError.MissingNumber => false
+    }
+    assert void_void
+    let pay_void: bool = try {
+        let _ = voided.pay()?
+        false
+    } catch {
+        weregild.invoice.InvoiceError.InvalidTransition { .. } => true
+        weregild.invoice.InvoiceError.NotIssued => false
+        weregild.invoice.InvoiceError.AlreadyPaid => false
+        weregild.invoice.InvoiceError.EmptyInvoice => false
+        weregild.invoice.InvoiceError.MissingNumber => false
+    }
+    assert pay_void
+    let issue_void: bool = try {
+        let _ = voided.issue()?
+        false
+    } catch {
+        weregild.invoice.InvoiceError.InvalidTransition { .. } => true
+        weregild.invoice.InvoiceError.NotIssued => false
+        weregild.invoice.InvoiceError.AlreadyPaid => false
+        weregild.invoice.InvoiceError.EmptyInvoice => false
+        weregild.invoice.InvoiceError.MissingNumber => false
+    }
+    assert issue_void
+}
+
+test "x3 invoice journal replay returns recorded snapshot and failed apply records nothing" {
+    // INV-id: WER-02
+    let draft = x3_draft_line("INV-X-002", x3_line("Hosting", "1", "100.00", 2000u32))
+    let book = weregild.invoice.InvoiceBook.new(draft)
+    let k1 = weregild.invoice.IdempotencyKey.from("audit-1")
+    let k2 = weregild.invoice.IdempotencyKey.from("audit-2")
+    let r1 = book.apply(k1, weregild.invoice.InvoiceCommand.Issue) ?? x3_outcome_fallback()
+    assert r1.is_applied()
+    let r2 = book.apply(k2, weregild.invoice.InvoiceCommand.Pay) ?? x3_outcome_fallback()
+    assert r2.is_applied()
+    assert book.current().status == weregild.invoice.InvoiceStatus.Paid
+    assert book.applied_count() == 2u64
+    let replay_issue = book.apply(k1, weregild.invoice.InvoiceCommand.Issue) ?? x3_outcome_fallback()
+    assert replay_issue.is_replayed()
+    assert replay_issue.invoice().status == weregild.invoice.InvoiceStatus.Issued
+    assert book.current().status == weregild.invoice.InvoiceStatus.Paid
+    let replay_other = book.apply(k1, weregild.invoice.InvoiceCommand.Void) ?? x3_outcome_fallback()
+    assert replay_other.is_replayed()
+    assert replay_other.invoice().status == weregild.invoice.InvoiceStatus.Issued
+    assert book.applied_count() == 2u64
+    let draft2 = x3_draft_line("INV-X-003", x3_line("Hosting", "1", "100.00", 2000u32))
+    let book2 = weregild.invoice.InvoiceBook.new(draft2)
+    let kf = weregild.invoice.IdempotencyKey.from("audit-fail")
+    let failed: bool = try {
+        let _ = book2.apply(kf, weregild.invoice.InvoiceCommand.Pay)?
+        false
+    } catch {
+        weregild.invoice.InvoiceError.NotIssued => true
+        weregild.invoice.InvoiceError.InvalidTransition { .. } => false
+        weregild.invoice.InvoiceError.AlreadyPaid => false
+        weregild.invoice.InvoiceError.EmptyInvoice => false
+        weregild.invoice.InvoiceError.MissingNumber => false
+    }
+    assert failed
+    assert book2.applied_count() == 0u64
+    assert book2.sequence() == 0u64
+    assert book2.current().status == weregild.invoice.InvoiceStatus.Draft
+    let reused = book2.apply(kf, weregild.invoice.InvoiceCommand.Issue) ?? x3_outcome_fallback()
+    assert reused.is_applied()
+    assert book2.applied_count() == 1u64
+}
+
+test "x3 invoice numbering sequence and totals on negative lines" {
+    // INV-id: WER-22, WER-01
+    let book = weregild.invoice.InvoiceBook.new(x3_draft(""))
+    assert book.sequence() == 0u64
+    assert book.next_number("INV") == "INV-000001"
+    assert book.next_number("INV") == "INV-000002"
+    assert book.next_number("CR") == "CR-000003"
+    assert book.sequence() == 3u64
+    let inv = x3_draft("INV-X-004")
+    let inv1 = inv.add_line(x3_line("Credit", "1", "-100.00", 2000u32)) ?? inv
+    let inv2 = inv1.add_line(x3_line("Charge", "1", "30.00", 1000u32)) ?? inv1
+    let totals = inv2.totals() ?? x3_totals_zero()
+    assert weregild.money.Money.format(totals.subtotal) == "EUR -70.00"
+    assert weregild.money.Money.format(totals.tax) == "EUR -17.00"
+    assert weregild.money.Money.format(totals.total) == "EUR -87.00"
+    let rebuilt = weregild.money.Money.add(totals.subtotal, totals.tax) ?? totals.total
+    assert weregild.money.Money.exact_eq(rebuilt, totals.total)
+}

@@ -225,7 +225,7 @@ tier = "T3"
 target = "T1"
 mechanism = "orchestrator built only from conserving kernels (Invoice.totals with T1 ensures subtotal+tax==total) + exhaustive replay differential + z3 SMT-LIB2 composition proof: run totals == invoice totals and replay returns identical totals for a 2-key journal"
 artifact = "proof/wer19_billing.json"
-artifact_hash = "sha256:ed8f6aba728893a362e26c45554e49c953306b7925578473425632844bcc834c"
+artifact_hash = "sha256:bb9cfcf64427fd5b7c06f20ecdb35def0e0c7effe548396304c2e19bbe8d90ae"
 gate = "G2"
 status = "proven"
 extra_artifacts = ["proof/smt/wer19_billing_conservation.smt2"]

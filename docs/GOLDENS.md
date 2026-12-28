@@ -327,7 +327,7 @@ All strings are exact compact RFC 8259 JSON (field order fixed).
   `INV-id gate: OK (<n> tests scanned)` with `missing INV-id: 0`; `proof/INV_MAP.md` is the
   last checked-in map snapshot, regenerated with `--inv-map --map`.
 - The API-coverage gate (`blood run weregild.gates.main -- --api-coverage weregild`) is
-  expected to report `API coverage gate: OK (148/148 public functions mapped, 148 entries,
+  expected to report `API coverage gate: OK (149/149 public functions mapped, 148 entries,
   0 uncovered, 0 stale)`; the mapping is `proof/API_COVERAGE.md`.
 - The trap-audit gate (`blood run weregild.gates.main -- --trap-audit`) is expected to
   report `trap audit gate: OK (51 sites, 51 allowlisted, 0 unreviewed, 0 stale)`; the

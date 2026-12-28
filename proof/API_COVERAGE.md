@@ -1,21 +1,21 @@
 # weregild — API-invariant coverage (LANE Q2, refreshed LANE T2, WAVE 11, 2026-12-28)
 
 Doctrine: every public API must have at least one invariant from `inv.toml`.
-Scope: the public functions of package `weregild` (12 library modules, 148 `pub fn`
+Scope: the public functions of package `weregild` (12 library modules, 149 `pub fn`
 declarations). `weregild/currency.blood` exports zero-sized marker types and the `Currency`
 trait (no `pub fn`); facade constant `weregild.VERSION` is not a function.
 
-WAVE 11 refresh: the public function set is unchanged since the W9 gate landed (148
+WAVE 16 refresh: added `InvoiceBook.rebind|WER-02,WER-19` (billing journal-preserving rebind); gate reports 149/149 mapped. WAVE 11 note: the public function set was unchanged since the W9 gate landed (149
 `pub fn` across the 12 library modules; the `weregild.gates`/`weregild.fuzz`/other edge
-packages are out of scope, as before). Re-running the gate reports 148/148 mapped, 0
-uncovered, 0 stale; no row below changed. `docs/API.md` lists all 148 symbols.
+packages are out of scope, as before). Re-running the gate reports 149/149 mapped, 0
+uncovered, 0 stale; no row below changed. `docs/API.md` lists all 149 symbols.
 
 ## Gate command
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 blood --db /tmp/wg-T2-db run weregild.gates.main -- --api-coverage weregild
-# API coverage gate: OK (148/148 public functions mapped, 148 entries, 0 uncovered, 0 stale)
+# API coverage gate: OK (149/149 public functions mapped, 149 entries, 0 uncovered, 0 stale)
 ```
 
 The gate is implemented in `weregild.gates/api_coverage.blood` and selected by
@@ -31,8 +31,8 @@ INV-id.
 
 | State | Public functions | Mapped to >= 1 INV-id | Uncovered |
 |---|---:|---:|---:|
-| Before this lane (no API-coverage gate or mapping) | 148 | 0 verified | 148 unmapped |
-| After this lane (`--api-coverage weregild`) | 148 | 148 | 0 |
+| Before this lane (no API-coverage gate or mapping) | 149 | 0 verified | 149 unmapped |
+| After this lane (`--api-coverage weregild`) | 149 | 149 | 0 |
 
 `Uncovered` table (symbols genuinely without an invariant): **empty (0 rows)**. Every public
 function is served by at least one existing invariant, so no new INV-id is proposed and none
@@ -40,7 +40,7 @@ was added to `inv.toml`. Accessors inherit the invariant of the representation t
 (e.g. `Money.amount` -> WER-18 scale; `AuditLog.entry` -> WER-05 chain; key/outcome accessors
 -> WER-02 idempotency).
 
-## Full mapping (148 symbols)
+## Full mapping (149 symbols)
 
 ### weregild.money (31)
 
@@ -266,7 +266,7 @@ blood --db /tmp/wg-T2-db check weregild.gates   -> ok: check
 blood --db /tmp/wg-T2-db lint weregild.gates    -> ok: 0 lint findings
 blood --db /tmp/wg-T2-db test weregild.gates    -> ok listed=0 picked=15 executed=15 passed=15 failed=0
 blood --db /tmp/wg-T2-db run weregild.gates.main -- --api-coverage weregild
-  -> API coverage gate: OK (148/148 public functions mapped, 148 entries, 0 uncovered, 0 stale)
+  -> API coverage gate: OK (149/149 public functions mapped, 149 entries, 0 uncovered, 0 stale)
 blood --db /tmp/wg-T2-db run weregild.gates.main -- weregild
   -> G0 no-float: OK (43 files scanned)
 ```

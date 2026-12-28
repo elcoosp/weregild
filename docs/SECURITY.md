@@ -411,9 +411,9 @@ Observed at the WAVE 14 snapshot (test count includes all nine workspace members
   edge suite, the W12/W13 wire and store adversarial suites, the oracle differential and
   the budget suites included);
 - `weregild.gates.main -- weregild`: `G0 no-float: OK (45 files scanned)`;
-- `weregild.gates.main -- --api-coverage weregild`: `API coverage gate: OK (148/148 public
+- `weregild.gates.main -- --api-coverage weregild`: `API coverage gate: OK (149/149 public
   functions mapped, 148 entries, 0 uncovered, 0 stale)`;
-- `weregild.gates.main -- --inv-map ...`: `INV-id gate: OK (549 tests scanned)` with
+- `weregild.gates.main -- --inv-map ...`: `INV-id gate: OK (573 tests scanned)` with
   `missing INV-id: 0`; `proof/INV_MAP.md` is the last checked-in map snapshot (regenerate
   it with `--inv-map --map`);
 - `weregild.gates.main -- --trap-audit`: `trap audit gate: OK (51 sites, 51 allowlisted,
@@ -542,5 +542,5 @@ blood --db /tmp/wg-V1-db run weregild.gates.main -- --api-coverage weregild
 
 Observed: `check` ok; `lint` `0 lint findings`; lane tests pass (incl. 12 wire adversarial,
 34 store tests); INV-id gate `OK` on `weregild` (and on `weregild.store`/`weregild.cli`);
-G0 no-float `OK (45 files scanned)`; API coverage `OK (148/148 public functions mapped, 0
+G0 no-float `OK (45 files scanned)`; API coverage `OK (149/149 public functions mapped, 0
 uncovered, 0 stale)`.

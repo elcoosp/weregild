@@ -1,0 +1,167 @@
+namespace weregild.examples.usage_to_invoice
+
+// Usage metering to invoice: ingest events idempotently, aggregate a billing window,
+// rate each metric with a PricePlan, then issue one invoice through weregild.billing.
+//
+// Run: blood build weregild.examples.usage_to_invoice.main -o /tmp/wg-usage-example
+//      /tmp/wg-usage-example
+
+priv fn dec(text: str) -> decimal.Decimal {
+    decimal.Decimal.parse(text) ?? decimal.Decimal.ZERO
+}
+
+priv fn eur(text: str) -> weregild.money.Money<weregild.currency.EUR> fails { std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact } {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {})?
+}
+
+priv fn ingest_name(ingest: weregild.usage.Ingest) -> str {
+    match ingest {
+        weregild.usage.Ingest.Accepted => "Accepted",
+        weregild.usage.Ingest.Duplicate => "Duplicate",
+        weregild.usage.Ingest.Conflict => "Conflict",
+    }
+}
+
+priv fn tier_text<C: weregild.currency.Currency + std.Copy>(lines: Vec<weregild.money.Money<C>>) -> str {
+    let out: str = ""
+    let i: u64 = 0u64
+    while i < lines.len() {
+        if i > 0u64 { out.push(",") }
+        out.push(weregild.money.Money.format(lines[i]))
+        i += 1u64
+    }
+    out
+}
+
+priv fn run() -> () needs { std.sys.Stdio } fails {
+    std.sys.IoError,
+    std.Malformed,
+    std.Overflow,
+    decimal.InvalidScale,
+    decimal.Inexact,
+    weregild.invoice.InvoiceError,
+    weregild.usage.UsageError
+} {
+    // 1. Usage events: two metrics, plus one duplicate id to show idempotent ingestion.
+    let ledger = weregild.usage.UsageLedger.new()
+    let api1: weregild.usage.UsageEvent = weregild.usage.UsageEvent.new("api-1", "api_calls", dec("4.50"), 10u64)?
+    let api2: weregild.usage.UsageEvent = weregild.usage.UsageEvent.new("api-2", "api_calls", dec("7.50"), 20u64)?
+    let api3: weregild.usage.UsageEvent = weregild.usage.UsageEvent.new("api-3", "api_calls", dec("8.00"), 30u64)?
+    let gb1: weregild.usage.UsageEvent = weregild.usage.UsageEvent.new("gb-1", "storage_gb", dec("2.50"), 15u64)?
+    let gb2: weregild.usage.UsageEvent = weregild.usage.UsageEvent.new("gb-2", "storage_gb", dec("1.50"), 25u64)?
+
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, api1)?
+    let dup = weregild.usage.UsageLedger.ingest(mut ledger, api1)?
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, api2)?
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, api3)?
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, gb1)?
+    let _ = weregild.usage.UsageLedger.ingest(mut ledger, gb2)?
+
+    // 2. Price plans: graduated API tiers and a flat storage rate.
+    let api_tiers: Vec<weregild.usage.Tier<weregild.currency.EUR>> = Vec.new<weregild.usage.Tier<weregild.currency.EUR>>()
+    api_tiers.push(weregild.usage.Tier { up_to: .Some(dec("10")), unit_price: eur("0.10")? })
+    api_tiers.push(weregild.usage.Tier { up_to: .Some(dec("100")), unit_price: eur("0.05")? })
+    api_tiers.push(weregild.usage.Tier { up_to: .None, unit_price: eur("0.02")? })
+    let api_plan: weregild.usage.PricePlan<weregild.currency.EUR> = weregild.usage.PricePlan { metric: "api_calls", tiers: api_tiers, mode: .Graduated }
+
+    let gb_tiers: Vec<weregild.usage.Tier<weregild.currency.EUR>> = Vec.new<weregild.usage.Tier<weregild.currency.EUR>>()
+    gb_tiers.push(weregild.usage.Tier { up_to: .None, unit_price: eur("0.20")? })
+    let gb_plan: weregild.usage.PricePlan<weregild.currency.EUR> = weregild.usage.PricePlan { metric: "storage_gb", tiers: gb_tiers, mode: .Graduated }
+
+    // 3. Rate the half-open billing window [0, 100).
+    let api_rated: weregild.usage.Rated<weregild.currency.EUR> = ledger.rollup(api_plan, 0u64, 100u64, .HalfEven)?
+    let gb_rated: weregild.usage.Rated<weregild.currency.EUR> = ledger.rollup(gb_plan, 0u64, 100u64, .HalfEven)?
+
+    let rate: weregild.vat.VatRate = match weregild.vat.rule_for(.FR, .Standard) {
+        .Some(r) => r,
+        .None => fail std.Malformed { at: 0u64 },
+    }
+
+    // 4. Turn the rated totals into invoice lines and run billing.
+    let usage_lines: Vec<weregild.invoice.LineItem<weregild.currency.EUR>> = Vec.new<weregild.invoice.LineItem<weregild.currency.EUR>>()
+    usage_lines.push(weregild.invoice.LineItem.new("API calls (20.00)", dec("1"), api_rated.total, rate.bps))
+    usage_lines.push(weregild.invoice.LineItem.new("Storage GB (4.00)", dec("1"), gb_rated.total, rate.bps))
+    let customer: weregild.billing.BillingCustomer = weregild.billing.BillingCustomer { name: "Usage Co", vat_country: .FR, treatment: .DomesticTaxable }
+    let request: weregild.billing.BillingRequest<weregild.currency.EUR> = weregild.billing.BillingRequest {
+        number: "INV-2026-101",
+        customer,
+        subscription_line: .None,
+        usage_lines,
+        period: weregild.billing.BillingPeriod { start_day: 19723i64, end_day: 19753i64 },
+    }
+    let book = weregild.invoice.InvoiceBook.new(weregild.invoice.Invoice.new("", move weregild.currency.EUR {}))
+    let out: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, request, weregild.invoice.IdempotencyKey.from(""))?
+    let invoice: weregild.invoice.Invoice<weregild.currency.EUR> = out.outcome.invoice()
+
+    let summary: str = ""
+    summary.push("usage to invoice\n")
+    summary.push("ledger: events=${ledger.len()} duplicate=${ingest_name(dup)}\n")
+    summary.push("api_calls: quantity=${decimal.Decimal.to_str(api_rated.quantity)} tiers=${api_rated.lines.len()} [${tier_text(api_rated.lines)}] charge=${weregild.money.Money.format(api_rated.total)}\n")
+    summary.push("storage_gb: quantity=${decimal.Decimal.to_str(gb_rated.quantity)} tiers=${gb_rated.lines.len()} [${tier_text(gb_rated.lines)}] charge=${weregild.money.Money.format(gb_rated.total)}\n")
+    summary.push("invoice: ${invoice.number} lines=${invoice.line_count()} applied=${out.outcome.is_applied()}\n")
+    summary.push("subtotal=${weregild.money.Money.format(out.totals.subtotal)}\n")
+    summary.push("tax=${weregild.money.Money.format(out.totals.tax)}\n")
+    summary.push("total=${weregild.money.Money.format(out.totals.total)}\n")
+    summary.push("done\n")
+    std.sys.Stdio.write_out(summary)?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    try {
+        run()?
+        0u8
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.write_out("usage_to_invoice error: I/O failure\n")?
+            1u8
+        },
+        std.Malformed { .. } => {
+            std.sys.Stdio.write_out("usage_to_invoice error: malformed input\n")?
+            1u8
+        },
+        std.Overflow { .. } => {
+            std.sys.Stdio.write_out("usage_to_invoice error: arithmetic overflow\n")?
+            1u8
+        },
+        decimal.InvalidScale { .. } => {
+            std.sys.Stdio.write_out("usage_to_invoice error: decimal scale mismatch\n")?
+            1u8
+        },
+        decimal.Inexact { .. } => {
+            std.sys.Stdio.write_out("usage_to_invoice error: decimal has too many fraction digits\n")?
+            1u8
+        },
+        weregild.invoice.InvoiceError.InvalidTransition { .. } => {
+            std.sys.Stdio.write_out("usage_to_invoice error: illegal invoice state transition\n")?
+            1u8
+        },
+        weregild.invoice.InvoiceError.NotIssued => {
+            std.sys.Stdio.write_out("usage_to_invoice error: invoice is not issued\n")?
+            1u8
+        },
+        weregild.invoice.InvoiceError.AlreadyPaid => {
+            std.sys.Stdio.write_out("usage_to_invoice error: invoice is already paid\n")?
+            1u8
+        },
+        weregild.invoice.InvoiceError.EmptyInvoice => {
+            std.sys.Stdio.write_out("usage_to_invoice error: cannot issue an empty invoice\n")?
+            1u8
+        },
+        weregild.invoice.InvoiceError.MissingNumber => {
+            std.sys.Stdio.write_out("usage_to_invoice error: invoice number is empty\n")?
+            1u8
+        },
+        weregild.usage.UsageError.EmptyId => {
+            std.sys.Stdio.write_out("usage_to_invoice error: usage event has an empty id\n")?
+            1u8
+        },
+        weregild.usage.UsageError.EmptyMetric => {
+            std.sys.Stdio.write_out("usage_to_invoice error: usage event has an empty metric\n")?
+            1u8
+        },
+        weregild.usage.UsageError.NonPositiveQuantity => {
+            std.sys.Stdio.write_out("usage_to_invoice error: usage event quantity must be positive\n")?
+            1u8
+        },
+    }
+}

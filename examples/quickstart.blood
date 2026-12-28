@@ -1,0 +1,220 @@
+namespace weregild.examples.quickstart
+
+// End-to-end weregild walkthrough: exact Money, VAT, invoice lifecycle with idempotency,
+// subscription proration, metered usage rating, FX conversion, audit chain, billing PDF
+// and durable store round trip.
+//
+// Run: blood build weregild.examples.quickstart.main -o /tmp/wg-example
+//      /tmp/wg-example [output.pdf]
+
+priv fn dec(text: str) -> decimal.Decimal {
+    decimal.Decimal.parse(text) ?? decimal.Decimal.ZERO
+}
+
+priv fn eur(text: str) -> weregild.money.Money<weregild.currency.EUR> fails { std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact } {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {})?
+}
+
+priv fn status_name(status: weregild.invoice.InvoiceStatus) -> str {
+    match status {
+        weregild.invoice.InvoiceStatus.Draft => "Draft",
+        weregild.invoice.InvoiceStatus.Issued => "Issued",
+        weregild.invoice.InvoiceStatus.Paid => "Paid",
+        weregild.invoice.InvoiceStatus.Void => "Void",
+    }
+}
+
+priv fn outcome_name<C: weregild.currency.Currency + std.Copy>(outcome: weregild.invoice.Outcome<C>) -> str {
+    if outcome.is_replayed() { "REPLAYED" } else { "APPLIED" }
+}
+
+priv fn ingest_name(ingest: weregild.usage.Ingest) -> str {
+    match ingest {
+        weregild.usage.Ingest.Accepted => "Accepted",
+        weregild.usage.Ingest.Duplicate => "Duplicate",
+        weregild.usage.Ingest.Conflict => "Conflict",
+    }
+}
+
+priv fn run(out_path: str) -> () needs { std.sys.Fs, std.sys.Stdio } fails {
+    std.sys.IoError,
+    std.Malformed,
+    std.Overflow,
+    std.DivByZero,
+    decimal.InvalidScale,
+    decimal.Inexact,
+    weregild.invoice.InvoiceError,
+    weregild.usage.UsageError
+} {
+    // 1. Exact Money values: parse refuses sub-minor digits instead of rounding.
+    let net: weregild.money.Money<weregild.currency.EUR> = eur("100.00")?
+    let extra: weregild.money.Money<weregild.currency.EUR> = eur("25.00")?
+    let sum: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.add(net, extra)?
+
+    // 2. France standard VAT lookup and tax breakdown.
+    let rate: weregild.vat.VatRate = match weregild.vat.rule_for(.FR, .Standard) {
+        .Some(r) => r,
+        .None => fail std.Malformed { at: 0u64 },
+    }
+    let bd: weregild.tax.TaxBreakdown<weregild.currency.EUR> = weregild.tax.breakdown(net, rate, .HalfEven)?
+
+    // 3. Line items and invoice, then issue and pay through InvoiceBook.
+    let draft: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("INV-2026-001", move weregild.currency.EUR {})
+    let around: weregild.invoice.Invoice<weregild.currency.EUR> = draft.add_line(weregild.invoice.LineItem.new("Consulting", dec("2"), eur("150.00")?, rate.bps))?
+    let with_lines: weregild.invoice.Invoice<weregild.currency.EUR> = around.add_line(weregild.invoice.LineItem.new("Support", dec("1"), eur("100.00")?, rate.bps))?
+    let invoice_totals: weregild.invoice.Totals<weregild.currency.EUR> = with_lines.totals()?
+
+    let book = weregild.invoice.InvoiceBook.new(with_lines)
+    let issue_key: weregild.invoice.IdempotencyKey = weregild.invoice.IdempotencyKey.from("issue-INV-2026-001")
+    let pay_key: weregild.invoice.IdempotencyKey = weregild.invoice.IdempotencyKey.from("pay-INV-2026-001")
+    let issued: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply(issue_key.clone(), weregild.invoice.InvoiceCommand.Issue)?
+    let paid: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply(pay_key.clone(), weregild.invoice.InvoiceCommand.Pay)?
+    let replayed: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply(pay_key.clone(), weregild.invoice.InvoiceCommand.Pay)?
+    let replay_invoice: weregild.invoice.Invoice<weregild.currency.EUR> = replayed.invoice()
+
+    // 4. Subscription proration for 10 of 30 days.
+    let plan: weregild.subscription.Plan<weregild.currency.EUR> = weregild.subscription.Plan.new("pro-monthly", eur("300.00")?, 30i64)?
+    let cycle: weregild.subscription.Cycle = weregild.subscription.Cycle.new(0i64, 30i64)?
+    let sub: weregild.subscription.Subscription<weregild.currency.EUR> = weregild.subscription.Subscription.new(plan, cycle)
+    let prorated: weregild.money.Money<weregild.currency.EUR> = weregild.proration.prorate(sub.plan.period_amount, 10i64, 30i64, .HalfEven)?
+
+    // 5. Metered usage: ingest events idempotently, then rate graduated tiers.
+    let ledger = weregild.usage.UsageLedger.new()
+    let evt1: weregild.usage.UsageEvent = weregild.usage.UsageEvent.new("evt-1", "api_calls", dec("12.00"), 10u64)?
+    let evt2: weregild.usage.UsageEvent = weregild.usage.UsageEvent.new("evt-2", "api_calls", dec("13.00"), 20u64)?
+    let first_ingest = weregild.usage.UsageLedger.ingest(mut ledger, evt1)?
+    let duplicate_ingest = weregild.usage.UsageLedger.ingest(mut ledger, evt1)?
+    let second_ingest = weregild.usage.UsageLedger.ingest(mut ledger, evt2)?
+    let tiers: Vec<weregild.usage.Tier<weregild.currency.EUR>> = Vec.new<weregild.usage.Tier<weregild.currency.EUR>>()
+    tiers.push(weregild.usage.Tier { up_to: .Some(dec("10")), unit_price: eur("0.10")? })
+    tiers.push(weregild.usage.Tier { up_to: .Some(dec("100")), unit_price: eur("0.05")? })
+    tiers.push(weregild.usage.Tier { up_to: .None, unit_price: eur("0.02")? })
+    let price_plan: weregild.usage.PricePlan<weregild.currency.EUR> = weregild.usage.PricePlan { metric: "api_calls", tiers, mode: .Graduated }
+    let rated: weregild.usage.Rated<weregild.currency.EUR> = ledger.rollup(price_plan, 0u64, 100u64, .HalfEven)?
+
+    // 6. EUR to USD through the bundled reference rate table.
+    let fx_table: weregild.fx.FxTable = weregild.fx.FxTable.reference()
+    let usd: weregild.money.Money<weregild.currency.USD> = weregild.fx.eur_to(invoice_totals.total, fx_table, move weregild.currency.USD {}, .HalfEven)?
+
+    // 7. Two audit entries and full chain verification.
+    let audit: weregild.AuditLog = weregild.AuditLog.new()
+    let _ = audit.append("invoice INV-2026-001 issued")
+    let _ = audit.append("invoice INV-2026-001 paid")
+    let audit_verified: bool = audit.verify()
+    let audit_digest: str = audit.digest_hex()
+
+    // 8. Billing run: issue a second invoice and render its PDF.
+    let usage_lines: Vec<weregild.invoice.LineItem<weregild.currency.EUR>> = Vec.new<weregild.invoice.LineItem<weregild.currency.EUR>>()
+    usage_lines.push(weregild.invoice.LineItem.new("API calls", dec("25"), eur("0.07")?, rate.bps))
+    let customer: weregild.billing.BillingCustomer = weregild.billing.BillingCustomer { name: "Acme SA", vat_country: .FR, treatment: .DomesticTaxable }
+    let request: weregild.billing.BillingRequest<weregild.currency.EUR> = weregild.billing.BillingRequest {
+        number: "INV-2026-002",
+        customer,
+        subscription_line: .Some(weregild.invoice.LineItem.new("Pro plan", dec("1"), eur("200.00")?, rate.bps)),
+        usage_lines,
+        period: weregild.billing.BillingPeriod { start_day: 19723i64, end_day: 19753i64 },
+    }
+    let billing_book = weregild.invoice.InvoiceBook.new(weregild.invoice.Invoice.new("", move weregild.currency.EUR {}))
+    let billing_out: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut billing_book, request, weregild.invoice.IdempotencyKey.from(""))?
+    let billing_invoice: weregild.invoice.Invoice<weregild.currency.EUR> = billing_out.outcome.invoice()
+    let billing_applied: bool = billing_out.outcome.is_applied()
+    let pdf_bytes: u64 = billing_out.pdf.len()
+    std.sys.Fs.write_atomic(out_path, billing_out.pdf)?
+
+    // 9. Durable store round trip of the billed invoice.
+    let store_path: str = "${out_path}.store"
+    weregild.store.save_invoice(store_path, billing_invoice)?
+    let reloaded: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.store.load_invoice(store_path, move weregild.currency.EUR {})?
+    let reloaded_totals: weregild.invoice.Totals<weregild.currency.EUR> = reloaded.totals()?
+
+    let tier_parts: str = ""
+    let ti: u64 = 0u64
+    while ti < rated.lines.len() {
+        if ti > 0u64 { tier_parts.push(",") }
+        tier_parts.push(weregild.money.Money.format(rated.lines[ti]))
+        ti += 1u64
+    }
+
+    let summary: str = ""
+    summary.push("weregild quickstart\n")
+    summary.push("money: EUR 100.00 + EUR 25.00 = ${weregild.money.Money.format(sum)}\n")
+    summary.push("vat: FR standard ${rate.text()}% net=${weregild.money.Money.format(bd.net)} tax=${weregild.money.Money.format(bd.tax)} gross=${weregild.money.Money.format(bd.gross)}\n")
+    summary.push("invoice: INV-2026-001 lines=${book.current().line_count()} subtotal=${weregild.money.Money.format(invoice_totals.subtotal)} tax=${weregild.money.Money.format(invoice_totals.tax)} total=${weregild.money.Money.format(invoice_totals.total)}\n")
+    summary.push("lifecycle: issue=${outcome_name(issued)} status=${status_name(issued.invoice().status)} pay=${outcome_name(paid)} status=${status_name(paid.invoice().status)}\n")
+    summary.push("replay: pay=${outcome_name(replayed)} applied_keys=${book.applied_count()} status=${status_name(replay_invoice.status)}\n")
+    summary.push("proration: 10/30 of EUR 300.00 = ${weregild.money.Money.format(prorated)}\n")
+    summary.push("usage: api_calls quantity=${decimal.Decimal.to_str(rated.quantity)} tiers=${rated.lines.len()} [${tier_parts}] charge=${weregild.money.Money.format(rated.total)} ingest=${ingest_name(first_ingest)}/${ingest_name(duplicate_ingest)}/${ingest_name(second_ingest)}\n")
+    summary.push("fx: EUR 480.00 -> ${weregild.money.Money.format(usd)}\n")
+    summary.push("audit: entries=${audit.len()} verified=${audit_verified} digest=${audit_digest}\n")
+    summary.push("billing: INV-2026-002 applied=${billing_applied} lines=${billing_invoice.line_count()} subtotal=${weregild.money.Money.format(billing_out.totals.subtotal)} tax=${weregild.money.Money.format(billing_out.totals.tax)} total=${weregild.money.Money.format(billing_out.totals.total)}\n")
+    summary.push("pdf: wrote ${out_path} bytes=${pdf_bytes}\n")
+    summary.push("store: reloaded ${reloaded.number} status=${status_name(reloaded.status)} lines=${reloaded.line_count()} total=${weregild.money.Money.format(reloaded_totals.total)}\n")
+    summary.push("done\n")
+    std.sys.Stdio.write_out(summary)?
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let args: Vec<str> = std.os.args()
+    let out_path: str = if args.len() > 0u64 { args[0u64].clone() } else { "/tmp/weregild-example.pdf" }
+    try {
+        run(out_path)?
+        0u8
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.write_out("quickstart error: I/O failure writing or reading files\n")?
+            1u8
+        },
+        std.Malformed { .. } => {
+            std.sys.Stdio.write_out("quickstart error: malformed input or missing data\n")?
+            1u8
+        },
+        std.Overflow { .. } => {
+            std.sys.Stdio.write_out("quickstart error: arithmetic overflow\n")?
+            1u8
+        },
+        std.DivByZero { .. } => {
+            std.sys.Stdio.write_out("quickstart error: division by zero\n")?
+            1u8
+        },
+        decimal.InvalidScale { .. } => {
+            std.sys.Stdio.write_out("quickstart error: decimal scale mismatch\n")?
+            1u8
+        },
+        decimal.Inexact { .. } => {
+            std.sys.Stdio.write_out("quickstart error: decimal has too many fraction digits\n")?
+            1u8
+        },
+        weregild.invoice.InvoiceError.InvalidTransition { .. } => {
+            std.sys.Stdio.write_out("quickstart error: illegal invoice state transition\n")?
+            1u8
+        },
+        weregild.invoice.InvoiceError.NotIssued => {
+            std.sys.Stdio.write_out("quickstart error: invoice is not issued\n")?
+            1u8
+        },
+        weregild.invoice.InvoiceError.AlreadyPaid => {
+            std.sys.Stdio.write_out("quickstart error: invoice is already paid\n")?
+            1u8
+        },
+        weregild.invoice.InvoiceError.EmptyInvoice => {
+            std.sys.Stdio.write_out("quickstart error: cannot issue an empty invoice\n")?
+            1u8
+        },
+        weregild.invoice.InvoiceError.MissingNumber => {
+            std.sys.Stdio.write_out("quickstart error: invoice number is empty\n")?
+            1u8
+        },
+        weregild.usage.UsageError.EmptyId => {
+            std.sys.Stdio.write_out("quickstart error: usage event has an empty id\n")?
+            1u8
+        },
+        weregild.usage.UsageError.EmptyMetric => {
+            std.sys.Stdio.write_out("quickstart error: usage event has an empty metric\n")?
+            1u8
+        },
+        weregild.usage.UsageError.NonPositiveQuantity => {
+            std.sys.Stdio.write_out("quickstart error: usage event quantity must be positive\n")?
+            1u8
+        },
+    }
+}

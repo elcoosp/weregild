@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: Release gate (macOS arm64)
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Blood 0.0.25
+        run: |
+          curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.25
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Install z3
+        run: brew install z3
+
+      - name: Fetch locked dependencies
+        run: |
+          export PATH="$HOME/.blood/bin:$PATH"
+          blood --version
+          blood pkg fetch
+
+      - name: Run release gate
+        run: bash tools/ci.sh --db /tmp/wg-ci-db --with-bench --with-cli
+
+  smt-coag:
+    name: SMT proofs and coag campaign (macOS arm64)
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Blood 0.0.25
+        run: |
+          curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.25
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Install z3
+        run: brew install z3
+
+      - name: Fetch locked dependencies
+        run: |
+          export PATH="$HOME/.blood/bin:$PATH"
+          blood --version
+          blood pkg fetch
+
+      - name: Run Z3 SMT proofs
+        run: sh proof/smt/run.sh
+
+      - name: Build coag campaign binary
+        run: |
+          export PATH="$HOME/.blood/bin:$PATH"
+          blood --db /tmp/wg-ci-smt-db build weregild.fuzz.main -o /tmp/wg-fuzz
+
+      - name: Run coag campaign
+        run: |
+          rm -rf /tmp/wg-fuzz-work /tmp/wg-fuzz-evidence.json
+          /tmp/wg-fuzz 20261228 4096 2 /tmp/wg-fuzz-work /tmp/wg-fuzz-evidence.json
+          python3 - <<'PY'
+          import json
+          import sys
+
+          data = json.load(open("/tmp/wg-fuzz-evidence.json"))
+          targets = data["targets"]
+          total_execs = sum(t["execs"] for t in targets)
+          total_failures = sum(t["failures"] for t in targets)
+          print(f"targets={len(targets)} execs={total_execs} failures={total_failures}")
+          if len(targets) != 8 or total_failures != 0:
+              sys.exit(1)
+          PY
+
+      - name: Upload coag evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: coag-evidence
+          path: /tmp/wg-fuzz-evidence.json

@@ -331,6 +331,12 @@ pub fn InvoiceBook.new<C: weregild.currency.Currency + std.Copy>(move inv: Invoi
     InvoiceBook { seq: 0u64, current: inv, journal: Vec.new<JournalEntry<C>>() }
 }
 
+/// A book whose current invoice is `draft`, carrying over the number sequence counter
+/// and the applied-key journal of `book` (WER-02, WER-22).
+pub fn InvoiceBook.rebind<C: weregild.currency.Currency + std.Copy>(book: InvoiceBook<C>, move draft: Invoice<C>) -> InvoiceBook<C> {
+    InvoiceBook { seq: book.seq, current: draft, journal: book.journal.clone() }
+}
+
 /// The book's current invoice (a copy).
 pub fn InvoiceBook.current<C: weregild.currency.Currency + std.Copy>(book: InvoiceBook<C>) -> Invoice<C> {
     book.current.clone()

@@ -4,7 +4,7 @@ Source-derived reference for weregild `0.1.0` on Blood `0.0.25`. Everything list
 `pub` in the workspace; private helpers are omitted. Signatures, `fails` sets and `needs`
 sets are copied from the source at the WAVE 14 snapshot (refreshed for the W9 API-coverage
 gate surface and the WAVE 13 wire/store/CLI hardening); `ensures` contracts are summarised
-(see [CONTRACTS.md](CONTRACTS.md) for the full clauses). The 148 public functions of
+(see [CONTRACTS.md](CONTRACTS.md) for the full clauses). The 149 public functions of
 package `weregild` are mapped to INV-ids in `proof/API_COVERAGE.md`.
 
 Conventions used below:
@@ -411,6 +411,7 @@ pub struct InvoiceBook<C: weregild.currency.Currency + std.Copy> {
 | `pub fn InvoiceBook.next_number<C>(mut book: InvoiceBook<C>, series_prefix: str) -> str` | Next sequential number `PREFIX-000001`, `PREFIX-000002`, ...; the counter advances by one per call. |
 | `pub fn InvoiceBook.apply<C>(mut book: InvoiceBook<C>, key: IdempotencyKey, command: InvoiceCommand) -> Outcome<C> fails { InvoiceError }` | Applies a lifecycle command under `key`; a known key returns `Replayed` without changing state, journal or sequence; a refused command records nothing. |
 | `pub fn InvoiceBook.apply_once<C>(mut book: InvoiceBook<C>, move key: OneShotKey, command: InvoiceCommand) -> Outcome<C> fails { InvoiceError }` | Linear-key variant of `apply`: consumes the one-shot key; same replay/failure semantics. |
+- `InvoiceBook.rebind(book, move draft) -> InvoiceBook` — replaces `current` keeping `seq` and the key journal (WER-02/WER-19).
 
 ---
 

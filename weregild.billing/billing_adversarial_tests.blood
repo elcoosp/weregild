@@ -147,7 +147,7 @@ test "billing adversarial empty key derives from customer and period and replays
     let third: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, req3, badv_key("")) ?? badv_fallback()
     assert third.outcome.is_applied()
     assert third.outcome.invoice().number == "INV-ADV-DERIVE-3"
-    assert book.applied_count() == 1u64
+    assert book.applied_count() == 2u64
 }
 
 test "billing adversarial null subscription and zero usage fails EmptyInvoice cleanly" {

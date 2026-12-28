@@ -1,0 +1,292 @@
+namespace weregild.billing
+
+// X3 — multi-invoice billing across consecutive periods. Deterministic, exact decimal
+// strings only; no binary float, no regex.
+
+priv fn xm_eur(text: str) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn xm_dec(text: str) -> decimal.Decimal {
+    decimal.Decimal.parse(text) ?? decimal.Decimal.ZERO
+}
+
+priv fn xm_line(desc: str, qty: str, price: str, bps: u32) -> weregild.invoice.LineItem<weregild.currency.EUR> {
+    weregild.invoice.LineItem.new(desc, xm_dec(qty), xm_eur(price), bps)
+}
+
+priv fn xm_no_usage() -> Vec<weregild.invoice.LineItem<weregild.currency.EUR>> {
+    Vec.new<weregild.invoice.LineItem<weregild.currency.EUR>>()
+}
+
+priv fn xm_customer(name: str) -> weregild.billing.BillingCustomer {
+    weregild.billing.BillingCustomer {
+        name: name.clone(),
+        vat_country: weregild.vat.EuCountry.FR,
+        treatment: weregild.vat.VatTreatment.DomesticTaxable
+    }
+}
+
+priv fn xm_period(start_day: i64, end_day: i64) -> weregild.billing.BillingPeriod {
+    weregild.billing.BillingPeriod { start_day, end_day }
+}
+
+priv fn xm_req(
+    number: str,
+    customer: weregild.billing.BillingCustomer,
+    sub: Option<weregild.invoice.LineItem<weregild.currency.EUR>>,
+    usage: Vec<weregild.invoice.LineItem<weregild.currency.EUR>>,
+    period: weregild.billing.BillingPeriod
+) -> weregild.billing.BillingRequest<weregild.currency.EUR> {
+    weregild.billing.BillingRequest {
+        number: number.clone(),
+        customer: weregild.billing.BillingCustomer {
+            name: customer.name.clone(),
+            vat_country: customer.vat_country,
+            treatment: customer.treatment
+        },
+        subscription_line: sub.clone(),
+        usage_lines: usage.clone(),
+        period
+    }
+}
+
+priv fn xm_key(text: str) -> weregild.invoice.IdempotencyKey {
+    weregild.invoice.IdempotencyKey.from(text)
+}
+
+priv fn xm_book() -> weregild.invoice.InvoiceBook<weregild.currency.EUR> {
+    weregild.invoice.InvoiceBook.new(weregild.invoice.Invoice.new("", move weregild.currency.EUR {}))
+}
+
+priv fn xm_fallback() -> weregild.billing.BillingOutcome<weregild.currency.EUR> {
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("FALLBACK", move weregild.currency.EUR {})
+    weregild.billing.BillingOutcome {
+        outcome: weregild.invoice.Outcome.Replayed { invoice: inv, key: xm_key("fallback") },
+        totals: weregild.invoice.Totals { subtotal: xm_eur("0.00"), tax: xm_eur("0.00"), total: xm_eur("0.00") },
+        audit: weregild.AuditLog.new(),
+        pdf: Vec.new<u8>()
+    }
+}
+
+priv fn xm_req_p1(number: str, customer: weregild.billing.BillingCustomer) -> weregild.billing.BillingRequest<weregild.currency.EUR> {
+    let usage = xm_no_usage()
+    usage.push(xm_line("API calls", "3", "10.00", 2000u32))
+    xm_req(number, customer, .Some(xm_line("Pro plan", "1", "100.00", 2000u32)), usage, xm_period(19723i64, 19753i64))
+}
+
+priv fn xm_req_p2(number: str, customer: weregild.billing.BillingCustomer) -> weregild.billing.BillingRequest<weregild.currency.EUR> {
+    let usage = xm_no_usage()
+    usage.push(xm_line("API calls", "5", "10.00", 2000u32))
+    xm_req(number, customer, .Some(xm_line("Pro plan", "1", "100.00", 2000u32)), usage, xm_period(19753i64, 19783i64))
+}
+
+priv fn xm_req_p3(number: str, customer: weregild.billing.BillingCustomer) -> weregild.billing.BillingRequest<weregild.currency.EUR> {
+    let usage = xm_no_usage()
+    usage.push(xm_line("API calls", "2", "5.00", 2000u32))
+    xm_req(number, customer, .Some(xm_line("Pro plan", "1", "120.00", 2000u32)), usage, xm_period(19783i64, 19813i64))
+}
+
+test "multi billing three consecutive periods numbering and totals" {
+    // INV-id: WER-19, WER-22, WER-01
+    let customer: weregild.billing.BillingCustomer = xm_customer("Acme SA")
+    let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = xm_book()
+    let n1: str = book.next_number("INV")
+    assert n1 == "INV-000001"
+    let out1: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, xm_req_p1(n1, customer), xm_key("")) ?? xm_fallback()
+    assert out1.outcome.is_applied()
+    assert out1.outcome.invoice().number == "INV-000001"
+    assert weregild.money.Money.format(out1.totals.subtotal) == "EUR 130.00"
+    assert weregild.money.Money.format(out1.totals.tax) == "EUR 26.00"
+    assert weregild.money.Money.format(out1.totals.total) == "EUR 156.00"
+    assert weregild.invoice.IdempotencyKey.value(out1.outcome.key()) == "billing:Acme SA:19723:19753"
+    assert out1.audit.verify()
+    let n2: str = book.next_number("INV")
+    assert n2 == "INV-000002"
+    let out2: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, xm_req_p2(n2, customer), xm_key("")) ?? xm_fallback()
+    assert out2.outcome.is_applied()
+    assert out2.outcome.invoice().number == "INV-000002"
+    assert weregild.money.Money.format(out2.totals.subtotal) == "EUR 150.00"
+    assert weregild.money.Money.format(out2.totals.tax) == "EUR 30.00"
+    assert weregild.money.Money.format(out2.totals.total) == "EUR 180.00"
+    assert weregild.invoice.IdempotencyKey.value(out2.outcome.key()) == "billing:Acme SA:19753:19783"
+    assert out2.audit.verify()
+    let n3: str = book.next_number("INV")
+    assert n3 == "INV-000003"
+    let out3: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, xm_req_p3(n3, customer), xm_key("")) ?? xm_fallback()
+    assert out3.outcome.is_applied()
+    assert out3.outcome.invoice().number == "INV-000003"
+    assert weregild.money.Money.format(out3.totals.subtotal) == "EUR 130.00"
+    assert weregild.money.Money.format(out3.totals.tax) == "EUR 26.00"
+    assert weregild.money.Money.format(out3.totals.total) == "EUR 156.00"
+    assert weregild.invoice.IdempotencyKey.value(out3.outcome.key()) == "billing:Acme SA:19783:19813"
+    assert out3.audit.verify()
+    assert book.sequence() == 3u64
+    assert out1.pdf != out2.pdf
+    assert out2.pdf != out3.pdf
+}
+
+test "multi billing each period replays identically immediately after its run" {
+    // INV-id: WER-19, WER-02, WER-16
+    let customer: weregild.billing.BillingCustomer = xm_customer("Acme SA")
+    let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = xm_book()
+    let n1: str = book.next_number("INV")
+    let first: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, xm_req_p1(n1, customer), xm_key("multi-p1")) ?? xm_fallback()
+    let replay1: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, xm_req_p1(n1, customer), xm_key("multi-p1")) ?? xm_fallback()
+    assert first.outcome.is_applied()
+    assert replay1.outcome.is_replayed()
+    assert replay1.outcome.invoice().number == "INV-000001"
+    assert weregild.money.Money.exact_eq(replay1.totals.total, first.totals.total)
+    assert replay1.pdf == first.pdf
+    assert weregild.AuditLog.digest_hex(replay1.audit) == weregild.AuditLog.digest_hex(first.audit)
+    let n2: str = book.next_number("INV")
+    let second: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, xm_req_p2(n2, customer), xm_key("multi-p2")) ?? xm_fallback()
+    let replay2: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, xm_req_p2(n2, customer), xm_key("multi-p2")) ?? xm_fallback()
+    assert second.outcome.is_applied()
+    assert replay2.outcome.is_replayed()
+    assert replay2.outcome.invoice().number == "INV-000002"
+    assert replay2.pdf == second.pdf
+    let n3: str = book.next_number("INV")
+    let third: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, xm_req_p3(n3, customer), xm_key("multi-p3")) ?? xm_fallback()
+    let replay3: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, xm_req_p3(n3, customer), xm_key("multi-p3")) ?? xm_fallback()
+    assert third.outcome.is_applied()
+    assert replay3.outcome.is_replayed()
+    assert replay3.outcome.invoice().number == "INV-000003"
+    assert replay3.pdf == third.pdf
+    assert book.sequence() == 3u64
+}
+
+test "multi billing period with only usage lines" {
+    // INV-id: WER-19, WER-01
+    let customer: weregild.billing.BillingCustomer = xm_customer("Usage Only Ltd")
+    let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = xm_book()
+    let usage = xm_no_usage()
+    usage.push(xm_line("API calls", "12.5", "0.08", 2000u32))
+    usage.push(xm_line("Storage", "2", "5.00", 1000u32))
+    let req: weregild.billing.BillingRequest<weregild.currency.EUR> = xm_req("INV-USAGE-001", customer, .None, usage, xm_period(19723i64, 19753i64))
+    let out: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, req, xm_key("usage-only")) ?? xm_fallback()
+    assert out.outcome.is_applied()
+    assert out.outcome.invoice().number == "INV-USAGE-001"
+    assert out.outcome.invoice().line_count() == 2u64
+    assert weregild.money.Money.format(out.totals.subtotal) == "EUR 11.00"
+    assert weregild.money.Money.format(out.totals.tax) == "EUR 1.20"
+    assert weregild.money.Money.format(out.totals.total) == "EUR 12.20"
+    assert out.audit.verify()
+}
+
+test "multi billing period with only subscription line" {
+    // INV-id: WER-19, WER-01
+    let customer: weregild.billing.BillingCustomer = xm_customer("Sub Only SA")
+    let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = xm_book()
+    let req: weregild.billing.BillingRequest<weregild.currency.EUR> = xm_req(
+        "INV-SUB-001",
+        customer,
+        .Some(xm_line("Pro plan", "1", "99.99", 2000u32)),
+        xm_no_usage(),
+        xm_period(19723i64, 19753i64)
+    )
+    let out: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, req, xm_key("sub-only")) ?? xm_fallback()
+    assert out.outcome.is_applied()
+    assert out.outcome.invoice().number == "INV-SUB-001"
+    assert out.outcome.invoice().line_count() == 1u64
+    assert weregild.money.Money.format(out.totals.subtotal) == "EUR 99.99"
+    assert weregild.money.Money.format(out.totals.tax) == "EUR 20.00"
+    assert weregild.money.Money.format(out.totals.total) == "EUR 119.99"
+    assert out.audit.verify()
+}
+
+test "multi billing changed customer and period change the derived key" {
+    // INV-id: WER-19, WER-02
+    let acme: weregild.billing.BillingCustomer = xm_customer("Acme SA")
+    let beta: weregild.billing.BillingCustomer = xm_customer("Beta GmbH")
+    let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = xm_book()
+    let req_a1: weregild.billing.BillingRequest<weregild.currency.EUR> = xm_req(
+        "INV-CHG-001",
+        acme,
+        .Some(xm_line("Pro plan", "1", "100.00", 2000u32)),
+        xm_no_usage(),
+        xm_period(19723i64, 19753i64)
+    )
+    let first: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, req_a1, xm_key("")) ?? xm_fallback()
+    assert first.outcome.is_applied()
+    assert weregild.invoice.IdempotencyKey.value(first.outcome.key()) == "billing:Acme SA:19723:19753"
+    let req_a1_again: weregild.billing.BillingRequest<weregild.currency.EUR> = xm_req(
+        "INV-CHG-999",
+        acme,
+        .Some(xm_line("Other", "1", "1.00", 2000u32)),
+        xm_no_usage(),
+        xm_period(19723i64, 19753i64)
+    )
+    let replay: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, req_a1_again, xm_key("")) ?? xm_fallback()
+    assert replay.outcome.is_replayed()
+    assert replay.outcome.invoice().number == "INV-CHG-001"
+    assert weregild.money.Money.format(replay.totals.total) == "EUR 120.00"
+    let req_b1: weregild.billing.BillingRequest<weregild.currency.EUR> = xm_req(
+        "INV-CHG-002",
+        beta,
+        .Some(xm_line("Pro plan", "1", "200.00", 2000u32)),
+        xm_no_usage(),
+        xm_period(19723i64, 19753i64)
+    )
+    let changed_customer: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, req_b1, xm_key("")) ?? xm_fallback()
+    assert changed_customer.outcome.is_applied()
+    assert changed_customer.outcome.invoice().number == "INV-CHG-002"
+    assert weregild.invoice.IdempotencyKey.value(changed_customer.outcome.key()) == "billing:Beta GmbH:19723:19753"
+    let req_a2: weregild.billing.BillingRequest<weregild.currency.EUR> = xm_req(
+        "INV-CHG-003",
+        acme,
+        .Some(xm_line("Pro plan", "1", "150.00", 2000u32)),
+        xm_no_usage(),
+        xm_period(19753i64, 19783i64)
+    )
+    let changed_period: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, req_a2, xm_key("")) ?? xm_fallback()
+    assert changed_period.outcome.is_applied()
+    assert changed_period.outcome.invoice().number == "INV-CHG-003"
+    assert weregild.invoice.IdempotencyKey.value(changed_period.outcome.key()) == "billing:Acme SA:19753:19783"
+}
+
+test "multi billing cross-period replay of an earlier key returns the recorded invoice" {
+    // INV-id: WER-19, WER-02, WER-22
+    // A key recorded for period 1 stays in the book's journal across the period-2 run
+    // (InvoiceBook.rebind preserves the journal and the number sequence counter), so
+    // replaying it after a later period returns Replayed with the recorded period-1
+    // invoice, never double-charges, and leaves numbering untouched.
+    let customer: weregild.billing.BillingCustomer = xm_customer("Acme SA")
+    let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = xm_book()
+    let req1: weregild.billing.BillingRequest<weregild.currency.EUR> = xm_req(
+        "INV-CROSS-001",
+        customer,
+        .Some(xm_line("Pro plan", "1", "100.00", 2000u32)),
+        xm_no_usage(),
+        xm_period(19723i64, 19753i64)
+    )
+    let first: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, req1, xm_key("cross-p1")) ?? xm_fallback()
+    assert first.outcome.is_applied()
+    let req2: weregild.billing.BillingRequest<weregild.currency.EUR> = xm_req(
+        "INV-CROSS-002",
+        customer,
+        .Some(xm_line("Pro plan", "1", "110.00", 2000u32)),
+        xm_no_usage(),
+        xm_period(19753i64, 19783i64)
+    )
+    let second: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, req2, xm_key("cross-p2")) ?? xm_fallback()
+    assert second.outcome.is_applied()
+    let req1_again: weregild.billing.BillingRequest<weregild.currency.EUR> = xm_req(
+        "INV-CROSS-001",
+        customer,
+        .Some(xm_line("Pro plan", "1", "100.00", 2000u32)),
+        xm_no_usage(),
+        xm_period(19723i64, 19753i64)
+    )
+    let replayed: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, req1_again, xm_key("cross-p1")) ?? xm_fallback()
+    assert replayed.outcome.is_replayed()
+    assert replayed.outcome.invoice().number == "INV-CROSS-001"
+    assert replayed.outcome.invoice().line_count() == 1u64
+    assert weregild.money.Money.format(replayed.totals.subtotal) == "EUR 100.00"
+    assert weregild.money.Money.format(replayed.totals.tax) == "EUR 20.00"
+    assert weregild.money.Money.format(replayed.totals.total) == "EUR 120.00"
+    assert replayed.pdf == first.pdf
+    assert book.applied_count() == 2u64
+    assert book.sequence() == 0u64
+    assert book.next_number("INV") == "INV-000001"
+}

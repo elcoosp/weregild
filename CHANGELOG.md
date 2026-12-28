@@ -66,7 +66,7 @@ hold.
   Python-decimal oracle fixture (`fixtures/goldens.json`, 52,116 entries,
   `docs/ORACLE.md`, `proof/oracle_diff.json`), paper lemmas (`docs/LEMMAS.md`,
   `proof/lemmas/`), trap audit (`docs/TRAP_AUDIT.md`), invariant-to-test map
-  (`proof/INV_MAP.md`, 549 tests), API coverage (`proof/API_COVERAGE.md`, 148/148),
+  (`proof/INV_MAP.md`, 573 tests), API coverage (`proof/API_COVERAGE.md`, 149/149),
   and tier audit (`proof/TIER_AUDIT.md`).
 - **Security hardening (Wave 13)**: wire decoders reject inputs over
   `weregild.wire.MAX_DECODE_BYTES` (4 MiB) with `std.Malformed`;

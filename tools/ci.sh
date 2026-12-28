@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# weregild local release gate (docs/RELEASE.md).
+# Runs the full deterministic release gate in order and stops on the first failure.
+#
+# Usage: bash tools/ci.sh [--with-bench] [--with-cli] [--db DIR]
+#   --with-bench  also run the benchmark comparison against bench/baseline.json
+#   --with-cli    also run the adversarial CLI invocation table (tools/cli_adversarial.sh)
+#   --db DIR      isolated Blood store directory (default /tmp/wg-ci-db, or $WG_DB)
+#
+# Requires Blood 0.0.25 on PATH (or in $HOME/.blood/bin) and z3 for proof/smt/run.sh.
+
+set -euo pipefail
+
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$REPO"
+export PATH="$HOME/.blood/bin:$PATH"
+
+DB="${WG_DB:-/tmp/wg-ci-db}"
+WITH_BENCH=0
+WITH_CLI=0
+
+usage() {
+    echo "usage: bash tools/ci.sh [--with-bench] [--with-cli] [--db DIR]"
+}
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --with-bench)
+            WITH_BENCH=1
+            shift
+            ;;
+        --with-cli)
+            WITH_CLI=1
+            shift
+            ;;
+        --db)
+            if [ "$#" -lt 2 ]; then
+                echo "error: --db requires a directory" >&2
+                usage >&2
+                exit 2
+            fi
+            DB="$2"
+            shift 2
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "error: unknown argument: $1" >&2
+            usage >&2
+            exit 2
+            ;;
+    esac
+done
+
+if ! command -v blood >/dev/null 2>&1; then
+    echo "error: blood not found on PATH (expected \$HOME/.blood/bin/blood)" >&2
+    exit 1
+fi
+
+BLOOD=(blood --db "$DB")
+STEP=0
+CURRENT="setup"
+WORK_DIR=""
+
+cleanup() {
+    if [ -n "$WORK_DIR" ] && [ -d "$WORK_DIR" ]; then
+        rm -rf "$WORK_DIR"
+    fi
+}
+trap cleanup EXIT
+
+on_error() {
+    local rc=$?
+    echo >&2
+    echo "FAIL: step ${STEP} (${CURRENT}) exited ${rc}" >&2
+    echo "FAIL: release gate aborted at step ${STEP}" >&2
+    exit "$rc"
+}
+trap on_error ERR
+
+run_step() {
+    STEP=$((STEP + 1))
+    CURRENT="$1"
+    shift
+    echo
+    echo "=== [${STEP}] ${CURRENT} ==="
+    "$@"
+}
+
+echo "weregild release gate"
+blood --version
+echo "store: ${DB}"
+
+run_step "blood check" "${BLOOD[@]}" check
+run_step "blood lint" "${BLOOD[@]}" lint
+run_step "blood test" "${BLOOD[@]}" test
+run_step "G0 no-float gate" "${BLOOD[@]}" run weregild.gates.main -- weregild
+run_step "INV-id gate" "${BLOOD[@]}" run weregild.gates.main -- --inv-map \
+    weregild weregild.model weregild.pdf weregild.cli weregild.billing \
+    weregild.store weregild.fuzz weregild.bench weregild.gates
+run_step "API-coverage gate" "${BLOOD[@]}" run weregild.gates.main -- --api-coverage weregild
+run_step "trap-audit gate" "${BLOOD[@]}" run weregild.gates.main -- --trap-audit
+run_step "SMT proofs" sh proof/smt/run.sh
+
+if [ "$WITH_BENCH" -eq 1 ]; then
+    run_step "benchmark compare" "${BLOOD[@]}" bench weregild.bench \
+        --samples 8 --warmup-ms 50 --min-ms 50 --compare bench/baseline.json
+fi
+
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/wg-ci.XXXXXX")"
+CLI_BIN="${WORK_DIR}/weregild"
+run_step "CLI build" "${BLOOD[@]}" build weregild.cli.main -o "$CLI_BIN"
+
+STEP=$((STEP + 1))
+CURRENT="CLI version smoke"
+echo
+echo "=== [${STEP}] ${CURRENT} ==="
+VERSION_OUT="$("$CLI_BIN" version)"
+echo "$VERSION_OUT"
+case "$VERSION_OUT" in
+    "weregild "*)
+        ;;
+    *)
+        echo "FAIL: unexpected CLI version output: ${VERSION_OUT}" >&2
+        exit 1
+        ;;
+esac
+
+if [ "$WITH_CLI" -eq 1 ]; then
+    run_step "CLI adversarial table" bash tools/cli_adversarial.sh "$CLI_BIN"
+fi
+
+echo
+echo "================================================================"
+echo "PASS: weregild release gate (${STEP} steps)"
+echo "  store:            ${DB}"
+echo "  bench compare:    $([ "$WITH_BENCH" -eq 1 ] && echo ran || echo skipped)"
+echo "  CLI adversarial:  $([ "$WITH_CLI" -eq 1 ] && echo ran || echo skipped)"
+echo "================================================================"

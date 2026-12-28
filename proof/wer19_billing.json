@@ -1,8 +1,8 @@
 {
   "inv": "WER-19",
   "tier": "T2",
-  "method": "exhaustive differential over billing run requests: totals equal the exact sum of line nets/taxes/grosses, audit log verifies, and a replay under the same key returns the identical invoice, totals and PDF bytes without mutating the book; replay identity differential over different customer name, lines, treatment and period with the same explicit key",
-  "domain": "subscription {present, absent} x usage lines {0,1,2,3} x treatments {DomesticTaxable, IntraEuB2BReverseCharge} x currencies {EUR, JPY} = 32 cells (28 applied + replayed, 4 refused EmptyInvoice); plus same-key replay with a different request payload (customer name, lines, treatment, period) for EUR and typed EUR/JPY books",
+  "method": "exhaustive differential over billing run requests: totals equal the exact sum of line nets/taxes/grosses, audit log verifies, and a replay under the same key returns the identical invoice, totals and PDF bytes without mutating the book; replay identity differential over different customer name, lines, treatment and period with the same explicit key; cross-period replay after InvoiceBook.rebind preserves the applied-key journal and number sequence counter; IntraEuB2C uses the destination member state's standard rate",
+  "domain": "subscription {present, absent} x usage lines {0,1,2,3} x treatments {DomesticTaxable, IntraEuB2BReverseCharge} x currencies {EUR, JPY} = 32 cells (28 applied + replayed, 4 refused EmptyInvoice); plus same-key replay with a different request payload (customer name, lines, treatment, period) for EUR and typed EUR/JPY books; plus cross-period replay of a period-1 key after a period-2 run and IntraEuB2C destination standard rates for DE (1900 bps) and HU (2700 bps)",
   "checks": 664,
   "failures": 0,
   "test_files": [
@@ -25,11 +25,13 @@
   "assertions": [
     "totals.subtotal = sum(line net), totals.tax = sum(line tax), totals.total = sum(line gross) = subtotal + tax exactly in minor units",
     "DomesticTaxable keeps every line at its original VAT bps; IntraEuB2BReverseCharge zeroes every line rate and yields zero tax",
+    "IntraEuB2C applies the destination member state standard rate from weregild.vat.oss_rule_for: DE 1900 bps and HU 2700 bps override the caller's line rate and drive the exact tax totals",
     "audit log verifies and carries two entries",
     "replay with the same key is Replayed, keeps invoice number, line count and totals identical, and returns byte-identical PDF and audit digest while the book records one applied key",
     "replay with the same key but a different customer name, lines, treatment or period derives the outcome only from the recorded invoice: identical invoice, totals, audit digest and PDF bytes, and the new customer/lines never appear in the PDF",
     "the PDF buyer label is re-derived deterministically from the recorded invoice number, so a replay cannot adopt the new request's buyer name",
     "the same key text on a EUR book and a JPY book stays within each currency type (WER-03)",
-    "an empty request (no subscription and no usage) fails EmptyInvoice and records nothing"
+    "an empty request (no subscription and no usage) fails EmptyInvoice and records nothing",
+    "InvoiceBook.rebind keeps the sequence counter and the applied-key journal across periods, so a period-1 key replayed after a period-2 run returns Replayed with the recorded period-1 invoice, the applied count is cumulative (2 keys), and next_number continues unchanged"
   ]
 }

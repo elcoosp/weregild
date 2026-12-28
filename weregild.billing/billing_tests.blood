@@ -133,6 +133,47 @@ test "billing full run EUR 20 percent VAT exact totals" {
     )
 }
 
+test "billing intra-EU B2C applies destination standard rate in two member states" {
+    // INV-id: WER-11, WER-19
+    let de_customer: weregild.billing.BillingCustomer = bt_customer("Berlin B2C", .DE, .IntraEuB2C)
+    let de_usage: Vec<weregild.invoice.LineItem<weregild.currency.EUR>> = Vec.new<weregild.invoice.LineItem<weregild.currency.EUR>>()
+    de_usage.push(bt_line_eur("Reduced-rate line", "1", "50.00", 550u32))
+    let de_req: weregild.billing.BillingRequest<weregild.currency.EUR> = bt_req_eur(
+        "INV-OSS-DE",
+        de_customer,
+        .Some(bt_line_eur("Pro plan", "1", "100.00", 2000u32)),
+        de_usage
+    )
+    let de_book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = bt_book_eur()
+    let de_out: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut de_book, de_req, bt_key("oss-de")) ?? bt_fallback_eur()
+    assert de_out.outcome.is_applied()
+    let de_inv: weregild.invoice.Invoice<weregild.currency.EUR> = de_out.outcome.invoice()
+    assert de_inv.lines[0u64].vat_bps == 1900u32
+    assert de_inv.lines[1u64].vat_bps == 1900u32
+    assert weregild.money.Money.format(de_out.totals.subtotal) == "EUR 150.00"
+    assert weregild.money.Money.format(de_out.totals.tax) == "EUR 28.50"
+    assert weregild.money.Money.format(de_out.totals.total) == "EUR 178.50"
+
+    let hu_customer: weregild.billing.BillingCustomer = bt_customer("Budapest B2C", .HU, .IntraEuB2C)
+    let hu_usage: Vec<weregild.invoice.LineItem<weregild.currency.EUR>> = Vec.new<weregild.invoice.LineItem<weregild.currency.EUR>>()
+    hu_usage.push(bt_line_eur("Pro plan", "1", "100.00", 2000u32))
+    let hu_req: weregild.billing.BillingRequest<weregild.currency.EUR> = bt_req_eur(
+        "INV-OSS-HU",
+        hu_customer,
+        .Some(bt_line_eur("Support", "1", "50.00", 550u32)),
+        hu_usage
+    )
+    let hu_book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = bt_book_eur()
+    let hu_out: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut hu_book, hu_req, bt_key("oss-hu")) ?? bt_fallback_eur()
+    assert hu_out.outcome.is_applied()
+    let hu_inv: weregild.invoice.Invoice<weregild.currency.EUR> = hu_out.outcome.invoice()
+    assert hu_inv.lines[0u64].vat_bps == 2700u32
+    assert hu_inv.lines[1u64].vat_bps == 2700u32
+    assert weregild.money.Money.format(hu_out.totals.subtotal) == "EUR 150.00"
+    assert weregild.money.Money.format(hu_out.totals.tax) == "EUR 40.50"
+    assert weregild.money.Money.format(hu_out.totals.total) == "EUR 190.50"
+}
+
 test "billing reverse charge customer pays zero tax" {
     // INV-id: WER-19, WER-11
     let customer: weregild.billing.BillingCustomer = bt_customer("Globex GmbH", .FR, .IntraEuB2BReverseCharge)
