@@ -79,3 +79,25 @@ test "budget tax_on is allocation free" {
     // INV-id: WER-20
     assert budget_tax_on() == 24691000i64
 }
+
+test "bench store invoice round trip under MemFs" {
+    // INV-id: WER-26
+    provide { std.sys.MemFs } {
+        try {
+            let inv: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("INV-B1", move weregild.currency.EUR {})
+            let item = weregild.invoice.LineItem.new("Item", decimal.Decimal.parse("1") ?? decimal.Decimal.ZERO, weregild.money.Money.parse("10.00", move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {}), 2000u32)
+            let with_line = inv.add_line(item)?
+            weregild.store.save_invoice("/bench-inv.wg", with_line)?
+            let loaded = weregild.store.load_invoice("/bench-inv.wg", move weregild.currency.EUR {})?
+            assert loaded.lines.len() == 1u64
+        } catch {
+            weregild.invoice.InvoiceError.InvalidTransition { .. } => assert false,
+            weregild.invoice.InvoiceError.NotIssued => assert false,
+            weregild.invoice.InvoiceError.AlreadyPaid => assert false,
+            weregild.invoice.InvoiceError.EmptyInvoice => assert false,
+            weregild.invoice.InvoiceError.MissingNumber => assert false,
+            std.sys.IoError { .. } => assert false,
+            std.Malformed { .. } => assert false
+        }
+    }
+}

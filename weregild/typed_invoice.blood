@@ -1,0 +1,120 @@
+namespace weregild.typed_invoice
+
+/// Phantom marker: an invoice that has not been issued yet.
+@derive(Copy, Eq, Show)
+pub struct DraftState {}
+
+/// Phantom marker: an issued, unpaid invoice.
+@derive(Copy, Eq, Show)
+pub struct IssuedState {}
+
+/// Phantom marker: a settled invoice (terminal).
+@derive(Copy, Eq, Show)
+pub struct PaidState {}
+
+/// Phantom marker: a voided invoice (terminal).
+@derive(Copy, Eq, Show)
+pub struct VoidState {}
+
+/// States from which `TypedInvoice.void` is legal: `DraftState` and `IssuedState`.
+/// `PaidState` and `VoidState` deliberately do not implement it.
+pub trait Voidable {
+    /// True when this marker admits a void transition.
+    fn can_void(s: Self) -> bool
+}
+
+impl Voidable for DraftState {
+    fn can_void(s: Self) -> bool { true }
+}
+
+impl Voidable for IssuedState {
+    fn can_void(s: Self) -> bool { true }
+}
+
+/// An `Invoice<C>` tagged with a zero-sized lifecycle marker `S`. Each state has
+/// only the methods whose transition is legal from that state, so an illegal
+/// transition is a compile error while the runtime `InvoiceStatus` enum stays as
+/// the checked backstop on the wrapped invoice.
+///
+/// Compile-time rejection (each snippet fails `blood check`; verified against
+/// the 0.0.25 compiler):
+///
+/// ```blood
+/// // pay on a Draft: rejected `type_mismatch` (no `pay` for DraftState).
+/// let draft: TypedInvoice<EUR, DraftState> = TypedInvoice.new("INV-1", move EUR {})
+/// let paid = draft.pay()
+/// ```
+///
+/// ```blood
+/// // void on a Paid invoice: rejected `trait_impl: no impl of
+/// // weregild.typed_invoice.Voidable for this type`.
+/// let issued: TypedInvoice<EUR, IssuedState> = draft_with_line.issue()?
+/// let paid: TypedInvoice<EUR, PaidState> = issued.pay()?
+/// let voided = paid.void()
+/// ```
+///
+/// Also rejected with `type_mismatch`: `add_line` on an issued invoice
+/// (`add_line` is defined only for `TypedInvoice<C, DraftState>`) and `issue`
+/// on a non-draft.
+pub struct TypedInvoice<C: weregild.currency.Currency + std.Copy, S> {
+    inner: weregild.invoice.Invoice<C>
+    _s: S
+}
+
+/// A new empty Draft invoice tagged `DraftState`.
+pub fn TypedInvoice.new<C: weregild.currency.Currency + std.Copy>(number: str, move cur: C) -> TypedInvoice<C, DraftState> {
+    TypedInvoice { inner: weregild.invoice.Invoice.new(number, move cur), _s: DraftState {} }
+}
+
+/// Appends a line. Exists only for `DraftState`; returns the invoice still in `DraftState`.
+pub fn TypedInvoice.add_line<C: weregild.currency.Currency + std.Copy>(typed: TypedInvoice<C, DraftState>, item: weregild.invoice.LineItem<C>) -> TypedInvoice<C, DraftState> fails { weregild.invoice.InvoiceError } {
+    let inner: weregild.invoice.Invoice<C> = typed.inner.add_line(item)?
+    TypedInvoice { inner, _s: DraftState {} }
+}
+
+/// Draft -> Issued. Returns the invoice tagged `IssuedState`.
+pub fn TypedInvoice.issue<C: weregild.currency.Currency + std.Copy>(typed: TypedInvoice<C, DraftState>) -> TypedInvoice<C, IssuedState> fails { weregild.invoice.InvoiceError } {
+    let inner: weregild.invoice.Invoice<C> = typed.inner.issue()?
+    TypedInvoice { inner, _s: IssuedState {} }
+}
+
+/// Issued -> Paid. Exists only for `IssuedState`; returns the invoice tagged `PaidState`.
+pub fn TypedInvoice.pay<C: weregild.currency.Currency + std.Copy>(typed: TypedInvoice<C, IssuedState>) -> TypedInvoice<C, PaidState> fails { weregild.invoice.InvoiceError } {
+    let inner: weregild.invoice.Invoice<C> = typed.inner.pay()?
+    TypedInvoice { inner, _s: PaidState {} }
+}
+
+/// Draft or Issued -> Void. Available only for markers implementing `Voidable`,
+/// so `PaidState` and `VoidState` have no `void` method.
+pub fn TypedInvoice.void<C: weregild.currency.Currency + std.Copy, S: Voidable + std.Copy>(typed: TypedInvoice<C, S>) -> TypedInvoice<C, VoidState> fails { weregild.invoice.InvoiceError } {
+    if !Voidable.can_void(typed._s) {
+        fail weregild.invoice.InvoiceError.InvalidTransition { from: typed.inner.status, to: weregild.invoice.InvoiceStatus.Void }
+    }
+    let inner: weregild.invoice.Invoice<C> = typed.inner.void()?
+    TypedInvoice { inner, _s: VoidState {} }
+}
+
+/// A copy of the wrapped invoice (its `status` field is the runtime backstop).
+pub fn TypedInvoice.invoice<C: weregild.currency.Currency + std.Copy, S>(typed: TypedInvoice<C, S>) -> weregild.invoice.Invoice<C> {
+    typed.inner.clone()
+}
+
+/// The invoice number.
+pub fn TypedInvoice.number<C: weregild.currency.Currency + std.Copy, S>(typed: TypedInvoice<C, S>) -> str {
+    typed.inner.number.clone()
+}
+
+/// The runtime status stored in the wrapped invoice.
+pub fn TypedInvoice.runtime_status<C: weregild.currency.Currency + std.Copy, S>(typed: TypedInvoice<C, S>) -> weregild.invoice.InvoiceStatus {
+    typed.inner.status
+}
+
+/// Number of lines on the wrapped invoice.
+pub fn TypedInvoice.line_count<C: weregild.currency.Currency + std.Copy, S>(typed: TypedInvoice<C, S>) -> u64 {
+    typed.inner.line_count()
+}
+
+/// Totals of the wrapped invoice, identical to `Invoice.totals`.
+pub fn TypedInvoice.totals<C: weregild.currency.Currency + std.Copy, S>(typed: TypedInvoice<C, S>) -> weregild.invoice.Totals<C> fails { decimal.InvalidScale, std.Overflow } {
+    typed.inner.totals()?
+}

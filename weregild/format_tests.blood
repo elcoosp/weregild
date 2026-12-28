@@ -1,0 +1,85 @@
+namespace weregild
+
+// WER-21 — locale money formatting: glotte goldens for valid tags, deterministic fallback
+// to Money.format on unparseable or adversarial tags, never a trap.
+
+priv fn fmt_eur(minor: i64) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn fmt_usd(minor: i64) -> weregild.money.Money<weregild.currency.USD> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.USD {}) ?? weregild.money.Money.zero(move weregild.currency.USD {})
+}
+
+priv fn fmt_jpy(minor: i64) -> weregild.money.Money<weregild.currency.JPY> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+}
+
+priv fn fmt_kwd(minor: i64) -> weregild.money.Money<weregild.currency.KWD> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.KWD {}) ?? weregild.money.Money.zero(move weregild.currency.KWD {})
+}
+
+test "format WER-21 valid en-US and fr-FR tags use glotte currency style" {
+    // INV-id: WER-21
+    let euro = fmt_eur(123456i64)
+    assert weregild.format.format_money(euro, "en-US") == "EUR1,234.56"
+    assert weregild.format.format_money(euro, "fr-FR") == "1\u{202f}234,56\u{a0}EUR"
+}
+
+test "format WER-21 adversarial tags fall back without trapping" {
+    // INV-id: WER-21
+    let m = fmt_usd(123456i64)
+    let long200: str = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    let tags: [str; 9] = [
+        "",
+        "  ",
+        "!!",
+        long200,
+        "en_US",
+        "en--US",
+        "123",
+        "not a locale!",
+        "de_DE",
+    ]
+    for tag in tags {
+        assert weregild.format.format_money(m, tag) == "USD 1234.56"
+        assert weregild.format.format_money(m, tag) == weregild.format.format_money_fallback(m)
+        assert weregild.format.format_money(m, tag) == weregild.money.Money.format(m)
+    }
+}
+
+test "format WER-21 fallback matches canonical Money.format across currencies and scales" {
+    // INV-id: WER-21
+    let euro = fmt_eur(123456i64)
+    let usd = fmt_usd(-123456i64)
+    let jpy = fmt_jpy(1234i64)
+    let kwd = fmt_kwd(1234i64)
+    assert weregild.format.format_money_fallback(euro) == "EUR 1234.56"
+    assert weregild.format.format_money_fallback(usd) == "USD -1234.56"
+    assert weregild.format.format_money_fallback(jpy) == "JPY 1234"
+    assert weregild.format.format_money_fallback(kwd) == "KWD 1.234"
+    assert weregild.format.format_money_fallback(euro) == weregild.money.Money.format(euro)
+    assert weregild.format.format_money_fallback(usd) == weregild.money.Money.format(usd)
+    assert weregild.format.format_money_fallback(jpy) == weregild.money.Money.format(jpy)
+    assert weregild.format.format_money_fallback(kwd) == weregild.money.Money.format(kwd)
+}
+
+test "format WER-21 adversarial tags fall back on every minor-unit scale" {
+    // INV-id: WER-21
+    let long200: str = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    let euro = fmt_eur(123456i64)
+    let jpy = fmt_jpy(1234i64)
+    let kwd = fmt_kwd(1234i64)
+    assert weregild.format.format_money(euro, long200) == "EUR 1234.56"
+    assert weregild.format.format_money(jpy, long200) == "JPY 1234"
+    assert weregild.format.format_money(kwd, long200) == "KWD 1.234"
+    assert weregild.format.format_money(euro, "") == "EUR 1234.56"
+    assert weregild.format.format_money(jpy, "") == "JPY 1234"
+    assert weregild.format.format_money(kwd, "") == "KWD 1.234"
+    assert weregild.format.format_money(euro, "  ") == "EUR 1234.56"
+    assert weregild.format.format_money(jpy, "  ") == "JPY 1234"
+    assert weregild.format.format_money(kwd, "  ") == "KWD 1.234"
+    assert weregild.format.format_money(euro, "!!") == "EUR 1234.56"
+    assert weregild.format.format_money(jpy, "!!") == "JPY 1234"
+    assert weregild.format.format_money(kwd, "!!") == "KWD 1.234"
+}

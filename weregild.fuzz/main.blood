@@ -7,6 +7,8 @@ namespace weregild.fuzz
 //   MoneyAddTarget    WER-09 / WER-06  (a + b) - b == a and (a - b) + b == a
 //   AllocateTarget    WER-07           allocate shares sum exactly to the total
 //   TaxTarget         WER-11           breakdown gross == net + tax and tax == tax_on
+//   WireRoundTripTarget WER-15         decode(encode(invoice)) re-encodes identically
+//   PdfTarget         WER-16           rendered document has a PDF header, %%EOF, xref and pages
 
 priv const SUITE: str = "weregild.fuzz"
 
@@ -21,6 +23,12 @@ pub struct AllocateTarget {}
 
 @derive(Copy)
 pub struct TaxTarget {}
+
+@derive(Copy)
+pub struct WireRoundTripTarget {}
+
+@derive(Copy)
+pub struct PdfTarget {}
 
 priv fn fid(target: str) -> verify.FailureId {
     verify.FailureId.in_suite(SUITE, target, verify.FailureKind.Custom("invariant-violated"))
@@ -277,6 +285,150 @@ impl coag.campaign.Target for TaxTarget {
     }
 }
 
+priv fn draw_wire_text(mut t: std.Tape) -> str {
+    let mode: u64 = t.pick(5u64)
+    if mode == 0u64 {
+        return t.ascii(24u64)
+    }
+    if mode == 1u64 {
+        return t.utf8(12u64)
+    }
+    if mode == 2u64 {
+        return "quote \" backslash \\ newline \n tab \t café"
+    }
+    if mode == 3u64 {
+        return draw_digits(mut t, 8u64)
+    }
+    ""
+}
+
+priv fn wire_eur(minor: i64) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn draw_wire_invoice(mut t: std.Tape) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    let number: str = "INV-W-${t.pick(1000000u64)}"
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new(number, move weregild.currency.EUR {})
+    let n: u64 = t.pick(6u64)
+    let i: u64 = 0u64
+    while i < n {
+        let desc: str = draw_wire_text(mut t)
+        let qty: decimal.Decimal = decimal.Decimal.from_i64_scale(t.pick(1000u64).to_i64(), 2u8) ?? decimal.Decimal.ONE
+        let price: weregild.money.Money<weregild.currency.EUR> = wire_eur(t.int_span(-10_000_000i64, 10_000_000i64))
+        let bps: u32 = t.uint_span(0u64, 4000u64).to_u32()
+        let line = weregild.invoice.LineItem.new(desc, qty, price, bps)
+        let next: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(line) ?? inv
+        inv = next
+        i += 1u64
+    }
+    inv
+}
+
+priv fn wire_roundtrip_ok(json: str) -> bool {
+    try {
+        let back = weregild.wire.decode_invoice(json, move weregild.currency.EUR {})?
+        let again: str = weregild.wire.encode_invoice(back)
+        again == json
+    } catch {
+        std.json.Bad { .. } => false,
+        weregild.wire.WireError.CurrencyMismatch { .. } => false,
+        weregild.wire.WireError.InvalidStatus { .. } => false,
+        std.Malformed { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        decimal.Inexact { .. } => false,
+    }
+}
+
+impl coag.campaign.Target for WireRoundTripTarget {
+    fn name() -> str { "wer-15-wire" }
+    fn run(mut tape: std.Tape, mut ctx: coag.campaign.Ctx) -> coag.campaign.Coverage {
+        let _ = ctx
+        let inv = draw_wire_invoice(mut tape)
+        let json: str = weregild.wire.encode_invoice(inv)
+        let edges: Vec<coag.corpus.EdgeBucket> = edges_of_text(json)
+        if !wire_roundtrip_ok(json) {
+            return coag.campaign.Coverage {
+                edges: edges,
+                failure: Option.Some(coag.campaign.Failure {
+                    id: fid("wire_roundtrip"),
+                    detail: "decode(encode(invoice)) did not re-encode identically",
+                }),
+                rejected: false,
+            }
+        }
+        coag.campaign.Coverage.hit(edges)
+    }
+}
+
+priv fn draw_pdf_text(mut t: std.Tape) -> str {
+    let mode: u64 = t.pick(4u64)
+    if mode == 0u64 {
+        return t.ascii(24u64)
+    }
+    if mode == 1u64 {
+        return t.utf8(12u64)
+    }
+    if mode == 2u64 {
+        return draw_digits(mut t, 10u64)
+    }
+    "plain (paren) \\ backslash"
+}
+
+priv fn draw_pdf_doc(mut t: std.Tape) -> weregild.pdf.InvoiceDoc {
+    let rows: u64 = t.pick(40u64)
+    let lines: Vec<str> = Vec.with_capacity(rows)
+    let i: u64 = 0u64
+    while i < rows {
+        lines.push(draw_pdf_text(mut t))
+        i += 1u64
+    }
+    weregild.pdf.InvoiceDoc {
+        number: "INV-PDF-${t.pick(100000u64)}",
+        seller: "Seller Ltd",
+        buyer: "Buyer SA",
+        currency: "EUR",
+        lines,
+        subtotal: "10.00",
+        tax: "2.00",
+        total: "12.00",
+    }
+}
+
+priv fn pdf_doc_ok(doc: weregild.pdf.InvoiceDoc) -> bool {
+    let rows: u64 = doc.lines.len()
+    let expected_pages: u64 = weregild.pdf.page_count_for_rows(rows)
+    let first: Vec<u8> = weregild.pdf.render_invoice(doc)
+    let second: Vec<u8> = weregild.pdf.render_invoice(doc)
+    if first != second { return false }
+    let raw: str = weregild.pdf.bytes_to_str(first.view_of()) ?? ""
+    if !raw.starts_with("%PDF-1.7") { return false }
+    if !raw.ends_with("%%EOF") { return false }
+    if !raw.contains("xref") { return false }
+    raw.contains("Page 1 of ${expected_pages}")
+}
+
+impl coag.campaign.Target for PdfTarget {
+    fn name() -> str { "wer-16-pdf" }
+    fn run(mut tape: std.Tape, mut ctx: coag.campaign.Ctx) -> coag.campaign.Coverage {
+        let _ = ctx
+        let doc = draw_pdf_doc(mut tape)
+        let rows: u64 = doc.lines.len()
+        let edges: Vec<coag.corpus.EdgeBucket> = edges_of_slots(rows, weregild.pdf.page_count_for_rows(rows))
+        if !pdf_doc_ok(doc) {
+            return coag.campaign.Coverage {
+                edges: edges,
+                failure: Option.Some(coag.campaign.Failure {
+                    id: fid("pdf_wellformed"),
+                    detail: "rendered PDF lacks a valid header, EOF, xref or expected page count",
+                }),
+                rejected: false,
+            }
+        }
+        coag.campaign.Coverage.hit(edges)
+    }
+}
+
 priv fn arg_u64(args: Vec<str>, i: u64, dflt: u64) -> u64 {
     if args.len() <= i { return dflt }
     let parsed: Option<u64> = try {
@@ -331,6 +483,8 @@ priv fn campaign_lines(
     lines.push(target_json<MoneyAddTarget>("wer-06-add-sub", seed, execs, workers, "${work}/corpus-add", ledger.clone())?)
     lines.push(target_json<AllocateTarget>("wer-07-allocate", seed, execs, workers, "${work}/corpus-allocate", ledger.clone())?)
     lines.push(target_json<TaxTarget>("wer-11-tax", seed, execs, workers, "${work}/corpus-tax", ledger.clone())?)
+    lines.push(target_json<WireRoundTripTarget>("wer-15-wire", seed, execs, workers, "${work}/corpus-wire", ledger.clone())?)
+    lines.push(target_json<PdfTarget>("wer-16-pdf", seed, execs, workers, "${work}/corpus-pdf", ledger.clone())?)
     lines
 }
 

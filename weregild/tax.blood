@@ -86,7 +86,7 @@ pub struct Taxed<C> {
 /// VAT on a net amount: `net * bps / 10000`, exact decimal, rounded once into the
 /// currency's minor unit with `rounding`.
 pub fn tax_on<C: weregild.currency.Currency + std.Copy>(net: weregild.money.Money<C>, rate: weregild.vat.VatRate, rounding: decimal.Rounding) -> weregild.money.Money<C> fails { decimal.InvalidScale, std.Overflow }
-    ensures { r => weregild.money.Money.minor_units(r) == weregild.money.Money.minor_units(net) && (rate.bps > 10000u32 || weregild.money.Money.is_negative(net) || !weregild.money.Money.is_negative(r)) } {
+    ensures { r => weregild.money.Money.minor_units(r) == weregild.money.Money.minor_units(net) && (rate.bps > 10000u32 || weregild.money.Money.is_negative(net) || !weregild.money.Money.is_negative(r)) && (rate.bps != 0u32 || weregild.money.Money.is_zero(r)) } {
     let factor: decimal.Decimal = decimal.Decimal.from_u64_scale(rate.bps.to_u64(), 4u8) ?? decimal.Decimal.ZERO
     weregild.money.Money.mul(net, factor, rounding)?
 }
@@ -105,7 +105,7 @@ pub fn tax_from_gross<C: weregild.currency.Currency + std.Copy>(gross: weregild.
 
 /// Splits a net amount into net, tax and gross (`gross = net + tax`).
 pub fn breakdown<C: weregild.currency.Currency + std.Copy>(net: weregild.money.Money<C>, rate: weregild.vat.VatRate, rounding: decimal.Rounding) -> TaxBreakdown<C> fails { decimal.InvalidScale, std.Overflow }
-    ensures { r => dec_add_eq(weregild.money.Money.amount(r.net), weregild.money.Money.amount(r.tax), weregild.money.Money.amount(r.gross)) && weregild.money.Money.minor_units(r.gross) == weregild.money.Money.minor_units(net) && (rate.bps > 10000u32 || weregild.money.Money.is_negative(net) || !weregild.money.Money.is_negative(r.tax)) } {
+    ensures { r => weregild.money.Money.exact_eq(r.net, net) && dec_add_eq(weregild.money.Money.amount(r.net), weregild.money.Money.amount(r.tax), weregild.money.Money.amount(r.gross)) && weregild.money.Money.minor_units(r.gross) == weregild.money.Money.minor_units(net) && weregild.money.Money.minor_units(r.tax) == weregild.money.Money.minor_units(net) && (rate.bps > 10000u32 || weregild.money.Money.is_negative(net) || !weregild.money.Money.is_negative(r.tax)) } {
     let tax: weregild.money.Money<C> = tax_on(net, rate, rounding)?
     let gross: weregild.money.Money<C> = weregild.money.Money.add(net, tax)?
     TaxBreakdown { net, tax, gross }
@@ -116,7 +116,7 @@ pub fn breakdown<C: weregild.currency.Currency + std.Copy>(net: weregild.money.M
 /// treatment tag in the result; domestic and intra-EU B2C supplies use the member state
 /// rate for the category. Fails `weregild.vat.NoSuchRate` when no rate exists.
 pub fn apply<C: weregild.currency.Currency + std.Copy>(net: weregild.money.Money<C>, country: weregild.vat.EuCountry, category: weregild.vat.VatCategory, treatment: weregild.vat.VatTreatment, rounding: decimal.Rounding) -> Taxed<C> fails { decimal.InvalidScale, std.Overflow, weregild.vat.NoSuchRate }
-    ensures { r => dec_add_eq(weregild.money.Money.amount(r.net), weregild.money.Money.amount(r.tax), weregild.money.Money.amount(r.gross)) && weregild.money.Money.minor_units(r.gross) == weregild.money.Money.minor_units(net) && (r.rate.bps > 10000u32 || weregild.money.Money.is_negative(net) || !weregild.money.Money.is_negative(r.tax)) } {
+    ensures { r => weregild.money.Money.exact_eq(r.net, net) && r.treatment == treatment && dec_add_eq(weregild.money.Money.amount(r.net), weregild.money.Money.amount(r.tax), weregild.money.Money.amount(r.gross)) && weregild.money.Money.minor_units(r.gross) == weregild.money.Money.minor_units(net) && weregild.money.Money.minor_units(r.tax) == weregild.money.Money.minor_units(net) && (r.rate.bps > 10000u32 || weregild.money.Money.is_negative(net) || !weregild.money.Money.is_negative(r.tax)) && (!(treatment is .IntraEuB2BReverseCharge | .ExportZeroRated | .Exempt) || (r.rate.bps == 0u32 && weregild.money.Money.is_zero(r.tax))) } {
     let rate: weregild.vat.VatRate = match weregild.vat.effective_rate(country, category, treatment) {
         .Some(r) => r,
         .None => fail weregild.vat.NoSuchRate { country, category },

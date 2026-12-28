@@ -164,6 +164,51 @@ priv fn category_rate(row: view CountryVat, category: VatCategory) -> Option<Vat
     }
 }
 
+/// Row invariant for the EU-27 VAT table: the code and name agree with `code_of` and
+/// `name_of`, the standard rate is in `1..=5000` bps, every optional rate is at most the
+/// standard rate, and the super-reduced rate never exceeds the reduced rate.
+pub fn row_valid(row: view CountryVat) -> bool {
+    row.code == code_of(row.country)
+        && row.name == name_of(row.country)
+        && row.name.len() > 0u64
+        && row.standard_bps > 0u32
+        && row.standard_bps <= 5000u32
+        && row.reduced_bps <= row.standard_bps
+        && row.super_reduced_bps <= row.standard_bps
+        && (row.reduced_bps == 0u32 || row.super_reduced_bps <= row.reduced_bps)
+        && row.parking_bps <= row.standard_bps
+}
+
+/// Table invariant: every row satisfies `row_valid`, all country codes and countries are
+/// unique, and the table has exactly one row per member state.
+pub fn table_valid(table: [CountryVat]) -> bool {
+    if table.len() != 27u64 { return false }
+    for i in 0..table.len() {
+        if !row_valid(table[i]) { return false }
+        for j in (i + 1u64)..table.len() {
+            if table[i].code == table[j].code { return false }
+            if table[i].country == table[j].country { return false }
+        }
+    }
+    true
+}
+
+/// EU-27 table accessor carrying the table invariant as a T1 `ensures` contract.
+pub fn eu27_table() -> [CountryVat; 27]
+    ensures { r => table_valid(r) } {
+    EU27
+}
+
+/// The EU-27 table row for `country`, carrying the row invariant as a T1 `ensures`
+/// contract. Every member state has a row, so the result is always `.Some`.
+pub fn row_for(country: EuCountry) -> Option<CountryVat>
+    ensures { r => r.is_some() } {
+    for row in EU27 {
+        if row.country == country { return .Some(row.clone()) }
+    }
+    .None
+}
+
 /// Compile-time VAT rate for a supply in `country` with the given `category`.
 /// Returns `.None` when that member state has no rate of that kind (for example Denmark
 /// has no reduced rate), so an unavailable rate can never silently become 0%.

@@ -51,3 +51,25 @@ test "WER-11 tax target passes 16 fixed tape seeds" {
         i += 1u64
     }
 }
+
+test "WER-15 wire round-trip target passes 16 fixed tape seeds" {
+    let i: u64 = 0u64
+    while i < 16u64 {
+        let tape: std.Tape = std.tape.fresh(5000u64 + i)
+        let ctx: coag.campaign.Ctx = fresh_ctx(i)
+        let cov: coag.campaign.Coverage = WireRoundTripTarget.run(mut tape, mut ctx)
+        assert cov.failure is .None
+        i += 1u64
+    }
+}
+
+test "WER-16 pdf target passes 16 fixed tape seeds" {
+    let i: u64 = 0u64
+    while i < 16u64 {
+        let tape: std.Tape = std.tape.fresh(6000u64 + i)
+        let ctx: coag.campaign.Ctx = fresh_ctx(i)
+        let cov: coag.campaign.Coverage = PdfTarget.run(mut tape, mut ctx)
+        assert cov.failure is .None
+        i += 1u64
+    }
+}

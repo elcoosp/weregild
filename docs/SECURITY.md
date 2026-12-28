@@ -1,10 +1,13 @@
 # weregild — security review and threat model
 
-Scope: `weregild 0.1.0` (R0–R6) on Blood `0.0.25`, reviewed at source level on 2026-12-28.
+Scope: `weregild 0.1.0` (R0–W7) on Blood `0.0.25`, reviewed at source level on 2026-12-28.
 `weregild` is a **billing and invoicing library**, not a payment service provider: it computes
-and records money, invoice state, usage, tax, FX, audit hashes and PDF bytes. It has no
-network, no storage, no authentication, no card processing and no key management. Security of
-the deployed system therefore rests on the embedding application around it.
+and records money, invoice state, usage, tax, FX, audit hashes, wire JSON and PDF bytes, and
+ships a durable store adapter plus fuzz/gate edges. The pure library has no network, no
+storage, no authentication, no card processing and no key management; only the explicit edge
+packages (`weregild.store`, `weregild.cli`, `weregild.gates`, `weregild.fuzz`) declare
+capabilities. Security of the deployed system therefore rests on the embedding application
+around it.
 
 This document records the threat model, what was reviewed, the mitigations that exist in the
 code, and the residual risks the integrator must own.
@@ -15,12 +18,16 @@ Assets whose integrity matters:
 
 - **monetary amounts** — `Money<C>`, line/invoice totals, tax, FX conversions, proration,
   usage charges;
-- **invoice state and numbering** — lifecycle transitions and the sequential number series;
+- **invoice state and numbering** — lifecycle transitions, the typed wrapper, and the
+  sequential number series;
 - **idempotency records** — the journal that prevents double-issue/double-pay;
 - **usage events and rated totals** — the billing basis;
 - **the audit chain** — tamper evidence over recorded payloads;
+- **wire documents** — canonical JSON exchanged between processes;
+- **stored documents** — invoice, events and audit files written by `weregild.store`;
 - **rendered PDF documents** — valid, non-injectable output;
-- **the caller's machine** when running the CLI — files written via `invoice --out`.
+- **the caller's machine** — files written by the CLI (`invoice --out`) and the store edge
+  (`save_*`, `append_audit`) under the caller's `std.sys.Fs` grant.
 
 Trust boundaries:
 
@@ -43,21 +50,34 @@ storage, tax advice, legal retention rules, and any secret handling.
 Read end to end and checked against their tests/claims:
 
 - library sources: `weregild/currency.blood`, `money.blood`, `vat.blood`, `tax.blood`,
-  `invoice.blood`, `subscription.blood`, `proration.blood`, `usage.blood`, `fx.blood`,
-  `format.blood`, `audit.blood`, `weregild.blood`;
-- edges: `weregild.pdf/write.blood` (PDF 1.7 writer), `weregild.cli/main.blood` (aorte CLI),
-  `weregild.gates/main.blood` (G0 no-float scanner);
+  `invoice.blood`, `typed_invoice.blood`, `subscription.blood`, `proration.blood`,
+  `usage.blood`, `fx.blood`, `format.blood`, `audit.blood`, `wire.blood`, `weregild.blood`;
+- edges: `weregild.pdf/write.blood` and `weregild.pdf/layout.blood` (PDF 1.7 writer and
+  pagination), `weregild.cli/main.blood` (aorte CLI), `weregild.gates/main.blood` (G0
+  no-float scanner and `--inv-map` entry), `weregild.gates/invmap.blood` (INV-id gate),
+  `weregild.billing/billing.blood` (pure billing orchestrator),
+  `weregild.store/store.blood` (durable file adapter, `caps: [.Fs]`),
+  `weregild.fuzz/main.blood` (coag campaign targets, `caps: [.Clock, .Env, .Fs, .Scheduler,
+  .Stdio]`);
+- proof-first sources: `SPEC.md`, `inv.toml` (27 invariants), `PROOF_HOLES.md`,
+  `weregild.model/model.blood` (executable reference model), `proof/*.json`,
+  `docs/TRAP_AUDIT.md`, `docs/LEMMAS.md`;
 - manifests and dependency pins: `weregild/package.blood`, `weregild.pdf/package.blood`,
-  `weregild.gates/package.blood`, `weregild.cli/package.blood`, `workspace.blood`,
+  `weregild.billing/package.blood`, `weregild.store/package.blood`,
+  `weregild.fuzz/package.blood`, `weregild.gates/package.blood`,
+  `weregild.cli/package.blood`, `weregild.model/package.blood`, `workspace.blood`,
   `package.lock`;
-- tests and claims: `weregild/*_tests.blood`, `weregild.pdf/pdf_tests.blood`,
-  `weregild.gates/scanner_tests.blood`, `CLAIMS.md`, `docs/STATUS.md`, `docs/phases/R0..R6`;
-- verified in this review: `blood --db /tmp/wg-H7-db check weregild`, `lint`, `test weregild`,
-  `run weregild.gates.main -- weregild` (results in "Verification" below).
+- tests and claims: `weregild/*_tests.blood`, `weregild.pdf/*_tests.blood`,
+  `weregild.billing/*_tests.blood`, `weregild.store/store_tests.blood`,
+  `weregild.fuzz/targets_tests.blood`, `weregild.gates/*_tests.blood`,
+  `weregild.model/model_tests.blood`, `CLAIMS.md`, `docs/STATUS.md`, `docs/phases/R0..R6`;
+- verified in this review: `blood --db /tmp/wg-N5-db check weregild`, `lint`, `test weregild`,
+  `run weregild.gates.main -- weregild` and `run weregild.gates.main -- --inv-map ...`
+  (results in "Verification" below).
 
 Not audited: the internals of third-party dependencies (`decimal`, `merkle`, `pdf`, `glotte`,
-`aorte`); only their manifests, pins and used API surface were inspected. See "Dependency
-trust".
+`aorte`, `coag.campaign`); only their manifests, pins and used API surface were inspected.
+See "Dependency trust".
 
 ## Mitigations in code
 
@@ -199,13 +219,127 @@ trust".
   `[.Env, .Fs, .Stdio, .Tty]`; `workspace.blood` grants `aorte -> config` only `.Env, .Fs`.
 - No runtime network or FFI; the library and PDF writer are pure.
 
+### 12. Wire JSON codecs (`weregild.wire`)
+
+- Every document is compact RFC 8259 JSON with a fixed field order; `std.json.encode` and
+  `std.json.decode` are the only serializer/parser, so caller text is escaped by `std.json`
+  and never concatenated into JSON by hand. Decimal amounts are encoded as exact decimal
+  strings at the currency's minor-unit scale, never binary float. The typed JSON structs
+  use `deny_unknown_fields`, so duplicate or unknown fields are refused rather than
+  silently dropped.
+- Decoding is strict at the type boundary: a top-level or embedded currency code that does
+  not match the marker `C` fails `WireError.CurrencyMismatch`; an unknown invoice status
+  fails `WireError.InvalidStatus`; fractional digits beyond the currency's minor unit fail
+  `decimal.Inexact` (no silent rounding); JSON syntax errors surface as `std.json.Bad`;
+  `decode_usage_event` validates through `UsageEvent.new` (non-empty id/metric, positive
+  quantity) and `decode_audit_entry` requires 64-hex digests through
+  `merkle.Digest.from_hex` (`merkle.Error.InvalidHex` otherwise). A line item's `vat_bps`
+  above `u32::MAX` is refused as `std.Malformed` before narrowing.
+- Encoders carry a T1 `ensures` that the output starts with `{` and ends with `}`. Decoding
+  accepts a shorter exact fractional part and pads with zeros; it never accepts a different
+  currency code as a conversion.
+- The wire API performs no I/O, has no cryptography of its own (audit digests are opaque
+  hex fields validated by `pkg/merkle`), and cannot construct an invoice status outside
+  the four enum variants.
+
+### 13. Billing orchestrator (`weregild.billing`)
+
+- The package is pure (`caps: []`) and composes only the conserving kernels: Draft invoice
+  construction via `Invoice.add_line`, issue through the idempotent `InvoiceBook`, totals
+  from `Invoice.totals`, audit entries from `AuditLog.append`, PDF bytes from
+  `weregild.pdf.render_invoice`.
+- Customer tax treatment is normalised per line before the invoice is built: reverse charge,
+  export and exemption force `vat_bps` to `0`; domestic and intra-EU B2C keep the line's
+  stated rate. This matches `tax.apply` and prevents a careless caller from charging VAT on
+  a zero-rated supply by accident. It does not replace the caller's duty to pick the right
+  country and treatment.
+- `derive_key(customer, period)` builds a deterministic key `billing:<name>:<start>:<end>`
+  when the caller passes an empty key. The key is a replay guard, not an authentication
+  token: anyone who can call the book with the same key gets the recorded invoice back.
+- A replay is decided on a clone of the book before mutation; no state, numbering or journal
+  changes on replay, and the audit log and PDF are rebuilt deterministically from the
+  recorded invoice so they are byte-identical (WER-19). A failed run (for example
+  `EmptyInvoice`) records nothing in the book.
+- `run` rebinds a fresh book to the requested Draft when the book does not already hold it,
+  preserving the caller's sequence counter; callers should give each book a single owner,
+  as with the base invoice book.
+
+### 14. Durable store (`weregild.store`)
+
+- Only this edge package declares `caps: [.Fs]`; the pure library stays `caps: []`.
+- Every write — `save_invoice`, `save_events`, `save_audit`, `append_audit` and
+  `save_invoice_with_audit` — goes through `std.sys.Fs.write_atomic`: an exclusive sibling
+  temporary file is written, closed and renamed over the target. A failure before the
+  rename unlinks the temp and leaves the previous file intact; no `.tmp`/`.blood-tmp-*`
+  file survives a successful save, and stale temp files are inert to loaders. WER-26 models
+  this with deterministic failure injection (`Fs.FailRename`) and stale-temp inputs.
+- The on-disk format is deterministic line-based UTF-8 with tab-separated fields; text
+  fields escape backslash, tab, newline and carriage return; decimals are exact decimal
+  text. Loading is strict: a missing header, unknown/duplicate section, wrong row count,
+  malformed decimal/u64, unknown status, invalid event or currency-code mismatch fails
+  `std.Malformed`; a missing file fails `std.sys.IoError`.
+- `save_audit` and `save_invoice_with_audit` verify the chain before writing, and
+  `append_audit` requires the stored prefix to match the supplied log entry for entry (a
+  diverging log fails `std.Malformed` and the file is not rewritten). Typed audit loaders
+  (`load_audit`, `load_audit_payloads`, `load_audit_checked`) re-derive the chain from the
+  payloads through `weregild.AuditLog` and compare every field; a tampered payload, seq,
+  link hash or entry hash fails `StoreError.Tampered`, while `verify_audit_file` returns
+  `false`. A mounted tamper test edits the stored bytes and expects both outcomes.
+- Limits: `write_atomic` provides rename atomicity, not power-loss durability (no `fsync`),
+  and there is no lock between concurrent writers (last rename wins). A reader always sees
+  a complete old or new file. Whole-file parsing means the entire document is in memory.
+- An attacker who can rewrite the whole audit file and recompute every hash can produce a
+  self-consistent document; anchor the head/root externally, as with the in-memory chain.
+
+### 15. Fuzzing, campaign targets and gates (`weregild.fuzz`, `weregild.gates`)
+
+- `weregild.fuzz` is a campaign-time edge with `caps: [.Clock, .Env, .Fs, .Scheduler,
+  .Stdio]` (plus coag capabilities). Its six targets (`MoneyParseTarget`, `MoneyAddTarget`,
+  `AllocateTarget`, `TaxTarget`, `WireRoundTripTarget`, `PdfTarget`) exercise
+  WER-06/07/08/09/11/15/16 over seeded fixed tape inputs from outside the pure library; the
+  library remains pure and no campaign code is reachable from the library API. The targets
+  report failures through declared `verify.FailureId` tokens; a run writes a JSON evidence
+  file and appends a per-target ledger under the work directory. The work directory and
+  output path are caller-supplied CLI arguments.
+- `weregild.gates` is a read-only scanner edge (`caps: [.Fs, .Env, .Stdio, .Process]`). The
+  G0 no-float scanner and the INV-id gate are token-level lexers (no regex) that skip
+  comments and string literals; they never execute scanned source and never write files.
+  The INV-id gate scans test declarations, preceding standalone comments and the first body
+  comment block, and rejects near-miss tokens such as `WER-1x` or embedded identifiers
+  (WER-25, covered by `weregild.gates/invmap_tests.blood`). Its output is advisory until a
+  CI step runs it; a missing INV-id exits `1` and the finish gate is part of the repository
+  workflow.
+- `weregild.model` is a pure reference model (`caps: []`) with no I/O and no dependency on
+  kernel code paths; its differential tests are evidence, not a runtime trust boundary.
+
+### 16. Proof-first discipline
+
+- `SPEC.md` is the frozen semantics and `inv.toml` is the invariant registry: 27 invariants
+  (WER-01..WER-27), each with a tier, target tier, mechanism, artifact and gate. Current
+  tier counts are reported in `docs/STATUS.md`; every T4 entry carries a `justification`
+  (WER-21's third-party CLDR data is the only T4 entry).
+- Every claimed invariant is backed by at least one of: a compiler/type-level construction
+  (currency type parameters, private `Money` fields, `linear OneShotKey`, typed invoice
+  states), a T1 `ensures` contract (see `docs/CONTRACTS.md` and the signatures in
+  `docs/API.md`), a bounded exhaustive/model-checked differential against
+  `weregild.model`, a paper lemma (`docs/LEMMAS.md`, none machine-checked), or a justified
+  T4 campaign (`weregild/fuzz_tests.blood` and `weregild.fuzz`).
+- Every test must cite an INV-id (enforced by the INV-id gate); the current map is
+  `proof/INV_MAP.md`. `PROOF_HOLES.md` lists the accepted dependency/model holes (H-01
+  `decimal`, H-02 `merkle`, H-07 scale bound, H-10 toolchain); none is a hidden escape from
+  the declared error surfaces.
+- A property is not "proved" merely because a test passes: artifacts under `proof/` are
+  deterministic summaries of bounded domains, and the tier ladder only lowers with a
+  mechanism change. The honest gaps are listed in `PROOF_HOLES.md`, `docs/TRAP_AUDIT.md`
+  (83 trap sites audited, 0 open) and `docs/LEMMAS.md`.
+
 ## Residual risks and limitations
 
 | Risk | Current state | What the integrator must do |
 |---|---|---|
 | **No signing keys yet** | The audit chain is an unkeyed SHA-256 hash chain. `charnel` (signing keys) is unpublished, so no signature/MAC/timestamp is attached to entries or roots. Anyone who can rewrite the stored log can recompute a valid chain. | Persist the log and anchor the head/root (`AuditLog.head`, `tree_head`, `digest_hex`) in a separate trusted store (e.g. periodic publication or an append-only external witness). Treat the chain as tamper-*evident* only against partial edits, not proof of authorship. Add signatures when charnel lands. |
 | **Pre-alpha crypto dependency** | `pkg/merkle` (and Blood crypto generally) is pre-alpha and unaudited. The chain relies on its SHA-256 `hash_leaf`/`hash_node` and Merkle inclusion proofs. | Do not treat the audit trail as a production-grade cryptographic commitment until merkle is audited; keep the design swappable. |
-| **In-memory only, no storage/DB** | `AuditLog`, `InvoiceBook`, `UsageLedger` live in process memory; there is no persistence, transaction or crash recovery. Idempotency keys are remembered only inside the live `InvoiceBook`; a restart forgets them. | Own persistence and durability: serialise journal keys, invoice state, events and the audit log yourself, restore them on boot, and make the write + key record atomic in your store. |
+| **In-memory model plus a local store, no database** | `AuditLog`, `InvoiceBook`, `UsageLedger` live in process memory; `weregild.store` can persist invoices, events and audit sections as whole local files, but it has no database, transaction, query or streaming API. Idempotency keys are remembered only inside the live `InvoiceBook` (the store does not persist journals), so a restart forgets them. | Own the request journal and recovery policy: persist what you need, restore on boot, and make the write + key record atomic in your store. The store edge gives rename atomicity for one file, not a multi-file transaction. |
 | **No concurrency control** | Mutable values (`mut InvoiceBook`, `mut UsageLedger`, `mut AuditLog`) are not synchronised; nothing prevents two processes from using the same book or number series. | Serialise access per book/log/ledger (single writer or your own locking); allocate number series from one owner. |
 | **Idempotency scope** | Replay detection is per book and by exact key string; a key reused with a different command returns the recorded invoice rather than raising a misuse error. Keys have no expiry and no cryptographic binding to request content. | Use one key per logical request, never reuse keys, bound journal growth in your storage layer, and validate that a replay's returned invoice is the one the caller expects. |
 | **Not a PSP / no auth** | No payment capture, card data, caller authentication, authorisation, TLS or multi-tenant isolation. | Keep those responsibilities in the surrounding service; never expose the CLI or library directly to untrusted users without your own controls. |
@@ -218,6 +352,12 @@ trust".
 | **Third-party code not audited** | `glotte`, `aorte` and the Blood `decimal`/`merkle`/`pdf` packages were reviewed only at manifest and API-use level. Git tags are mutable; the lockfile commit + hash is the actual pin. | Keep `package.lock` committed and verify hashes on update; review upstream changes before bumping. Do not add network, FFI or crypto deps to the library package. |
 | **No secret material** | The library stores no secrets; hashes are of payloads that may themselves be sensitive (invoice data). | Avoid putting secrets in audit payloads; payloads are not encrypted. |
 | **Audit payload canonicalisation** | Payloads are opaque `str`; the chain does not define a canonical serialisation. | Serialise payloads deterministically before appending, so independent verifiers hash the same bytes. |
+| **Store atomicity and durability** | `weregild.store` writes through `write_atomic` (temp + rename) and leaves either the old or new file, but does not `fsync`, lock concurrent writers, or audit the target path; the caller supplies any path under `.Fs`. Whole-file loads keep the document in memory. | Run one writer per path (or lock around it), use a durable write path at the edge when power loss matters, bound file sizes, and anchor the stored audit head externally against whole-file rewrites. |
+| **Wire JSON is syntactic, not authenticated** | The wire codecs validate currency, status, scale and types, but JSON carries no signature/MAC or schema version; a canonical encoder output can be edited to any valid value of the same type. | Authenticate/authorise transport at your service boundary, tag schema versions yourself if you evolve them, and verify business invariants (idempotency keys, totals) after decoding. |
+| **Billing DB-key derivation** | `billing.derive_key` is deterministic from customer name and period; two different runs for the same customer and period reuse the same key (by design, replay), and two customers with the same name share a key namespace. | Use explicit unique keys when the customer name/period is not unique, and never rely on the derived key as an authentication or uniqueness token. |
+| **Fuzzing is T4 residue** | The `weregild.fuzz` campaign and `fuzz_tests.blood` are seeded, bounded reproducible searches; they can miss inputs outside the generated domain and prove no unbounded property. | Keep the campaign in CI as a regression net, not a proof; treat T2 model differentials and T1 contracts as the machine-checked evidence. Do not run untrusted campaign arguments as a privileged process. |
+| **Gate findings are advisory** | `weregild.gates.main` exits non-zero on findings but is a separate binary; nothing in the library stops a build that ignores its exit code. The scanner skips comments and string literals by design and is not a general static analyser. | Wire both gates (`G0` and `--inv-map`) into the repository's CI/finish gate and fail the build on a non-zero exit; review manual trade-offs for any code the token scanner cannot see. |
+| **Typed invoice is a compile-time layer** | `weregild.typed_invoice` (if present) rejects illegal transitions at compile time, but it wraps the runtime `InvoiceStatus` enum; callers can still use the untyped API, and the pinned compiler's acceptance is the evidence for its rejection cases. | Prefer `TypedInvoice` in new code, and keep the runtime status checks as the backstop for deserialised or untyped values. |
 
 ## Verification
 
@@ -225,31 +365,40 @@ Commands run from the repository root with the isolated lane store:
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
-blood --db /tmp/wg-H7-db check weregild
-blood --db /tmp/wg-H7-db lint
-blood --db /tmp/wg-H7-db test weregild
-blood --db /tmp/wg-H7-db run weregild.gates.main -- weregild
+blood --db /tmp/wg-N5-db check weregild
+blood --db /tmp/wg-N5-db lint weregild
+blood --db /tmp/wg-N5-db test weregild
+blood --db /tmp/wg-N5-db run weregild.gates.main -- weregild
+blood --db /tmp/wg-N5-db run weregild.gates.main -- --inv-map \
+  weregild weregild.model weregild.pdf weregild.cli weregild.billing \
+  weregild.store weregild.fuzz weregild.bench weregild.gates
 ```
 
-Observed at the end of this review (with concurrent lane work in the same checkout):
+Observed at the end of the WAVE 7 docs sync (with concurrent lane work in the same
+checkout; the test count includes all nine workspace members):
 
-- `check weregild`: `ok: check`;
-- `lint`: exit 0, with warnings only in files being edited/added by other lanes;
-- `test weregild`: `ok listed=0 picked=227 executed=227 passed=227 failed=0 skipped=0
-  refused=0` (includes property/fuzz tests added in the WAVE 2 hardening lanes; the R0–R6
-  baseline in `docs/STATUS.md` is 119 tests);
-- `run weregild.gates.main -- weregild`: `G0 no-float: OK (28 files scanned)`.
+- `check`: `ok` (all members cited in `docs/STATUS.md`);
+- `lint`: exit 0 (only warnings in concurrently added adversarial test helpers);
+- `test`: 423 passed, 0 failed across the workspace test files (six coag target
+  regression tests, eight property tests and the adversarial suites included);
+- `weregild.gates.main -- weregild`: `G0 no-float: OK (41 files scanned)`;
+- `weregild.gates.main -- --inv-map ...`: `INV-id gate: OK (423 tests scanned)` with
+  `missing INV-id: 0`; `proof/INV_MAP.md` is the last checked-in map snapshot (regenerate
+  it with `--inv-map --map`).
 
-The G0 scan and the per-mitigation tests named in `CLAIMS.md` are the evidence for the claims
-above. Lane H7 adds these three documents only and no tests or code.
+The G0 scan, the INV-id gate and the per-mitigation tests named in `CLAIMS.md` are the
+evidence for the claims above. The stamping commands in this review use the isolated
+`/tmp/wg-N5-db` store so parallel lane work does not contend.
 
 ## Summary
 
 At this stage weregild is safe to use as an **in-process calculation and record-keeping
 engine with trusted callers**: money is exact and typed, illegal invoice transitions and
 malformed usage events are refused, tax and FX failures are explicit rather than silently
-zero, the audit chain detects partial edits, and PDF text is escaped. It is **not yet a
-production security boundary on its own**: there is no storage, no key-backed signing, no
-concurrency control, no authentication, and the Merkle dependency is pre-alpha. Those gaps are
-integration responsibilities and are listed above so they are not mistaken for library
-guarantees.
+zero, wire JSON is canonical and strict, the billing orchestrator composes only conserving
+kernels, the audit chain and the local store detect partial edits, PDF text is escaped and
+paginated deterministically, and the fuzz/gates edges are token-level or seeded and
+reproducible. It is **not yet a production security boundary on its own**: there is no
+key-backed signing, no concurrency control, no authentication, no `fsync` durability, and
+the Merkle dependency is pre-alpha. Those gaps are integration responsibilities and are
+listed above so they are not mistaken for library guarantees.

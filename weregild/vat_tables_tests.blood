@@ -1,0 +1,134 @@
+namespace weregild
+
+// WER-11 — EU-27 VAT table validity. Blood 0.0.25 has no comptime assert syntax (contracts
+// are runtime-checked T1 clauses; see references/language.md), so the table invariant is a
+// T1 ensures on `eu27_table`/`row_for` and the residue is this exhaustive table check.
+
+test "vat table WER-11 every row satisfies the row invariant and matches code_of" {
+    // INV-id: WER-11
+    let table = weregild.vat.eu27_table()
+    assert table.len() == 27u64
+    assert weregild.vat.table_valid(table)
+    for row in table {
+        assert weregild.vat.row_valid(row)
+        assert row.code == weregild.vat.code_of(row.country)
+        assert row.name == weregild.vat.name_of(row.country)
+        assert row.code.len() == 2u64
+        assert row.name.len() > 0u64
+    }
+}
+
+test "vat table WER-11 country codes and member states are unique" {
+    // INV-id: WER-11
+    let table = weregild.vat.eu27_table()
+    let codes: Vec<str> = Vec.new<str>()
+    for row in table {
+        assert !codes.contains(row.code)
+        codes.push(row.code.clone())
+    }
+    assert codes.len() == 27u64
+    let countries: Vec<weregild.vat.EuCountry> = Vec.new<weregild.vat.EuCountry>()
+    for row in table {
+        assert !countries.contains(row.country)
+        countries.push(row.country)
+    }
+    assert countries.len() == 27u64
+    assert codes.contains("EL")
+    assert codes.contains("CY")
+    assert !codes.contains("GR")
+}
+
+test "vat table WER-11 standard rates are in range and rates are ordered" {
+    // INV-id: WER-11
+    let low: u32 = 10000u32
+    let high: u32 = 0u32
+    for row in weregild.vat.EU27 {
+        assert row.standard_bps > 0u32
+        assert row.standard_bps <= 5000u32
+        if row.reduced_bps != 0u32 {
+            assert row.reduced_bps <= row.standard_bps
+        }
+        if row.super_reduced_bps != 0u32 {
+            assert row.super_reduced_bps <= row.standard_bps
+            if row.reduced_bps != 0u32 {
+                assert row.super_reduced_bps <= row.reduced_bps
+            }
+        }
+        if row.parking_bps != 0u32 {
+            assert row.parking_bps <= row.standard_bps
+        }
+        if row.standard_bps < low { low = row.standard_bps }
+        if row.standard_bps > high { high = row.standard_bps }
+    }
+    assert low == 1700u32
+    assert high == 2700u32
+}
+
+test "vat row_for WER-11 returns the matching valid row for every member state" {
+    // INV-id: WER-11
+    for row in weregild.vat.EU27 {
+        let found = weregild.vat.row_for(row.country)
+        assert found.is_some()
+        let .Some(found_row) = found else { assert false; return }
+        assert found_row.country == row.country
+        assert found_row.code == row.code
+        assert found_row.name == row.name
+        assert found_row.standard_bps == row.standard_bps
+        assert found_row.reduced_bps == row.reduced_bps
+        assert found_row.super_reduced_bps == row.super_reduced_bps
+        assert found_row.parking_bps == row.parking_bps
+        assert weregild.vat.row_valid(found_row)
+    }
+}
+
+test "vat table WER-11 every row category maps to the table rate" {
+    // INV-id: WER-11
+    for row in weregild.vat.EU27 {
+        let standard = weregild.vat.rule_for(row.country, .Standard)
+        let .Some(standard_rate) = standard else { assert false; return }
+        assert standard_rate.bps == row.standard_bps
+        let reduced = weregild.vat.rule_for(row.country, .Reduced)
+        if row.reduced_bps == 0u32 {
+            assert reduced.is_none()
+        } else {
+            let .Some(reduced_rate) = reduced else { assert false; return }
+            assert reduced_rate.bps == row.reduced_bps
+        }
+        let super_reduced = weregild.vat.rule_for(row.country, .SuperReduced)
+        if row.super_reduced_bps == 0u32 {
+            assert super_reduced.is_none()
+        } else {
+            let .Some(super_rate) = super_reduced else { assert false; return }
+            assert super_rate.bps == row.super_reduced_bps
+        }
+        let parking = weregild.vat.rule_for(row.country, .Parking)
+        if row.parking_bps == 0u32 {
+            assert parking.is_none()
+        } else {
+            let .Some(parking_rate) = parking else { assert false; return }
+            assert parking_rate.bps == row.parking_bps
+        }
+        let zero = weregild.vat.rule_for(row.country, .Zero)
+        let .Some(zero_rate) = zero else { assert false; return }
+        assert zero_rate.bps == 0u32
+        let exempt = weregild.vat.rule_for(row.country, .Exempt)
+        let .Some(exempt_rate) = exempt else { assert false; return }
+        assert exempt_rate.bps == 0u32
+    }
+}
+
+test "vat table WER-11 zero treatments are zero-rated for every member state" {
+    // INV-id: WER-11
+    let treatments: [weregild.vat.VatTreatment; 3] = [
+        .IntraEuB2BReverseCharge,
+        .ExportZeroRated,
+        .Exempt,
+    ]
+    for row in weregild.vat.EU27 {
+        for treatment in treatments {
+            let eff = weregild.vat.effective_rate(row.country, .Standard, treatment)
+            let .Some(rate) = eff else { assert false; return }
+            assert rate.bps == 0u32
+        }
+    }
+}

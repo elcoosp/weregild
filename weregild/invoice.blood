@@ -240,6 +240,42 @@ pub fn IdempotencyKey.matches(a: IdempotencyKey, b: IdempotencyKey) -> bool {
     a.raw == b.raw
 }
 
+/// A linear single-use idempotency key (T0 half of WER-02).
+///
+/// `OneShotKey` is a `linear struct`: every value must be consumed exactly once,
+/// and construction/destructuring is sealed to this package. An external caller
+/// can therefore only obtain one through `OneShotKey.from` and must dispose of it
+/// through `InvoiceBook.apply_once`, `OneShotKey.into_key` or `OneShotKey.value`.
+/// Passing the same key to `apply_once` twice at one call site is a compile-time
+/// error (`use_after_move` / `linear_not_consumed`), so a command cannot be
+/// submitted twice through one token.
+///
+/// What T0 gains over `IdempotencyKey`: single-use is enforced by the type
+/// system at the call site rather than only by the journal at runtime. What it
+/// does not prove: a caller can still mint two distinct one-shot keys carrying
+/// the same text, so the value-keyed journal and its `Replayed` path remain the
+/// runtime backstop for duplicate text.
+pub linear struct OneShotKey {
+    inner: IdempotencyKey
+}
+
+/// Builds a linear one-shot key owning a copy of `text`.
+pub fn OneShotKey.from(text: str) -> OneShotKey {
+    OneShotKey { inner: IdempotencyKey.from(text) }
+}
+
+/// Consumes a one-shot key and returns its affine key body.
+pub fn OneShotKey.into_key(move key: OneShotKey) -> IdempotencyKey {
+    let OneShotKey { inner } = key
+    inner
+}
+
+/// The key's text as an owned string; consumes the one-shot key.
+pub fn OneShotKey.value(move key: OneShotKey) -> str {
+    let OneShotKey { inner } = key
+    inner.value()
+}
+
 /// The lifecycle commands an invoice book can apply.
 @derive(Copy, Eq, Show)
 pub enum InvoiceCommand {
@@ -351,4 +387,13 @@ pub fn InvoiceBook.apply<C: weregild.currency.Currency + std.Copy>(mut book: Inv
     book.current = next.clone()
     book.journal.push(JournalEntry { key: key.clone(), command, invoice: next.clone() })
     Outcome.Applied { invoice: next, key: key.clone() }
+}
+
+/// Applies `command` under a linear single-use key, consuming it (`move key`).
+/// The compiler rejects a second use of the same `OneShotKey` value at a call
+/// site; the runtime replay, numbering and failure semantics are exactly those
+/// of `apply` (a fresh one-shot key carrying already-recorded text replays).
+pub fn InvoiceBook.apply_once<C: weregild.currency.Currency + std.Copy>(mut book: InvoiceBook<C>, move key: OneShotKey, command: InvoiceCommand) -> Outcome<C> fails { InvoiceError } {
+    let inner: IdempotencyKey = OneShotKey.into_key(move key)
+    book.apply(inner, command)?
 }

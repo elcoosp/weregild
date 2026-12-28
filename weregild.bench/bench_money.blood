@@ -1,43 +1,47 @@
 namespace weregild.bench
 
+// Each benchmark returns the last iteration's result, never an accumulator over the
+// timed loop: the calibrated iteration count varies between runs, so an accumulator
+// would make the bench checksum (and `blood bench --compare`) iteration-dependent.
+
 pub fn bench_money_add(mut b: std.perf.Bencher) -> u64 {
     let a = weregild.money.Money.parse("1234.56", move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
     let c = weregild.money.Money.parse("0.01", move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
-    let acc: u64 = 0u64
+    let last: u64 = 0u64
     while b.step() {
         let s = weregild.money.Money.add(a, c) ?? a
-        acc = acc.wrapping_add((weregild.money.Money.minor(s) ?? 0i64).to_u64())
+        last = (weregild.money.Money.minor(s) ?? 0i64).to_u64()
     }
-    acc
+    last
 }
 
 pub fn bench_money_mul(mut b: std.perf.Bencher) -> u64 {
     let price = weregild.money.Money.parse("19.99", move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
     let qty = decimal.Decimal.parse("3.500") ?? decimal.Decimal.ZERO
-    let acc: u64 = 0u64
+    let last: u64 = 0u64
     while b.step() {
         let t = weregild.money.Money.mul(price, qty, .HalfEven) ?? price
-        acc = acc.wrapping_add((weregild.money.Money.minor(t) ?? 0i64).to_u64())
+        last = (weregild.money.Money.minor(t) ?? 0i64).to_u64()
     }
-    acc
+    last
 }
 
 pub fn bench_money_allocate(mut b: std.perf.Bencher) -> u64 {
     let total = weregild.money.Money.parse("100.00", move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
-    let acc: u64 = 0u64
+    let last: u64 = 0u64
     while b.step() {
         let shares = weregild.money.Money.allocate(total, [1u64, 2u64, 3u64, 4u64]) ?? Vec.new<weregild.money.Money<weregild.currency.EUR>>()
-        acc = acc.wrapping_add(shares.len())
+        last = shares.len()
     }
-    acc
+    last
 }
 
 pub fn bench_money_format(mut b: std.perf.Bencher) -> u64 {
     let m = weregild.money.Money.parse("1234567.89", move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
-    let acc: u64 = 0u64
+    let last: u64 = 0u64
     while b.step() {
         let s = weregild.money.Money.format(m)
-        acc = acc.wrapping_add(s.len())
+        last = s.len()
     }
-    acc
+    last
 }

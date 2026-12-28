@@ -1,0 +1,274 @@
+namespace weregild
+
+// WER-04 / WER-02 lane N2 tests: phantom type-state invoice lifecycle and the
+// linear OneShotKey idempotency token.
+
+priv fn ti_zero() -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn ti_line(description: str, quantity: str, unit_price: str, vat_bps: u32) -> weregild.invoice.LineItem<weregild.currency.EUR> {
+    let q: decimal.Decimal = decimal.Decimal.parse(quantity) ?? decimal.Decimal.ZERO
+    let p: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.parse(unit_price, move weregild.currency.EUR {}) ?? ti_zero()
+    weregild.invoice.LineItem.new(description, q, p, vat_bps)
+}
+
+priv fn ti_draft(number: str) -> weregild.typed_invoice.TypedInvoice<weregild.currency.EUR, weregild.typed_invoice.DraftState> {
+    weregild.typed_invoice.TypedInvoice.new(number, move weregild.currency.EUR {})
+}
+
+priv fn ti_totals<S>(typed: weregild.typed_invoice.TypedInvoice<weregild.currency.EUR, S>) -> weregild.invoice.Totals<weregild.currency.EUR> {
+    typed.totals() ?? weregild.invoice.Totals { subtotal: ti_zero(), tax: ti_zero(), total: ti_zero() }
+}
+
+priv fn ti_reject_outcome() -> weregild.invoice.Outcome<weregild.currency.EUR> {
+    weregild.invoice.Outcome.Replayed {
+        invoice: weregild.invoice.Invoice.new("FALLBACK", move weregild.currency.EUR {}),
+        key: weregild.invoice.IdempotencyKey.from("fallback")
+    }
+}
+
+test "typed invoice new starts in draft with zero totals" {
+    // INV-id: WER-04
+    let typed = ti_draft("TINV-000001")
+    assert weregild.typed_invoice.TypedInvoice.runtime_status(typed) == weregild.invoice.InvoiceStatus.Draft
+    assert weregild.typed_invoice.TypedInvoice.number(typed) == "TINV-000001"
+    assert typed.line_count() == 0u64
+    let t = ti_totals(typed)
+    assert weregild.money.Money.format(t.subtotal) == "EUR 0.00"
+    assert weregild.money.Money.format(t.tax) == "EUR 0.00"
+    assert weregild.money.Money.format(t.total) == "EUR 0.00"
+}
+
+test "typed invoice add line stays in draft" {
+    // INV-id: WER-04
+    let typed = ti_draft("TINV-000002")
+    let grown = typed.add_line(ti_line("Hosting", "1", "100.00", 2000u32)) ?? typed
+    assert weregild.typed_invoice.TypedInvoice.runtime_status(grown) == weregild.invoice.InvoiceStatus.Draft
+    assert grown.line_count() == 1u64
+    let t = ti_totals(grown)
+    assert weregild.money.Money.format(t.subtotal) == "EUR 100.00"
+    assert weregild.money.Money.format(t.tax) == "EUR 20.00"
+    assert weregild.money.Money.format(t.total) == "EUR 120.00"
+}
+
+test "typed invoice legal chain draft issued paid" {
+    // INV-id: WER-04
+    let typed = ti_draft("TINV-000003")
+    let with_line = typed.add_line(ti_line("Hosting", "1", "100.00", 2000u32)) ?? typed
+    let issued = with_line.issue()?
+    assert weregild.typed_invoice.TypedInvoice.runtime_status(issued) == weregild.invoice.InvoiceStatus.Issued
+    let paid = issued.pay()?
+    assert weregild.typed_invoice.TypedInvoice.runtime_status(paid) == weregild.invoice.InvoiceStatus.Paid
+    assert weregild.typed_invoice.TypedInvoice.number(paid) == "TINV-000003"
+    assert paid.line_count() == 1u64
+    let t = ti_totals(paid)
+    assert weregild.money.Money.format(t.total) == "EUR 120.00"
+}
+
+test "typed invoice totals equal runtime invoice totals" {
+    // INV-id: WER-04, WER-01
+    let plain0 = weregild.invoice.Invoice.new("TINV-000004", move weregild.currency.EUR {})
+    let plain1 = plain0.add_line(ti_line("Hosting", "1", "100.00", 2000u32)) ?? plain0
+    let plain2 = plain1.add_line(ti_line("Support", "2.5", "40.00", 1000u32)) ?? plain1
+    let plain_t = plain2.totals() ?? weregild.invoice.Totals { subtotal: ti_zero(), tax: ti_zero(), total: ti_zero() }
+
+    let typed0 = ti_draft("TINV-000004")
+    let typed1 = typed0.add_line(ti_line("Hosting", "1", "100.00", 2000u32)) ?? typed0
+    let typed2 = typed1.add_line(ti_line("Support", "2.5", "40.00", 1000u32)) ?? typed1
+    let typed_t = ti_totals(typed2)
+
+    assert weregild.money.Money.format(typed_t.subtotal) == weregild.money.Money.format(plain_t.subtotal)
+    assert weregild.money.Money.format(typed_t.tax) == weregild.money.Money.format(plain_t.tax)
+    assert weregild.money.Money.format(typed_t.total) == weregild.money.Money.format(plain_t.total)
+    assert weregild.money.Money.exact_eq(typed_t.total, plain_t.total)
+    assert typed2.line_count() == plain2.line_count()
+}
+
+test "typed invoice void from draft" {
+    // INV-id: WER-04
+    let typed = ti_draft("TINV-000005")
+    let with_line = typed.add_line(ti_line("Hosting", "1", "100.00", 2000u32)) ?? typed
+    let voided = with_line.void()?
+    assert weregild.typed_invoice.TypedInvoice.runtime_status(voided) == weregild.invoice.InvoiceStatus.Void
+    assert voided.line_count() == 1u64
+    let t = ti_totals(voided)
+    assert weregild.money.Money.format(t.total) == "EUR 120.00"
+}
+
+test "typed invoice void from issued preserves totals" {
+    // INV-id: WER-04
+    let typed = ti_draft("TINV-000006")
+    let with_line = typed.add_line(ti_line("Hosting", "1", "100.00", 2000u32)) ?? typed
+    let issued = with_line.issue()?
+    let before = ti_totals(issued)
+    let voided = issued.void()?
+    let after = ti_totals(voided)
+    assert weregild.typed_invoice.TypedInvoice.runtime_status(voided) == weregild.invoice.InvoiceStatus.Void
+    assert weregild.money.Money.format(before.total) == weregild.money.Money.format(after.total)
+    assert weregild.money.Money.exact_eq(before.total, after.total)
+}
+
+test "typed invoice issue refuses empty draft and draft remains usable" {
+    // INV-id: WER-04
+    let typed = ti_draft("TINV-000007")
+    let refused: bool = try {
+        let _ = typed.issue()?
+        false
+    } catch {
+        weregild.invoice.InvoiceError.EmptyInvoice => true
+        weregild.invoice.InvoiceError.InvalidTransition { .. } => false
+        weregild.invoice.InvoiceError.NotIssued => false
+        weregild.invoice.InvoiceError.AlreadyPaid => false
+        weregild.invoice.InvoiceError.MissingNumber => false
+    }
+    assert refused
+    assert weregild.typed_invoice.TypedInvoice.runtime_status(typed) == weregild.invoice.InvoiceStatus.Draft
+    let grown = typed.add_line(ti_line("Hosting", "1", "100.00", 2000u32)) ?? typed
+    let issued = grown.issue()?
+    assert weregild.typed_invoice.TypedInvoice.runtime_status(issued) == weregild.invoice.InvoiceStatus.Issued
+}
+
+test "typed invoice issue refuses empty number" {
+    // INV-id: WER-04
+    let typed = ti_draft("")
+    let with_line = typed.add_line(ti_line("Hosting", "1", "100.00", 2000u32)) ?? typed
+    let refused: bool = try {
+        let _ = with_line.issue()?
+        false
+    } catch {
+        weregild.invoice.InvoiceError.MissingNumber => true
+        weregild.invoice.InvoiceError.InvalidTransition { .. } => false
+        weregild.invoice.InvoiceError.NotIssued => false
+        weregild.invoice.InvoiceError.AlreadyPaid => false
+        weregild.invoice.InvoiceError.EmptyInvoice => false
+    }
+    assert refused
+    assert weregild.typed_invoice.TypedInvoice.runtime_status(with_line) == weregild.invoice.InvoiceStatus.Draft
+}
+
+test "typed invoice runtime enum backstop rejects illegal transitions" {
+    // INV-id: WER-04
+    let typed = ti_draft("TINV-000009")
+    let draft_inner = weregild.typed_invoice.TypedInvoice.invoice(typed)
+    let pay_refused: bool = try {
+        let _ = draft_inner.pay()?
+        false
+    } catch {
+        weregild.invoice.InvoiceError.NotIssued => true
+        weregild.invoice.InvoiceError.InvalidTransition { .. } => false
+        weregild.invoice.InvoiceError.AlreadyPaid => false
+        weregild.invoice.InvoiceError.EmptyInvoice => false
+        weregild.invoice.InvoiceError.MissingNumber => false
+    }
+    assert pay_refused
+    assert draft_inner.status == weregild.invoice.InvoiceStatus.Draft
+
+    let with_line = typed.add_line(ti_line("Hosting", "1", "100.00", 2000u32)) ?? typed
+    let issued = with_line.issue()?
+    let issued_inner = weregild.typed_invoice.TypedInvoice.invoice(issued)
+    assert issued_inner.status == weregild.invoice.InvoiceStatus.Issued
+    let add_refused: bool = try {
+        let _ = issued_inner.add_line(ti_line("Late", "1", "1.00", 0u32))?
+        false
+    } catch {
+        weregild.invoice.InvoiceError.InvalidTransition { from, to } => from == weregild.invoice.InvoiceStatus.Issued && to == weregild.invoice.InvoiceStatus.Draft
+        weregild.invoice.InvoiceError.NotIssued => false
+        weregild.invoice.InvoiceError.AlreadyPaid => false
+        weregild.invoice.InvoiceError.EmptyInvoice => false
+        weregild.invoice.InvoiceError.MissingNumber => false
+    }
+    assert add_refused
+
+    let paid = issued.pay()?
+    let paid_inner = weregild.typed_invoice.TypedInvoice.invoice(paid)
+    assert paid_inner.status == weregild.invoice.InvoiceStatus.Paid
+    let void_refused: bool = try {
+        let _ = paid_inner.void()?
+        false
+    } catch {
+        weregild.invoice.InvoiceError.InvalidTransition { from, to } => from == weregild.invoice.InvoiceStatus.Paid && to == weregild.invoice.InvoiceStatus.Void
+        weregild.invoice.InvoiceError.NotIssued => false
+        weregild.invoice.InvoiceError.AlreadyPaid => false
+        weregild.invoice.InvoiceError.EmptyInvoice => false
+        weregild.invoice.InvoiceError.MissingNumber => false
+    }
+    assert void_refused
+    assert weregild.typed_invoice.TypedInvoice.runtime_status(paid) == weregild.invoice.InvoiceStatus.Paid
+}
+
+test "typed invoice voidable markers classify draft and issued only" {
+    // INV-id: WER-04
+    assert weregild.typed_invoice.Voidable.can_void(weregild.typed_invoice.DraftState {})
+    assert weregild.typed_invoice.Voidable.can_void(weregild.typed_invoice.IssuedState {})
+}
+
+test "one shot key applies once and consumes the token" {
+    // INV-id: WER-02
+    let draft = weregild.invoice.Invoice.new("TINV-000011", move weregild.currency.EUR {})
+    let with_line = draft.add_line(ti_line("Hosting", "1", "100.00", 2000u32)) ?? draft
+    let book = weregild.invoice.InvoiceBook.new(with_line)
+    let key = weregild.invoice.OneShotKey.from("os-0001")
+    let outcome = book.apply_once(move key, weregild.invoice.InvoiceCommand.Issue) ?? ti_reject_outcome()
+    assert outcome.is_applied()
+    assert outcome.invoice().status == weregild.invoice.InvoiceStatus.Issued
+    assert book.applied_count() == 1u64
+    assert book.current().status == weregild.invoice.InvoiceStatus.Issued
+}
+
+test "one shot key fresh token with same text replays without mutation" {
+    // INV-id: WER-02
+    let draft = weregild.invoice.Invoice.new("TINV-000012", move weregild.currency.EUR {})
+    let with_line = draft.add_line(ti_line("Hosting", "1", "100.00", 2000u32)) ?? draft
+    let book = weregild.invoice.InvoiceBook.new(with_line)
+    let first_key = weregild.invoice.OneShotKey.from("os-0002")
+    let first = book.apply_once(move first_key, weregild.invoice.InvoiceCommand.Issue) ?? ti_reject_outcome()
+    assert first.is_applied()
+    let first_number = book.next_number("TINV")
+    let second_key = weregild.invoice.OneShotKey.from("os-0002")
+    let second = book.apply_once(move second_key, weregild.invoice.InvoiceCommand.Pay) ?? ti_reject_outcome()
+    assert second.is_replayed()
+    assert second.invoice().status == weregild.invoice.InvoiceStatus.Issued
+    assert second.invoice().number == first.invoice().number
+    assert book.applied_count() == 1u64
+    assert book.current().status == weregild.invoice.InvoiceStatus.Issued
+    assert first_number == "TINV-000001"
+    assert book.next_number("TINV") == "TINV-000002"
+    assert book.sequence() == 2u64
+}
+
+test "one shot key failed command records nothing and text stays reusable" {
+    // INV-id: WER-02
+    let draft = weregild.invoice.Invoice.new("TINV-000013", move weregild.currency.EUR {})
+    let with_line = draft.add_line(ti_line("Hosting", "1", "100.00", 2000u32)) ?? draft
+    let book = weregild.invoice.InvoiceBook.new(with_line)
+    let failed_key = weregild.invoice.OneShotKey.from("os-0003")
+    let refused: bool = try {
+        let _ = book.apply_once(move failed_key, weregild.invoice.InvoiceCommand.Pay)?
+        false
+    } catch {
+        weregild.invoice.InvoiceError.NotIssued => true
+        weregild.invoice.InvoiceError.InvalidTransition { .. } => false
+        weregild.invoice.InvoiceError.AlreadyPaid => false
+        weregild.invoice.InvoiceError.EmptyInvoice => false
+        weregild.invoice.InvoiceError.MissingNumber => false
+    }
+    assert refused
+    assert book.applied_count() == 0u64
+    assert book.current().status == weregild.invoice.InvoiceStatus.Draft
+    let retry_key = weregild.invoice.OneShotKey.from("os-0003")
+    let issued = book.apply_once(move retry_key, weregild.invoice.InvoiceCommand.Issue) ?? ti_reject_outcome()
+    assert issued.is_applied()
+    assert book.applied_count() == 1u64
+    assert book.current().status == weregild.invoice.InvoiceStatus.Issued
+}
+
+test "one shot key value and into_key preserve text" {
+    // INV-id: WER-02
+    let a = weregild.invoice.OneShotKey.from("os-0004")
+    assert weregild.invoice.OneShotKey.value(move a) == "os-0004"
+    let b = weregild.invoice.OneShotKey.from("os-0005")
+    let inner = weregild.invoice.OneShotKey.into_key(move b)
+    assert inner.value() == "os-0005"
+    assert weregild.invoice.IdempotencyKey.matches(inner, weregild.invoice.IdempotencyKey.from("os-0005"))
+}

@@ -25,6 +25,9 @@ pub fn format_money<C: weregild.currency.Currency + std.Copy>(
 }
 
 /// Locale-free canonical format (`"EUR 12.34"`), used when a locale tag is unknown.
+/// Return value is definitionally `Money.format(m)`. Blood 0.0.25's contract checker
+/// rejects string-returning calls in `ensures` (totality_violation), so the equality is
+/// documented here and enforced by WER-21 golden tests rather than a T1 clause.
 pub fn format_money_fallback<C: weregild.currency.Currency + std.Copy>(
     m: weregild.money.Money<C>,
 ) -> str {

@@ -1,0 +1,320 @@
+namespace weregild
+
+// N4 — adversarial wire codec inputs. Every malformed payload must surface a declared
+// error (never trap); valid payloads containing JSON specials must round-trip exactly.
+// All tests cite WER-15.
+
+priv fn wadv_repeat(chunk: str, count: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    while i < count {
+        out.push_str(chunk)
+        i += 1u64
+    }
+    out.to_str() ?? ""
+}
+
+priv fn wadv_eur(minor: i64) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn wadv_money_rejects(text: str) -> bool {
+    try {
+        let _ = weregild.wire.decode_money(text, move weregild.currency.EUR {})?
+        false
+    } catch {
+        std.json.Bad { .. } => true,
+        weregild.wire.WireError.CurrencyMismatch { .. } => true,
+        weregild.wire.WireError.InvalidStatus { .. } => true,
+        std.Malformed { .. } => true,
+        std.Overflow { .. } => true,
+        decimal.InvalidScale { .. } => true,
+        decimal.Inexact { .. } => true,
+    }
+}
+
+priv fn wadv_line_rejects(text: str) -> bool {
+    try {
+        let _ = weregild.wire.decode_line_item(text, move weregild.currency.EUR {})?
+        false
+    } catch {
+        std.json.Bad { .. } => true,
+        weregild.wire.WireError.CurrencyMismatch { .. } => true,
+        weregild.wire.WireError.InvalidStatus { .. } => true,
+        std.Malformed { .. } => true,
+        std.Overflow { .. } => true,
+        decimal.InvalidScale { .. } => true,
+        decimal.Inexact { .. } => true,
+    }
+}
+
+priv fn wadv_totals_rejects(text: str) -> bool {
+    try {
+        let _ = weregild.wire.decode_totals(text, move weregild.currency.EUR {})?
+        false
+    } catch {
+        std.json.Bad { .. } => true,
+        weregild.wire.WireError.CurrencyMismatch { .. } => true,
+        weregild.wire.WireError.InvalidStatus { .. } => true,
+        std.Malformed { .. } => true,
+        std.Overflow { .. } => true,
+        decimal.InvalidScale { .. } => true,
+        decimal.Inexact { .. } => true,
+    }
+}
+
+priv fn wadv_invoice_rejects(text: str) -> bool {
+    try {
+        let _ = weregild.wire.decode_invoice(text, move weregild.currency.EUR {})?
+        false
+    } catch {
+        std.json.Bad { .. } => true,
+        weregild.wire.WireError.CurrencyMismatch { .. } => true,
+        weregild.wire.WireError.InvalidStatus { .. } => true,
+        std.Malformed { .. } => true,
+        std.Overflow { .. } => true,
+        decimal.InvalidScale { .. } => true,
+        decimal.Inexact { .. } => true,
+    }
+}
+
+priv fn wadv_usage_rejects(text: str) -> bool {
+    try {
+        let _ = weregild.wire.decode_usage_event(text)?
+        false
+    } catch {
+        std.json.Bad { .. } => true,
+        std.Malformed { .. } => true,
+        std.Overflow { .. } => true,
+        decimal.Inexact { .. } => true,
+        weregild.usage.UsageError.EmptyId { .. } => true,
+        weregild.usage.UsageError.EmptyMetric { .. } => true,
+        weregild.usage.UsageError.NonPositiveQuantity { .. } => true,
+    }
+}
+
+priv fn wadv_audit_rejects(text: str) -> bool {
+    try {
+        let _ = weregild.wire.decode_audit_entry(text)?
+        false
+    } catch {
+        std.json.Bad { .. } => true,
+        merkle.Error.EmptyTree { .. } => true,
+        merkle.Error.IndexOutOfRange { .. } => true,
+        merkle.Error.InvalidProofLength { .. } => true,
+        merkle.Error.AlgorithmMismatch { .. } => true,
+        merkle.Error.TreeSizeMismatch { .. } => true,
+        merkle.Error.LeafIndexMismatch { .. } => true,
+        merkle.Error.RootMismatch { .. } => true,
+        merkle.Error.InvalidDigestLength { .. } => true,
+        merkle.Error.InvalidHex { .. } => true,
+        merkle.Error.MalformedEncoding { .. } => true,
+    }
+}
+
+test "wire adversarial malformed money payloads fail a declared error" {
+    // INV-id: WER-15
+    let bad: [str] = [
+        "",
+        "   ",
+        "null",
+        "true",
+        "[]",
+        "{}",
+        "{",
+        "not json",
+        "{\"currency\":\"EUR\"}",
+        "{\"amount\":\"12.34\"}",
+        "{\"currency\":\"EUR\",\"amount\":\"12.34\"} trailing",
+        "{\"currency\":\"EUR\",\"amount\":12.34}",
+        "{\"currency\":\"EUR\",\"amount\":null}",
+        "{\"currency\":null,\"amount\":\"12.34\"}",
+        "{\"currency\":\"EUR\",\"amount\":true}",
+        "{\"currency\":\"EUR\",\"amount\":[\"12.34\"]}",
+        "{\"currency\":\"EUR\",\"amount\":{\"v\":\"12.34\"}}",
+        "{\"currency\":\"EUR\",\"amount\":\"12.34\",\"extra\":1}",
+        "{\"currency\":\"EUR\",\"amount\":\"12.34\",\"extra\":{\"a\":[1,2,3]}}",
+        "{\"currency\":\"EUR\",\"currency\":\"EUR\",\"amount\":\"12.34\"}",
+        "{\"currency\":\"EUR\",\"amount\":\"12.34\n\"}",
+        "{\"currency\":\"EUR\",\"amount\":\"12.34\t\"}",
+        "{\"currency\":\"EUR\",\"amount\":\"12.34\r\"}",
+        "{\"currency\":\"EUR\",\"amount\":\"12.34\",}",
+        "{\"currency\":\"EUR\",\"amount\":\"12.34\"",
+    ]
+    for text in bad {
+        assert wadv_money_rejects(text)
+    }
+}
+
+test "wire adversarial deeply nested and huge inputs never trap" {
+    // INV-id: WER-15
+    let deep_arrays: str = "${wadv_repeat("[", 500u64)}${wadv_repeat("]", 500u64)}"
+    assert wadv_money_rejects(deep_arrays)
+    let deep_objects: str = "${wadv_repeat("{\"a\":", 500u64)}${wadv_repeat("}", 500u64)}"
+    assert wadv_money_rejects(deep_objects)
+    let nested_extra: str = "{\"currency\":\"EUR\",\"amount\":\"12.34\",\"x\":${deep_arrays}}"
+    assert wadv_money_rejects(nested_extra)
+    let huge_garbage: str = wadv_repeat("A", 10000u64)
+    assert wadv_money_rejects(huge_garbage)
+    let huge_in_string: str = "{\"currency\":\"EUR\",\"amount\":\"${wadv_repeat("9", 10000u64)}\"}"
+    assert wadv_money_rejects(huge_in_string)
+}
+
+test "wire adversarial huge description round-trips exactly" {
+    // INV-id: WER-15
+    let huge: str = wadv_repeat("A", 10000u64)
+    let qty: decimal.Decimal = decimal.Decimal.ONE
+    let item = weregild.invoice.LineItem.new(huge, qty, wadv_eur(1234i64), 2000u32)
+    let json = weregild.wire.encode_line_item(item)
+    let back = weregild.wire.decode_line_item(json, move weregild.currency.EUR {}) ?? item
+    assert back.description.len() == 10000u64
+    assert back.description == huge
+    assert back.vat_bps == 2000u32
+    assert weregild.money.Money.exact_eq(back.unit_price, item.unit_price)
+}
+
+test "wire adversarial unicode escapes decode and invalid escapes fail" {
+    // INV-id: WER-15
+    let ok = "{\"currency\":\"EUR\",\"amount\":\"\\u0031\\u0032.\\u0033\\u0034\"}"
+    let m = weregild.wire.decode_money(ok, move weregild.currency.EUR {}) ?? wadv_eur(0i64)
+    assert weregild.money.Money.format(m) == "EUR 12.34"
+    let desc_json = "{\"description\":\"caf\\u00e9 \\u65e5\",\"quantity\":\"1\",\"unit_price\":{\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":0}"
+    let item = weregild.wire.decode_line_item(desc_json, move weregild.currency.EUR {}) ?? weregild.invoice.LineItem.new("", decimal.Decimal.ONE, wadv_eur(0i64), 0u32)
+    assert item.description == "café 日"
+    let bad_escape = "{\"currency\":\"EUR\",\"amount\":\"\\uZZZZ\"}"
+    assert wadv_money_rejects(bad_escape)
+    let bad_surrogate = "{\"currency\":\"EUR\",\"amount\":\"\\uD800\"}"
+    assert wadv_money_rejects(bad_surrogate)
+    let short_escape = "{\"currency\":\"EUR\",\"amount\":\"\\u12\"}"
+    assert wadv_money_rejects(short_escape)
+}
+
+test "wire adversarial wrong types and missing fields fail across codecs" {
+    // INV-id: WER-15
+    let bad_lines: [str] = [
+        "",
+        "{}",
+        "{\"description\":\"x\"}",
+        "{\"description\":\"x\",\"quantity\":\"1\",\"unit_price\":{\"currency\":\"EUR\",\"amount\":\"1.00\"}}",
+        "{\"description\":1,\"quantity\":\"1\",\"unit_price\":{\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":0}",
+        "{\"description\":\"x\",\"quantity\":1,\"unit_price\":{\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":0}",
+        "{\"description\":\"x\",\"quantity\":\"1\",\"unit_price\":{\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":\"0\"}",
+        "{\"description\":\"x\",\"quantity\":\"1\",\"unit_price\":{\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":0,\"extra\":true}",
+        "{\"description\":\"x\",\"quantity\":\"1\",\"unit_price\":{\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":0} trailing",
+    ]
+    for text in bad_lines {
+        assert wadv_line_rejects(text)
+    }
+    let bad_totals: [str] = [
+        "",
+        "{}",
+        "{\"currency\":\"EUR\",\"subtotal\":\"1.00\",\"tax\":\"0.20\"}",
+        "{\"currency\":\"EUR\",\"subtotal\":1.00,\"tax\":\"0.20\",\"total\":\"1.20\"}",
+        "{\"currency\":\"EUR\",\"subtotal\":\"1.00\",\"tax\":\"0.20\",\"total\":\"1.20\",\"extra\":1}",
+        "{\"currency\":\"EUR\",\"subtotal\":\"1.00\",\"tax\":\"0.20\",\"total\":\"1.20\"} trailing",
+    ]
+    for text in bad_totals {
+        assert wadv_totals_rejects(text)
+    }
+    let bad_invoices: [str] = [
+        "",
+        "{}",
+        "{\"number\":\"INV-1\",\"status\":\"Draft\",\"currency\":\"EUR\"}",
+        "{\"number\":1,\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[]}",
+        "{\"number\":\"INV-1\",\"status\":1,\"currency\":\"EUR\",\"lines\":[]}",
+        "{\"number\":\"INV-1\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":{}}",
+        "{\"number\":\"INV-1\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[1]}",
+        "{\"number\":\"INV-1\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[],\"extra\":0}",
+        "{\"number\":\"INV-1\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[]} trailing",
+    ]
+    for text in bad_invoices {
+        assert wadv_invoice_rejects(text)
+    }
+    let bad_usage: [str] = [
+        "",
+        "{}",
+        "{\"id\":\"e\",\"metric\":\"m\",\"quantity\":\"1\"}",
+        "{\"id\":\"e\",\"metric\":\"m\",\"quantity\":1,\"at\":1}",
+        "{\"id\":\"e\",\"metric\":\"m\",\"quantity\":\"1\",\"at\":\"1\"}",
+        "{\"id\":\"e\",\"metric\":\"m\",\"quantity\":\"1\",\"at\":-1}",
+        "{\"id\":\"e\",\"metric\":\"m\",\"quantity\":\"1\",\"at\":1,\"extra\":0}",
+        "{\"id\":\"e\",\"metric\":\"m\",\"quantity\":\"1\",\"at\":1} trailing",
+    ]
+    for text in bad_usage {
+        assert wadv_usage_rejects(text)
+    }
+    let bad_audit: [str] = [
+        "",
+        "{}",
+        "{\"seq\":0,\"prev\":\"00\",\"hash\":\"00\",\"payload_hash\":\"00\"}",
+        "{\"seq\":-1,\"prev\":\"00\",\"hash\":\"00\",\"payload_hash\":\"00\"}",
+        "{\"seq\":0,\"prev\":\"zz\",\"hash\":\"00\",\"payload_hash\":\"00\"}",
+        "{\"seq\":0,\"prev\":\"00\",\"hash\":\"00\",\"payload_hash\":\"00\",\"extra\":0}",
+        "{\"seq\":0,\"prev\":\"00\",\"hash\":\"00\",\"payload_hash\":\"00\"} trailing",
+    ]
+    for text in bad_audit {
+        assert wadv_audit_rejects(text)
+    }
+}
+
+test "wire adversarial duplicate keys and unknown fields in invoice payloads fail" {
+    // INV-id: WER-15
+    let dup_number = "{\"number\":\"INV-1\",\"number\":\"INV-2\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[]}"
+    assert wadv_invoice_rejects(dup_number)
+    let dup_status = "{\"number\":\"INV-1\",\"status\":\"Draft\",\"status\":\"Issued\",\"currency\":\"EUR\",\"lines\":[]}"
+    assert wadv_invoice_rejects(dup_status)
+    let dup_line = "{\"number\":\"INV-1\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[{\"description\":\"a\",\"description\":\"b\",\"quantity\":\"1\",\"unit_price\":{\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":0}]}"
+    assert wadv_invoice_rejects(dup_line)
+    let extra = "{\"number\":\"INV-1\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[],\"unknown\":{\"deep\":[1,2,3]}}"
+    assert wadv_invoice_rejects(extra)
+}
+
+test "wire adversarial descriptions with JSON specials round-trip exactly" {
+    // INV-id: WER-15
+    let specials = "quote \" backslash \\ slash / newline \n tab \t cr \r café 日本 €"
+    let qty: decimal.Decimal = decimal.Decimal.parse("2.5") ?? decimal.Decimal.ONE
+    let item = weregild.invoice.LineItem.new(specials, qty, wadv_eur(1000i64), 2000u32)
+    let item_json = weregild.wire.encode_line_item(item)
+    let item_back = weregild.wire.decode_line_item(item_json, move weregild.currency.EUR {}) ?? item
+    assert item_back.description == specials
+    assert decimal.Decimal.exact_eq(item_back.quantity, qty)
+    assert weregild.money.Money.exact_eq(item_back.unit_price, item.unit_price)
+
+    let draft = weregild.invoice.Invoice.new("INV-\"1\"\\x\n", move weregild.currency.EUR {})
+    let with_line: weregild.invoice.Invoice<weregild.currency.EUR> = draft.add_line(item) ?? draft
+    let issued: weregild.invoice.Invoice<weregild.currency.EUR> = with_line.issue() ?? with_line
+    let inv_json = weregild.wire.encode_invoice(issued)
+    let inv_back = weregild.wire.decode_invoice(inv_json, move weregild.currency.EUR {}) ?? issued
+    assert inv_back.number == "INV-\"1\"\\x\n"
+    assert inv_back.lines[0u64].description == specials
+    assert weregild.wire.encode_invoice(inv_back) == inv_json
+
+    let q: decimal.Decimal = decimal.Decimal.parse("3.50") ?? decimal.Decimal.ONE
+    let ev = weregild.usage.UsageEvent {
+        id: "id\"\\\n\t",
+        metric: "metric café 日本",
+        quantity: q,
+        at: 1700000000u64,
+    }
+    let ev_json = weregild.wire.encode_usage_event(ev)
+    let ev_back = weregild.wire.decode_usage_event(ev_json) ?? ev
+    assert ev_back.id == "id\"\\\n\t"
+    assert ev_back.metric == "metric café 日本"
+    assert weregild.wire.encode_usage_event(ev_back) == ev_json
+}
+
+test "wire adversarial numbers are never silently coerced between string and number" {
+    // INV-id: WER-15
+    let amount_number = "{\"currency\":\"EUR\",\"amount\":12.34}"
+    assert wadv_money_rejects(amount_number)
+    let amount_string = "{\"currency\":\"EUR\",\"amount\":\"12.34\"}"
+    assert !wadv_money_rejects(amount_string)
+    let vat_string = "{\"description\":\"x\",\"quantity\":\"1\",\"unit_price\":{\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":\"2000\"}"
+    assert wadv_line_rejects(vat_string)
+    let vat_number = "{\"description\":\"x\",\"quantity\":\"1\",\"unit_price\":{\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":2000}"
+    assert !wadv_line_rejects(vat_number)
+    let at_string = "{\"id\":\"e\",\"metric\":\"m\",\"quantity\":\"1\",\"at\":\"1\"}"
+    assert wadv_usage_rejects(at_string)
+    let at_number = "{\"id\":\"e\",\"metric\":\"m\",\"quantity\":\"1\",\"at\":1}"
+    assert !wadv_usage_rejects(at_number)
+}

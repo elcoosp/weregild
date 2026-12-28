@@ -20,11 +20,15 @@ pure: no error carries I/O, secrets or unbounded context.
 | `std.Overflow` | `{}` | An exact checked operation would not fit the numeric type; nothing wraps or saturates. | `decimal` `checked_add`/`checked_sub`/`checked_mul` overflow; rescale overflow in `Money.from_major` / `from_decimal`; `Money.minor` when the amount does not fit `i64`; proration/fx/tax overflow. |
 | `std.DivByZero` | `{}` | A checked division by zero. | `Money.div` with a zero divisor; `prorate` / `change_plan` / `cancel_at` with `total_days == 0` (or a plan with zero period, prevented by `Plan.new`); `FxRate.eur_per_unit` on a zero rate. |
 | `decimal.InvalidScale` | `{ pub scale: u32 }` | A decimal scale was outside `0..=28` (or a rescale to such a scale was requested). | `Money.from_minor` / `from_major` / `from_decimal` / `parse` / arithmetic with a custom currency whose `minor_units()` exceeds 28 (built-in markers are 0–3, so unreachable via public constructors with built-ins). |
-| `decimal.Inexact` | `{}` | An exact-mode decimal operation would have discarded a non-zero fractional digit. | `Money.parse("12.345", EUR)` (more digits than the minor unit); declared on `Money.allocate` (unreachable for a valid `Money`, whose scale already matches the currency). |
+| `decimal.Inexact` | `{}` | An exact-mode decimal operation would have discarded a non-zero fractional digit. | `Money.parse("12.345", EUR)` (more digits than the minor unit); wire `decode_money("1.234", EUR)`; declared on `Money.allocate` (unreachable for a valid `Money`, whose scale already matches the currency). |
+| `std.json.Bad` | `{ .. }` (dependency) | `std.json` rejected syntactically invalid or wrongly typed JSON. | Every `weregild.wire.decode_*` function on empty, malformed, wrongly typed or trailing JSON; also a missing/extra field in the typed JSON structs. |
+| `std.sys.IoError` | `{ .. }` (dependency) | An OS file operation failed (edge packages only). | `weregild.store.save_*`/`load_*`/`append_audit`/`verify_audit_file` when the path cannot be read, written or listed; `weregild.gates.main` when a listed `.blood` file cannot be read/listed. |
 
-`std.Malformed`, `std.Overflow` and `std.DivByZero` are prelude types; match them with
-`std.Malformed { .. }`, `std.Overflow { .. }` (or `{ }`), `std.DivByZero { .. }`.
-`decimal.InvalidScale` exposes `scale`; `decimal.Inexact` carries no payload.
+`std.Malformed`, `std.Overflow`, `std.DivByZero`, `std.json.Bad` and `std.sys.IoError` are
+prelude/dependency types; match them with `std.Malformed { .. }`,
+`std.Overflow { .. }` (or `{ }`), `std.DivByZero { .. }`, `std.json.Bad { .. }`,
+`std.sys.IoError { .. }`. `decimal.InvalidScale` exposes `scale`; `decimal.Inexact`
+carries no payload.
 
 ### Library error types
 
@@ -96,6 +100,45 @@ pub enum UsageError {
 
 Raised by `UsageEvent.new`, `UsageEvent.validate` and `UsageLedger.ingest` (which validates
 before storing, so a malformed event is never recorded).
+
+#### `weregild.wire.WireError`
+
+```blood
+@derive(Copy, Eq, Show)
+pub enum WireError {
+    CurrencyMismatch
+    InvalidStatus
+}
+```
+
+| Variant | Meaning | When |
+|---|---|---|
+| `CurrencyMismatch` | The JSON `currency` field does not equal the decoder's marker `C` / `cur.code()`. | `decode_money`, `decode_totals`, `decode_line_item` (unit-price currency), `decode_invoice` (top-level currency and every line's unit price). |
+| `InvalidStatus` | The invoice `status` string is not one of `Draft`, `Issued`, `Paid`, `Void`. | `decode_invoice`. |
+
+JSON syntax/type errors surface as `std.json.Bad`; amount text errors surface as
+`std.Malformed` (not a decimal), `decimal.Inexact` (too many fraction digits for the
+marker's minor unit), `decimal.InvalidScale` or `std.Overflow`. `decode_line_item` refuses a
+`vat_bps > 4294967295` as `std.Malformed`; `decode_audit_entry` returns `merkle.Error`
+(`InvalidHex`, `MalformedEncoding`, `InvalidDigestLength`) for bad digest text.
+
+#### `weregild.store.StoreError`
+
+```blood
+@derive(Copy, Eq, Show)
+pub enum StoreError {
+    Tampered
+}
+```
+
+| Variant | Meaning | When |
+|---|---|---|
+| `Tampered` | The stored `@audit` section does not re-derive from its payloads: a payload, `seq`, `prev`, `payload_hash` or `hash` was changed, or an entry was added/dropped/reordered relative to the recomputed chain. | `load_audit`, `load_audit_payloads`, `load_audit_checked`, and the stored-prefix check inside `append_audit`. |
+
+`verify_audit_file` maps the same condition to `false` instead of failing. Structural file
+problems (missing header, unknown/duplicate section, wrong row count, malformed decimal/u64,
+unknown status, invalid event, currency mismatch) fail `std.Malformed`; a missing or
+unreadable path fails `std.sys.IoError`.
 
 #### `merkle.Error` (dependency)
 
@@ -172,6 +215,16 @@ Infallible: `Money.zero`, accessors (`amount`, `minor_units`, `currency_code`, `
 | `Invoice.void` | `{ InvoiceError }` | `InvalidTransition` from `Paid` or `Void`. |
 | `Invoice.totals` | `{ decimal.InvalidScale, std.Overflow }` | Recomputes line nets and taxes on demand; sums exactly. |
 | `InvoiceBook.apply` | `{ InvoiceError }` | Same state-machine errors as the direct calls; a replay never fails and a failed command records no key. |
+| `InvoiceBook.apply_once` | `{ InvoiceError }` | Linear one-shot key variant; consumes the key; same replay/failure semantics as `apply`. |
+
+Infallible: `IdempotencyKey.from`, `value`, `is_empty`, `matches`, `Outcome.invoice`, `key`,
+`is_applied`, `is_replayed`, `OneShotKey.from`, `OneShotKey.into_key`, `OneShotKey.value`.
+
+`weregild.typed_invoice` wraps the same state machine in a type-state layer:
+`TypedInvoice.add_line` (Draft only), `issue` (Draft only), `pay` (Issued only), `void`
+(`DraftState | IssuedState`, via the `Voidable` trait), `invoice`, `number`,
+`runtime_status`, `line_count`, `totals`; its fallible methods fail only `{ InvoiceError }`
+and its accessors are infallible. Illegal transitions are compile errors, not runtime errors.
 
 ### `weregild.subscription`
 
@@ -225,21 +278,87 @@ All public functions in `weregild.format` and `weregild.audit` are infallible. F
 falls back to `Money.format` on an unparseable locale. Audit verification returns `bool`
 (`verify`, `verify_chain`, `verify_inclusion`), with merkle errors mapped to `false`.
 
-### `weregild.pdf`
+### `weregild.wire`
+
+| Function | `fails` | Triggers and notes |
+|---|---|---|
+| `decode_money` | `{ std.json.Bad, WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact }` | JSON syntax/type error; currency mismatch; invalid amount text; sub-minor digits; overflow/scale. |
+| `decode_line_item` | `{ std.json.Bad, WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact }` | As `decode_money` for the unit price; `vat_bps > u32::MAX` is `std.Malformed`; exact quantity parse. |
+| `decode_totals` | `{ std.json.Bad, WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact }` | Currency mismatch or any of the three amount fields malformed/inexact. |
+| `decode_invoice` | `{ std.json.Bad, WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact }` | Unknown status (`InvalidStatus`), top-level or line currency mismatch, malformed line fields. |
+| `decode_usage_event` | `{ std.json.Bad, std.Malformed, std.Overflow, decimal.Inexact, weregild.usage.UsageError }` | JSON or exact quantity parse error; `UsageEvent.new` validation (`EmptyId`, `EmptyMetric`, `NonPositiveQuantity`). |
+| `decode_audit_entry` | `{ std.json.Bad, merkle.Error }` | JSON error; digest fields not 64 valid hex digits. |
+
+Infallible: `encode_money`, `encode_line_item`, `encode_totals`, `encode_invoice`,
+`encode_usage_event`, `encode_audit_entry` (each carries a `{ ... }` `ensures`).
+
+### `weregild.billing`
+
+| Function | `fails` | Triggers and notes |
+|---|---|---|
+| `draft_invoice` | `{ weregild.invoice.InvoiceError }` | Refused `add_line` while building the Draft (only possible if internal invariants were violated) — every added line is legal on a fresh Draft. |
+| `invoice_doc` | `{ decimal.InvalidScale, std.Overflow }` | Totals and line nets overflow/scale. |
+| `run` | `{ weregild.invoice.InvoiceError, decimal.InvalidScale, std.Overflow }` | `EmptyInvoice` (no lines), `MissingNumber` (empty number), or arithmetic overflow while issuing/totalling the invoice. A failed run records nothing in the book. |
+
+Infallible: `derive_key`.
+
+### `weregild.store`
+
+| Function | `fails` | Triggers and notes |
+|---|---|---|
+| `save_invoice` | `{ std.sys.IoError, std.Malformed }` | I/O/write error; malformed invoice fields (e.g. invalid status text). |
+| `load_invoice` | `{ std.sys.IoError, std.Malformed }` | Missing/unreadable file; missing header, wrong section/rows, malformed fields, or currency code mismatch against `cur`. |
+| `save_events` | `{ std.sys.IoError, std.Malformed }` | I/O error; an event fails validation or has a malformed decimal. |
+| `load_events` | `{ std.sys.IoError, std.Malformed }` | Missing/unreadable file; malformed section/rows, decimal/u64, invalid event. |
+| `save_audit` | `{ std.sys.IoError, std.Malformed }` | I/O error; supplied audit chain does not verify before writing. |
+| `append_audit` | `{ std.sys.IoError, std.Malformed, StoreError }` | I/O error; stored prefix does not match the supplied log; stored chain is `Tampered`. |
+| `load_audit`, `load_audit_payloads`, `load_audit_checked` | `{ std.sys.IoError, std.Malformed, StoreError }` | Missing/unreadable/malformed file; stored chain fails re-derivation (`StoreError.Tampered`). |
+| `verify_audit_file` | `{ std.sys.IoError, std.Malformed }` | Missing/unreadable/malformed file; returns `false` for a tampered chain. |
+| `save_invoice_with_audit` | `{ std.sys.IoError, std.Malformed }` | I/O error; malformed invoice or unverifiable audit chain before writing. |
+
+All store functions `needs { std.sys.Fs }`.
+
+### `weregild.pdf` (write and layout)
 
 | Function | `fails` | Triggers and notes |
 |---|---|---|
 | `bytes_to_str` | `{ std.Malformed }` | Bytes are not valid UTF-8. |
 
-Infallible: `escape_pdf_text`, `text_page`, `render_invoice`.
+Infallible: `escape_pdf_text`, `text_page`, `render_invoice`, `text_width`, `clip_text`,
+`page_count_for_rows`, `layout_invoice`, and the `InvoiceDoc`/`InvoiceLine` constructors.
 
 ### `weregild.gates`
 
 | Function | `fails` | Triggers and notes |
 |---|---|---|
-| `main` | `{ std.sys.IoError, std.Malformed }` | Cannot read a listed `.blood` file or its text; exit `1` via `std.sys.Process.exit` when any forbidden token is found. |
+| `main` | `{ std.sys.IoError, std.Malformed }` | Cannot read/list a listed `.blood` file; exit `1` via `std.sys.Process.exit` when any forbidden token is found. With `--inv-map` it dispatches to `run_inv_map`; a missing INV-id exits `1`. |
+| `run_inv_map` | `{ std.sys.IoError, std.Malformed }` | Cannot read/list a root; `std.sys.Stdio.write_out` failure; returns `1` (does not fail) when a test is missing an INV-id; `needs { std.sys.Fs, std.sys.Stdio }`. |
 
-Infallible: `scan`.
+Infallible: `scan`, `tokenize`, `scan_tests`.
+
+### `weregild.fuzz`
+
+| Function | `fails` | Triggers and notes |
+|---|---|---|
+| `main` | none declared; returns `u8` | `needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio }`; catches a campaign error internally, prints a diagnosis to stderr and returns `1`; also returns `1` when the work dir cannot be created or the evidence/output cannot be written. |
+
+`weregild.fuzz` targets implement `coag.campaign.Target` and report invariant violations
+through `verify.FailureId` in suite `weregild.fuzz`; the targets themselves are infallible.
+
+### `weregild.model`
+
+The reference model functions fail only on arithmetic overflow or malformed numeric text
+(`std.Overflow`, `std.Malformed`), matching their integer limit helpers; they are test and
+differential evidence, not part of the production edge.
+
+### `weregild.gates` INV-id scanner details
+
+`scan` returns every forbidden identifier in source order; `tokenize` and `scan_tests` are
+token-level lexers used to map `test "..."` declarations to `WER-xx` ids. They raise no
+errors and never execute scanned source. `main` exits `1` on any finding; the normal gate
+prints `G0 no-float: OK (<n> files scanned)` and the INV gate prints `INV-id gate: OK
+(<n> tests scanned)` or lists each missing test as `INV-id missing: <file>: <title> (line
+<n>)`.
 
 ### `weregild.cli`
 
@@ -331,7 +450,29 @@ exactly — no error is implicitly wrapped.
   index, wrong head, malformed proof or any merkle error. None of these raise; check the
   boolean.
 - **PDF**: `render_invoice` / `text_page` are infallible; `bytes_to_str` fails
-  `std.Malformed` only when handed non-UTF-8 bytes (PDFs produced here are ASCII).
+  `std.Malformed` only when handed non-UTF-8 bytes (PDFs produced here are ASCII, except
+  UTF-8 text emitted verbatim by the writer; see `docs/SECURITY.md`).
+- **Wire codecs**: treat `std.json.Bad` as a 400-style syntax/type error,
+  `WireError.CurrencyMismatch` as "this document is not in currency `C`" (validate against
+  the expected currency before decoding any amounts), `WireError.InvalidStatus` as an
+  unknown invoice state, and `decimal.Inexact` as an over-precision amount. Do not retry a
+  decode with a different marker unless you actually intend to convert currencies through
+  `weregild.fx`.
+- **Billing run**: `InvoiceError.EmptyInvoice` / `MissingNumber` are request-validation
+  failures; a failed `billing.run` records no key and can be retried after the request is
+  fixed. Replay is success: inspect `Outcome.is_replayed()` and use the returned invoice,
+  totals, audit and PDF.
+- **Store**: `std.sys.IoError` means the file could not be read/written; `std.Malformed`
+  means the stored document or the input document has an invalid structure or currency
+  mismatch; `StoreError.Tampered` means the stored audit section does not re-derive from
+  its payloads (treat as an integrity alert, do not overwrite). `verify_audit_file` returns
+  `false` instead of `Tampered`; `append_audit` refuses a diverging prefix as
+  `std.Malformed` without rewriting the file.
+- **Gates and fuzz**: `weregild.gates.main` returns a process exit status; `1` means a G0
+  token finding or a missing INV-id. `weregild.fuzz.main` returns `1` after printing a
+  diagnosis on stderr for a campaign/work-dir/evidence failure; target invariant violations
+  are reported in the campaign JSON (`failures`, `witness_token`) rather than as a typed
+  failure. Both are repository tooling, not library error surfaces.
 
 ### CLI error reporting
 
@@ -362,3 +503,27 @@ through `cli.report`, and an I/O error (for example an unwritable `--out` path) 
 
 Example handling from a shell caller: check the process exit status first; on failure the
 `tax error:`/`fx error:` line on stdout names the input that was rejected.
+
+## Proof-first error discipline
+
+Errors are part of the invariant surface, not an afterthought:
+
+- `SPEC.md` fixes the semantics and `inv.toml` records which invariant each failure surface
+  belongs to (for example WER-08 "parse is total and exact", WER-12 "proration bounds and
+  declared failures", WER-15 "wire round-trip and refusal of mismatched currency /
+  sub-minor digits", WER-17 "totality: no trap on bad input"). Every fallible public
+  function declares a flat `fails { ... }` set; the error model above is the human-readable
+  index of those sets.
+- The tier ladder explains the evidence behind each claim: T0 construction or a type
+  theorem (currency markers, private `Money` fields, typed invoice states, linear
+  `OneShotKey`), T1 `ensures` contracts (`docs/CONTRACTS.md`), T2 bounded exhaustive /
+  model-checking against `weregild.model`, T3 algebraic lemmas (`docs/LEMMAS.md`, paper
+  only), and T4 justified residue (`weregild/fuzz_tests.blood` and `weregild.fuzz`).
+- A bad-input table in the tests (`docs/TRAP_AUDIT.md`, WER-17) and the trap audit show
+  that every reachable failure returns a declared error instead of a bounds-check or
+  arithmetic trap; the audit has no open sites. `PROOF_HOLES.md` lists the dependency
+  assumptions (H-01 `decimal`, H-02 `merkle`, H-07 scale bound, H-10 toolchain) that the
+  error guarantees inherit.
+- Every test that asserts an error path cites its INV-id; the INV-id gate
+  (`weregild.gates.main -- --inv-map`) keeps the test-to-invariant map at zero missing.
+  When a new failure is added, add its INV-id, its test and its entry here together.

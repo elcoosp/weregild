@@ -6,6 +6,7 @@ Package {
     deps: [
         Dep { name: "weregild", caps: [] }
         Dep { name: "decimal", source: .Blood, caps: [] }
+        Dep { name: "weregild.pdf", caps: [] }
         Dep { name: "coag.campaign", source: .Git { url: "https://github.com/elcoosp/coag.git", tag: "v0.1.0", path: "campaign" }, caps: [.Clock, .Env, .Fs, .Scheduler] }
     ]
 }

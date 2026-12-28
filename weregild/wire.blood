@@ -26,12 +26,14 @@ pub enum WireError {
 }
 
 @derive(std.Json)
+@std.Json(deny_unknown_fields)
 priv struct MoneyJson {
     currency: str
     amount: str
 }
 
 @derive(std.Json)
+@std.Json(deny_unknown_fields)
 priv struct LineItemJson {
     description: str
     quantity: str
@@ -40,6 +42,7 @@ priv struct LineItemJson {
 }
 
 @derive(std.Json)
+@std.Json(deny_unknown_fields)
 priv struct TotalsJson {
     currency: str
     subtotal: str
@@ -48,6 +51,7 @@ priv struct TotalsJson {
 }
 
 @derive(std.Json)
+@std.Json(deny_unknown_fields)
 priv struct InvoiceJson {
     number: str
     status: str
@@ -56,6 +60,7 @@ priv struct InvoiceJson {
 }
 
 @derive(std.Json)
+@std.Json(deny_unknown_fields)
 priv struct UsageEventJson {
     id: str
     metric: str
@@ -64,6 +69,7 @@ priv struct UsageEventJson {
 }
 
 @derive(std.Json)
+@std.Json(deny_unknown_fields)
 priv struct AuditEntryJson {
     seq: u64
     prev: str

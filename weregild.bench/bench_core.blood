@@ -1,5 +1,9 @@
 namespace weregild.bench
 
+// Each benchmark returns the last iteration's result, never an accumulator over the
+// timed loop: the calibrated iteration count varies between runs, so an accumulator
+// would make the bench checksum (and `blood bench --compare`) iteration-dependent.
+
 priv fn bench_eur(text: str) -> weregild.money.Money<weregild.currency.EUR> {
     weregild.money.Money.parse(text, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
 }
@@ -18,30 +22,26 @@ priv fn bench_usage_event(id: str, metric: str, qty: str, at: u64) -> weregild.u
 }
 
 pub fn bench_tax_tax_on(mut b: std.perf.Bencher) -> u64 {
-    let low = bench_eur("1234.56")
-    let high = bench_eur("9876.54")
+    let net = bench_eur("1234.56")
     let rate = weregild.vat.VatRate.from_bps(2000u32)
-    let acc: u64 = 0u64
+    let last: u64 = 0u64
     while b.step() {
-        let net = if (acc & 1u64) == 0u64 { low } else { high }
         let t = weregild.tax.tax_on(net, rate, .HalfEven) ?? net
-        acc = acc.wrapping_add((weregild.money.Money.minor(t) ?? 0i64).to_u64())
+        last = (weregild.money.Money.minor(t) ?? 0i64).to_u64()
     }
-    acc
+    last
 }
 
 pub fn bench_tax_breakdown(mut b: std.perf.Bencher) -> u64 {
-    let low = bench_eur("1234.56")
-    let high = bench_eur("9876.54")
+    let net = bench_eur("1234.56")
     let rate = weregild.vat.VatRate.from_bps(2000u32)
-    let fallback = weregild.tax.TaxBreakdown { net: low, tax: low, gross: low }
-    let acc: u64 = 0u64
+    let fallback = weregild.tax.TaxBreakdown { net, tax: net, gross: net }
+    let last: u64 = 0u64
     while b.step() {
-        let net = if (acc & 1u64) == 0u64 { low } else { high }
         let bd = weregild.tax.breakdown(net, rate, .HalfEven) ?? fallback
-        acc = acc.wrapping_add((weregild.money.Money.minor(bd.gross) ?? 0i64).to_u64())
+        last = (weregild.money.Money.minor(bd.gross) ?? 0i64).to_u64()
     }
-    acc
+    last
 }
 
 priv fn bench_invoice_20() -> weregild.invoice.Invoice<weregild.currency.EUR> {
@@ -60,26 +60,27 @@ priv fn bench_invoice_20() -> weregild.invoice.Invoice<weregild.currency.EUR> {
 
 pub fn bench_invoice_totals_20(mut b: std.perf.Bencher) -> u64 {
     let inv = bench_invoice_20()
-    let acc: u64 = 0u64
-    while b.step() {
-        let totals = inv.totals() ?? weregild.invoice.Totals {
-            subtotal: bench_eur("0.00"),
-            tax: bench_eur("0.00"),
-            total: bench_eur("0.00"),
-        }
-        acc = acc.wrapping_add((weregild.money.Money.minor(totals.total) ?? 0i64).to_u64())
+    let fallback = weregild.invoice.Totals {
+        subtotal: bench_eur("0.00"),
+        tax: bench_eur("0.00"),
+        total: bench_eur("0.00"),
     }
-    acc
+    let last: u64 = 0u64
+    while b.step() {
+        let totals = inv.totals() ?? fallback
+        last = (weregild.money.Money.minor(totals.total) ?? 0i64).to_u64()
+    }
+    last
 }
 
 pub fn bench_proration_prorate(mut b: std.perf.Bencher) -> u64 {
     let amount = bench_eur("129.00")
-    let acc: u64 = 0u64
+    let last: u64 = 0u64
     while b.step() {
         let part = weregild.proration.prorate(amount, 13i64, 30i64, .HalfEven) ?? amount
-        acc = acc.wrapping_add((weregild.money.Money.minor(part) ?? 0i64).to_u64())
+        last = (weregild.money.Money.minor(part) ?? 0i64).to_u64()
     }
-    acc
+    last
 }
 
 pub fn bench_proration_change_plan(mut b: std.perf.Bencher) -> u64 {
@@ -92,31 +93,32 @@ pub fn bench_proration_change_plan(mut b: std.perf.Bencher) -> u64 {
     let cycle = weregild.subscription.Cycle.new(100i64, 130i64) ?? weregild.subscription.Cycle { start_day: 0i64, end_day: 0i64 }
     let sub = weregild.subscription.Subscription.new(old_plan, cycle)
     let fallback = weregild.proration.Proration { credit: bench_eur("0.00"), charge: bench_eur("0.00"), net: bench_eur("0.00") }
-    let acc: u64 = 0u64
+    let last: u64 = 0u64
     while b.step() {
         let pr = weregild.proration.change_plan(sub, new_plan, 117i64, .HalfEven) ?? fallback
-        acc = acc.wrapping_add((weregild.money.Money.minor(pr.net) ?? 0i64).to_u64())
+        last = (weregild.money.Money.minor(pr.net) ?? 0i64).to_u64()
     }
-    acc
+    last
 }
 
 pub fn bench_usage_ingest(mut b: std.perf.Bencher) -> u64 {
     let ledger = weregild.usage.UsageLedger.new()
     let i: u64 = 0u64
     while i < 32u64 {
-        let ev = bench_usage_event("evt", "api_calls", "2.50", 100u64 + i)
+        let ev = bench_usage_event("evt-${i}", "api_calls", "2.50", 100u64 + i)
         let _ = weregild.usage.UsageLedger.ingest(mut ledger, ev) ?? weregild.usage.Ingest.Conflict
         i += 1u64
     }
-    let probe = bench_usage_event("evt", "api_calls", "2.50", 131u64)
-    let acc: u64 = 0u64
+    let probe = bench_usage_event("evt-0", "api_calls", "2.50", 100u64)
+    let last: u64 = 0u64
     while b.step() {
         let outcome = weregild.usage.UsageLedger.ingest(mut ledger, probe) ?? weregild.usage.Ingest.Conflict
+        last = 0u64
         if outcome is .Duplicate {
-            acc = acc.wrapping_add(1u64)
+            last = 1u64
         }
     }
-    acc
+    last
 }
 
 pub fn bench_usage_rate(mut b: std.perf.Bencher) -> u64 {
@@ -126,25 +128,25 @@ pub fn bench_usage_rate(mut b: std.perf.Bencher) -> u64 {
     tiers.push(weregild.usage.Tier { up_to: .None, unit_price: bench_eur("0.02") })
     let plan = weregild.usage.PricePlan { metric: "api_calls", tiers, mode: .Graduated }
     let quantity = bench_dec("1234.50")
-    let acc: u64 = 0u64
+    let last: u64 = 0u64
     while b.step() {
         let lines = weregild.usage.rate(plan, quantity, .HalfEven) ?? Vec.new<weregild.money.Money<weregild.currency.EUR>>()
-        acc = acc.wrapping_add(lines.len())
+        last = lines.len()
     }
-    acc
+    last
 }
 
 pub fn bench_audit_append(mut b: std.perf.Bencher) -> u64 {
-    let acc: u64 = 0u64
+    let last: u64 = 0u64
     while b.step() {
         let log = weregild.AuditLog.new()
         let _ = log.append("audit-payload-0001")
         let _ = log.append("audit-payload-0002")
         let _ = log.append("audit-payload-0003")
         let _ = log.append("audit-payload-0004")
-        acc = acc.wrapping_add(log.len())
+        last = log.len()
     }
-    acc
+    last
 }
 
 pub fn bench_audit_verify(mut b: std.perf.Bencher) -> u64 {
@@ -154,41 +156,42 @@ pub fn bench_audit_verify(mut b: std.perf.Bencher) -> u64 {
         let _ = log.append("audit-payload-0001")
         i += 1u64
     }
-    let acc: u64 = 0u64
+    let last: u64 = 0u64
     while b.step() {
+        last = 0u64
         if log.verify() {
-            acc = acc.wrapping_add(1u64)
+            last = 1u64
         }
     }
-    acc
+    last
 }
 
 pub fn bench_fx_convert(mut b: std.perf.Bencher) -> u64 {
     let table = weregild.fx.FxTable.reference()
     let eur = bench_eur("100.00")
     let fallback = weregild.money.Money.zero(move weregild.currency.USD {})
-    let acc: u64 = 0u64
+    let last: u64 = 0u64
     while b.step() {
         let usd = weregild.fx.to_target(eur, table, move weregild.currency.USD {}, .HalfEven) ?? fallback
-        acc = acc.wrapping_add((weregild.money.Money.minor(usd) ?? 0i64).to_u64())
+        last = (weregild.money.Money.minor(usd) ?? 0i64).to_u64()
     }
-    acc
+    last
 }
 
 pub fn bench_format_money_glotte(mut b: std.perf.Bencher) -> u64 {
     let m = bench_eur("1234567.89")
-    let acc: u64 = 0u64
+    let last: u64 = 0u64
     while b.step() {
         let s = weregild.format.format_money(m, "de-DE")
-        acc = acc.wrapping_add(s.len())
+        last = s.len()
     }
-    acc
+    last
 }
 
-priv fn bench_pdf_invoice() -> weregild.pdf.InvoiceDoc {
+priv fn bench_pdf_invoice_n(count: u64) -> weregild.pdf.InvoiceDoc {
     let lines: Vec<str> = Vec.new<str>()
     let i: u64 = 0u64
-    while i < 20u64 {
+    while i < count {
         lines.push("Line item description 19.99")
         i += 1u64
     }
@@ -205,11 +208,11 @@ priv fn bench_pdf_invoice() -> weregild.pdf.InvoiceDoc {
 }
 
 pub fn bench_pdf_render_invoice(mut b: std.perf.Bencher) -> u64 {
-    let doc = bench_pdf_invoice()
-    let acc: u64 = 0u64
+    let doc = bench_pdf_invoice_n(20u64)
+    let last: u64 = 0u64
     while b.step() {
         let bytes = weregild.pdf.render_invoice(doc)
-        acc = acc.wrapping_add(bytes.len())
+        last = bytes.len()
     }
-    acc
+    last
 }

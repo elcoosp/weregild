@@ -1,11 +1,22 @@
-# weregild — fuzzing and property tests
+# weregild — fuzzing, property tests and coag campaigns
 
-Weregild's property suite lives in `weregild/fuzz_tests.blood` and runs on Blood 0.0.25's
-built-in tape fuzzer (`std.Tape`). Every input is drawn from the test tape, so runs are
-deterministic, replayable, and shrinkable; no wall clock, I/O, or unseeded randomness is
-used and the library package stays pure (`caps: []`).
+Weregild has two deterministic fuzzing layers:
 
-## How the facility works
+1. **In-package property suite** — `weregild/fuzz_tests.blood` (plus the three wire
+   round-trip tape tests in `weregild/wire_tests.blood`), using Blood 0.0.25's built-in tape
+   fuzzer (`std.Tape`). This lives in the pure library package (`caps: []`).
+2. **Coag campaign edge** — `weregild.fuzz`, a workspace member (`caps: [.Clock, .Env, .Fs,
+   .Scheduler, .Stdio]`, plus the coag dep caps) implementing
+   `coag.campaign.Target` over the money/tax/allocation invariants and writing JSON
+   evidence plus a ledger under a caller-supplied work directory.
+
+Every input is drawn from a seeded deterministic tape or coag campaign; no wall clock,
+network, or unseeded randomness drives a weregild assertion. The library package stays
+pure.
+
+## 1. In-package tape property suite
+
+### How the facility works
 
 Tape tests take the shape:
 
@@ -26,47 +37,56 @@ test "fuzz <name>" (seed: u64, mut t: std.Tape) { ... }
 The suite uses only the public `weregild` API and exact decimal arithmetic; no binary float
 appears in the test file either.
 
-## Properties checked
+### Properties checked
 
-| Test (`weregild.fuzz ...`) | API under test | Property |
+| Test (`weregild/fuzz_tests.blood`) | API under test | Property |
 |---|---|---|
-| `money parse round-trips or fails cleanly` | `Money.parse`, `Money.format`, `Money.exact_eq` for EUR/JPY/KWD | Any string either fails with one of the declared errors (`std.Malformed`, `std.Overflow`, `decimal.InvalidScale`, `decimal.Inexact`) or parses to a `Money` whose `format` body (currency prefix stripped) re-parses to an exactly equal value. Inputs mix hard-coded edge strings, random ASCII/UTF-8, and generated signed/decimal/exponent-like text. |
-| `money add sub round trip` | `Money.add`, `Money.sub` | For random minor amounts in ±5,000,000,000: `(a + b) - b` and `(a - b) + b` both equal `a` exactly. |
-| `allocate shares sum to total for arbitrary weights` | `Money.allocate`, `Money.sum` | For random 1–8 weights (first positive, zeros allowed) and totals 0–10,000,000 cents: `Money.sum(shares)` equals the original total and no share is negative. |
-| `tax_on net plus tax equals gross` | `tax.breakdown`, `tax.tax_on`, `Money.add` | For random amounts ±10,000,000 cents, VAT rates 0–4000 bps, all seven `decimal.Rounding` modes: `gross == net + tax`, `breakdown.tax == tax_on(net)`, and the net is preserved. |
-| `invoice total equals sum of line gross` | `Invoice.totals`, `LineItem.net/tax/gross` | For random 0–6 lines (quantity at 3-decimal scale, price ±100,000,000 cents, VAT 0–4000 bps): the recomputed `totals.total` equals the sum of per-line gross, `subtotal` equals the sum of nets, and `tax` equals the sum of taxes. |
-| `proration monotonic bounds` | `proration.prorate` | For 0 ≤ kept_days ≤ total_days ≤ 400, amounts 0–10,000,000 cents, and every rounding mode: `0 <= prorate <= amount` and `prorate(kept) <= prorate(kept + 1)` (clamped at `total_days`). |
-| `usage ingest idempotence` | `UsageLedger.ingest`, `UsageLedger.total` | Ingesting the same event twice yields `Accepted` then `Duplicate` and leaves the exact total unchanged. |
-| `audit chain verifies after arbitrary payload sequences` | `AuditLog.append`, `AuditLog.verify`, `verify_chain`, `AuditLog.head/root` | After each append of arbitrary empty/ASCII/UTF-8 payloads the chain still verifies, sequence numbers and previous-hash links hold, entries/payloads pass `verify_chain`, and the head/root match the entries. |
+| `fuzz money parse round-trips or fails cleanly` | `Money.parse`, `Money.format`, `Money.exact_eq` for EUR/JPY/KWD | Any string either fails with one of the declared errors (`std.Malformed`, `std.Overflow`, `decimal.InvalidScale`, `decimal.Inexact`) or parses to a `Money` whose `format` body (currency prefix stripped) re-parses to an exactly equal value. Inputs mix hard-coded edge strings, random ASCII/UTF-8, and generated signed/decimal/exponent-like text. |
+| `fuzz money add sub round trip` | `Money.add`, `Money.sub` | For random minor amounts in ±5,000,000,000: `(a + b) - b` and `(a - b) + b` both equal `a` exactly. |
+| `fuzz allocate shares sum to total for arbitrary weights` | `Money.allocate`, `Money.sum` | For random 1–8 weights (first positive, zeros allowed) and totals 0–10,000,000 cents: `Money.sum(shares)` equals the original total and no share is negative. |
+| `fuzz tax_on net plus tax equals gross` | `tax.breakdown`, `tax.tax_on`, `Money.add` | For random amounts ±10,000,000 cents, VAT rates 0–4000 bps, all seven `decimal.Rounding` modes: `gross == net + tax`, `breakdown.tax == tax_on(net)`, and the net is preserved. |
+| `fuzz invoice total equals sum of line gross` | `Invoice.totals`, `LineItem.net/tax/gross` | For random 0–6 lines (quantity at 3-decimal scale, price ±100,000,000 cents, VAT 0–4000 bps): the recomputed `totals.total` equals the sum of per-line gross, `subtotal` equals the sum of nets, and `tax` equals the sum of taxes. |
+| `fuzz proration monotonic bounds` | `proration.prorate` | For 0 ≤ kept_days ≤ total_days ≤ 400, amounts 0–10,000,000 cents, and every rounding mode: `0 <= prorate <= amount` and `prorate(kept) <= prorate(kept + 1)` (clamped at `total_days`). |
+| `fuzz usage ingest idempotence` | `UsageLedger.ingest`, `UsageLedger.total` | Ingesting the same event twice yields `Accepted` then `Duplicate` and leaves the exact total unchanged. |
+| `fuzz audit chain verifies after arbitrary payload sequences` | `AuditLog.append`, `AuditLog.verify`, `verify_chain`, `AuditLog.head/root` | After each append of arbitrary empty/ASCII/UTF-8 payloads the chain still verifies, sequence numbers and previous-hash links hold, entries/payloads pass `verify_chain`, and the head/root match the entries. |
 
-## Commands
+Wire codecs add three more tape tests in `weregild/wire_tests.blood`:
 
-From the repository root:
+| Test (`weregild/wire_tests.blood`) | Property |
+|---|---|
+| `fuzz wire money encode decode round-trip` | `decode_money(encode_money(m))` is exactly `m` for random minor amounts across EUR/JPY/KWD. |
+| `fuzz wire invoice and line item encode decode round-trip` | Random invoices (0–5 lines, arbitrary descriptions/quantities/bps) round-trip description, quantity, vat_bps and unit price. |
+| `fuzz wire usage event encode decode round-trip` | Random usage events round-trip id, metric, quantity and timestamp. |
+
+### Commands
+
+From the repository root (isolated store per lane):
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 
 # default seeds 0..7 for the property suite
-blood --db /tmp/wg-H6-db test weregild/fuzz_tests.blood
+blood --db /tmp/wg-N5-db test weregild/fuzz_tests.blood
 
 # coverage-guided campaign, N candidates or Ns seconds per target
-blood --db /tmp/wg-H6-db test weregild/fuzz_tests.blood --fuzz 60
-blood --db /tmp/wg-H6-db test weregild/fuzz_tests.blood --fuzz 30s
+blood --db /tmp/wg-N5-db test weregild/fuzz_tests.blood --fuzz 60
+blood --db /tmp/wg-N5-db test weregild/fuzz_tests.blood --fuzz 30s
 
 # pin a seed, or replay/shrink a failing token
-blood --db /tmp/wg-H6-db test weregild/fuzz_tests.blood --seed 7
-blood --db /tmp/wg-H6-db test weregild/fuzz_tests.blood --replay <bt1_token>
+blood --db /tmp/wg-N5-db test weregild/fuzz_tests.blood --seed 7
+blood --db /tmp/wg-N5-db test weregild/fuzz_tests.blood --replay <bt1_token>
 
 # whole-package finish checks
-blood --db /tmp/wg-H6-db check weregild
-blood --db /tmp/wg-H6-db lint weregild
-blood --db /tmp/wg-H6-db test weregild
-blood --db /tmp/wg-H6-db run weregild.gates.main -- weregild
+blood --db /tmp/wg-N5-db check weregild
+blood --db /tmp/wg-N5-db lint weregild
+blood --db /tmp/wg-N5-db test weregild
+blood --db /tmp/wg-N5-db run weregild.gates.main -- weregild
 ```
 
-## Latest result (2026-12-28)
+### Latest result (2026-12-28)
 
-- Default run: 8/8 tape tests pass, 8 cases each.
+- Default run: 8/8 tape tests pass in `weregild/fuzz_tests.blood` (8 cases each) plus 3/3
+  wire tape tests in `weregild/wire_tests.blood`.
 - `--fuzz 60`: 8/8 pass, 60 cases each (edge counts 82–667, corpus 1–19 per target).
 - `--fuzz 30s`: 8/8 pass; per-target cases:
   - allocate 799 (corpus 37, edges 371)
@@ -78,12 +98,78 @@ blood --db /tmp/wg-H6-db run weregild.gates.main -- weregild
   - tax consistency 787 (corpus 21, edges 212)
   - usage idempotence 3327 (corpus 1, edges 127)
   - 9,627 cases total, 0 failures, 0 milestones, 0 rejected.
-- Whole package: `blood test weregild` -> 227 passed, 0 failed; `blood check weregild` -> ok;
-  `blood lint weregild` -> 0 findings; `weregild.gates.main` -> `G0 no-float: OK (29 files scanned)`.
-- Lint of the property file: `blood --db /tmp/wg-H6-db lint weregild/fuzz_tests.blood` -> 0 findings.
-- No counterexamples were found; no source bugs were fixed in this lane.
+- `blood test weregild` covers the whole library package; the workspace total at the
+  WAVE 7 docs sync is 423 tests (all members), 0 failures, and the INV-id gate reports
+  `INV-id gate: OK (423 tests scanned)` with 0 missing (`proof/INV_MAP.md` is the last
+  checked-in map snapshot, regenerated with `--inv-map --map`).
+- Whole-package checks at the same snapshot: `blood check` ok (9 members), `blood lint`
+  exit 0 (warnings only in concurrently added adversarial test helpers), and
+  `weregild.gates.main -- weregild` -> `G0 no-float: OK (41 files scanned)`.
+- Lint of the property file: `blood --db /tmp/wg-N5-db lint weregild/fuzz_tests.blood` ->
+  0 findings.
+- No counterexamples were found by the property suite; no source bugs were fixed in this
+  lane.
 
-## Coag campaign
+## 2. Coag campaign edge (`weregild.fuzz`)
+
+`weregild.fuzz` implements `coag.campaign.Target` over weregild invariants (the package is
+pinned in `workspace.blood` / `package.lock`). Six targets are defined:
+
+| Target | Name | INV | Property |
+|---|---|---|---|
+| `MoneyParseTarget` | `wer-08-parse` | WER-08 / WER-06 | Accepted parse re-parses to the same value for EUR/JPY/KWD; declared failures are accepted outcomes. |
+| `MoneyAddTarget` | `wer-06-add-sub` | WER-09 / WER-06 | `(a + b) - b == a` and `(a - b) + b == a` exactly. |
+| `AllocateTarget` | `wer-07-allocate` | WER-07 | Allocate shares sum exactly to the total and no share is negative. |
+| `TaxTarget` | `wer-11-tax` | WER-11 | `breakdown.gross == net + tax`, `breakdown.tax == tax_on(net)`, net preserved. |
+| `WireRoundTripTarget` | `wer-15-wire` | WER-15 | Decoding an encoded invoice and re-encoding it produces the identical canonical JSON. |
+| `PdfTarget` | `wer-16-pdf` | WER-16 | A rendered invoice starts with `%PDF-1.7`, ends with `%%EOF`, contains `xref`, is byte-deterministic, and reports `Page 1 of <expected_pages>`. |
+
+Each target draws its input from `std.Tape`, reports edge buckets from the input shape, and
+calls `coag.campaign.Coverage.fail` with a `verify.FailureId` in suite `weregild.fuzz`
+when an invariant is violated; otherwise it returns `Coverage.hit(edges)`.
+
+`main` runs all six targets with one campaign per target and prints the summary JSON.
+Arguments are `seed execs_per_target workers work_dir out_json`; defaults are
+`20261228 512 2 /tmp/wg-fuzz-work /tmp/wg-fuzz-evidence.json`. Use a fresh work directory
+for a clean corpus store (the ledger is appended under `work_dir/ledger.jsonl`).
+
+```sh
+export PATH="$HOME/.blood/bin:$PATH"
+blood --db /tmp/wg-N5-db check weregild.fuzz
+blood --db /tmp/wg-N5-db lint weregild.fuzz
+blood --db /tmp/wg-N5-db test weregild.fuzz
+blood --db /tmp/wg-N5-db build weregild.fuzz.main -o /tmp/wg-fuzz
+
+rm -rf /tmp/wg-fuzz-work /tmp/wg-fuzz-evidence.json
+/tmp/wg-fuzz 20261228 512 2 /tmp/wg-fuzz-work /tmp/wg-fuzz-evidence.json
+cp /tmp/wg-fuzz-evidence.json proof/coag_campaign.json
+```
+
+### Latest saved campaign numbers (from `proof/coag_campaign.json`)
+
+Seed `20261228`, 512 execs per target, 2 workers, six targets / 3072 execs total;
+corpus + ledger in `/tmp/wg-fuzz-work`:
+
+| Target | INV | execs | failures | edges | corpus | exec/s | verdict |
+|---|---|---:|---:|---:|---:|---:|---|
+| `wer-08-parse` | WER-08/WER-06 | 512 | 0 | 750 | 141 | 158,882 | Sampled |
+| `wer-06-add-sub` | WER-09/WER-06 | 512 | 0 | 503 | 256 | 30,440 | Sampled |
+| `wer-07-allocate` | WER-07 | 512 | 0 | 169 | 93 | 69,008 | Sampled |
+| `wer-11-tax` | WER-11 | 512 | 0 | 380 | 215 | 78,438 | Sampled |
+| `wer-15-wire` | WER-15 | 512 | 0 | 3121 | 118 | 1,530 | Sampled |
+| `wer-16-pdf` | WER-16 | 512 | 0 | 46 | 28 | 75,636 | Sampled |
+
+Totals: 3072 cases, 0 failures, 0 replayed witnesses, 0 drifts. Evidence is saved at
+`proof/coag_campaign.json`. `blood test weregild.fuzz` runs six deterministic target
+regression tests (`weregild.fuzz/targets_tests.blood`, 16 fresh tape seeds each, citing
+WER-06/07/08/09/11/15/16) -> 6 passed. `weregild.fuzz` check -> ok; lint -> 0 findings.
+
+This is the T4 justified residue in `inv.toml`: the campaign and property suites are a
+seeded regression net, while the B-tier evidence for the same invariants is the T2
+differential against `weregild.model` (`weregild.model/model_tests.blood`) and the T1
+contracts listed in `docs/CONTRACTS.md`.
+
+## 3. Coag smoke check (external example, historical)
 
 Coag 0.1.0 was built from `~/Documents/repos/coag` and its built-in campaign was run as a
 smoke check:
@@ -100,51 +186,14 @@ mkdir -p /tmp/wg-H6-coag-run && cd /tmp/wg-H6-coag-run
 
 Result: `coag-example` campaign, 256 execs, 2 workers, verdict `Violated` (the built-in
 example's planted parser bug), 24 edges, 13 -> 12 corpus entries, 21 failures, witness token
-`bt1_12_coag-example_7204577530465901098_365985663_1439981972` (446,673 exec/s).
+`bt1_12_coag-example_7204577530465901098_365985663_1439981972` (446,673 exec/s). That is
+reproducible from `~/Documents/repos/coag` and is separate from the weregild targets above.
 
-## Coag targets in `weregild.fuzz` (L2)
+## 4. Reading the results
 
-`weregild.fuzz` is the workspace member that implements `coag.campaign.Target` over the
-weregild invariants (the package is already locked in `workspace.blood` / `package.lock`):
-`MoneyParseTarget` (WER-08/WER-06 parse round-trip), `MoneyAddTarget` (WER-09/WER-06
-add/sub round-trip), `AllocateTarget` (WER-07 allocation conservation) and `TaxTarget`
-(WER-11 `gross = net + tax`, tax agrees with `tax_on`). Each target draws its input from
-`std.Tape`, reports edge buckets from the input shape, and calls
-`coag.campaign.Coverage.fail` with a `verify.FailureId` in suite `weregild.fuzz` when an
-invariant is violated; otherwise it returns `Coverage.hit(edges)`.
-
-`main` runs all four targets with one campaign per target and prints the summary JSON.
-Arguments are `seed execs_per_target workers work_dir out_json`; defaults are
-`20261228 512 2 /tmp/wg-fuzz-work /tmp/wg-fuzz-evidence.json`. Use a fresh work directory
-for a clean corpus store (the ledger is appended under `work_dir/ledger.jsonl`).
-
-```sh
-export PATH="$HOME/.blood/bin:$PATH"
-blood --db /tmp/wg-L2-db check weregild.fuzz
-blood --db /tmp/wg-L2-db lint weregild.fuzz
-blood --db /tmp/wg-L2-db test weregild.fuzz
-blood --db /tmp/wg-L2-db build weregild.fuzz.main -o /tmp/wg-fuzz
-
-rm -rf /tmp/wg-fuzz-work
-/tmp/wg-fuzz 20261228 512 2 /tmp/wg-fuzz-work /tmp/wg-fuzz-evidence.json
-cp /tmp/wg-fuzz-evidence.json proof/coag_campaign.json
-```
-
-Measured result (2026-12-28, seed 20261228, 512 execs per target, 2 workers, 2048 execs
-total; corpus + ledger in `/tmp/wg-fuzz-work`):
-
-| Target | INV | execs | failures | edges | corpus | exec/s | verdict |
-|---|---|---:|---:|---:|---:|---:|---|
-| `wer-08-parse` | WER-08/WER-06 | 512 | 0 | 750 | 141 | 84,424 | Sampled |
-| `wer-06-add-sub` | WER-09/WER-06 | 512 | 0 | 503 | 256 | 47,631 | Sampled |
-| `wer-07-allocate` | WER-07 | 512 | 0 | 169 | 93 | 12,192 | Sampled |
-| `wer-11-tax` | WER-11 | 512 | 0 | 380 | 215 | 49,996 | Sampled |
-
-Totals: 2048 cases, 0 failures, 0 replayed witnesses, 0 drifts. Evidence is saved at
-`proof/coag_campaign.json`. `blood test weregild.fuzz` runs four deterministic target
-regression tests (16 fresh tape seeds each, citing WER-06/07/08/09/11) -> 4 passed.
-`weregild.fuzz` check -> ok; lint -> 0 findings. The earlier H6 smoke run above is separate
-and remains reproducible from `~/Documents/repos/coag`.
-
-The property suite itself is driven by Blood's built-in `--fuzz` campaign, which needs no
-extra package or manifest change.
+- `verdict: Sampled` means the campaign completed its budget without exhausting a model.
+  It is evidence of sampled agreement, not an exhausted proof.
+- A target failure is reported with a `verify.FailureId` and a witness token; re-run with
+  the same seed and work dir to replay, or shrink the tape draw back to a minimal witness.
+- The property suite and coag targets both use the same public API as production callers,
+  and both fail on any mismatch with exact decimal semantics (never via float tolerance).

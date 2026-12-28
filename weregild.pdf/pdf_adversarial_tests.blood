@@ -1,0 +1,257 @@
+namespace weregild.pdf
+
+// N4 — adversarial invoice layouts through the PDF write path. Every emitted document
+// must stay well formed and parse through pkg/pdf; all tests cite WER-16.
+
+priv fn padv_repeat(chunk: str, count: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    while i < count {
+        out.push_str(chunk)
+        i += 1u64
+    }
+    out.to_str() ?? ""
+}
+
+priv fn padv_extract(bytes: [u8]) -> str fails { pdf.Error } {
+    let doc = pdf.parse_doc(bytes)?
+    let pages = pdf.collect_pages(bytes, mut doc)?
+    let out = std.bytes.Bytes.new()
+    pdf.extract_all_text(bytes, mut doc, pages.view_of(), mut out)?
+    out.to_str() ?? ""
+}
+
+priv fn padv_many_lines(rows: u64) -> Vec<str> {
+    let lines: Vec<str> = Vec.with_capacity(rows)
+    let i: u64 = 0u64
+    while i < rows {
+        let out = std.bytes.Bytes.new()
+        out.push_str("Row ")
+        out.push_u64(i)
+        out.push_str(" consulting services")
+        lines.push(out.to_str() ?? "")
+        i += 1u64
+    }
+    lines
+}
+
+priv fn padv_doc_with_lines(lines: Vec<str>) -> weregild.pdf.InvoiceDoc {
+    weregild.pdf.InvoiceDoc {
+        number: "INV-ADV-1000",
+        seller: "Acme Ltd",
+        buyer: "Globex SA",
+        currency: "EUR",
+        lines: lines.clone(),
+        subtotal: "1000.00",
+        tax: "200.00",
+        total: "1200.00",
+    }
+}
+
+test "pdf adversarial 1000-line invoice paginates and parses" {
+    // INV-id: WER-16
+    let doc = padv_doc_with_lines(padv_many_lines(1000u64))
+    let expected: u64 = weregild.pdf.page_count_for_rows(1000u64)
+    assert expected == 32u64
+    let first = weregild.pdf.render_invoice(doc)
+    let second = weregild.pdf.render_invoice(padv_doc_with_lines(padv_many_lines(1000u64)))
+    assert first == second
+    let raw = weregild.pdf.bytes_to_str(first.view_of()) ?? ""
+    assert raw.starts_with("%PDF-1.7")
+    assert raw.ends_with("%%EOF")
+    let parsed = pdf.parse_doc(first.view_of())?
+    let summary = pdf.check_doc(first.view_of(), mut parsed)?
+    assert summary.pages == 32u64
+    let pages = pdf.collect_pages(first.view_of(), mut parsed)?
+    assert pages.len() == 32u64
+    for i in 0..pages.len() {
+        assert pages[i].has_mediabox
+        assert pages[i].has_resources
+    }
+    let text = padv_extract(first.view_of())?
+    assert text.contains("Page 1 of 32")
+    assert text.contains("Page 32 of 32")
+    assert text.contains("Row 0 consulting services")
+    assert text.contains("Row 999 consulting services")
+    assert text.contains("Total: 1200.00")
+}
+
+test "pdf adversarial maximum-size descriptions clip without trapping" {
+    // INV-id: WER-16
+    let huge: str = padv_repeat("Z", 10000u64)
+    let clipped: str = weregild.pdf.clip_text(huge, 31u64)
+    assert clipped.len() == 31u64
+    assert clipped.ends_with("...")
+    let items: Vec<weregild.pdf.InvoiceLine> = Vec.new<weregild.pdf.InvoiceLine>()
+    items.push(weregild.pdf.InvoiceLine {
+        description: huge.clone(),
+        qty: padv_repeat("9", 100u64),
+        unit_price: padv_repeat("8", 100u64),
+        amount: padv_repeat("7", 100u64),
+    })
+    let doc: weregild.pdf.InvoiceDoc = weregild.pdf.InvoiceDoc {
+        number: padv_repeat("N", 500u64),
+        seller: padv_repeat("S", 500u64),
+        buyer: padv_repeat("B", 500u64),
+        currency: "EUR",
+        lines: Vec.new<str>(),
+        subtotal: "1000.00",
+        tax: "200.00",
+        total: "1200.00",
+        date: padv_repeat("D", 500u64),
+        footer: padv_repeat("F", 500u64),
+        items,
+    }
+    let bytes = weregild.pdf.render_invoice(doc)
+    let raw = weregild.pdf.bytes_to_str(bytes.view_of()) ?? ""
+    assert raw.starts_with("%PDF-1.7")
+    assert raw.ends_with("%%EOF")
+    let parsed = pdf.parse_doc(bytes.view_of())?
+    let summary = pdf.check_doc(bytes.view_of(), mut parsed)?
+    assert summary.pages == 1u64
+    let text = padv_extract(bytes.view_of())?
+    assert text.contains(clipped)
+    assert text.len() < 20000u64
+}
+
+test "pdf adversarial control characters stay parseable" {
+    // INV-id: WER-16
+    let ctrl = std.bytes.Bytes.new()
+    ctrl.push_str("ctrl")
+    ctrl.push_byte(1u8)
+    ctrl.push_str(" newline\n tab\t cr\r end")
+    let ctrl_text: str = ctrl.to_str() ?? "ctrl fallback"
+    let lines: Vec<str> = Vec.new<str>()
+    lines.push("plain (paren) \\ backslash")
+    lines.push(ctrl_text.clone())
+    let doc = padv_doc_with_lines(lines)
+    let bytes = weregild.pdf.render_invoice(doc)
+    let raw = weregild.pdf.bytes_to_str(bytes.view_of()) ?? ""
+    assert raw.starts_with("%PDF-1.7")
+    assert raw.ends_with("%%EOF")
+    let parsed = pdf.parse_doc(bytes.view_of())?
+    let summary = pdf.check_doc(bytes.view_of(), mut parsed)?
+    assert summary.pages == 1u64
+    let text = padv_extract(bytes.view_of())?
+    assert text.contains("plain (paren) \\ backslash")
+    assert text.contains("ctrl")
+    assert text.contains("end")
+}
+
+test "pdf adversarial all-digits text is not coerced" {
+    // INV-id: WER-16
+    let lines: Vec<str> = Vec.new<str>()
+    lines.push("000111")
+    lines.push("999999999")
+    let doc: weregild.pdf.InvoiceDoc = weregild.pdf.InvoiceDoc {
+        number: "00012345",
+        seller: "0042",
+        buyer: "007",
+        currency: "EUR",
+        lines,
+        subtotal: "000100",
+        tax: "000020",
+        total: "000120",
+    }
+    let bytes = weregild.pdf.render_invoice(doc)
+    let parsed = pdf.parse_doc(bytes.view_of())?
+    let summary = pdf.check_doc(bytes.view_of(), mut parsed)?
+    assert summary.pages == 1u64
+    let text = padv_extract(bytes.view_of())?
+    assert text.contains("Invoice: 00012345")
+    assert text.contains("000111")
+    assert text.contains("999999999")
+    assert text.contains("0042")
+    assert text.contains("Total: 000120")
+}
+
+test "pdf adversarial empty document renders one valid page" {
+    // INV-id: WER-16
+    let doc: weregild.pdf.InvoiceDoc = weregild.pdf.InvoiceDoc {
+        number: "",
+        seller: "",
+        buyer: "",
+        currency: "",
+        lines: Vec.new<str>(),
+        subtotal: "",
+        tax: "",
+        total: "",
+    }
+    let contents = weregild.pdf.layout_invoice(doc)
+    assert contents.len() == 1u64
+    let bytes = weregild.pdf.render_invoice(doc)
+    let raw = weregild.pdf.bytes_to_str(bytes.view_of()) ?? ""
+    assert raw.starts_with("%PDF-1.7")
+    assert raw.ends_with("%%EOF")
+    let parsed = pdf.parse_doc(bytes.view_of())?
+    let summary = pdf.check_doc(bytes.view_of(), mut parsed)?
+    assert summary.pages == 1u64
+    let text = padv_extract(bytes.view_of())?
+    assert text.contains("Page 1 of 1")
+    assert text.contains("INVOICE")
+}
+
+test "pdf adversarial negative and three-decimal totals survive extraction" {
+    // INV-id: WER-16
+    let lines: Vec<str> = Vec.new<str>()
+    lines.push("Adjustment -0.001")
+    let doc: weregild.pdf.InvoiceDoc = weregild.pdf.InvoiceDoc {
+        number: "INV-KWD-NEG",
+        seller: "Acme Ltd",
+        buyer: "Globex SA",
+        currency: "KWD",
+        lines,
+        subtotal: "-12.345",
+        tax: "-2.469",
+        total: "-14.814",
+    }
+    let first = weregild.pdf.render_invoice(doc)
+    let second = weregild.pdf.render_invoice(doc)
+    assert first == second
+    let parsed = pdf.parse_doc(first.view_of())?
+    let summary = pdf.check_doc(first.view_of(), mut parsed)?
+    assert summary.pages == 1u64
+    let text = padv_extract(first.view_of())?
+    assert text.contains("Subtotal: -12.345")
+    assert text.contains("Tax: -2.469")
+    assert text.contains("Total: -14.814")
+    assert text.contains("Adjustment -0.001")
+}
+
+test "pdf adversarial repeated renders are byte identical" {
+    // INV-id: WER-16
+    let items: Vec<weregild.pdf.InvoiceLine> = Vec.new<weregild.pdf.InvoiceLine>()
+    items.push(weregild.pdf.InvoiceLine {
+        description: "Repeatable line",
+        qty: "2",
+        unit_price: "10.00",
+        amount: "20.00",
+    })
+    let lines: Vec<str> = Vec.new<str>()
+    lines.push("Repeatable line 2")
+    let doc: weregild.pdf.InvoiceDoc = weregild.pdf.InvoiceDoc {
+        number: "INV-REPEAT",
+        seller: "Acme Ltd",
+        buyer: "Globex SA",
+        currency: "EUR",
+        lines,
+        subtotal: "20.00",
+        tax: "4.00",
+        total: "24.00",
+        items,
+    }
+    let a = weregild.pdf.render_invoice(doc)
+    let b = weregild.pdf.render_invoice(doc)
+    assert a == b
+    let la = weregild.pdf.layout_invoice(doc)
+    let lb = weregild.pdf.layout_invoice(doc)
+    assert la.len() == lb.len()
+    for i in 0..la.len() {
+        assert la[i] == lb[i]
+    }
+    let pa = pdf.parse_doc(a.view_of())?
+    let pb = pdf.parse_doc(b.view_of())?
+    let sa = pdf.check_doc(a.view_of(), mut pa)?
+    let sb = pdf.check_doc(b.view_of(), mut pb)?
+    assert sa.pages == sb.pages
+}

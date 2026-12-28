@@ -1,21 +1,30 @@
 # weregild — public API reference
 
 Source-derived reference for weregild `0.1.0` on Blood `0.0.25`. Everything listed here is
-`pub` in the workspace; private helpers are omitted.
+`pub` in the workspace; private helpers are omitted. Signatures, `fails` sets and `needs`
+sets are copied from the source at the WAVE 7 snapshot; `ensures` contracts are summarised
+(see [CONTRACTS.md](CONTRACTS.md) for the full clauses).
 
 Conventions used below:
 
 - `C`, `C1`, `C2` stand for a currency marker with the exact bound
-  `C: weregild.currency.Currency + std.Copy` (the bound is spelled out in the source).
+  `C: weregild.currency.Currency + std.Copy` (spelled out in the source).
 - Methods are written in their declaration form (`Money.add(a, b)`); Blood also lets the
   first parameter be written as a method call (`a.add(b)`).
 - `fails { ... }` lists are flat and exact, as declared in the source. See
   [ERRORS.md](ERRORS.md) for what each error means and how to handle it.
-- `weregild` (the library package) is pure: `caps: []`, no `needs`, no I/O. I/O lives only in
-  the `weregild.cli` and `weregild.gates` edges.
+- A `needs { ... }` set marks a capability-bearing edge. The library package `weregild` is
+  pure (`caps: []`, no `needs`, no I/O). `weregild.model`, `weregild.pdf` and
+  `weregild.billing` are also pure. `weregild.store` needs `.Fs`, `weregild.cli` needs
+  `.Env, .Fs, .Process, .Stdio, .Tty`, `weregild.gates` needs `.Fs, .Env, .Stdio,
+  .Process`, and `weregild.fuzz` needs `.Clock, .Env, .Fs, .Scheduler, .Stdio` plus its
+  coag dependency's caps.
 - Amounts are `decimal.Decimal` based. Rounding is always an explicit
   `decimal.Rounding` variant: `.HalfEven`, `.HalfAwayFromZero`, `.HalfTowardZero`,
   `.TowardZero`, `.AwayFromZero`, `.Ceiling`, `.Floor`.
+- T1 contracts (`ensures { r => ... }`) are part of the published signature: callers see
+  them in the toolchain and may rely on them, but they are not runtime exceptions on valid
+  implementations. The contract summary in each section names the functions that carry one.
 
 | Module (file) | Package | Namespace |
 |---|---|---|
@@ -24,17 +33,23 @@ Conventions used below:
 | `weregild.vat` (`weregild/vat.blood`) | `weregild` | `weregild.vat` |
 | `weregild.tax` (`weregild/tax.blood`) | `weregild` | `weregild.tax` |
 | `weregild.invoice` (`weregild/invoice.blood`) | `weregild` | `weregild.invoice` |
+| `weregild.typed_invoice` (`weregild/typed_invoice.blood`) | `weregild` | `weregild.typed_invoice` |
 | `weregild.subscription` (`weregild/subscription.blood`) | `weregild` | `weregild.subscription` |
 | `weregild.proration` (`weregild/proration.blood`) | `weregild` | `weregild.proration` |
 | `weregild.usage` (`weregild/usage.blood`) | `weregild` | `weregild.usage` |
 | `weregild.fx` (`weregild/fx.blood`) | `weregild` | `weregild.fx` |
 | `weregild.format` (`weregild/format.blood`) | `weregild` | `weregild.format` |
 | `weregild.audit` (`weregild/audit.blood`) | `weregild` | `weregild` |
-| `weregild.pdf` (`weregild.pdf/write.blood`) | `weregild.pdf` | `weregild.pdf` |
+| `weregild.wire` (`weregild/wire.blood`) | `weregild` | `weregild.wire` |
+| `weregild.pdf` (`weregild.pdf/write.blood`, `layout.blood`) | `weregild.pdf` | `weregild.pdf` |
+| `weregild.billing` (`weregild.billing/billing.blood`) | `weregild.billing` | `weregild.billing` |
+| `weregild.store` (`weregild.store/store.blood`) | `weregild.store` | `weregild.store` |
+| `weregild.gates` (`weregild.gates/main.blood`, `invmap.blood`) | `weregild.gates` | `weregild.gates` |
+| `weregild.fuzz` (`weregild.fuzz/main.blood`) | `weregild.fuzz` | `weregild.fuzz` |
+| `weregild.model` (`weregild.model/model.blood`) | `weregild.model` | `weregild.model` |
 | `weregild.cli` (`weregild.cli/main.blood`) | `weregild.cli` | `weregild.cli` |
-| `weregild.gates` (`weregild.gates/main.blood`) | `weregild.gates` | `weregild.gates` |
 
-Facade: `weregild.VERSION: str = "0.1.0"`.
+Facade: `weregild.VERSION: str = "0.1.0"` (`weregild/weregild.blood`).
 
 ---
 
@@ -122,6 +137,12 @@ pub struct Money<C> {
 }
 ```
 
+T1 contracts: `Money.minor` ensures the sign/minor-unit relation, and the arithmetic
+functions (`add`, `sub`, `neg`, `abs`, `scale_by`, `mul`, `div`) carry `ensures` clauses
+covering the scale invariant and the algebraic identities (`factor 0/1/-1`, `quantity 1`,
+`divisor 1`, the specified `net = n + t` relation for the `dec_add_eq` helper). See
+[CONTRACTS.md](CONTRACTS.md).
+
 ### Constructors
 
 | Signature | Description |
@@ -130,7 +151,7 @@ pub struct Money<C> {
 | `pub fn Money.from_minor<C>(minor: i64, move cur: C) -> Money<C> fails { decimal.InvalidScale }` | Builds an amount from minor units (`from_minor(1234, EUR)` is EUR 12.34). |
 | `pub fn Money.from_major<C>(major: i64, move cur: C) -> Money<C> fails { decimal.InvalidScale, std.Overflow }` | Builds an amount from whole major units (`from_major(12, EUR)` is EUR 12.00); rescales HalfEven. |
 | `pub fn Money.from_decimal<C>(value: decimal.Decimal, move cur: C, rounding: decimal.Rounding) -> Money<C> fails { decimal.InvalidScale, std.Overflow }` | Quantizes an arbitrary decimal into the currency's minor units with the given rounding. |
-| `pub fn Money.parse<C>(text: str, move cur: C) -> Money<C> fails { std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact }` | Parses a plain decimal string (`"12.34"`, `"-0.05"`); digits beyond the currency's minor unit are refused (`decimal.Inexact`), never rounded. |
+| `pub fn Money.parse<C>(text: str, move cur: C) -> Money<C> fails { std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact }` | Parses a plain decimal string (`"12.34"`, `"-0.05"`, `"1e3"`); digits beyond the currency's minor unit are refused (`decimal.Inexact`), never rounded. |
 
 ### Accessors
 
@@ -233,6 +254,10 @@ rate of that kind; `standard_bps` is always non-zero. Greece uses the member-sta
 | `pub fn VatRate.text(r: VatRate) -> str` | Canonical text form of the rate (`"20.00"`). |
 | `pub fn code_of(country: EuCountry) -> str` | ISO-like VAT country code of a member state (`"FR"`, `"EL"`). |
 | `pub fn name_of(country: EuCountry) -> str` | English name of a member state (`"France"`). |
+| `pub fn row_valid(row: view CountryVat) -> bool` | Row invariant: code/name agree with `code_of`/`name_of`; standard rate in `1..=5000` bps; optional rates at most standard; super-reduced never above reduced. |
+| `pub fn table_valid(table: [CountryVat]) -> bool` | Table invariant: length 27, every row valid, country codes and countries unique. |
+| `pub fn eu27_table() -> [CountryVat; 27]` | EU-27 table accessor; T1 `ensures` that `table_valid(result)` holds. |
+| `pub fn row_for(country: EuCountry) -> Option<CountryVat>` | Table row for a member state; T1 `ensures` that the result is `.Some` for every `EuCountry`. |
 | `pub fn rule_for(country: EuCountry, category: VatCategory) -> Option<VatRate>` | Compile-time rate for a supply in `country`; `.None` when that member state has no rate of that kind. |
 | `pub fn oss_rule_for(destination: EuCountry, category: VatCategory) -> Option<VatRate>` | Destination-principle rate for cross-border EU B2C (OSS): the customer's member state rate. |
 | `pub fn effective_rate(country: EuCountry, category: VatCategory, treatment: VatTreatment) -> Option<VatRate>` | Rate that governs a supply: reverse charge, export and exemption are zero-rated; otherwise the member state rate. |
@@ -261,6 +286,11 @@ pub struct Taxed<C> {
 }
 ```
 
+T1 contracts: `tax_on`, `tax_from_gross`, `breakdown` and `apply` each `ensures` the
+minor-unit scale and the non-negativity/zero-rate properties; `breakdown` also ensures
+`net` is preserved and `gross = net + tax`; `apply` also ensures the treatment tag is
+preserved and reverse-charge / export / exempt produce zero tax at zero rate.
+
 | Signature | Description |
 |---|---|
 | `pub fn tax_on<C>(net: weregild.money.Money<C>, rate: weregild.vat.VatRate, rounding: decimal.Rounding) -> weregild.money.Money<C> fails { decimal.InvalidScale, std.Overflow }` | VAT on a net amount: `net * bps / 10000`, exact, rounded once into minor units. |
@@ -273,7 +303,7 @@ pub struct Taxed<C> {
 ## weregild.invoice
 
 Typed invoice lifecycle on top of `Money<C>`, with penny-exact totals, an idempotent
-`InvoiceBook` and sequential numbering.
+`InvoiceBook`, sequential numbering and a linear single-use key.
 
 ```blood
 @derive(Copy, Eq, Show)
@@ -312,6 +342,8 @@ pub struct Totals<C: weregild.currency.Currency + std.Copy> {
 
 Legal transitions: `Draft -> Issued` (`issue`), `Issued -> Paid` (`pay`), `Draft | Issued -> Void`
 (`void`). `add_line` is legal only while `Draft`. All transition functions return a new value.
+`LineItem.net/tax/gross`, `Invoice.add_line/issue/pay/void` and `Invoice.totals` carry T1
+`ensures` clauses (scale, result state, `subtotal + tax = total`).
 
 ### Line items
 
@@ -328,7 +360,7 @@ Legal transitions: `Draft -> Issued` (`issue`), `Issued -> Paid` (`pay`), `Draft
 |---|---|
 | `pub fn Invoice.new<C>(number: str, move cur: C) -> Invoice<C>` | New empty Draft invoice with the given number in currency `C`. |
 | `pub fn Invoice.line_count<C>(inv: Invoice<C>) -> u64` | Number of lines on the invoice. |
-| `pub fn Invoice.add_line<C>(inv: Invoice<C>, item: LineItem<C>) -> Invoice<C> fails { InvoiceError }` | Appends a line; only legal while Draft. |
+| `pub fn Invoice.add_line<C>(inv: Invoice<C>, item: LineItem<C>) -> Invoice<C> fails { InvoiceError }` | Appends a line; only legal while Draft. Ensures the result is still Draft. |
 | `pub fn Invoice.issue<C>(inv: Invoice<C>) -> Invoice<C> fails { InvoiceError }` | `Draft -> Issued`; requires at least one line and a non-empty number. |
 | `pub fn Invoice.pay<C>(inv: Invoice<C>) -> Invoice<C> fails { InvoiceError }` | `Issued -> Paid`; Draft fails `NotIssued`, Paid fails `AlreadyPaid`. |
 | `pub fn Invoice.void<C>(inv: Invoice<C>) -> Invoice<C> fails { InvoiceError }` | `Draft | Issued -> Void`; a Paid invoice cannot be voided. |
@@ -339,6 +371,8 @@ Legal transitions: `Draft -> Issued` (`issue`), `Issued -> Paid` (`pay`), `Draft
 ```blood
 @derive(Eq)
 pub struct IdempotencyKey { raw: str }   // raw is private
+
+pub linear struct OneShotKey { inner: IdempotencyKey }   // linear, private field
 
 @derive(Copy, Eq, Show)
 pub enum InvoiceCommand { Issue, Pay, Void }
@@ -361,16 +395,65 @@ pub struct InvoiceBook<C: weregild.currency.Currency + std.Copy> {
 | `pub fn IdempotencyKey.value(key: IdempotencyKey) -> str` | The key's text as an owned string. |
 | `pub fn IdempotencyKey.is_empty(key: IdempotencyKey) -> bool` | True when the key carries no text. |
 | `pub fn IdempotencyKey.matches(a: IdempotencyKey, b: IdempotencyKey) -> bool` | Value equality of two keys. |
-| `pub fn Outcome.invoice(o: Outcome<C>) -> Invoice<C>` | The invoice carried by the outcome (owned copy). |
-| `pub fn Outcome.key(o: Outcome<C>) -> IdempotencyKey` | The idempotency key carried by the outcome. |
-| `pub fn Outcome.is_applied(o: Outcome<C>) -> bool` | True when the outcome is the fresh `Applied` case. |
-| `pub fn Outcome.is_replayed(o: Outcome<C>) -> bool` | True when the outcome is the recorded `Replayed` case. |
-| `pub fn InvoiceBook.new(move inv: Invoice<C>) -> InvoiceBook<C>` | Book whose current invoice is `inv`, empty key journal, counter at zero. |
-| `pub fn InvoiceBook.current(book: InvoiceBook<C>) -> Invoice<C>` | The book's current invoice (a copy). |
-| `pub fn InvoiceBook.sequence(book: InvoiceBook<C>) -> u64` | How many numbers the book has handed out. |
-| `pub fn InvoiceBook.applied_count(book: InvoiceBook<C>) -> u64` | How many distinct keys the book has applied. |
-| `pub fn InvoiceBook.next_number(mut book: InvoiceBook<C>, series_prefix: str) -> str` | Next sequential number `PREFIX-000001`, `PREFIX-000002`, ...; the counter advances by one per call. |
-| `pub fn InvoiceBook.apply(mut book: InvoiceBook<C>, key: IdempotencyKey, command: InvoiceCommand) -> Outcome<C> fails { InvoiceError }` | Applies a lifecycle command under `key`; a known key returns `Replayed` without changing state, journal or sequence; a refused command records nothing. |
+| `pub fn OneShotKey.from(text: str) -> OneShotKey` | Builds a linear single-use key owning a copy of `text`. |
+| `pub fn OneShotKey.into_key(move key: OneShotKey) -> IdempotencyKey` | Consumes a one-shot key and returns its affine key. |
+| `pub fn OneShotKey.value(move key: OneShotKey) -> str` | Key text; consumes the one-shot key. |
+| `pub fn Outcome.invoice<C>(o: Outcome<C>) -> Invoice<C>` | The invoice carried by the outcome (owned copy). |
+| `pub fn Outcome.key<C>(o: Outcome<C>) -> IdempotencyKey` | The idempotency key carried by the outcome. |
+| `pub fn Outcome.is_applied<C>(o: Outcome<C>) -> bool` | True when the outcome is the fresh `Applied` case. |
+| `pub fn Outcome.is_replayed<C>(o: Outcome<C>) -> bool` | True when the outcome is the recorded `Replayed` case. |
+| `pub fn InvoiceBook.new<C>(move inv: Invoice<C>) -> InvoiceBook<C>` | Book whose current invoice is `inv`, empty key journal, counter at zero. |
+| `pub fn InvoiceBook.current<C>(book: InvoiceBook<C>) -> Invoice<C>` | The book's current invoice (a copy). |
+| `pub fn InvoiceBook.sequence<C>(book: InvoiceBook<C>) -> u64` | How many numbers the book has handed out. |
+| `pub fn InvoiceBook.applied_count<C>(book: InvoiceBook<C>) -> u64` | How many distinct keys the book has applied. |
+| `pub fn InvoiceBook.next_number<C>(mut book: InvoiceBook<C>, series_prefix: str) -> str` | Next sequential number `PREFIX-000001`, `PREFIX-000002`, ...; the counter advances by one per call. |
+| `pub fn InvoiceBook.apply<C>(mut book: InvoiceBook<C>, key: IdempotencyKey, command: InvoiceCommand) -> Outcome<C> fails { InvoiceError }` | Applies a lifecycle command under `key`; a known key returns `Replayed` without changing state, journal or sequence; a refused command records nothing. |
+| `pub fn InvoiceBook.apply_once<C>(mut book: InvoiceBook<C>, move key: OneShotKey, command: InvoiceCommand) -> Outcome<C> fails { InvoiceError }` | Linear-key variant of `apply`: consumes the one-shot key; same replay/failure semantics. |
+
+---
+
+## weregild.typed_invoice
+
+A compile-time type-state layer over `Invoice<C>`. Each lifecycle state is a zero-sized
+marker; only the transitions legal from a state exist as methods, so an illegal transition
+is a compile error (the runtime `InvoiceStatus` stays as the backstop). The package is part
+of the pure `weregild` library.
+
+```blood
+@derive(Copy, Eq, Show)
+pub struct DraftState {}
+@derive(Copy, Eq, Show)
+pub struct IssuedState {}
+@derive(Copy, Eq, Show)
+pub struct PaidState {}
+@derive(Copy, Eq, Show)
+pub struct VoidState {}
+
+pub trait Voidable {
+    fn can_void(s: Self) -> bool
+}
+
+pub struct TypedInvoice<C: weregild.currency.Currency + std.Copy, S> {
+    inner: weregild.invoice.Invoice<C>    // private
+    _s: S                                 // private
+}
+```
+
+`Voidable` is implemented for `DraftState` and `IssuedState` only (`can_void` returns
+`true`); `PaidState` and `VoidState` do not implement it, so `void` is unavailable on them.
+
+| Signature | Description |
+|---|---|
+| `pub fn TypedInvoice.new<C>(number: str, move cur: C) -> TypedInvoice<C, DraftState>` | New empty Draft invoice tagged `DraftState`. |
+| `pub fn TypedInvoice.add_line<C>(typed: TypedInvoice<C, DraftState>, item: weregild.invoice.LineItem<C>) -> TypedInvoice<C, DraftState> fails { weregild.invoice.InvoiceError }` | Appends a line; exists only for `DraftState`. |
+| `pub fn TypedInvoice.issue<C>(typed: TypedInvoice<C, DraftState>) -> TypedInvoice<C, IssuedState> fails { weregild.invoice.InvoiceError }` | Draft -> Issued. |
+| `pub fn TypedInvoice.pay<C>(typed: TypedInvoice<C, IssuedState>) -> TypedInvoice<C, PaidState> fails { weregild.invoice.InvoiceError }` | Issued -> Paid. |
+| `pub fn TypedInvoice.void<C, S: Voidable>(typed: TypedInvoice<C, S>) -> TypedInvoice<C, VoidState> fails { weregild.invoice.InvoiceError }` | Draft or Issued -> Void. |
+| `pub fn TypedInvoice.invoice<C, S>(typed: TypedInvoice<C, S>) -> weregild.invoice.Invoice<C>` | Copy of the wrapped invoice (runtime status backstop). |
+| `pub fn TypedInvoice.number<C, S>(typed: TypedInvoice<C, S>) -> str` | Invoice number. |
+| `pub fn TypedInvoice.runtime_status<C, S>(typed: TypedInvoice<C, S>) -> weregild.invoice.InvoiceStatus` | Runtime status stored in the wrapped invoice. |
+| `pub fn TypedInvoice.line_count<C, S>(typed: TypedInvoice<C, S>) -> u64` | Number of lines. |
+| `pub fn TypedInvoice.totals<C, S>(typed: TypedInvoice<C, S>) -> weregild.invoice.Totals<C> fails { decimal.InvalidScale, std.Overflow }` | Totals of the wrapped invoice, identical to `Invoice.totals`. |
 
 ---
 
@@ -403,7 +486,7 @@ Day numbers count days since the epoch; cycles are half-open `[start_day, end_da
 | Signature | Description |
 |---|---|
 | `pub fn Cycle.new(start_day: i64, end_day: i64) -> Cycle fails { std.Malformed }` | Builds a cycle, refusing a range that ends before it starts or whose length would overflow `i64`. |
-| `pub fn Cycle.days(c: Cycle) -> i64` | Length of the cycle in whole days. |
+| `pub fn Cycle.days(c: Cycle) -> i64` | Length of the cycle in whole days (saturating for direct extreme literals). |
 | `pub fn Cycle.overlap(a: Cycle, b: Cycle) -> i64` | Days shared by two cycles; zero when disjoint. |
 | `pub fn Cycle.contains(c: Cycle, day: i64) -> bool` | Membership of a day in `[start_day, end_day)`. |
 | `pub fn Plan.new<C>(code: str, period_amount: weregild.money.Money<C>, period_days: i64) -> Plan<C> fails { std.Malformed }` | Builds a plan, refusing a non-positive `period_days`. |
@@ -426,6 +509,9 @@ pub struct Proration<C> {
     pub net: weregild.money.Money<C>
 }
 ```
+
+`prorate` carries a T1 `ensures` for the scale, the `0 <= prorate <= amount` bounds, the
+`kept == total` identity and the declared-failure conditions.
 
 | Signature | Description |
 |---|---|
@@ -481,6 +567,9 @@ pub struct Rated<C> {
 }
 ```
 
+`UsageLedger.total` / `total_between` ensure a non-negative sum; `rate` ensures zero
+quantity yields no lines and a positive volume quantity yields at least one line.
+
 | Signature | Description |
 |---|---|
 | `pub fn UsageEvent.new(id: str, metric: str, quantity: decimal.Decimal, at: u64) -> UsageEvent fails { UsageError }` | Builds a usage event and refuses malformed payloads. |
@@ -522,6 +611,9 @@ pub struct FxTable { date: str }   // date is private
 The bundled table covers 14 codes (`EUR USD GBP CHF JPY SEK NOK DKK PLN CZK HUF RON BGN KWD`)
 as exact decimal literals parsed at lookup time.
 
+`FxRate.eur_per_unit`, `to_target` and `eur_to` carry T1 `ensures` clauses: reciprocal
+non-negativity for a non-negative rate, the target scale, and the EUR-target identity case.
+
 | Signature | Description |
 |---|---|
 | `pub fn FxTable.reference() -> FxTable` | The bundled ECB-style table labelled `REFERENCE_DATE`. |
@@ -553,6 +645,7 @@ format. Locale data (glotte) ships numeric data for en, fr, ar, ja and ru.
 
 Hash-chained append-only audit trail over `pkg/merkle` SHA-256. Declared in file
 `weregild/audit.blood` with namespace `weregild`, so the names are `weregild.AuditLog`, etc.
+`AuditLog.append` carries an `ensures` that `len == r.seq + 1`.
 
 ```blood
 @derive(Copy, Show)
@@ -593,30 +686,176 @@ at genesis) and `hash_leaf(payload)`, through `merkle.HashAlg.Sha256.hash_leaf` 
 
 ---
 
-## weregild.pdf
+## weregild.wire
 
-From-scratch minimal PDF 1.7 writer in package `weregild.pdf` (pure, `caps: []`): one A4 page
-with Helvetica text, byte-accurate xref table, trailer and `%%EOF`. No binary float.
+Canonical compact JSON codecs for money, line items, totals, invoices, usage events and
+audit entries (WER-15). Every amount is a string at the currency's exact minor-unit scale;
+`std.json` performs all encoding/parsing and its typed structs use `deny_unknown_fields`
+(unknown or duplicate object keys are refused as `std.json.Bad`).
 
 ```blood
+@derive(Copy, Eq, Show)
+pub enum WireError {
+    CurrencyMismatch
+    InvalidStatus
+}
+```
+
+All encoders are infallible and carry a T1 `ensures` that the output is a JSON object
+(`starts_with("{") && ends_with("}")`). Decoders list `std.json.Bad` plus the semantic errors
+they can raise.
+
+| Signature | Description |
+|---|---|
+| `pub fn encode_money<C>(m: weregild.money.Money<C>) -> str` | Encodes `{"currency":"EUR","amount":"12.34"}`. |
+| `pub fn decode_money<C>(json: str, move cur: C) -> weregild.money.Money<C> fails { std.json.Bad, WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact }` | Decodes a money object; the JSON currency must equal `cur.code()`. |
+| `pub fn encode_line_item<C>(item: weregild.invoice.LineItem<C>) -> str` | Encodes `{"description":"...","quantity":"2.5","unit_price":<money>,"vat_bps":2000}`. |
+| `pub fn decode_line_item<C>(json: str, move cur: C) -> weregild.invoice.LineItem<C> fails { std.json.Bad, WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact }` | Decodes a line item into `C`; the unit-price currency must equal `cur.code()`; `vat_bps > u32::MAX` is `std.Malformed`. |
+| `pub fn encode_totals<C>(t: weregild.invoice.Totals<C>) -> str` | Encodes `{"currency":"EUR","subtotal":"12.34","tax":"2.47","total":"14.81"}`. |
+| `pub fn decode_totals<C>(json: str, move cur: C) -> weregild.invoice.Totals<C> fails { std.json.Bad, WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact }` | Decodes totals into `C`; currency must match. |
+| `pub fn encode_invoice<C>(inv: weregild.invoice.Invoice<C>) -> str` | Encodes `{"number":"INV-000001","status":"Issued","currency":"EUR","lines":[...]}`. |
+| `pub fn decode_invoice<C>(json: str, move cur: C) -> weregild.invoice.Invoice<C> fails { std.json.Bad, WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact }` | Decodes an invoice; top-level and every line currency must match `cur.code()`; unknown status fails `WireError.InvalidStatus`. |
+| `pub fn encode_usage_event(event: weregild.usage.UsageEvent) -> str` | Encodes `{"id":"...","metric":"...","quantity":"3.50","at":1700000000}`. |
+| `pub fn decode_usage_event(json: str) -> weregild.usage.UsageEvent fails { std.json.Bad, std.Malformed, std.Overflow, decimal.Inexact, weregild.usage.UsageError }` | Decodes and validates through `UsageEvent.new`. |
+| `pub fn encode_audit_entry(entry: weregild.AuditEntry) -> str` | Encodes `{"seq":0,"prev":"<64 hex>","hash":"<64 hex>","payload_hash":"<64 hex>"}`. |
+| `pub fn decode_audit_entry(json: str) -> weregild.AuditEntry fails { std.json.Bad, merkle.Error }` | Decodes an audit entry; digest fields must be 64 valid hex digits. |
+
+---
+
+## weregild.pdf
+
+From-scratch minimal PDF 1.7 writer in package `weregild.pdf` (pure, `caps: []`): A4 pages
+with Helvetica text, a structured invoice table, pagination, a classic xref table with exact
+byte offsets, a trailer and `%%EOF`. No binary float.
+
+### Document types (`write.blood` and `layout.blood`)
+
+```blood
+pub struct InvoiceLine {
+    pub description: str
+    pub qty: str
+    pub unit_price: str
+    pub amount: str
+}
+
+pub const ROWS_PER_PAGE: u64 = 32u64
+
 pub struct InvoiceDoc {
+    pub number: str,
+    pub seller: str,
+    pub buyer: str,
+    pub currency: str,
+    pub lines: Vec<str>,
+    pub subtotal: str,
+    pub tax: str,
+    pub total: str,
+    pub date: str = "",
+    pub footer: str = "",
+    pub items: Vec<InvoiceLine> = []
+}
+```
+
+`lines` render in the description column; non-empty `items` populate the four-column table
+(description, qty, unit price, amount). `date`, `footer` and `items` default to empty.
+
+| Signature | Description |
+|---|---|
+| `pub fn escape_pdf_text(text: str) -> str` | Escapes a PDF literal string: backslash, both parentheses, and newline/CR/tab are backslash-escaped; other bytes (including UTF-8) pass through. |
+| `pub fn bytes_to_str(bytes: [u8]) -> str fails { std.Malformed }` | Decodes PDF bytes back to text when they are valid UTF-8. |
+| `pub fn text_page(lines: [str]) -> Vec<u8>` | Produces a valid one-page PDF 1.7 with one text line per entry of `lines`. |
+| `pub fn render_invoice(invoice: InvoiceDoc) -> Vec<u8>` | Renders an `InvoiceDoc` as a laid-out PDF 1.7 invoice, paginating at `ROWS_PER_PAGE` rows per page. |
+| `pub fn text_width(text: str, size: u64) -> u64` | Deterministic conservative text width in points (7/10 em per byte, integer only). |
+| `pub fn clip_text(text: str, max_chars: u64) -> str` | Clips to `max_chars` Unicode code points; when clipping, keeps `max_chars - 3` code points plus `"..."`. |
+| `pub fn page_count_for_rows(row_count: u64) -> u64` | Number of pages for `row_count` invoice rows (`1` for zero rows). |
+| `pub fn layout_invoice(invoice: InvoiceDoc) -> Vec<str>` | Lays out a whole invoice into one PDF content stream per page. |
+
+Pagination: 32 rows per page; page 1 has the full header (number, optional date, seller,
+buyer, currency, table header), later pages a compact `Invoice <number> (continued)` header;
+the totals block appears only on the final page; every page carries `Page N of M`; the
+optional footer is repeated on every page.
+
+---
+
+## weregild.billing
+
+Pure billing-run orchestrator (`caps: []`) composing invoice, idempotency, audit and PDF
+rendering.
+
+```blood
+pub const weregild.billing.VERSION: str = "0.1.0"
+pub const SELLER: str = "Weregild Seller Ltd"
+
+@derive(Copy, Eq)
+pub struct BillingPeriod { pub start_day: i64, pub end_day: i64 }
+
+pub struct BillingCustomer {
+    pub name: str
+    pub vat_country: weregild.vat.EuCountry
+    pub treatment: weregild.vat.VatTreatment
+}
+
+pub struct BillingRequest<C: weregild.currency.Currency + std.Copy> {
     pub number: str
-    pub seller: str
-    pub buyer: str
-    pub currency: str
-    pub lines: Vec<str>
-    pub subtotal: str
-    pub tax: str
-    pub total: str
+    pub customer: BillingCustomer
+    pub subscription_line: Option<weregild.invoice.LineItem<C>>
+    pub usage_lines: Vec<weregild.invoice.LineItem<C>>
+    pub period: BillingPeriod
+}
+
+pub struct BillingOutcome<C: weregild.currency.Currency + std.Copy> {
+    pub outcome: weregild.invoice.Outcome<C>
+    pub totals: weregild.invoice.Totals<C>
+    pub audit: weregild.AuditLog
+    pub pdf: Vec<u8>
 }
 ```
 
 | Signature | Description |
 |---|---|
-| `pub fn escape_pdf_text(text: str) -> str` | Escapes a PDF literal string: backslash, both parentheses, and the control bytes newline, carriage return and tab are backslash-escaped so each text operator stays on one content-stream line; other bytes (including UTF-8) pass through. |
-| `pub fn bytes_to_str(bytes: [u8]) -> str fails { std.Malformed }` | Decodes PDF bytes back to text when they are valid UTF-8. |
-| `pub fn text_page(lines: [str]) -> Vec<u8>` | Produces a valid one-page PDF 1.7 with one text line per entry of `lines`. |
-| `pub fn render_invoice(invoice: InvoiceDoc) -> Vec<u8>` | Renders an `InvoiceDoc` as a valid one-page PDF 1.7 invoice. |
+| `pub fn draft_invoice<C>(request: BillingRequest<C>, move cur: C) -> weregild.invoice.Invoice<C> fails { weregild.invoice.InvoiceError }` | Builds the Draft invoice: subscription line first (when present), then usage lines in order, each with its VAT rate normalised by the customer treatment (reverse charge/export/exemption -> `0`). |
+| `pub fn derive_key(customer: BillingCustomer, period: BillingPeriod) -> weregild.invoice.IdempotencyKey` | Deterministic key `billing:<name>:<start_day>:<end_day>`. |
+| `pub fn invoice_doc<C>(invoice: weregild.invoice.Invoice<C>, seller: str, buyer: str) -> weregild.pdf.InvoiceDoc fails { decimal.InvalidScale, std.Overflow }` | Maps an invoice to the PDF document struct: one text line per invoice line plus exact formatted totals. |
+| `pub fn run<C>(mut book: weregild.invoice.InvoiceBook<C>, request: BillingRequest<C>, key: weregild.invoice.IdempotencyKey) -> BillingOutcome<C> fails { weregild.invoice.InvoiceError, decimal.InvalidScale, std.Overflow }` | Runs one billing cycle: build Draft, issue under the idempotency book (empty key -> `derive_key`), compute totals, append two audit entries and render the PDF. Replay returns the recorded invoice with byte-identical audit/PDF. |
+
+`run` audit payloads are deterministic: `invoice <number> created` and `invoice <number>
+issued <Money.format(total)>`.
+
+---
+
+## weregild.store
+
+Durable, deterministic, atomic file persistence adapter (`caps: [.Fs]`). File format and
+recovery contract are documented in [STORE.md](STORE.md); the on-disk header is
+`WEREGILD-STORE<TAB>1` with tab-separated sections `@invoice`, `@events` and `@audit`.
+
+```blood
+pub const weregild.store.VERSION: str = "0.1.0"
+
+@derive(Copy, Eq, Show)
+pub enum StoreError { Tampered }
+
+pub struct AuditFile {
+    pub entries: Vec<weregild.AuditEntry>,
+    pub payloads: Vec<str>
+}
+```
+
+| Signature | Description |
+|---|---|
+| `pub fn save_invoice<C>(path: str, invoice: weregild.invoice.Invoice<C>) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | Writes the `@invoice` section atomically. |
+| `pub fn load_invoice<C>(path: str, move cur: C) -> weregild.invoice.Invoice<C> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | Loads an invoice; its stored currency must match `cur`. |
+| `pub fn save_events(path: str, events: Vec<weregild.usage.UsageEvent>) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | Writes the `@events` section atomically. |
+| `pub fn load_events(path: str) -> Vec<weregild.usage.UsageEvent> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | Loads events (validation included). |
+| `pub fn save_audit(path: str, log: weregild.AuditLog) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | Writes the `@audit` section atomically after checking the chain. |
+| `pub fn append_audit(path: str, log: weregild.AuditLog) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, StoreError }` | Appends entries beyond the stored prefix (creating the file when absent); the stored prefix must match `log` entry for entry. |
+| `pub fn load_audit(path: str) -> Vec<weregild.AuditEntry> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, StoreError }` | Loads entries and re-verifies the chain against its payloads. |
+| `pub fn load_audit_payloads(path: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, StoreError }` | Loads payloads and re-verifies the chain. |
+| `pub fn load_audit_checked(path: str) -> AuditFile needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, StoreError }` | Loads entries and payloads together with chain verification. |
+| `pub fn verify_audit_file(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | Returns `true` when the stored audit chain verifies, `false` when tampered. |
+| `pub fn save_invoice_with_audit<C>(path: str, invoice: weregild.invoice.Invoice<C>, entries: Vec<weregild.AuditEntry>, payloads: Vec<str>) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | Writes `@invoice` then `@audit` atomically; both must be well formed and the chain must verify. |
+
+Every write uses `std.sys.Fs.write_atomic` (sibling temp + rename); WER-26 covers crash
+prefixes and temp-file cleanup.
 
 ---
 
@@ -665,8 +904,13 @@ blood build weregild.cli.main -o /tmp/weregild
 
 ## weregild.gates
 
-G0 no-float gate binary in package `weregild.gates` (caps `.Fs, .Env, .Stdio, .Process`).
-Token-based scanner over Blood source: comments and string literals are skipped, no regex.
+Two gates in package `weregild.gates` (`caps: [.Fs, .Env, .Stdio, .Process]`), both
+token-level (no regex; comments and string literals are skipped) and read-only:
+
+1. **G0 no-float scanner** (`main.blood`): forbids binary-float identifiers in library source.
+2. **INV-id gate** (`invmap.blood`): every `test "..."` must cite a `WER-xx` invariant in its
+   title, the contiguous standalone comment block above it, or the first contiguous comment
+   block in its body.
 
 ```blood
 pub const FLOATING_TOKENS: [str; 6] = ["f32", "f64", "to_f32", "to_f64", "from_f32", "from_f64"]
@@ -675,16 +919,144 @@ pub fn scan(src: str) -> Vec<str>
 pub fn main() fails { std.sys.IoError, std.Malformed }
 ```
 
+```blood
+@derive(Copy, Eq)
+pub enum TokKind { Ident, Number, Str, Comment, Punct }
+
+pub struct Tok {
+    pub kind: TokKind,
+    pub text: str,
+    pub line: u64,
+    pub standalone: bool
+}
+
+pub struct TestInfo {
+    pub title: str,
+    pub line: u64,
+    pub invs: Vec<str>
+}
+
+pub fn tokenize(src: str) -> Vec<Tok>
+pub fn scan_tests(src: str) -> Vec<TestInfo>
+pub fn run_inv_map(roots: Vec<str>, markdown: bool) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed }
+```
+
 | Item | Description |
 |---|---|
 | `scan(src)` | Returns every forbidden floating-point identifier occurrence in `src`, in source order. |
-| `main` | Scans every `.blood` file under each argument root (default root `weregild`; a `.blood` argument is treated as a file). Prints one `G0 no-float violation: <token> in <file>` line per hit; exits `1` via `std.sys.Process.exit` if any hit, otherwise prints `G0 no-float: OK (<n> files scanned)`. |
+| `main()` | Without `--inv-map`: scans every `.blood` file under each argument root (default root `weregild`; a `.blood` argument is treated as a file). Prints one `G0 no-float violation: <token> in <file>` line per hit; exits `1` via `std.sys.Process.exit` if any hit, otherwise prints `G0 no-float: OK (<n> files scanned)`. With `--inv-map`: treats remaining arguments as roots (default `weregild`), runs `run_inv_map`, supports `--map` to emit the markdown table (`# weregild INV map`, one row per test with `MISSING` for gaps, ending `Tests scanned: <n>; missing INV-id: <m>`). Missing ids exit `1`; otherwise prints `INV-id gate: OK (<n> tests scanned)`. |
+| `tokenize(src)` | Lexes Blood source enough to find tests, comments, strings and identifiers. |
+| `scan_tests(src)` | Returns every `test "..."` declaration with its title, line and attached `WER-xx` ids (near-miss tokens such as `WER-1x` are rejected; duplicate ids are collapsed). |
+| `run_inv_map(roots, markdown)` | Runs the gate over the roots (files or directories, recursively), printing `INV-id missing: <file>: <title> (line <n>)` per gap or the markdown map; returns `0` when all tests cite an id and `1` otherwise. |
 
-Run it from the repo root:
+Run the gates from the repo root:
 
 ```sh
 blood run weregild.gates.main -- weregild
+blood run weregild.gates.main -- --inv-map --map \
+  weregild weregild.model weregild.pdf weregild.cli weregild.billing \
+  weregild.store weregild.fuzz weregild.bench weregild.gates
 ```
+
+---
+
+## weregild.fuzz
+
+Coag campaign edge (`caps: [.Clock, .Env, .Fs, .Scheduler, .Stdio]`) implementing six
+`coag.campaign.Target` types over weregild invariants. See [FUZZING.md](FUZZING.md).
+
+```blood
+@derive(Copy) pub struct MoneyParseTarget {}
+@derive(Copy) pub struct MoneyAddTarget {}
+@derive(Copy) pub struct AllocateTarget {}
+@derive(Copy) pub struct TaxTarget {}
+@derive(Copy) pub struct WireRoundTripTarget {}
+@derive(Copy) pub struct PdfTarget {}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio }
+```
+
+| Item | Description |
+|---|---|
+| `MoneyParseTarget` (`wer-08-parse`) | WER-08/WER-06: an accepted parse re-parses to the same value; declared parse failures are accepted outcomes. |
+| `MoneyAddTarget` (`wer-06-add-sub`) | WER-09/WER-06: `(a + b) - b == a` and `(a - b) + b == a`. |
+| `AllocateTarget` (`wer-07-allocate`) | WER-07: allocation shares sum to the total and are non-negative. |
+| `TaxTarget` (`wer-11-tax`) | WER-11: `breakdown.gross == net + tax`, `breakdown.tax == tax_on(net)`, net preserved. |
+| `WireRoundTripTarget` (`wer-15-wire`) | WER-15: `decode_invoice(encode_invoice(inv))` re-encodes to the identical canonical JSON. |
+| `PdfTarget` (`wer-16-pdf`) | WER-16: rendered invoice starts with `%PDF-1.7`, ends with `%%EOF`, contains `xref`, is byte-deterministic and reports `Page 1 of <expected_pages>`. |
+| `main` | Arguments `seed execs_per_target workers work_dir out_json`, defaults `20261228 512 2 /tmp/wg-fuzz-work /tmp/wg-fuzz-evidence.json`. Runs one campaign per target, prints and writes summary JSON (`schema: "weregild-fuzz/1"`). Returns `0` on success, `1` after an error message to stderr. |
+
+Each target calls `coag.campaign.Coverage.fail` with a `verify.FailureId` in suite
+`weregild.fuzz` when an invariant is violated, otherwise returns `Coverage.hit(edges)`.
+
+---
+
+## weregild.model
+
+Executable integer reference model for the money semantics (`caps: []`; used by T2
+differentials in `weregild.model/model_tests.blood`). It emulates a signed 128-bit integer
+from two `u64` limbs without any decimal rounding path; `decimal.Rounding` is only the mode
+selector.
+
+```blood
+pub const weregild.model.VERSION: str = "0.1.0"
+
+@derive(Copy)
+pub struct U128 { pub hi: u64, pub lo: u64 }
+
+@derive(Copy)
+pub struct I128 { pub mag: U128, pub neg: bool }
+```
+
+### Unsigned/signed 128-bit helpers
+
+| Signature | Description |
+|---|---|
+| `pub fn u128_from_u64(x: u64) -> U128` | Widening construction. |
+| `pub fn u128_is_zero(a: U128) -> bool` | Zero test. |
+| `pub fn u128_cmp(a: U128, b: U128) -> Ordering` | `Less`/`Equal`/`Greater`. |
+| `pub fn u128_ge(a: U128, b: U128) -> bool` | `a >= b`. |
+| `pub fn u128_add(a: U128, b: U128) -> U128 fails { std.Overflow }` | Checked 128-bit addition. |
+| `pub fn u128_sub(a: U128, b: U128) -> U128` | Subtraction (caller guarantees `a >= b`). |
+| `pub fn u128_lt_i64_max(a: U128) -> bool` | True when `a <= i64::MAX`. |
+| `pub fn u128_mul(a: U128, b: U128) -> U128 fails { std.Overflow }` | Checked 128-bit multiplication. |
+| `pub fn u128_mul_u64(a: U128, b: u64) -> U128 fails { std.Overflow }` | Checked multiply by a `u64`. |
+| `pub fn u128_pow10(n: u8) -> U128 fails { std.Overflow }` | `10^n` checked. |
+| `pub fn u128_divmod(a: U128, b: U128) -> (U128, U128) fails { std.DivByZero }` | Quotient and remainder; zero divisor fails `std.DivByZero`. |
+| `pub fn u128_to_i64(a: U128, neg: bool) -> i64 fails { std.Overflow }` | Convert a signed magnitude to `i64`. |
+| `pub fn i128_from_i64(x: i64) -> I128` | Signed construction from `i64`. |
+| `pub fn i128_from_mag(mag: U128, neg: bool) -> I128` | Signed construction from magnitude and sign. |
+| `pub fn i128_mul_i64(a: I128, b: i64) -> I128 fails { std.Overflow }` | Checked signed multiply by `i64`. |
+| `pub fn i128_mul_u128(a: I128, b: U128) -> I128 fails { std.Overflow }` | Checked signed multiply by an unsigned magnitude. |
+
+### Reference semantics (integer minor units)
+
+All of these fail `{ std.Overflow, std.DivByZero }` unless noted (zero divisor is the
+`DivByZero` source; arithmetic outside the supported range is `Overflow`):
+
+| Signature | Description |
+|---|---|
+| `pub fn ref_div_round(num: I128, den: I128, rounding: decimal.Rounding) -> i64 fails { std.Overflow, std.DivByZero }` | Integer division of signed values with the named rounding mode. |
+| `pub fn ref_mul_div_round(a: i64, b: i64, d: i64, rounding: decimal.Rounding) -> i64 fails { std.Overflow, std.DivByZero }` | `round(a * b / d)` with one rounding. |
+| `pub fn ref_tax_on(net_minor: i64, bps: u32, rounding: decimal.Rounding) -> i64 fails { ... }` | VAT on a net minor amount. |
+| `pub fn ref_tax_from_gross(gross_minor: i64, bps: u32, rounding: decimal.Rounding) -> i64 fails { ... }` | VAT inside a gross minor amount. |
+| `pub fn ref_prorate(amount_minor: i64, kept: i64, total: i64, rounding: decimal.Rounding) -> i64 fails { ... }` | Proration reference. |
+| `pub fn ref_money_mul(amount_minor: i64, qty_mantissa: i64, qty_scale: u8, rounding: decimal.Rounding) -> i64 fails { ... }` | `Money.mul` reference. |
+| `pub fn ref_money_div(amount_minor: i64, divisor_mantissa: i64, divisor_scale: u8, rounding: decimal.Rounding) -> i64 fails { ... }` | `Money.div` reference. |
+| `pub fn ref_line_net(unit_price_minor: i64, qty_mantissa: i64, qty_scale: u8) -> i64 fails { ... }` | Line net with HalfEven. |
+| `pub fn ref_line_tax(net_minor: i64, bps: u32) -> i64 fails { ... }` | Line tax with HalfEven. |
+| `pub fn ref_allocate(total_minor: i64, weights: [u64]) -> Vec<i64> fails { std.Malformed, std.Overflow, std.DivByZero }` | Largest-remainder allocation. |
+| `pub fn parse_rate(text: str) -> (u64, u8) fails { std.Malformed }` | Parses an exact `per_eur` rate literal as `(mantissa, scale)`. |
+| `pub fn ref_fx_convert(amount_minor: i64, from_per_eur: str, to_per_eur: str, from_minor_digits: u8, to_minor_digits: u8, rounding: decimal.Rounding) -> i64 fails { std.Malformed, std.Overflow, std.DivByZero }` | Cross-rate through EUR. |
+| `pub fn ref_money_add(a: i64, b: i64) -> i64 fails { std.Overflow }` | Checked integer addition. |
+| `pub fn ref_rate_graduated(prices: [i64], caps: [i64], qty: i64) -> Vec<i64>` | Graduated tier rating. |
+| `pub fn ref_rate_volume(prices: [i64], caps: [i64], qty: i64) -> Vec<i64>` | Volume tier rating. |
+| `pub fn ref_sum_lines(lines: [i64]) -> i64` | Sum of line amounts. |
+| `pub fn ref_window_sum(quantities: [i64], ats: [u64], from: u64, to: u64) -> i64` | Half-open window sum. |
+| `pub fn ref_cycle_days(start_day: i64, end_day: i64) -> i64` | Cycle length. |
+| `pub fn ref_cycle_overlap(a_start: i64, a_end: i64, b_start: i64, b_end: i64) -> i64` | Cycle overlap. |
+| `pub fn ref_cycle_contains(start_day: i64, end_day: i64, day: i64) -> bool` | Membership in a half-open cycle. |
+| `pub fn ref_status_transition(status: u8, command: u8) -> u8` | Abstract status/command transition table. |
 
 ---
 
@@ -756,3 +1128,15 @@ Expected intermediate values for the example above (EUR 120.00 at FR standard 20
 `Taxed.net = EUR 120.00`, `Taxed.tax = EUR 24.00`, `Taxed.gross = EUR 144.00`,
 `Invoice.totals() = { subtotal EUR 120.00, tax EUR 24.00, total EUR 144.00 }`, and
 `log.len() == 2`, `log.verify() == true`.
+
+Equivalent structured flow (wire round-trip and billing run):
+
+```blood
+let json = weregild.wire.encode_invoice(issued.invoice())      // canonical wire JSON
+let back = weregild.wire.decode_invoice(json, move weregild.currency.EUR {})?
+let result = weregild.billing.run(mut book, request, key)?    // totals + audit + PDF
+let stored = weregild.store.save_invoice("/tmp/invoice.wg", result.outcome.invoice())?
+```
+
+The exact type of `request` (`BillingRequest<C>`), `key` (`IdempotencyKey`) and the fallible
+error rows are shown in the `weregild.billing` and `weregild.store` sections above.

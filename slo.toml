@@ -45,3 +45,20 @@ budget_ns_fx_convert = 1388
 budget_ns_format_money_glotte = 2931
 # median 45104 ns: one-page invoice PDF render with 20 lines (weregild.pdf)
 budget_ns_pdf_render_invoice = 135312
+# W7 budgets (nanoseconds per op, arm64 Mac mini): ceil(3 x measured median) from the
+# W7 lane-N1 baseline run with --samples 8 --warmup-ms 50 --min-ms 50. Existing budgets
+# above are unchanged (never lowered).
+# median 13482.95 ns: complete billing.run orchestration (draft, issue, totals, audit, PDF; weregild.billing)
+budget_ns_billing_run = 40449
+# median 350204.53 ns: store.save_invoice of a 20-line EUR invoice over MemFs (weregild.store)
+budget_ns_store_save_invoice = 1050614
+# median 36972.31 ns: store.load_invoice of a 20-line EUR invoice over MemFs (weregild.store)
+budget_ns_store_load_invoice = 110917
+# median 9669.16 ns: wire.encode_invoice of a 20-line EUR invoice (weregild.wire)
+budget_ns_wire_encode_invoice = 29008
+# median 6038.96 ns: wire.decode_invoice of a 20-line EUR invoice (weregild.wire)
+budget_ns_wire_decode_invoice = 18117
+# median 43427.45 ns: 60-line multi-page invoice PDF render (weregild.pdf)
+budget_ns_pdf_render_invoice_60 = 130283
+# median 15210.29 ns: full hash-chain verification of a 100-entry audit log (weregild.audit)
+budget_ns_audit_verify_100 = 45631

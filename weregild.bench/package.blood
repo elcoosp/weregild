@@ -1,10 +1,12 @@
 Package {
     name: "weregild.bench"
     version: "0.1.0"
-    caps: [.Clock]
+    caps: [.Clock, .Fs]
     deps: [
         Dep { name: "weregild", caps: [] }
         Dep { name: "weregild.pdf", caps: [] }
+        Dep { name: "weregild.billing", caps: [] }
+        Dep { name: "weregild.store", caps: [.Fs] }
         Dep { name: "decimal", source: .Blood, caps: [] }
     ]
 }
