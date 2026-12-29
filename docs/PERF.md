@@ -480,9 +480,9 @@ with instruction counts held. On the passing attempt all 44 rows were within tol
 the four anchor rows held instruction counts at 38789 (from_log), 39190 (verify), 9357
 (load) and 84367 (save) insts/iter.
 
-## Wave 22 baseline (47 benchmarks) and competitor comparison
+## Wave 22 baseline (47 benchmarks)
 
-The competitor brief added three money benchmarks — `bench_money_parse`,
+Three money benchmarks were added — `bench_money_parse`,
 `bench_money_write` and `bench_money_chain_sum_1000` (a 1,000-amount dependent sum that the
 optimizer cannot hoist out of the timed loop) — and saved a fresh `bench/baseline.json`
 (47 rows, `--samples 8 --warmup-ms 50 --min-ms 50 --save bench/baseline.json`; the `--save`
@@ -491,8 +491,7 @@ before comparing). A follow-up `blood bench weregild.bench --samples 8 --warmup-
 --min-ms 50 --compare bench/baseline.json` exited 0: one `wall_suspect` row
 (`bench_pdf_render_invoice_128`, 6.5x wall, instructions held) cleared after 3 passes.
 The shared Mac mini was under load average 70-90 for the whole wave, so individual medians
-moved 2-3x between runs; see `docs/internal/COMPETITORS.md` for the side-by-side numbers against
-blood-money's `num.blood` measured the same way, with median-and-minimum reporting.
+moved 2-3x between runs.
 
 Wave 22 budget keys added to `slo.toml` (ceil 3 x the wave-22 baseline medians, never
 lowering an existing budget):
@@ -538,6 +537,6 @@ Wave 31: `billing.draft_invoice` builds its line list in one `Vec` instead of ca
 Wall-clock numbers are only published from a quiet host. Harness: `bash bench/quiet_bench.sh`
 (refuses to run when the 1-minute load average is >= 8; `--force` overrides), which runs
 `blood bench weregild.bench --samples 5 --warmup-ms 50 --min-ms 50 --compare bench/baseline.json`
-and one interleaved competitor round at `SAMPLES=5`, writes `bench/quiet/quiet-<timestamp>.txt`
-with the observed load before and after. The competitor scratch clone is kept at
-`~/.capy/work/wg-competitors/bm-bench` and `blood pkg update`d for the installed toolchain.
+and one interleaved round of the optional side-by-side harness (`bench/competitor/`) at
+`SAMPLES=5`, writes `bench/quiet/quiet-<timestamp>.txt` with the observed load before and
+after.
