@@ -335,3 +335,18 @@ replayed, 0 drifts, no witness token**; corpus built fresh per seed (256 per tar
 
 The evidence JSON files live in `/tmp` and are not committed; the saved campaign of record
 remains `proof/coag_campaign.json`.
+
+## 8. Wave 33 post-0.0.26 soak (two fresh seeds)
+
+Seeds `20261233`, `20261234`, 16,384 execs per target, 2 workers per target, 9 targets, fresh
+work dir per seed, binary rebuilt from the 0.0.26 tree:
+
+```sh
+blood --db /tmp/wg-w33-db build weregild.fuzz.main -o /tmp/wg-W33-fuzz
+/tmp/wg-W33-fuzz 20261233 16384 2 /tmp/wg-W33-soak-20261233 /tmp/wg-W33-evidence-20261233.json
+/tmp/wg-W33-fuzz 20261234 16384 2 /tmp/wg-W33-soak-20261234 /tmp/wg-W33-evidence-20261234.json
+```
+
+Totals: 147,456 execs per seed, **294,912 execs, 0 failures, 0 rejected, 0 replayed,
+0 drifts, no witness token**. The evidence files live in `/tmp` (not committed); the saved
+campaign of record remains `proof/coag_campaign.json`.

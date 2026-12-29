@@ -314,3 +314,13 @@ The first release of weregild, the billing and invoicing library for the Blood l
   `bench_money_add`: 139.0 -> 50.2 instructions/iter (-64%), 0 allocations;
   `bench_money_chain_sum_1000`: 96,177 -> 92,365 insts (-4%).
   Tests: money suite 37/37; trap audit 56/56 unchanged.
+
+### Wave 33 (post-0.0.26 fuzz soak + Money.add fast-path edge test)
+
+- **Fuzz soak on the 0.0.26 tree**: seeds 20261233 and 20261234, 16,384 execs per target x 9
+  targets x 2 seeds = 294,912 execs, 0 failures, 0 rejected, 0 replayed, 0 drifts, no witness
+  token (`docs/FUZZING.md` §8).
+- **Regression test for the Wave 32 `Money.add` fast path**:
+  `money add fast path edges match decimal reference` (WER-18, WER-27) pins cancellation to
+  +0, `i64::MAX + 1` at scale 2, carry into the high mantissa limb (`u64::MAX + 1`), and the
+  JPY (0) / KWD (3) scale paths. 685 tests.

@@ -146,3 +146,47 @@ test "money write appends the canonical text and agrees with format" {
         i += 1i64
     }
 }
+
+// Wave 33: the Money.add signed-magnitude fast path (hi == 0, scale == minor units) against
+// the decimal reference for the edge cases the fast path must agree on.
+test "money add fast path edges match decimal reference" {
+    // INV-id: WER-18, WER-27
+    let eur = weregild.currency.EUR {}
+    let a = weregild.money.Money.from_minor(5i64, move eur) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+    let minus = weregild.money.Money.from_minor(-5i64, move weregild.currency.EUR {}) ?? a
+    let cancel = weregild.money.Money.add(a, minus) ?? a
+    assert weregild.money.Money.format(cancel) == "EUR 0.00"
+    assert !weregild.money.Money.is_negative(cancel)
+    let neg2 = weregild.money.Money.add(minus, minus) ?? a
+    assert weregild.money.Money.format(neg2) == "EUR -0.10"
+    // carry into the high mantissa limb: 2^63 + 2^63 minor units, both signs
+    let half = weregild.money.Money.from_minor(std.i64.MAX, move weregild.currency.EUR {}) ?? a
+    let one = weregild.money.Money.from_minor(1i64, move weregild.currency.EUR {}) ?? a
+    let carry = weregild.money.Money.add(half, one) ?? a
+    let (clo, chi, cneg, csc): (u64, u32, bool, u8) = decimal.Decimal.to_parts(weregild.money.Money.amount(carry))
+    assert chi == 0u32
+    assert clo == 9223372036854775808u64
+    assert !cneg
+    assert csc == 2u8
+    let neg_carry = weregild.money.Money.add(weregild.money.Money.neg(half), weregild.money.Money.neg(one)) ?? a
+    let (nlo, nhi, nneg, _nsc): (u64, u32, bool, u8) = decimal.Decimal.to_parts(weregild.money.Money.amount(neg_carry))
+    assert nhi == 0u32
+    assert nlo == 9223372036854775808u64
+    assert nneg
+    // carry into the high mantissa limb: u64::MAX minor units + 1
+    let wide = decimal.Decimal.from_parts(std.u64.MAX, 0u32, false, 2u8) ?? decimal.Decimal.ZERO
+    let wide_m = weregild.money.Money.from_decimal(wide, move weregild.currency.EUR {}, .HalfEven) ?? a
+    let wide_sum = weregild.money.Money.add(wide_m, one) ?? a
+    let (wlo, whi, wneg, wsc): (u64, u32, bool, u8) = decimal.Decimal.to_parts(weregild.money.Money.amount(wide_sum))
+    assert whi == 1u32
+    assert wlo == 0u64
+    assert !wneg
+    assert wsc == 2u8
+    // scale 0 (JPY) and scale 3 (KWD) fast paths keep the currency scale
+    let yen = weregild.money.Money.from_minor(1000i64, move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+    let yen2 = weregild.money.Money.add(yen, yen) ?? yen
+    assert weregild.money.Money.format(yen2) == "JPY 2000"
+    let fils = weregild.money.Money.from_minor(1000i64, move weregild.currency.KWD {}) ?? weregild.money.Money.zero(move weregild.currency.KWD {})
+    let fils2 = weregild.money.Money.add(fils, fils) ?? fils
+    assert weregild.money.Money.format(fils2) == "KWD 2.000"
+}
