@@ -862,7 +862,7 @@ pub struct BillingOutcome<C: weregild.currency.Currency + std.Copy> {
 
 | Signature | Description |
 |---|---|
-| `pub fn draft_invoice<C>(request: BillingRequest<C>, move cur: C) -> weregild.invoice.Invoice<C> fails { weregild.invoice.InvoiceError }` | Builds the Draft invoice: subscription line first (when present), then usage lines in order, each with its VAT rate normalised by the customer treatment (reverse charge/export/exemption -> `0`). |
+| `pub fn draft_invoice<C>(move request: BillingRequest<C>, move cur: C) -> weregild.invoice.Invoice<C> fails { weregild.invoice.InvoiceError }` | Builds the Draft invoice: subscription line first (when present), then usage lines in order, each with its VAT rate normalised by the customer treatment (reverse charge/export/exemption -> `0`). |
 | `pub fn derive_key(customer: BillingCustomer, period: BillingPeriod) -> weregild.invoice.IdempotencyKey` | Deterministic key `billing:<name>:<start_day>:<end_day>`. |
 | `pub fn invoice_doc<C>(invoice: weregild.invoice.Invoice<C>, seller: str, buyer: str) -> weregild.pdf.InvoiceDoc fails { decimal.InvalidScale, std.Overflow }` | Maps an invoice to the PDF document struct: one text line per invoice line plus exact formatted totals. |
 | `pub fn run<C>(mut book: weregild.invoice.InvoiceBook<C>, request: BillingRequest<C>, key: weregild.invoice.IdempotencyKey) -> BillingOutcome<C> fails { weregild.invoice.InvoiceError, decimal.InvalidScale, std.Overflow }` | Runs one billing cycle: build Draft, issue under the idempotency book (empty key -> `derive_key`), compute totals, append two audit entries and render the PDF. Replay returns the recorded invoice with byte-identical audit/PDF. |

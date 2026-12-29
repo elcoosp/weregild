@@ -75,7 +75,7 @@ priv fn normalize_line<C: weregild.currency.Currency + std.Copy>(
 /// Builds the Draft invoice for a request: subscription line first (when present), then
 /// the usage lines in order, each with its VAT rate normalised by the customer treatment.
 pub fn draft_invoice<C: weregild.currency.Currency + std.Copy>(
-    request: BillingRequest<C>,
+    move request: BillingRequest<C>,
     move cur: C
 ) -> weregild.invoice.Invoice<C> fails { weregild.invoice.InvoiceError } {
     let customer: BillingCustomer = BillingCustomer {
@@ -83,20 +83,23 @@ pub fn draft_invoice<C: weregild.currency.Currency + std.Copy>(
         vat_country: request.customer.vat_country,
         treatment: request.customer.treatment
     }
-    let inv: weregild.invoice.Invoice<C> = weregild.invoice.Invoice.new(request.number, move cur)
+    let lines: Vec<weregild.invoice.LineItem<C>> = Vec.new<weregild.invoice.LineItem<C>>()
     match request.subscription_line {
-        .Some(line) => {
-            inv = inv.add_line(normalize_line(line, customer))?
-        }
+        .Some(line) => lines.push(normalize_line(line, customer)),
         .None => {}
     }
     let n: u64 = request.usage_lines.len()
     let i: u64 = 0u64
     while i < n {
-        inv = inv.add_line(normalize_line(request.usage_lines[i].clone(), customer))?
+        lines.push(normalize_line(request.usage_lines[i].clone(), customer))
         i += 1u64
     }
-    inv
+    weregild.invoice.Invoice {
+        number: request.number,
+        status: weregild.invoice.InvoiceStatus.Draft,
+        lines,
+        cur
+    }
 }
 
 /// Deterministic idempotency key for an empty caller key: customer name plus period.
@@ -224,7 +227,7 @@ pub fn run<C: weregild.currency.Currency + std.Copy>(
         .Some(replayed) => replayed,
         .None => {
             let cur: C = book.current().cur
-            let draft: weregild.invoice.Invoice<C> = draft_invoice(request, move cur)?
+            let draft: weregild.invoice.Invoice<C> = draft_invoice(request.clone(), move cur)?
             book = book.rebind(move draft)
             book.apply(effective_key.clone(), weregild.invoice.InvoiceCommand.Issue)?
         }

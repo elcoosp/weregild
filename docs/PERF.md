@@ -527,3 +527,8 @@ Wave 30: `payload_digest` hashes audit payloads <= 127 bytes from a stack buffer
 `bench_audit_verify_100` 159,088 -> 138,274 insts (-13%), allocs 101 -> 1;
 `bench_audit_append` 7,954 -> 6,619 insts (-17%), allocs 10 -> 6 (instruction counts,
 load-independent).
+
+Wave 31: `billing.draft_invoice` builds its line list in one `Vec` instead of calling
+`Invoice.add_line` per line (which copies the `lines` vector each time) —
+`bench_billing_run_50` 349,807 -> 282,750 insts (-19%), allocs 321 -> 264, heap 179,040 ->
+82,600 bytes (-54%).

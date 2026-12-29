@@ -296,3 +296,12 @@ The first release of weregild, the billing and invoicing library for the Blood l
   `bench_audit_append`: 7,954 -> 6,619 insts (-17%), allocations 10 -> 6.
 - Docs: `docs/SECURITY.md` Wave 29 store loader audit; quiet-host benchmark rerun recorded
   as blocked (load 41 at 22:59, rule load < 8).
+
+### Wave 31 (perf: billing draft builds its line list once)
+
+- `billing.draft_invoice` collected lines through `Invoice.add_line`, which copies the whole
+  `lines` vector per call (O(n^2) for an n-line request). It now fills one `Vec` and builds
+  the Draft `Invoice` directly (`move request`), which removes the quadratic copy.
+  `bench_billing_run_50`: 349,807 -> 282,750 insts/iter (-19%), allocations 321 -> 264,
+  heap bytes 179,040 -> 82,600 (-54%); `bench_billing_run`: 49,998 -> 48,277 insts.
+  `docs/API.md` signature row updated for `move request`.
