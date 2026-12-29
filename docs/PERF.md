@@ -544,3 +544,20 @@ after.
 Wave 32: `Money.add` signed-magnitude fast path for 64-bit same-scale mantissas —
 `bench_money_add` 139.0 -> 50.2 instructions/iter (-64%), `bench_money_chain_sum_1000`
 96,177 -> 92,365 insts.
+
+### ABBA comparison, dependent 1,000-amount chain (wave 32)
+
+`bash bench/abba_chain.sh 5` — A = weregild `bench_money_chain_sum_1000`, B = blood-money
+`bench_bm_num_chain_sum_1000` (scratch clone), 5 pairs A,B,B,A, `--samples 5 --warmup-ms 30
+--min-ms 30`, load1 13.42 before / 18.87 after (loaded host: ratio only, no absolute claim).
+
+| | median ns / 1000 adds | min ns / 1000 adds |
+|---|---:|---:|
+| A weregild | 4,834 | 4,370 |
+| B blood-money | 1,704 | 1,422 |
+| ratio A/B | 2.84x | 3.07x |
+
+weregild is still ~3x slower per dependent `Money.add` (instruction counts 92,365 vs 47,115
+per 1,000 adds, 2.0x). The batch path is cheaper than the competitor's loop:
+`Money.sum(xs)` over 1,000 amounts is 36,168 instructions (36/add) vs 47,115 for the
+blood-money chain; the benchmark helper `bench_tmp_sum_1000` was measured and removed.
