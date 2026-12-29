@@ -305,3 +305,12 @@ The first release of weregild, the billing and invoicing library for the Blood l
   `bench_billing_run_50`: 349,807 -> 282,750 insts/iter (-19%), allocations 321 -> 264,
   heap bytes 179,040 -> 82,600 (-54%); `bench_billing_run`: 49,998 -> 48,277 insts.
   `docs/API.md` signature row updated for `move request`.
+
+### Wave 32 (perf: Money.add signed-magnitude fast path)
+
+- `Money.add` now adds two 64-bit mantissas that already sit at the currency scale as a
+  signed-magnitude integer add (`std.u64.carrying_add`, zero normalised to +0) and falls back
+  to `Decimal.checked_add` + `wrap` for anything wider or with a differing scale.
+  `bench_money_add`: 139.0 -> 50.2 instructions/iter (-64%), 0 allocations;
+  `bench_money_chain_sum_1000`: 96,177 -> 92,365 insts (-4%).
+  Tests: money suite 37/37; trap audit 56/56 unchanged.

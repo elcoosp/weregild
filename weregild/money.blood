@@ -145,6 +145,28 @@ priv fn wrap<C: weregild.currency.Currency + std.Copy>(value: decimal.Decimal, c
 /// Addition in the same currency (checked: fails `std.Overflow`).
 pub fn Money.add<C: weregild.currency.Currency + std.Copy>(a: Money<C>, b: Money<C>) -> Money<C> fails { decimal.InvalidScale, std.Overflow }
     ensures { r => dec_add_eq(a.amount, b.amount, r.amount) && Money.minor_units(r) == Money.minor_units(a) && Money.minor_units(r) == Money.minor_units(b) } {
+    // Fast path: both operands are 64-bit mantissas already at the currency scale (the Money
+    // invariant), so the sum is a signed-magnitude add with no rescale.
+    let (alo, ahi, aneg, asc) = decimal.Decimal.to_parts(a.amount)
+    let (blo, bhi, bneg, bsc) = decimal.Decimal.to_parts(b.amount)
+    let mu: u8 = a.cur.minor_units()
+    if ahi == 0u32 && bhi == 0u32 && asc == mu && bsc == mu {
+        if aneg == bneg {
+            let (s, carry) = std.u64.carrying_add(alo, blo, false)
+            let hi: u32 = if carry { 1u32 } else { 0u32 }
+            if s == 0u64 && hi == 0u32 {
+                return Money { amount: decimal.Decimal.from_i64_scale(0i64, mu)?, cur: a.cur }
+            }
+            return Money { amount: decimal.Decimal.from_parts(s, hi, aneg, mu)?, cur: a.cur }
+        }
+        if alo == blo {
+            return Money { amount: decimal.Decimal.from_i64_scale(0i64, mu)?, cur: a.cur }
+        }
+        if alo > blo {
+            return Money { amount: decimal.Decimal.from_parts(alo - blo, 0u32, aneg, mu)?, cur: a.cur }
+        }
+        return Money { amount: decimal.Decimal.from_parts(blo - alo, 0u32, bneg, mu)?, cur: a.cur }
+    }
     let total: decimal.Decimal = a.amount.checked_add(b.amount)?
     wrap(total, a.cur)?
 }

@@ -540,3 +540,7 @@ Wall-clock numbers are only published from a quiet host. Harness: `bash bench/qu
 and one interleaved round of the optional side-by-side harness (`bench/competitor/`) at
 `SAMPLES=5`, writes `bench/quiet/quiet-<timestamp>.txt` with the observed load before and
 after.
+
+Wave 32: `Money.add` signed-magnitude fast path for 64-bit same-scale mantissas —
+`bench_money_add` 139.0 -> 50.2 instructions/iter (-64%), `bench_money_chain_sum_1000`
+96,177 -> 92,365 insts.
