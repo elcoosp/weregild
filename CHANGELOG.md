@@ -333,3 +333,13 @@ The first release of weregild, the billing and invoicing library for the Blood l
   encode (~215 insts/call); `Money.parse` is 9% of decode. A hand-written line encoder measured
   1,898,733 insts and 3,000 allocations against 1,626,063 / 1,000 for the std encoder, so the std
   path stays. Numbers and conclusion in `docs/PERF.md` ("Wave 34"). No source change.
+
+### Wave 35 (store escaping fast paths)
+
+- `weregild.store`: `esc` now clones a field that contains no character needing an escape instead
+  of running four whole-string `replace` passes, and `unesc` clones a field with no backslash
+  instead of walking it scalar by scalar. `bench_store_load_events_200` 833,403 -> 506,058 insts
+  (-39%), `bench_store_load_invoice` 102,528 -> 54,270 (-47%), `bench_store_save_invoice`
+  125,165 -> 97,807 (-22%), `bench_store_save_events_200` 571,327 -> 506,169 (-11%).
+- New test `store plain fields and single-char escapes round trip exactly` (WER-15) pins the plain
+  and unicode fast paths and each single escape character. 686 tests.

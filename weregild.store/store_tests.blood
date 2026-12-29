@@ -324,6 +324,49 @@ store malformed file fails Malformed" {
     }
 }
 test "
+store plain fields and single-char escapes round trip exactly" {
+    // INV-id: WER-15
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-store-esc-fast")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let events: Vec<weregild.usage.UsageEvent> = Vec.new<weregild.usage.UsageEvent>()
+        let plains: [str; 4] = ["plain", "p", "a b", "caf\u{e9} \u{65e5}\u{672c}\u{8a9e}"]
+        let i: u64 = 0u64
+        while i < 4u64 {
+            events.push(weregild.usage.UsageEvent { id: plains[i].clone(), metric: plains[i].clone(), quantity: t_dec("1"), at: i })
+            i += 1u64
+        }
+        let escaped: [str; 5] = ["back\\slash", "tab\there", "new\nline", "cr\rhere", "trailing\\"]
+        let j: u64 = 0u64
+        while j < 5u64 {
+            events.push(weregild.usage.UsageEvent { id: escaped[j].clone(), metric: escaped[j].clone(), quantity: t_dec("1"), at: j + 10u64 })
+            j += 1u64
+        }
+        let path = "${dir}/esc-fast.wg"
+        weregild.store.save_events(path, events)?
+        let back: Vec<weregild.usage.UsageEvent> = weregild.store.load_events(path)?
+        assert back.len() == 9u64
+        let k: u64 = 0u64
+        while k < 4u64 {
+            assert back[k].id == plains[k]
+            assert back[k].metric == plains[k]
+            k += 1u64
+        }
+        let m: u64 = 0u64
+        while m < 5u64 {
+            assert back[4u64 + m].id == escaped[m]
+            assert back[4u64 + m].metric == escaped[m]
+            m += 1u64
+        }
+        assert back[8u64].id == "trailing\\"
+    } catch {
+        _ => assert false
+    }
+    }
+}
+test "
 store unicode quotes and control chars survive escaping" {
     // INV-id: WER-15
     provide { std.sys.SystemFs, std.sys.SystemEnv } {

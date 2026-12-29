@@ -131,6 +131,9 @@ priv fn valid_currency_code(code: str) -> bool {
 }
 
 priv fn esc(text: str) -> str {
+    if !text.contains("\\") && !text.contains("\t") && !text.contains("\n") && !text.contains("\r") {
+        return text.clone()
+    }
     text.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "\\r")
 }
 
@@ -143,6 +146,9 @@ priv fn fit_field(text: str) -> str fails { std.Malformed } {
 }
 
 priv fn unesc(field: str) -> Option<str> {
+    if !field.contains("\\") {
+        return .Some(field.clone())
+    }
     let out: str = ""
     let escaping: bool = false
     for c in field.chars() {

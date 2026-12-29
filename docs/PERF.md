@@ -591,3 +591,24 @@ Findings, kept as the record so the next wave does not re-litigate them:
 Conclusion: the wire path is at the floor set by the std JSON codec plus `Decimal.to_str`; there is
 no weregild-side change that wins on instructions without a format change (amounts encoded as JSON
 numbers instead of strings), which is out of scope.
+
+## Wave 35: store escaping fast paths (instruction counts)
+
+`esc` (field escape on save) ran four whole-string `replace` passes even when a field held no
+character to escape, and `unesc` (field unescape on load) walked every character through
+`std.text.push_scalar` one scalar at a time. `esc` now returns a clone when the field contains
+none of `\`, tab, LF, CR, and `unesc` returns a clone when the field contains no backslash; the
+escaping bodies are unchanged for the rare fields that do need them. Same machine, 2 samples:
+
+| Benchmark | insts/iter before | insts/iter after | Change |
+|---|---:|---:|---:|
+| `bench_store_load_events_200` | 833,403 | 506,058 | -39% |
+| `bench_store_load_invoice` | 102,528 | 54,270 | -47% |
+| `bench_store_save_invoice` | 125,165 | 97,807 | -22% |
+| `bench_store_save_events_200` | 571,327 | 506,169 | -11% |
+| `bench_store_load_book` | 76,626 | 61,550 | -20% |
+| `bench_store_save_book` | 115,919 | 114,084 | -2% |
+
+Allocation counts are unchanged (the fast paths still return one owned string). The store suite
+(66 tests) plus a new round-trip test covering plain fields, empty-free unicode fields and each
+single escape (`\`, tab, LF, CR, trailing backslash) stays green.
