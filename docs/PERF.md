@@ -559,5 +559,5 @@ Wave 32: `Money.add` signed-magnitude fast path for 64-bit same-scale mantissas 
 
 weregild is still ~3x slower per dependent `Money.add` (instruction counts 92,365 vs 47,115
 per 1,000 adds, 2.0x). The batch path is cheaper than the competitor's loop:
-`Money.sum(xs)` over 1,000 amounts is 36,168 instructions (36/add) vs 47,115 for the
-blood-money chain; the benchmark helper `bench_tmp_sum_1000` was measured and removed.
+`Money.sum(xs)` over 1,000 amounts (`bench_money_sum_1000`) is 36,168 instructions
+(36/add) vs 47,115 for the blood-money chain.

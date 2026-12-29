@@ -99,3 +99,21 @@ pub fn aregild_fill(seed: weregild.money.Money<weregild.currency.EUR>, step: wer
     }
     acc
 }
+
+// The batch form of the chain: Money.sum over the same 1,000 amounts, one wrap at the end.
+pub fn bench_money_sum_1000(mut b: std.perf.Bencher) -> u64 {
+    let xs = Vec.with_capacity<weregild.money.Money<weregild.currency.EUR>>(1000u64)
+    let seed = weregild.money.Money.parse("1234.56", move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+    let step = weregild.money.Money.parse("0.01", move weregild.currency.EUR {}) ?? seed
+    let i: u64 = 0u64
+    while i < 1000u64 {
+        xs.push(aregild_fill(seed, step, i))
+        i += 1u64
+    }
+    let last: u64 = 0u64
+    while b.step() {
+        let acc = weregild.money.Money.sum(xs.view_of(), move weregild.currency.EUR {}) ?? seed
+        last = (weregild.money.Money.minor(acc) ?? 0i64).to_u64()
+    }
+    last
+}
