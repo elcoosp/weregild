@@ -68,7 +68,7 @@ Trap allowlist updated (`line_tax_from_net:cast|fallback` replaces `LineItem.tax
      payloads (<128 bytes) could be copied to a stack buffer (needs a trap-allowlist entry).
    - Measure with `insts` (`--save` a temp JSON and read the `insts` field), not wall
      time: the shared Mac mini is at load 70–90 and wall medians swing 2–3x.
-5. Competitor context (docs/COMPETITORS.md): blood-money is ~1.5x faster on dependent
+5. Competitor context (docs/internal/COMPETITORS.md): blood-money is ~1.5x faster on dependent
    `Money.add` chains; weregild is 55–70x faster on multiply+round. Its source copy and
    bench copy live under `~/.capy/work/wg-competitors/` (never inside this repo).
 

@@ -1,3 +1,5 @@
+<!-- INTERNAL: competition analysis, excluded from the public docs site. -->
+
 # weregild — competitor comparison (blood-money, GAIAP)
 
 Read date: 2026-12-28. Both competitors were shallow-cloned outside this repository into

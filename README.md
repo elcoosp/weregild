@@ -133,9 +133,7 @@ CLI commands (`weregild.cli`):
 | `weregild invoice --out <path> [--number N] [--total T]` | Render a sample invoice PDF |
 
 See [docs/API.md](docs/API.md) for the full public API and [docs/EXAMPLES.md](docs/EXAMPLES.md)
-for walkthroughs. [docs/COMPETITORS.md](docs/COMPETITORS.md) compares the money layer with
-other Blood accounting code: weregild is 55-70x faster on price × quantity rounded into minor
-units, because rounding stays in the decimal core instead of falling into bigint rationals.
+for walkthroughs.
 
 ## Proof-first
 

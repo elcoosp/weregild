@@ -491,7 +491,7 @@ before comparing). A follow-up `blood bench weregild.bench --samples 8 --warmup-
 --min-ms 50 --compare bench/baseline.json` exited 0: one `wall_suspect` row
 (`bench_pdf_render_invoice_128`, 6.5x wall, instructions held) cleared after 3 passes.
 The shared Mac mini was under load average 70-90 for the whole wave, so individual medians
-moved 2-3x between runs; see `docs/COMPETITORS.md` for the side-by-side numbers against
+moved 2-3x between runs; see `docs/internal/COMPETITORS.md` for the side-by-side numbers against
 blood-money's `num.blood` measured the same way, with median-and-minimum reporting.
 
 Wave 22 budget keys added to `slo.toml` (ceil 3 x the wave-22 baseline medians, never

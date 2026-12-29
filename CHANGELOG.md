@@ -178,7 +178,7 @@ The first release of weregild, the billing and invoicing library for the Blood l
 ### Wave 22 (competitor brief)
 
 - **Competitor benchmark (blood-money, GAIAP)**: read both competitor code bases and
-  measured the money layer side by side (`docs/COMPETITORS.md`). `blood-money` (17,666
+  measured the money layer side by side (`docs/internal/COMPETITORS.md`). `blood-money` (17,666
   src lines, Blood 0.0.25) builds locally; its `num.blood` fast paths were benched from a
   scratch copy under `~/.capy/work/wg-competitors/bm-bench` (never in this repo). GAIAP is
   a Rattle/AnTT proof standard plus a Python oracle, not a Blood 0.0.25 program, so it is

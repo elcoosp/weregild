@@ -77,7 +77,7 @@ priv fn normalize_line<C: weregild.currency.Currency + std.Copy>(
 pub fn draft_invoice<C: weregild.currency.Currency + std.Copy>(
     move request: BillingRequest<C>,
     move cur: C
-) -> weregild.invoice.Invoice<C> fails { weregild.invoice.InvoiceError } {
+) -> weregild.invoice.Invoice<C> {
     let customer: BillingCustomer = BillingCustomer {
         name: request.customer.name.clone(),
         vat_country: request.customer.vat_country,
@@ -227,7 +227,7 @@ pub fn run<C: weregild.currency.Currency + std.Copy>(
         .Some(replayed) => replayed,
         .None => {
             let cur: C = book.current().cur
-            let draft: weregild.invoice.Invoice<C> = draft_invoice(request.clone(), move cur)?
+            let draft: weregild.invoice.Invoice<C> = draft_invoice(request.clone(), move cur)
             book = book.rebind(move draft)
             book.apply(effective_key.clone(), weregild.invoice.InvoiceCommand.Issue)?
         }

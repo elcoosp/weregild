@@ -6,6 +6,14 @@ Toolchain Blood 0.0.26. Proof-first: the library is defined by `inv.toml` (28 in
 `docs/LEMMAS.md` (paper proofs), `proof/` (artifacts with sha256 hashes), `proof/INV_MAP.md`
 (684 tests mapped), `docs/LIMITS.md` (honest limits).
 
+## CI (GitHub Actions)
+
+GitHub Actions is billing-blocked on this private repository: runs are created and the jobs
+fail without executing any step (0 steps, no log). The local gate below is the record of
+truth; `ci.yml` stays in place for when Actions billing is restored (last checked
+2026-12-29, run 52416647037: `SMT proofs and coag campaign` failed with 0 steps, gate job
+cancelled).
+
 ## Gates
 
 | Gate | Meaning | State |
