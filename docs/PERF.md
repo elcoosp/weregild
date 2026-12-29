@@ -561,3 +561,33 @@ weregild is still ~3x slower per dependent `Money.add` (instruction counts 92,36
 per 1,000 adds, 2.0x). The batch path is cheaper than the competitor's loop:
 `Money.sum(xs)` over 1,000 amounts (`bench_money_sum_1000`) is 36,168 instructions
 (36/add) vs 47,115 for the blood-money chain.
+
+## Wave 34: wire encode/decode cost review (instruction counts, no code change)
+
+`bench_wire_encode_invoice_1000` was 1,797,510 instructions and `bench_wire_decode_invoice_1000`
+1,198,010 in the wave-26 baseline (1,646,020 / 1,110,659 on the current tree). `bash
+bench/wire_profile.sh [samples]` writes a throwaway probe package into `weregild.bench`, measures
+the published-API pieces (instruction counts are load-independent, 2 samples by default; pass a
+sample count as the first argument) and removes the probe again. Numbers from a 2-sample run:
+
+| Probe (1,000 line items) | insts/iter | allocs | Share of `encode_invoice` |
+|---|---:|---:|---|
+| `decode_line_item` x 1000 | 1,130,012 | 0 | — (`decode_invoice` total 1,110,659) |
+| `encode_line_item` x 1000 (= normalize + `std.json.encode` of the 4-field record) | 1,626,063 | 1,000 | 99% of the total |
+| of which `Decimal.to_str` (quantity + amount) and `currency_code` per line | 457,167 | 0 | 28% |
+| `Money.parse` x 1000 (part of decode) | 99,287 | 0 | 9% of decode |
+| hand-rolled string-concatenation line encoder (`bench_wp_manual_line_1000`, the alternative) | 1,898,733 | 3,000 | rejected |
+
+Findings, kept as the record so the next wave does not re-litigate them:
+
+- The cost is inside `std.json.encode` / `std.json.decode` of the per-line record (about 1,169
+  instructions per line to serialize, 1,000 to parse). Nothing in `weregild.wire` sits on that path
+  except `Decimal.to_str` (about 215 instructions per call) and `Money.currency_code`.
+- Replacing the struct encode with a hand-written concatenation encoder is **slower**
+  (1,898,733 vs 1,626,063 insts, 3,000 vs 1,000 allocations), so the std encoder stays.
+- `Money.parse` is 9% of the decode path; the rest is the JSON parser. `decode_invoice` itself adds
+  nothing measurable over the sum of its `decode_line_item` calls.
+
+Conclusion: the wire path is at the floor set by the std JSON codec plus `Decimal.to_str`; there is
+no weregild-side change that wins on instructions without a format change (amounts encoded as JSON
+numbers instead of strings), which is out of scope.

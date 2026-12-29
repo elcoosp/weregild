@@ -324,3 +324,12 @@ The first release of weregild, the billing and invoicing library for the Blood l
   `money add fast path edges match decimal reference` (WER-18, WER-27) pins cancellation to
   +0, `i64::MAX + 1` at scale 2, carry into the high mantissa limb (`u64::MAX + 1`), and the
   JPY (0) / KWD (3) scale paths. 685 tests.
+
+### Wave 34 (wire encode/decode cost review)
+
+- Profiled `bench_wire_encode_invoice_1000` and `bench_wire_decode_invoice_1000` with throwaway
+  probes (`bash bench/wire_profile.sh` reproduces them): the std JSON codec over the 4-field line
+  record is ~71% of the encode path and ~91% of the decode path; `Decimal.to_str` is 28% of
+  encode (~215 insts/call); `Money.parse` is 9% of decode. A hand-written line encoder measured
+  1,898,733 insts and 3,000 allocations against 1,626,063 / 1,000 for the std encoder, so the std
+  path stays. Numbers and conclusion in `docs/PERF.md` ("Wave 34"). No source change.
