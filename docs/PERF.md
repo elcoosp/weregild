@@ -532,3 +532,12 @@ Wave 31: `billing.draft_invoice` builds its line list in one `Vec` instead of ca
 `Invoice.add_line` per line (which copies the `lines` vector each time) —
 `bench_billing_run_50` 349,807 -> 282,750 insts (-19%), allocs 321 -> 264, heap 179,040 ->
 82,600 bytes (-54%).
+
+### Quiet-host window (crew rule: load < 8)
+
+Wall-clock numbers are only published from a quiet host. Harness: `bash bench/quiet_bench.sh`
+(refuses to run when the 1-minute load average is >= 8; `--force` overrides), which runs
+`blood bench weregild.bench --samples 5 --warmup-ms 50 --min-ms 50 --compare bench/baseline.json`
+and one interleaved competitor round at `SAMPLES=5`, writes `bench/quiet/quiet-<timestamp>.txt`
+with the observed load before and after. The competitor scratch clone is kept at
+`~/.capy/work/wg-competitors/bm-bench` and `blood pkg update`d for the installed toolchain.
