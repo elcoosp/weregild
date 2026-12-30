@@ -39,6 +39,18 @@ pub fn escape_pdf_text(text: str) -> str {
 /// Appends `text` to `out` with the PDF literal-string escapes applied, without building an
 /// intermediate string (the content-stream writer emits one text operator per row).
 priv fn push_escaped_text(mut out: std.bytes.Bytes, text: str) {
+    let needs_escape: bool = for i in 0..text.len() {
+        let c: u8 = text.byte(i)
+        if c == 92u8 || c == 40u8 || c == 41u8 || c == '\n' || c == '\r' || c == '\t' {
+            break true
+        }
+    } else {
+        false
+    }
+    if !needs_escape {
+        out.push_str(text)
+        return
+    }
     for i in 0..text.len() {
         let c: u8 = text.byte(i)
         if c == 92u8 || c == 40u8 || c == 41u8 {

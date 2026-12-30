@@ -381,3 +381,12 @@ The first release of weregild, the billing and invoicing library for the Blood l
   the document buffer instead of formatting a temporary row string. ABBA (3 samples, two arms):
   `bench_store_save_events_200` 497,323 -> 341,880 insts (-31%), allocs 572 -> 73;
   `bench_store_save_invoice` allocs 107 -> 67; `bench_store_save_book` allocs 91 -> 86. 687 tests.
+
+### Wave 40 (PDF writer fast paths)
+
+- `weregild.pdf`: `clip_text` returns before the code-point walk when the byte length already fits
+  the character budget, and `push_escaped_text` appends an escapable-free string in one
+  `push_str` instead of a byte loop. ABBA (3 samples, two arms): `bench_pdf_render_invoice_128`
+  224,052 -> 154,892 insts (-31%), `bench_pdf_render_invoice_60` 114,768 -> 81,993 (-28%),
+  `bench_pdf_render_invoice_32` 61,928 -> 43,688 (-29%), `bench_pdf_render_invoice_1`
+  23,866 -> 21,711 (-9%). Allocations unchanged. 687 tests.

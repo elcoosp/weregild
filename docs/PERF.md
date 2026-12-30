@@ -687,3 +687,25 @@ A/B/B/A, `--samples 3`, `git stash` between arms:
 | `bench_store_save_invoice` | 83,993 / 107 · 96,285 / 107 | 70,910 / 67 · 89,487 / 67 | -40 allocs (this row is bimodal, see the wave-37 note) |
 | `bench_store_save_book` | 88,943 / 91 · 88,792 / 91 | 74,730 / 86 · 87,056 / 86 | -5 allocs |
 | `bench_store_save_anchor` | 83,791 · 83,528 | 83,185 · 83,349 | unchanged |
+
+## Wave 40: PDF writer fast paths (ABBA instruction counts)
+
+Two per-cell costs in the PDF layout: `clip_text` counted the code points of every cell with a
+full `chars()` walk before deciding nothing had to be clipped, and `push_escaped_text` pushed the
+text byte by byte even when it contained nothing to escape. `clip_text` now returns early when
+the byte length already fits the character budget (bytes >= code points), and
+`push_escaped_text` scans for an escapable byte and, when there is none, appends the whole string
+with one `push_str` (the escaping loop is unchanged for the cells that need it).
+
+A/B/B/A, `--samples 3`, `git stash` between arms:
+
+| Benchmark | before (B1, B2) insts | after (A1, A2) insts | Change |
+|---|---:|---:|---:|
+| `bench_pdf_render_invoice_128` | 223,563 · 224,052 | 155,079 · 154,892 | -31% |
+| `bench_pdf_render_invoice_64` | 119,481 · 120,005 | 84,829 · 84,835 | -29% |
+| `bench_pdf_render_invoice_60` | 114,815 · 114,768 | 82,269 · 81,993 | -28% |
+| `bench_pdf_render_invoice_32` | 62,031 · 61,928 | 43,733 · 43,688 | -29% |
+| `bench_pdf_render_invoice` | 46,903 · 46,813 | 34,656 · 34,634 | -26% |
+| `bench_pdf_render_invoice_1` | 23,867 · 23,866 | 21,685 · 21,711 | -9% |
+
+Allocations are unchanged (the same buffers are built; only the byte copies became bulk copies).

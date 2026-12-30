@@ -46,6 +46,9 @@ pub fn text_width(text: str, size: u64) -> u64 {
 /// the first `max_chars - 3` code points are kept (never splitting a UTF-8 scalar) and
 /// "..." is appended. Shorter text is returned unchanged.
 pub fn clip_text(text: str, max_chars: u64) -> str {
+    if text.len() <= max_chars {
+        return text.clone()
+    }
     let count: u64 = 0
     for _ in text.chars() {
         count += 1u64
