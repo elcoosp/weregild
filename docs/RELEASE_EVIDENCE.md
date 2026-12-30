@@ -166,3 +166,16 @@ production invoice lives in `weregild.pdf/pdf_membership_tests.blood` because th
 - An unwritable `--out` path exits `1` with no diagnostic line (the CLI maps `std.sys.IoError`
   to status `1` and prints nothing); the script asserts the exit code and absence of
   crash/trap output.
+
+## Release-gate run, wave 41 (2026-12-30)
+
+`bash tools/ci.sh --with-cli --db /tmp/wg-w41-ci-db` on `478f854` (Blood 0.0.26, macOS arm64):
+
+- 11 steps, `PASS: weregild release gate`.
+- `blood check` ok, `blood lint` 0 findings, `blood test` 687/687.
+- G0 no-float 54 files, INV-id 687 scanned / 0 missing, API coverage 163/163, trap audit
+  56 sites / 56 allowlisted.
+- SMT: 25 files, 188 checks, all unsat.
+- CLI build ok, `weregild 0.1.0` version smoke, CLI adversarial table 33 passed / 0 failed.
+- `--with-bench` was skipped for this run (host load ~25-50); benchmark comparisons are the
+  per-wave ABBA pairs recorded in `docs/PERF.md`.
