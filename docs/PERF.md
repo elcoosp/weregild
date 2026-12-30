@@ -1,7 +1,8 @@
 # weregild — performance baseline and SLO budgets
 
-Toolchain: Blood `0.0.25`. Machine: Mac mini (arm64, `aarch64-apple-darwin`).
-Baseline date: 2026-12-28. Baseline file: `bench/baseline.json` (saved with `--save`).
+Toolchain: Blood `0.0.26`. Machine: Mac mini (arm64, `aarch64-apple-darwin`).
+Baseline date: 2026-12-30 (wave 37 refresh; the previous file was the 2026-12-28 wave-26 run).
+Baseline file: `bench/baseline.json` (saved with `--save`).
 
 ## Commands
 
@@ -630,6 +631,25 @@ allocations are load-independent):
 | `bench_store_load_book` | 59,076 / 97 · 59,154 / 97 | 59,167 / 97 · 59,133 / 97 | unchanged (book rows do not use the scan) |
 | `bench_store_load_anchor` | 9,177 / 18 · 9,183 / 18 | 9,196 / 18 · 9,207 / 18 | unchanged |
 
-Note on measurement: single-run `insts` on this host drifts by up to ~20% between runs on
-benchmarks whose code did not change, so a wave that changes a hot path is accepted on an
-interleaved A/B/B/A pair of runs, not on one before/after pair.
+Note on measurement: a wave that changes a hot path is accepted on an interleaved A/B/B/A pair of
+runs (`git stash` between arms), not on one before/after pair — full-suite `insts` for a given row
+is repeatable to ~1% (three suites in a row), but a few rows are bimodal (`bench_store_save_book`
+read 89,532 and 114,732 in runs minutes apart with no code change) and the fastest rows read
+higher inside a full suite than alone (`bench_money_add` 130 in the suite vs 50.2 alone).
+
+## Wave 37: baseline refresh
+
+`bench/baseline.json` was re-saved on the wave-36 tree (`blood bench weregild.bench --samples 8
+--warmup-ms 50 --min-ms 50 --save bench/baseline.json`, then `--samples 5` twice more, keeping the
+lowest-`insts` row per benchmark). It now holds **48 rows** — the previous file had 47 and was
+missing `bench_money_sum_1000` (added in wave 32) — and carries the wave-30/31/32/35/36 instruction
+counts. The host was loaded (1-minute average 44-53) throughout, so the `median_ns` / `p95_ns`
+columns of this baseline are **loaded wall-clock values, not publishable timings**; the quiet-host
+numbers stay in `bench/quiet/`. Instruction counts and allocation columns are unaffected by load.
+
+Three consecutive full-suite runs agreed within ~1% on 47 of 48 rows (the exception,
+`bench_store_save_book`, is bimodal at 89.5k / 114.7k). Row-level before/after for the changes
+themselves: `bench_store_load_events_200` 822,118 -> 441,412 (-46%),
+`bench_store_load_invoice` 101,959 -> 48,660 (-52%), `bench_billing_run_50` 388,189 ->
+309,665 (-20%), `bench_audit_verify_100` 159,088 -> 138,205 (-13%),
+`bench_store_load_book` 75,521 -> 61,359 (-19%).

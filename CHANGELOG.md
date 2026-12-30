@@ -353,3 +353,14 @@ The first release of weregild, the billing and invoicing library for the Blood l
   47,912 insts (-8.6%), 95 -> 75 allocs; book and anchor loaders unchanged.
 - New adversarial test `store adversarial event and line rows with a wrong tab count fail
   Malformed` (WER-26, WER-17) covers short rows, extra fields and a non-numeric `at`. 687 tests.
+
+### Wave 37 (benchmark baseline refresh)
+
+- `bench/baseline.json` re-saved on the wave-36 tree: **48 rows** (the previous file had 47 and
+  lacked `bench_money_sum_1000`), carrying the wave-30/31/32/35/36 instruction counts —
+  `bench_store_load_events_200` 822,118 -> 441,412, `bench_store_load_invoice` 101,959 -> 48,660,
+  `bench_billing_run_50` 388,189 -> 309,665, `bench_audit_verify_100` 159,088 -> 138,205.
+  Three full-suite runs were merged by lowest `insts` per row and agreed within ~1% on 47 of 48
+  rows. Captured at 1-minute load 44-53, so its `median_ns` columns are loaded wall-clock values
+  and are not publishable; instruction and allocation columns are load-independent
+  (`docs/PERF.md`, "Wave 37").
