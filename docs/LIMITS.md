@@ -259,3 +259,13 @@ percent of the 96-bit decimal maximum converting into a stronger currency (for e
 largest JPY amount into USD) overflows the intermediate product and fails `std.Overflow`, even
 when the final converted value would fit. Boundary-only: amounts whose scaled product fits are
 converted and rounded once as specified (WER-14).
+
+## Wave 49 — reference model saturates at integer extremes
+
+The reference model (`weregild.model`) is a slow integer oracle, not a public billing surface. Its
+cycle-day, cycle-overlap, line-sum and window-sum helpers now use saturating `i64` arithmetic and
+its tier raters use saturating multiply with the shorter of `prices`/`caps` as the loop bound, so
+they stay total at `i64::MIN`/`i64::MAX` instead of trapping; `parse_rate` refuses an over-long
+mantissa or fraction with `std.Malformed`, and `ref_fx_convert` refuses scale sums above 100
+with `std.Overflow` before narrowing into a `u8`. On inputs inside the library's own range the results are
+unchanged (the differential tests still pass).

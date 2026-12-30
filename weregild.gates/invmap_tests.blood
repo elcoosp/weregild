@@ -70,3 +70,14 @@ test "INV gate table only reads the first contiguous comment block in a body" {
     assert later.len() == 1u64
     assert later[0u64].invs.len() == 0u64
 }
+
+test "INV gate scanner survives a string literal ending in a backslash" {
+    // INV-id: WER-25
+    let src: str = "let s = \"a\\"
+    let toks = tokenize(src)
+    assert toks.len() >= 1u64
+    let src2: str = "// INV-id: WER-02\ntest \"x\" {\n    // INV-id: WER-17\n}"
+    let ts = scan_tests(src2)
+    assert ts.len() == 1u64
+    assert ts[0u64].invs.len() == 2u64
+}

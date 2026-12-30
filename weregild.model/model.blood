@@ -371,8 +371,21 @@ pub fn parse_rate(text: str) -> (u64, u8) fails { std.Malformed } {
         } else {
             if c < '0' || c > '9' { fail std.Malformed { at: 0u64 } }
             any_digit = true
-            mant = std.u64.carrying_add(mant * 10u64, (c - '0').to_u64(), false).0
-            if seen_dot { scale += 1u8 }
+            let digit: u64 = (c - '0').to_u64()
+            if mant > 1844674407370955161u64 {
+                fail std.Malformed { at: 0u64 }
+            }
+            let shifted: u64 = mant * 10u64
+            if shifted > std.u64.MAX - digit {
+                fail std.Malformed { at: 0u64 }
+            }
+            mant = shifted + digit
+            if seen_dot {
+                if scale == 255u8 {
+                    fail std.Malformed { at: 0u64 }
+                }
+                scale += 1u8
+            }
         }
     }
     if !any_digit { fail std.Malformed { at: 0u64 } }
@@ -393,8 +406,13 @@ pub fn ref_fx_convert(
     let fm: (u64, u8) = parse_rate(from_per_eur)?
     let tm: (u64, u8) = parse_rate(to_per_eur)?
     if fm.0 == 0u64 || tm.0 == 0u64 { fail std.DivByZero {} }
-    let k_num: u8 = fm.1 + to_minor_digits
-    let k_den: u8 = tm.1 + from_minor_digits
+    let k_num_wide: u64 = fm.1.to_u64() + to_minor_digits.to_u64()
+    let k_den_wide: u64 = tm.1.to_u64() + from_minor_digits.to_u64()
+    if k_num_wide > 100u64 || k_den_wide > 100u64 {
+        fail std.Overflow {}
+    }
+    let k_num: u8 = k_num_wide.to_u8()
+    let k_den: u8 = k_den_wide.to_u8()
     let den_mag: U128 = u128_mul_u64(u128_pow10(k_den)?, fm.0)?
     let num0: I128 = i128_from_i64(amount_minor)
     let num1: I128 = i128_mul_i64(num0, tm.0.to_i64())?
@@ -412,7 +430,7 @@ pub fn ref_money_add(a: i64, b: i64) -> i64 fails { std.Overflow } {
 /// at its own tier's unit price and one line per non-empty slice is returned.
 pub fn ref_rate_graduated(prices: [i64], caps: [i64], qty: i64) -> Vec<i64> {
     let lines: Vec<i64> = Vec.new<i64>()
-    let n: u64 = prices.len()
+    let n: u64 = if prices.len() < caps.len() { prices.len() } else { caps.len() }
     let remaining: i64 = qty
     let floor: i64 = 0i64
     let i: u64 = 0u64
@@ -420,15 +438,15 @@ pub fn ref_rate_graduated(prices: [i64], caps: [i64], qty: i64) -> Vec<i64> {
         if remaining <= 0i64 { break }
         let cap: i64 = caps[i]
         if cap >= 0i64 {
-            let span: i64 = cap - floor
+            let span: i64 = std.i64.saturating_sub(cap, floor)
             let slice: i64 = if span < remaining { span } else { remaining }
             if slice > 0i64 {
-                lines.push(prices[i] * slice)
-                remaining -= slice
+                lines.push(std.i64.saturating_mul(prices[i], slice))
+                remaining = std.i64.saturating_sub(remaining, slice)
             }
             floor = cap
         } else {
-            lines.push(prices[i] * remaining)
+            lines.push(std.i64.saturating_mul(prices[i], remaining))
             remaining = 0i64
         }
         i += 1u64
@@ -442,22 +460,22 @@ pub fn ref_rate_graduated(prices: [i64], caps: [i64], qty: i64) -> Vec<i64> {
 pub fn ref_rate_volume(prices: [i64], caps: [i64], qty: i64) -> Vec<i64> {
     let lines: Vec<i64> = Vec.new<i64>()
     if qty <= 0i64 { return lines }
-    let n: u64 = prices.len()
+    let n: u64 = if prices.len() < caps.len() { prices.len() } else { caps.len() }
     let i: u64 = 0u64
     while i < n {
         let cap: i64 = caps[i]
         if cap >= 0i64 {
             if qty <= cap {
-                lines.push(prices[i] * qty)
+                lines.push(std.i64.saturating_mul(prices[i], qty))
                 return lines
             }
         } else {
-            lines.push(prices[i] * qty)
+            lines.push(std.i64.saturating_mul(prices[i], qty))
             return lines
         }
         i += 1u64
     }
-    if n > 0u64 { lines.push(prices[n - 1u64] * qty) }
+    if n > 0u64 { lines.push(std.i64.saturating_mul(prices[n - 1u64], qty)) }
     lines
 }
 
@@ -465,7 +483,7 @@ pub fn ref_rate_volume(prices: [i64], caps: [i64], qty: i64) -> Vec<i64> {
 pub fn ref_sum_lines(lines: [i64]) -> i64 {
     let total: i64 = 0i64
     for x in lines {
-        total += x
+        total = std.i64.saturating_add(total, x)
     }
     total
 }
@@ -473,11 +491,11 @@ pub fn ref_sum_lines(lines: [i64]) -> i64 {
 /// Half-open window aggregation `[from, to)` over integer-scaled quantities keyed by timestamp.
 pub fn ref_window_sum(quantities: [i64], ats: [u64], from: u64, to: u64) -> i64 {
     let total: i64 = 0i64
-    let n: u64 = quantities.len()
+    let n: u64 = if quantities.len() < ats.len() { quantities.len() } else { ats.len() }
     let i: u64 = 0u64
     while i < n {
         if ats[i] >= from && ats[i] < to {
-            total += quantities[i]
+            total = std.i64.saturating_add(total, quantities[i])
         }
         i += 1u64
     }
@@ -486,14 +504,14 @@ pub fn ref_window_sum(quantities: [i64], ats: [u64], from: u64, to: u64) -> i64 
 
 /// Reference length of a valid half-open cycle `[start_day, end_day)`.
 pub fn ref_cycle_days(start_day: i64, end_day: i64) -> i64 {
-    if end_day <= start_day { 0i64 } else { end_day - start_day }
+    if end_day <= start_day { 0i64 } else { std.i64.saturating_sub(end_day, start_day) }
 }
 
 /// Reference overlap of two valid half-open day ranges (`0` when disjoint).
 pub fn ref_cycle_overlap(a_start: i64, a_end: i64, b_start: i64, b_end: i64) -> i64 {
     let s: i64 = if a_start > b_start { a_start } else { b_start }
     let e: i64 = if a_end < b_end { a_end } else { b_end }
-    if e <= s { 0i64 } else { e - s }
+    if e <= s { 0i64 } else { std.i64.saturating_sub(e, s) }
 }
 
 /// Reference membership of a day in the half-open range `[start_day, end_day)`.

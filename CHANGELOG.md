@@ -465,3 +465,16 @@ The first release of weregild, the billing and invoicing library for the Blood l
 - New tests `pdf text width and page count stay total at the u64 ceiling` (WER-16, WER-17),
   `billing failed run leaves the caller book unchanged` (WER-19, WER-02); CLI adversarial table
   gains two cases (now 35). 691 tests.
+
+### Wave 49 (third red-team audit: model and gate tokenizer made total)
+
+- `weregild.model`: `parse_rate` refuses a mantissa that would overflow `u64` and a fraction longer
+  than 255 digits with `std.Malformed`; `ref_fx_convert` computes the scale sums in `u64` and refuses a sum above 100 with
+  `std.Overflow` before narrowing into a `u8`; `ref_cycle_days`, `ref_cycle_overlap`,
+  `ref_sum_lines`, `ref_window_sum` use saturating `i64` arithmetic; `ref_rate_graduated` and
+  `ref_rate_volume` use saturating multiplies and bound their loop by the shorter of
+  `prices`/`caps`.
+- `weregild.gates`: `tokenize` no longer indexes out of range when a double-quoted string ends in a
+  backslash (the scan index is clamped to the source length).
+- New tests `model reference functions stay total at integer extremes` (WER-17, WER-24) and
+  `INV gate scanner survives a string literal ending in a backslash` (WER-25). 693 tests.

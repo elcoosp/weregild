@@ -1160,3 +1160,68 @@ test "WER-24 subscription status transitions match the reference relation" {
         }
     }
 }
+
+test "model reference functions stay total at integer extremes" {
+    // INV-id: WER-17, WER-24
+    assert ref_cycle_days(std.i64.MIN, std.i64.MAX) == std.i64.MAX
+    assert ref_cycle_overlap(std.i64.MIN, std.i64.MAX, std.i64.MIN, std.i64.MAX) == std.i64.MAX
+    let big: Vec<i64> = Vec.new<i64>()
+    big.push(std.i64.MAX)
+    big.push(1i64)
+    assert ref_sum_lines(big.view_of()) == std.i64.MAX
+    let ats: Vec<u64> = Vec.new<u64>()
+    ats.push(0u64)
+    ats.push(1u64)
+    assert ref_window_sum(big.view_of(), ats.view_of(), 0u64, 5u64) == std.i64.MAX
+    let one_price: Vec<i64> = Vec.new<i64>()
+    one_price.push(std.i64.MAX)
+    let one_cap: Vec<i64> = Vec.new<i64>()
+    one_cap.push(-1i64)
+    let g: Vec<i64> = ref_rate_graduated(one_price.view_of(), one_cap.view_of(), 2i64)
+    assert g.len() == 1u64
+    let v: Vec<i64> = ref_rate_volume(one_price.view_of(), one_cap.view_of(), 2i64)
+    assert v.len() == 1u64
+    let two_prices: Vec<i64> = Vec.new<i64>()
+    two_prices.push(1i64)
+    two_prices.push(2i64)
+    let one_cap2: Vec<i64> = Vec.new<i64>()
+    one_cap2.push(100i64)
+    let g2: Vec<i64> = ref_rate_graduated(two_prices.view_of(), one_cap2.view_of(), 200i64)
+    assert g2.len() == 1u64
+    let v2: Vec<i64> = ref_rate_volume(two_prices.view_of(), one_cap2.view_of(), 200i64)
+    assert v2.len() == 1u64
+    try {
+        let _ = parse_rate("99999999999999999999")?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+    }
+    let long: str = "0."
+    let z: u64 = 0u64
+    while z < 255u64 {
+        long.push("0")
+        z += 1u64
+    }
+    long.push("1")
+    try {
+        let _ = parse_rate(long)?
+        assert false
+    } catch {
+        std.Malformed { .. } => assert true
+    }
+    let hundred: str = "0."
+    let h: u64 = 0u64
+    while h < 100u64 {
+        hundred.push("0")
+        h += 1u64
+    }
+    hundred.push("1")
+    try {
+        let _ = ref_fx_convert(100i64, hundred, "1", 3u8, 200u8, decimal.Rounding.HalfEven)?
+        assert false
+    } catch {
+        std.Overflow { .. } => assert true,
+        std.Malformed { .. } => assert false,
+        std.DivByZero { .. } => assert false
+    }
+}
