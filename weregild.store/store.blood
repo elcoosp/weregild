@@ -146,6 +146,9 @@ priv fn fit_field(text: str) -> str fails { std.Malformed } {
 }
 
 priv fn unesc(move field: str) -> Option<str> {
+    if field.len() > MAX_FIELD_BYTES {
+        return .None
+    }
     if !field.contains("\\") {
         return .Some(field)
     }

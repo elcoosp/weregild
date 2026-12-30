@@ -478,3 +478,12 @@ The first release of weregild, the billing and invoicing library for the Blood l
   backslash (the scan index is clamped to the source length).
 - New tests `model reference functions stay total at integer extremes` (WER-17, WER-24) and
   `INV gate scanner survives a string literal ending in a backslash` (WER-25). 693 tests.
+
+### Wave 50 (store loaders enforce the 64 KiB field bound)
+
+- Fourth red-team audit found the store loaders accepted a text field up to the 128 KiB line cap
+  (`NUMBER`, event id/metric, keys, audit payloads), while the saver refuses anything whose escaped
+  form exceeds 64 KiB — so a hostile file loaded into a value the writer then rejects.
+  `unesc` now returns `None` (→ `std.Malformed`) when the escaped field exceeds `MAX_FIELD_BYTES`,
+  matching the documented resource bound. New test `store adversarial a text field over 64 KiB is
+  refused on load` (WER-26, WER-17). 694 tests.

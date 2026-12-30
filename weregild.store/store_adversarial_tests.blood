@@ -617,3 +617,40 @@ test "store adversarial event and line rows with a wrong tab count fail Malforme
     }
     }
 }
+
+test "store adversarial a text field over 64 KiB is refused on load" {
+    // INV-id: WER-26, WER-17
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-adv-fieldcap")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let big: str = ""
+        let i: u64 = 0u64
+        while i < 70000u64 {
+            big.push("A")
+            i += 1u64
+        }
+        let inv_path = "${dir}/bigfield.wg"
+        sadv_write(inv_path, "WEREGILD-STORE\t1\n@invoice\nCUR\tEUR\nNUMBER\t${big}\nSTATUS\tDraft\nLINES\t0\n")
+        try {
+            let _ = weregild.store.load_invoice(inv_path, move weregild.currency.EUR {})?
+            assert false
+        } catch {
+            std.Malformed { .. } => assert true,
+            _ => assert false
+        }
+        let ev_path = "${dir}/bigfield-events.wg"
+        sadv_write(ev_path, "WEREGILD-STORE\t1\n@events\nCOUNT\t1\nEVENT\t${big}\tm\t1\t7\n")
+        try {
+            let _ = weregild.store.load_events(ev_path)?
+            assert false
+        } catch {
+            std.Malformed { .. } => assert true,
+            _ => assert false
+        }
+    } catch {
+        _ => assert false
+    }
+    }
+}
