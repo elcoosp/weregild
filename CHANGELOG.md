@@ -487,3 +487,9 @@ The first release of weregild, the billing and invoicing library for the Blood l
   `unesc` now returns `None` (→ `std.Malformed`) when the escaped field exceeds `MAX_FIELD_BYTES`,
   matching the documented resource bound. New test `store adversarial a text field over 64 KiB is
   refused on load` (WER-26, WER-17). 694 tests.
+
+### Wave 51 (baseline re-check on the wave-50 tree)
+
+- `bench/baseline.json` merged with two full-suite passes (`--samples 5`, load 31-36); no row moved
+  more than 4% against the wave-46 file, confirming the wave-47 to wave-50 correctness fixes did
+  not disturb the hot paths. 48 rows.

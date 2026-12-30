@@ -765,3 +765,10 @@ columns remain loaded values and are not publishable). Rows that moved by more t
 
 The billing rows carry no code change since wave 31; their move is session-to-session drift
 (the reason wave-by-wave claims use interleaved ABBA pairs rather than this file).
+
+## Wave 51: baseline re-checked on the wave-50 tree
+
+Two more full-suite passes (`--samples 5`, 1-minute load 31-36) merged into
+`bench/baseline.json` by lowest `insts` per row: no row moved by more than 4% against the wave-46
+file, so the baseline is stable across the wave-47 to wave-50 correctness fixes (none of which
+touched a hot path). The file stays at 48 rows.
