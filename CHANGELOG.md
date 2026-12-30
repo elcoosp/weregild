@@ -402,3 +402,11 @@ The first release of weregild, the billing and invoicing library for the Blood l
   Only current-state claims were changed: historical quotes stay untouched
   (`docs/RELEASE_EVIDENCE.md`, the dated WAVE 13/14/21 snapshots in `docs/SECURITY.md` and the
   WAVE 14 paragraph in `docs/RELEASE.md`). No source change.
+
+### Wave 43 (one line-item row reader for book and invoice loads)
+
+- `weregild.store`: extracted the private `line_item_row(row, move cur)` (the wave-36
+  `field_end` scan plus its validation order) and made both `parse_invoice_section` and the book's
+  `parse_invoice_body_at` call it, removing the duplicated `split("\t")` decoder. ABBA:
+  `bench_store_load_book` 59,073 -> 57,705 insts (-2.3%), allocs 97 -> 93;
+  `bench_store_load_invoice` 43,887 -> 42,820 insts (-2.4%). 687 tests.

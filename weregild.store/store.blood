@@ -367,6 +367,56 @@ priv fn build_invoice_section<C: weregild.currency.Currency + std.Copy>(
     out
 }
 
+priv fn line_item_row<C: weregild.currency.Currency + std.Copy>(
+    row: str,
+    move cur: C
+) -> weregild.invoice.LineItem<C> fails { std.Malformed } {
+    let t1: u64 = match field_end(row, 0u64) {
+        .Some(v) => v,
+        .None => fail std.Malformed { at: 0u64 }
+    }
+    if row[0u64..t1] != "LINE" {
+        fail std.Malformed { at: 0u64 }
+    }
+    let t2: u64 = match field_end(row, t1 + 1u64) {
+        .Some(v) => v,
+        .None => fail std.Malformed { at: 0u64 }
+    }
+    let t3: u64 = match field_end(row, t2 + 1u64) {
+        .Some(v) => v,
+        .None => fail std.Malformed { at: 0u64 }
+    }
+    let t4: u64 = match field_end(row, t3 + 1u64) {
+        .Some(v) => v,
+        .None => fail std.Malformed { at: 0u64 }
+    }
+    match field_end(row, t4 + 1u64) {
+        .Some(_) => fail std.Malformed { at: 0u64 },
+        .None => ()
+    }
+    let description: str = match unesc(row[t1 + 1u64..t2].clone()) {
+        .Some(v) => v,
+        .None => fail std.Malformed { at: 0u64 }
+    }
+    let quantity: decimal.Decimal = match parse_dec_opt(row[t2 + 1u64..t3]) {
+        .Some(v) => v,
+        .None => fail std.Malformed { at: 0u64 }
+    }
+    let cur_i: C = cur
+    let unit_price: weregild.money.Money<C> = match parse_money_opt<C>(row[t3 + 1u64..t4], move cur_i) {
+        .Some(v) => v,
+        .None => fail std.Malformed { at: 0u64 }
+    }
+    let bps64: u64 = match parse_u64_opt(row[t4 + 1u64..row.len()]) {
+        .Some(v) => v,
+        .None => fail std.Malformed { at: 0u64 }
+    }
+    if bps64 > 4294967295u64 {
+        fail std.Malformed { at: 0u64 }
+    }
+    weregild.invoice.LineItem.new(description, quantity, unit_price, bps64.to_u32())
+}
+
 priv fn parse_invoice_section<C: weregild.currency.Currency + std.Copy>(
     move rows: Vec<str>,
     move cur: C
@@ -422,50 +472,8 @@ priv fn parse_invoice_section<C: weregild.currency.Currency + std.Copy>(
         if i < 4u64 {
             i += 1u64
         } else {
-        let t1: u64 = match field_end(row, 0u64) {
-            .Some(v) => v,
-            .None => fail std.Malformed { at: 0u64 }
-        }
-        if row[0u64..t1] != "LINE" {
-            fail std.Malformed { at: 0u64 }
-        }
-        let t2: u64 = match field_end(row, t1 + 1u64) {
-            .Some(v) => v,
-            .None => fail std.Malformed { at: 0u64 }
-        }
-        let t3: u64 = match field_end(row, t2 + 1u64) {
-            .Some(v) => v,
-            .None => fail std.Malformed { at: 0u64 }
-        }
-        let t4: u64 = match field_end(row, t3 + 1u64) {
-            .Some(v) => v,
-            .None => fail std.Malformed { at: 0u64 }
-        }
-        match field_end(row, t4 + 1u64) {
-            .Some(_) => fail std.Malformed { at: 0u64 },
-            .None => ()
-        }
-        let description: str = match unesc(row[t1 + 1u64..t2].clone()) {
-            .Some(v) => v,
-            .None => fail std.Malformed { at: 0u64 }
-        }
-        let quantity: decimal.Decimal = match parse_dec_opt(row[t2 + 1u64..t3]) {
-            .Some(v) => v,
-            .None => fail std.Malformed { at: 0u64 }
-        }
         let cur_i: C = cur
-        let unit_price: weregild.money.Money<C> = match parse_money_opt<C>(row[t3 + 1u64..t4], move cur_i) {
-            .Some(v) => v,
-            .None => fail std.Malformed { at: 0u64 }
-        }
-        let bps64: u64 = match parse_u64_opt(row[t4 + 1u64..row.len()]) {
-            .Some(v) => v,
-            .None => fail std.Malformed { at: 0u64 }
-        }
-        if bps64 > 4294967295u64 {
-            fail std.Malformed { at: 0u64 }
-        }
-        let item = weregild.invoice.LineItem.new(description, quantity, unit_price, bps64.to_u32())
+        let item = line_item_row<C>(row, move cur_i)?
         lines.push(item)
         i += 1u64
         }
@@ -590,31 +598,9 @@ priv fn parse_invoice_body_at<C: weregild.currency.Currency + std.Copy>(
     let i: u64 = 0u64
     while i < count {
         let row: str = rows[start + 4u64 + i].clone()
-        let r: Vec<str> = row.split("\t")
-        if r.len() != 5u64 || r[0] != "LINE" {
-            fail std.Malformed { at: 0u64 }
-        }
-        let description: str = match unesc(r[1].clone()) {
-            .Some(v) => v,
-            .None => fail std.Malformed { at: 0u64 }
-        }
-        let quantity: decimal.Decimal = match parse_dec_opt(r[2].clone()) {
-            .Some(v) => v,
-            .None => fail std.Malformed { at: 0u64 }
-        }
         let cur_i: C = cur
-        let unit_price: weregild.money.Money<C> = match parse_money_opt<C>(r[3].clone(), move cur_i) {
-            .Some(v) => v,
-            .None => fail std.Malformed { at: 0u64 }
-        }
-        let bps64: u64 = match parse_u64_opt(r[4].clone()) {
-            .Some(v) => v,
-            .None => fail std.Malformed { at: 0u64 }
-        }
-        if bps64 > 4294967295u64 {
-            fail std.Malformed { at: 0u64 }
-        }
-        lines.push(weregild.invoice.LineItem.new(description, quantity, unit_price, bps64.to_u32()))
+        let item = line_item_row<C>(row, move cur_i)?
+        lines.push(item)
         i += 1u64
     }
     weregild.invoice.Invoice { number, status, lines, cur }

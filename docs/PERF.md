@@ -709,3 +709,19 @@ A/B/B/A, `--samples 3`, `git stash` between arms:
 | `bench_pdf_render_invoice_1` | 23,867 · 23,866 | 21,685 · 21,711 | -9% |
 
 Allocations are unchanged (the same buffers are built; only the byte copies became bulk copies).
+
+## Wave 43: one line-item row reader for the book and invoice paths (ABBA instruction counts)
+
+`parse_invoice_body_at` (the invoice book's per-record parser) still used the wave-36
+`split("\t")`-plus-clone shape, duplicating the `LINE` row decoding that `parse_invoice_section`
+had already been given the `field_end` scan for. Both now call one private `line_item_row(row,
+move cur)` helper: the scan and the validation order live in one place.
+
+A/B/B/A, `--samples 3`, `git stash` between arms:
+
+| Benchmark | before (B1, B2) insts / allocs | after (A1, A2) insts / allocs | Change |
+|---|---|---|---:|
+| `bench_store_load_book` | 59,079 / 97 · 59,067 / 97 | 57,741 / 93 · 57,669 / 93 | -2.3% insts, -4 allocs |
+| `bench_store_load_invoice` | 43,884 / 55 · 43,890 / 55 | 42,810 / 55 · 42,831 / 55 | -2.4% insts |
+| `bench_store_load_events_200` | 394,798 / 415 · 394,453 / 415 | 394,332 / 415 · 394,120 / 415 | unchanged |
+| `bench_store_load_anchor` | 9,203 · 9,212 | 9,212 · 9,193 | unchanged |
