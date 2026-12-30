@@ -89,6 +89,7 @@ pub fn run_doc_counts() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sy
     let invariants: u64 = dc_count(inv_text, "[[inv]]")
     let t3: u64 = dc_count(inv_text, "tier = \"T3\"")
     let proven: u64 = dc_count(inv_text, "status = \"proven\"")
+    let t2: u64 = dc_count(inv_text, "tier = \"T2\"")
     let hashed: u64 = dc_count(inv_text, "artifact_hash = \"sha256:")
     let api: u64 = API_TABLE.len()
     let traps: u64 = dc_trap_count("weregild")?
@@ -130,15 +131,48 @@ pub fn run_doc_counts() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sy
     claims_phrases.push("T4 1;")
     claims_phrases.push("$hashed invariants carry a present")
     claims_phrases.push("$hashed present")
-    let readme_missing: Vec<str> = missing_phrases(readme, readme_phrases)
-    let claims_missing: Vec<str> = missing_phrases(claims, claims_phrases)
-    for p in readme_missing {
-        std.sys.Stdio.write_out("doc counts: README.md is missing the phrase \"$p\"\n")?
+    let status_text: str = std.sys.Fs.read_text("docs/STATUS.md")?
+    let status_phrases: Vec<str> = Vec.new<str>()
+    status_phrases.push("($invariants invariants)")
+    status_phrases.push("($tests tests mapped)")
+    status_phrases.push("INV-id gate: $tests tests scanned, 0 missing")
+    status_phrases.push("API coverage: $api/$api public functions mapped")
+    status_phrases.push("trap-audit gate: $traps sites, $traps allowlisted")
+    status_phrases.push("z3 SMT suite: ${smt.0} files, ${smt.1} checks")
+    status_phrases.push("`blood test`: $tests passed, 0 failed")
+    status_phrases.push("tiers: T0: 6, T2: $t2, T3: $t3, T4: 1")
+    status_phrases.push("proven: $proven, stated: 1")
+    status_phrases.push("$hashed artifact hashes stamped")
+    let checklist: str = std.sys.Fs.read_text("docs/RELEASE_CHECKLIST.md")?
+    let checklist_phrases: Vec<str> = Vec.new<str>()
+    checklist_phrases.push("($invariants invariants)")
+    checklist_phrases.push("$tests tests mapped")
+    checklist_phrases.push("${smt.0} `.smt2` files (${smt.1}")
+    checklist_phrases.push("$tests tests passed, 0 failed")
+    checklist_phrases.push("$traps sites, $traps allowlisted")
+    checklist_phrases.push("$tests tests scanned, 0 missing")
+    checklist_phrases.push("$api/$api mapped")
+    checklist_phrases.push("${smt.0} files / ${smt.1} checks")
+    checklist_phrases.push("($tests tests)")
+    let release: str = std.sys.Fs.read_text("docs/RELEASE.md")?
+    let release_phrases: Vec<str> = Vec.new<str>()
+    release_phrases.push("(expect: $tests passed, 0 failed)")
+    release_phrases.push("(expect: $traps sites, $traps allowlisted)")
+    release_phrases.push("INV-id ($api/$api)")
+    release_phrases.push("(expect: files=${smt.0} checks=${smt.1} failed=0)")
+    release_phrases.push("$targets targets)")
+    release_phrases.push("Blood `$toolchain` on `PATH`")
+    let failures: u64 = 0u64
+    let checks: [str; 5] = ["README.md", "CLAIMS.md", "docs/STATUS.md", "docs/RELEASE_CHECKLIST.md", "docs/RELEASE.md"]
+    let texts: [str; 5] = [readme, claims, status_text, checklist, release]
+    let phrase_sets: [Vec<str>; 5] = [readme_phrases, claims_phrases, status_phrases, checklist_phrases, release_phrases]
+    for k in 0..5u64 {
+        let miss: Vec<str> = missing_phrases(texts[k], phrase_sets[k])
+        for p in miss {
+            std.sys.Stdio.write_out("doc counts: ${checks[k]} is missing the phrase \"$p\"\n")?
+        }
+        failures += miss.len()
     }
-    for p in claims_missing {
-        std.sys.Stdio.write_out("doc counts: CLAIMS.md is missing the phrase \"$p\"\n")?
-    }
-    let failures: u64 = readme_missing.len() + claims_missing.len()
 
     if failures > 0u64 {
         std.sys.Stdio.write_out("doc counts gate: FAIL ($failures quoted count(s) drifted from the tree)\n")?

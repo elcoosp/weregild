@@ -511,3 +511,11 @@ The first release of weregild, the billing and invoicing library for the Blood l
   T2 1, T3 20, proven 20, stated 1 (WER-21), 20 hashed artifacts), `docs/RELEASE.md` (toolchain
   0.0.26, 20/20 hashed artifacts, WAVE 14 paragraph relabelled historical) and
   `docs/RELEASE_CHECKLIST.md` (toolchain and 695-test snapshot).
+
+### Wave 53 (doc-counts gate covers STATUS, RELEASE and RELEASE_CHECKLIST)
+
+- `--doc-counts` now also checks the counts quoted in `docs/STATUS.md`,
+  `docs/RELEASE_CHECKLIST.md` and `docs/RELEASE.md` (gate table rows, tier/status split,
+  artifact-hash total, SMT files/checks, "expect:" lines in the release command list, the
+  toolchain pin), in addition to `README.md` and `CLAIMS.md`. Missing or drifted phrases fail
+  the gate. No quoted number changed except the toolchain bump below. 695 tests.
