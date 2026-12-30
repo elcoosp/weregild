@@ -88,6 +88,255 @@ priv fn fx_to_eur(
     }
 }
 
+priv fn fx_convert(
+    amount: str,
+    from: str,
+    to: str,
+    table: weregild.fx.FxTable,
+) -> str fails { std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact, std.DivByZero } {
+    match from {
+        "EUR" => match to {
+            "EUR" => weregild.money.Money.format(weregild.money.Money.parse<weregild.currency.EUR>(amount, move weregild.currency.EUR {})?),
+            "USD" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.EUR>(amount, move weregild.currency.EUR {})?, table, move weregild.currency.USD {}, .HalfEven)?),
+            "GBP" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.EUR>(amount, move weregild.currency.EUR {})?, table, move weregild.currency.GBP {}, .HalfEven)?),
+            "CHF" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.EUR>(amount, move weregild.currency.EUR {})?, table, move weregild.currency.CHF {}, .HalfEven)?),
+            "JPY" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.EUR>(amount, move weregild.currency.EUR {})?, table, move weregild.currency.JPY {}, .HalfEven)?),
+            "SEK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.EUR>(amount, move weregild.currency.EUR {})?, table, move weregild.currency.SEK {}, .HalfEven)?),
+            "NOK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.EUR>(amount, move weregild.currency.EUR {})?, table, move weregild.currency.NOK {}, .HalfEven)?),
+            "DKK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.EUR>(amount, move weregild.currency.EUR {})?, table, move weregild.currency.DKK {}, .HalfEven)?),
+            "PLN" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.EUR>(amount, move weregild.currency.EUR {})?, table, move weregild.currency.PLN {}, .HalfEven)?),
+            "CZK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.EUR>(amount, move weregild.currency.EUR {})?, table, move weregild.currency.CZK {}, .HalfEven)?),
+            "HUF" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.EUR>(amount, move weregild.currency.EUR {})?, table, move weregild.currency.HUF {}, .HalfEven)?),
+            "RON" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.EUR>(amount, move weregild.currency.EUR {})?, table, move weregild.currency.RON {}, .HalfEven)?),
+            "BGN" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.EUR>(amount, move weregild.currency.EUR {})?, table, move weregild.currency.BGN {}, .HalfEven)?),
+            "KWD" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.EUR>(amount, move weregild.currency.EUR {})?, table, move weregild.currency.KWD {}, .HalfEven)?),
+            _ => fail std.Malformed { at: 0u64 },
+        },
+        "USD" => match to {
+            "EUR" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.USD>(amount, move weregild.currency.USD {})?, table, move weregild.currency.EUR {}, .HalfEven)?),
+            "USD" => weregild.money.Money.format(weregild.money.Money.parse<weregild.currency.USD>(amount, move weregild.currency.USD {})?),
+            "GBP" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.USD>(amount, move weregild.currency.USD {})?, table, move weregild.currency.GBP {}, .HalfEven)?),
+            "CHF" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.USD>(amount, move weregild.currency.USD {})?, table, move weregild.currency.CHF {}, .HalfEven)?),
+            "JPY" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.USD>(amount, move weregild.currency.USD {})?, table, move weregild.currency.JPY {}, .HalfEven)?),
+            "SEK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.USD>(amount, move weregild.currency.USD {})?, table, move weregild.currency.SEK {}, .HalfEven)?),
+            "NOK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.USD>(amount, move weregild.currency.USD {})?, table, move weregild.currency.NOK {}, .HalfEven)?),
+            "DKK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.USD>(amount, move weregild.currency.USD {})?, table, move weregild.currency.DKK {}, .HalfEven)?),
+            "PLN" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.USD>(amount, move weregild.currency.USD {})?, table, move weregild.currency.PLN {}, .HalfEven)?),
+            "CZK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.USD>(amount, move weregild.currency.USD {})?, table, move weregild.currency.CZK {}, .HalfEven)?),
+            "HUF" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.USD>(amount, move weregild.currency.USD {})?, table, move weregild.currency.HUF {}, .HalfEven)?),
+            "RON" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.USD>(amount, move weregild.currency.USD {})?, table, move weregild.currency.RON {}, .HalfEven)?),
+            "BGN" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.USD>(amount, move weregild.currency.USD {})?, table, move weregild.currency.BGN {}, .HalfEven)?),
+            "KWD" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.USD>(amount, move weregild.currency.USD {})?, table, move weregild.currency.KWD {}, .HalfEven)?),
+            _ => fail std.Malformed { at: 0u64 },
+        },
+        "GBP" => match to {
+            "EUR" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.GBP>(amount, move weregild.currency.GBP {})?, table, move weregild.currency.EUR {}, .HalfEven)?),
+            "USD" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.GBP>(amount, move weregild.currency.GBP {})?, table, move weregild.currency.USD {}, .HalfEven)?),
+            "GBP" => weregild.money.Money.format(weregild.money.Money.parse<weregild.currency.GBP>(amount, move weregild.currency.GBP {})?),
+            "CHF" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.GBP>(amount, move weregild.currency.GBP {})?, table, move weregild.currency.CHF {}, .HalfEven)?),
+            "JPY" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.GBP>(amount, move weregild.currency.GBP {})?, table, move weregild.currency.JPY {}, .HalfEven)?),
+            "SEK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.GBP>(amount, move weregild.currency.GBP {})?, table, move weregild.currency.SEK {}, .HalfEven)?),
+            "NOK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.GBP>(amount, move weregild.currency.GBP {})?, table, move weregild.currency.NOK {}, .HalfEven)?),
+            "DKK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.GBP>(amount, move weregild.currency.GBP {})?, table, move weregild.currency.DKK {}, .HalfEven)?),
+            "PLN" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.GBP>(amount, move weregild.currency.GBP {})?, table, move weregild.currency.PLN {}, .HalfEven)?),
+            "CZK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.GBP>(amount, move weregild.currency.GBP {})?, table, move weregild.currency.CZK {}, .HalfEven)?),
+            "HUF" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.GBP>(amount, move weregild.currency.GBP {})?, table, move weregild.currency.HUF {}, .HalfEven)?),
+            "RON" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.GBP>(amount, move weregild.currency.GBP {})?, table, move weregild.currency.RON {}, .HalfEven)?),
+            "BGN" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.GBP>(amount, move weregild.currency.GBP {})?, table, move weregild.currency.BGN {}, .HalfEven)?),
+            "KWD" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.GBP>(amount, move weregild.currency.GBP {})?, table, move weregild.currency.KWD {}, .HalfEven)?),
+            _ => fail std.Malformed { at: 0u64 },
+        },
+        "CHF" => match to {
+            "EUR" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.CHF>(amount, move weregild.currency.CHF {})?, table, move weregild.currency.EUR {}, .HalfEven)?),
+            "USD" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.CHF>(amount, move weregild.currency.CHF {})?, table, move weregild.currency.USD {}, .HalfEven)?),
+            "GBP" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.CHF>(amount, move weregild.currency.CHF {})?, table, move weregild.currency.GBP {}, .HalfEven)?),
+            "CHF" => weregild.money.Money.format(weregild.money.Money.parse<weregild.currency.CHF>(amount, move weregild.currency.CHF {})?),
+            "JPY" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.CHF>(amount, move weregild.currency.CHF {})?, table, move weregild.currency.JPY {}, .HalfEven)?),
+            "SEK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.CHF>(amount, move weregild.currency.CHF {})?, table, move weregild.currency.SEK {}, .HalfEven)?),
+            "NOK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.CHF>(amount, move weregild.currency.CHF {})?, table, move weregild.currency.NOK {}, .HalfEven)?),
+            "DKK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.CHF>(amount, move weregild.currency.CHF {})?, table, move weregild.currency.DKK {}, .HalfEven)?),
+            "PLN" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.CHF>(amount, move weregild.currency.CHF {})?, table, move weregild.currency.PLN {}, .HalfEven)?),
+            "CZK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.CHF>(amount, move weregild.currency.CHF {})?, table, move weregild.currency.CZK {}, .HalfEven)?),
+            "HUF" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.CHF>(amount, move weregild.currency.CHF {})?, table, move weregild.currency.HUF {}, .HalfEven)?),
+            "RON" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.CHF>(amount, move weregild.currency.CHF {})?, table, move weregild.currency.RON {}, .HalfEven)?),
+            "BGN" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.CHF>(amount, move weregild.currency.CHF {})?, table, move weregild.currency.BGN {}, .HalfEven)?),
+            "KWD" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.CHF>(amount, move weregild.currency.CHF {})?, table, move weregild.currency.KWD {}, .HalfEven)?),
+            _ => fail std.Malformed { at: 0u64 },
+        },
+        "JPY" => match to {
+            "EUR" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.JPY>(amount, move weregild.currency.JPY {})?, table, move weregild.currency.EUR {}, .HalfEven)?),
+            "USD" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.JPY>(amount, move weregild.currency.JPY {})?, table, move weregild.currency.USD {}, .HalfEven)?),
+            "GBP" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.JPY>(amount, move weregild.currency.JPY {})?, table, move weregild.currency.GBP {}, .HalfEven)?),
+            "CHF" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.JPY>(amount, move weregild.currency.JPY {})?, table, move weregild.currency.CHF {}, .HalfEven)?),
+            "JPY" => weregild.money.Money.format(weregild.money.Money.parse<weregild.currency.JPY>(amount, move weregild.currency.JPY {})?),
+            "SEK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.JPY>(amount, move weregild.currency.JPY {})?, table, move weregild.currency.SEK {}, .HalfEven)?),
+            "NOK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.JPY>(amount, move weregild.currency.JPY {})?, table, move weregild.currency.NOK {}, .HalfEven)?),
+            "DKK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.JPY>(amount, move weregild.currency.JPY {})?, table, move weregild.currency.DKK {}, .HalfEven)?),
+            "PLN" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.JPY>(amount, move weregild.currency.JPY {})?, table, move weregild.currency.PLN {}, .HalfEven)?),
+            "CZK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.JPY>(amount, move weregild.currency.JPY {})?, table, move weregild.currency.CZK {}, .HalfEven)?),
+            "HUF" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.JPY>(amount, move weregild.currency.JPY {})?, table, move weregild.currency.HUF {}, .HalfEven)?),
+            "RON" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.JPY>(amount, move weregild.currency.JPY {})?, table, move weregild.currency.RON {}, .HalfEven)?),
+            "BGN" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.JPY>(amount, move weregild.currency.JPY {})?, table, move weregild.currency.BGN {}, .HalfEven)?),
+            "KWD" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.JPY>(amount, move weregild.currency.JPY {})?, table, move weregild.currency.KWD {}, .HalfEven)?),
+            _ => fail std.Malformed { at: 0u64 },
+        },
+        "SEK" => match to {
+            "EUR" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.SEK>(amount, move weregild.currency.SEK {})?, table, move weregild.currency.EUR {}, .HalfEven)?),
+            "USD" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.SEK>(amount, move weregild.currency.SEK {})?, table, move weregild.currency.USD {}, .HalfEven)?),
+            "GBP" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.SEK>(amount, move weregild.currency.SEK {})?, table, move weregild.currency.GBP {}, .HalfEven)?),
+            "CHF" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.SEK>(amount, move weregild.currency.SEK {})?, table, move weregild.currency.CHF {}, .HalfEven)?),
+            "JPY" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.SEK>(amount, move weregild.currency.SEK {})?, table, move weregild.currency.JPY {}, .HalfEven)?),
+            "SEK" => weregild.money.Money.format(weregild.money.Money.parse<weregild.currency.SEK>(amount, move weregild.currency.SEK {})?),
+            "NOK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.SEK>(amount, move weregild.currency.SEK {})?, table, move weregild.currency.NOK {}, .HalfEven)?),
+            "DKK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.SEK>(amount, move weregild.currency.SEK {})?, table, move weregild.currency.DKK {}, .HalfEven)?),
+            "PLN" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.SEK>(amount, move weregild.currency.SEK {})?, table, move weregild.currency.PLN {}, .HalfEven)?),
+            "CZK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.SEK>(amount, move weregild.currency.SEK {})?, table, move weregild.currency.CZK {}, .HalfEven)?),
+            "HUF" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.SEK>(amount, move weregild.currency.SEK {})?, table, move weregild.currency.HUF {}, .HalfEven)?),
+            "RON" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.SEK>(amount, move weregild.currency.SEK {})?, table, move weregild.currency.RON {}, .HalfEven)?),
+            "BGN" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.SEK>(amount, move weregild.currency.SEK {})?, table, move weregild.currency.BGN {}, .HalfEven)?),
+            "KWD" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.SEK>(amount, move weregild.currency.SEK {})?, table, move weregild.currency.KWD {}, .HalfEven)?),
+            _ => fail std.Malformed { at: 0u64 },
+        },
+        "NOK" => match to {
+            "EUR" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.NOK>(amount, move weregild.currency.NOK {})?, table, move weregild.currency.EUR {}, .HalfEven)?),
+            "USD" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.NOK>(amount, move weregild.currency.NOK {})?, table, move weregild.currency.USD {}, .HalfEven)?),
+            "GBP" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.NOK>(amount, move weregild.currency.NOK {})?, table, move weregild.currency.GBP {}, .HalfEven)?),
+            "CHF" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.NOK>(amount, move weregild.currency.NOK {})?, table, move weregild.currency.CHF {}, .HalfEven)?),
+            "JPY" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.NOK>(amount, move weregild.currency.NOK {})?, table, move weregild.currency.JPY {}, .HalfEven)?),
+            "SEK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.NOK>(amount, move weregild.currency.NOK {})?, table, move weregild.currency.SEK {}, .HalfEven)?),
+            "NOK" => weregild.money.Money.format(weregild.money.Money.parse<weregild.currency.NOK>(amount, move weregild.currency.NOK {})?),
+            "DKK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.NOK>(amount, move weregild.currency.NOK {})?, table, move weregild.currency.DKK {}, .HalfEven)?),
+            "PLN" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.NOK>(amount, move weregild.currency.NOK {})?, table, move weregild.currency.PLN {}, .HalfEven)?),
+            "CZK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.NOK>(amount, move weregild.currency.NOK {})?, table, move weregild.currency.CZK {}, .HalfEven)?),
+            "HUF" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.NOK>(amount, move weregild.currency.NOK {})?, table, move weregild.currency.HUF {}, .HalfEven)?),
+            "RON" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.NOK>(amount, move weregild.currency.NOK {})?, table, move weregild.currency.RON {}, .HalfEven)?),
+            "BGN" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.NOK>(amount, move weregild.currency.NOK {})?, table, move weregild.currency.BGN {}, .HalfEven)?),
+            "KWD" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.NOK>(amount, move weregild.currency.NOK {})?, table, move weregild.currency.KWD {}, .HalfEven)?),
+            _ => fail std.Malformed { at: 0u64 },
+        },
+        "DKK" => match to {
+            "EUR" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.DKK>(amount, move weregild.currency.DKK {})?, table, move weregild.currency.EUR {}, .HalfEven)?),
+            "USD" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.DKK>(amount, move weregild.currency.DKK {})?, table, move weregild.currency.USD {}, .HalfEven)?),
+            "GBP" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.DKK>(amount, move weregild.currency.DKK {})?, table, move weregild.currency.GBP {}, .HalfEven)?),
+            "CHF" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.DKK>(amount, move weregild.currency.DKK {})?, table, move weregild.currency.CHF {}, .HalfEven)?),
+            "JPY" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.DKK>(amount, move weregild.currency.DKK {})?, table, move weregild.currency.JPY {}, .HalfEven)?),
+            "SEK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.DKK>(amount, move weregild.currency.DKK {})?, table, move weregild.currency.SEK {}, .HalfEven)?),
+            "NOK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.DKK>(amount, move weregild.currency.DKK {})?, table, move weregild.currency.NOK {}, .HalfEven)?),
+            "DKK" => weregild.money.Money.format(weregild.money.Money.parse<weregild.currency.DKK>(amount, move weregild.currency.DKK {})?),
+            "PLN" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.DKK>(amount, move weregild.currency.DKK {})?, table, move weregild.currency.PLN {}, .HalfEven)?),
+            "CZK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.DKK>(amount, move weregild.currency.DKK {})?, table, move weregild.currency.CZK {}, .HalfEven)?),
+            "HUF" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.DKK>(amount, move weregild.currency.DKK {})?, table, move weregild.currency.HUF {}, .HalfEven)?),
+            "RON" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.DKK>(amount, move weregild.currency.DKK {})?, table, move weregild.currency.RON {}, .HalfEven)?),
+            "BGN" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.DKK>(amount, move weregild.currency.DKK {})?, table, move weregild.currency.BGN {}, .HalfEven)?),
+            "KWD" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.DKK>(amount, move weregild.currency.DKK {})?, table, move weregild.currency.KWD {}, .HalfEven)?),
+            _ => fail std.Malformed { at: 0u64 },
+        },
+        "PLN" => match to {
+            "EUR" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.PLN>(amount, move weregild.currency.PLN {})?, table, move weregild.currency.EUR {}, .HalfEven)?),
+            "USD" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.PLN>(amount, move weregild.currency.PLN {})?, table, move weregild.currency.USD {}, .HalfEven)?),
+            "GBP" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.PLN>(amount, move weregild.currency.PLN {})?, table, move weregild.currency.GBP {}, .HalfEven)?),
+            "CHF" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.PLN>(amount, move weregild.currency.PLN {})?, table, move weregild.currency.CHF {}, .HalfEven)?),
+            "JPY" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.PLN>(amount, move weregild.currency.PLN {})?, table, move weregild.currency.JPY {}, .HalfEven)?),
+            "SEK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.PLN>(amount, move weregild.currency.PLN {})?, table, move weregild.currency.SEK {}, .HalfEven)?),
+            "NOK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.PLN>(amount, move weregild.currency.PLN {})?, table, move weregild.currency.NOK {}, .HalfEven)?),
+            "DKK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.PLN>(amount, move weregild.currency.PLN {})?, table, move weregild.currency.DKK {}, .HalfEven)?),
+            "PLN" => weregild.money.Money.format(weregild.money.Money.parse<weregild.currency.PLN>(amount, move weregild.currency.PLN {})?),
+            "CZK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.PLN>(amount, move weregild.currency.PLN {})?, table, move weregild.currency.CZK {}, .HalfEven)?),
+            "HUF" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.PLN>(amount, move weregild.currency.PLN {})?, table, move weregild.currency.HUF {}, .HalfEven)?),
+            "RON" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.PLN>(amount, move weregild.currency.PLN {})?, table, move weregild.currency.RON {}, .HalfEven)?),
+            "BGN" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.PLN>(amount, move weregild.currency.PLN {})?, table, move weregild.currency.BGN {}, .HalfEven)?),
+            "KWD" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.PLN>(amount, move weregild.currency.PLN {})?, table, move weregild.currency.KWD {}, .HalfEven)?),
+            _ => fail std.Malformed { at: 0u64 },
+        },
+        "CZK" => match to {
+            "EUR" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.CZK>(amount, move weregild.currency.CZK {})?, table, move weregild.currency.EUR {}, .HalfEven)?),
+            "USD" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.CZK>(amount, move weregild.currency.CZK {})?, table, move weregild.currency.USD {}, .HalfEven)?),
+            "GBP" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.CZK>(amount, move weregild.currency.CZK {})?, table, move weregild.currency.GBP {}, .HalfEven)?),
+            "CHF" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.CZK>(amount, move weregild.currency.CZK {})?, table, move weregild.currency.CHF {}, .HalfEven)?),
+            "JPY" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.CZK>(amount, move weregild.currency.CZK {})?, table, move weregild.currency.JPY {}, .HalfEven)?),
+            "SEK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.CZK>(amount, move weregild.currency.CZK {})?, table, move weregild.currency.SEK {}, .HalfEven)?),
+            "NOK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.CZK>(amount, move weregild.currency.CZK {})?, table, move weregild.currency.NOK {}, .HalfEven)?),
+            "DKK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.CZK>(amount, move weregild.currency.CZK {})?, table, move weregild.currency.DKK {}, .HalfEven)?),
+            "PLN" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.CZK>(amount, move weregild.currency.CZK {})?, table, move weregild.currency.PLN {}, .HalfEven)?),
+            "CZK" => weregild.money.Money.format(weregild.money.Money.parse<weregild.currency.CZK>(amount, move weregild.currency.CZK {})?),
+            "HUF" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.CZK>(amount, move weregild.currency.CZK {})?, table, move weregild.currency.HUF {}, .HalfEven)?),
+            "RON" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.CZK>(amount, move weregild.currency.CZK {})?, table, move weregild.currency.RON {}, .HalfEven)?),
+            "BGN" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.CZK>(amount, move weregild.currency.CZK {})?, table, move weregild.currency.BGN {}, .HalfEven)?),
+            "KWD" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.CZK>(amount, move weregild.currency.CZK {})?, table, move weregild.currency.KWD {}, .HalfEven)?),
+            _ => fail std.Malformed { at: 0u64 },
+        },
+        "HUF" => match to {
+            "EUR" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.HUF>(amount, move weregild.currency.HUF {})?, table, move weregild.currency.EUR {}, .HalfEven)?),
+            "USD" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.HUF>(amount, move weregild.currency.HUF {})?, table, move weregild.currency.USD {}, .HalfEven)?),
+            "GBP" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.HUF>(amount, move weregild.currency.HUF {})?, table, move weregild.currency.GBP {}, .HalfEven)?),
+            "CHF" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.HUF>(amount, move weregild.currency.HUF {})?, table, move weregild.currency.CHF {}, .HalfEven)?),
+            "JPY" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.HUF>(amount, move weregild.currency.HUF {})?, table, move weregild.currency.JPY {}, .HalfEven)?),
+            "SEK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.HUF>(amount, move weregild.currency.HUF {})?, table, move weregild.currency.SEK {}, .HalfEven)?),
+            "NOK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.HUF>(amount, move weregild.currency.HUF {})?, table, move weregild.currency.NOK {}, .HalfEven)?),
+            "DKK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.HUF>(amount, move weregild.currency.HUF {})?, table, move weregild.currency.DKK {}, .HalfEven)?),
+            "PLN" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.HUF>(amount, move weregild.currency.HUF {})?, table, move weregild.currency.PLN {}, .HalfEven)?),
+            "CZK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.HUF>(amount, move weregild.currency.HUF {})?, table, move weregild.currency.CZK {}, .HalfEven)?),
+            "HUF" => weregild.money.Money.format(weregild.money.Money.parse<weregild.currency.HUF>(amount, move weregild.currency.HUF {})?),
+            "RON" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.HUF>(amount, move weregild.currency.HUF {})?, table, move weregild.currency.RON {}, .HalfEven)?),
+            "BGN" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.HUF>(amount, move weregild.currency.HUF {})?, table, move weregild.currency.BGN {}, .HalfEven)?),
+            "KWD" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.HUF>(amount, move weregild.currency.HUF {})?, table, move weregild.currency.KWD {}, .HalfEven)?),
+            _ => fail std.Malformed { at: 0u64 },
+        },
+        "RON" => match to {
+            "EUR" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.RON>(amount, move weregild.currency.RON {})?, table, move weregild.currency.EUR {}, .HalfEven)?),
+            "USD" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.RON>(amount, move weregild.currency.RON {})?, table, move weregild.currency.USD {}, .HalfEven)?),
+            "GBP" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.RON>(amount, move weregild.currency.RON {})?, table, move weregild.currency.GBP {}, .HalfEven)?),
+            "CHF" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.RON>(amount, move weregild.currency.RON {})?, table, move weregild.currency.CHF {}, .HalfEven)?),
+            "JPY" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.RON>(amount, move weregild.currency.RON {})?, table, move weregild.currency.JPY {}, .HalfEven)?),
+            "SEK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.RON>(amount, move weregild.currency.RON {})?, table, move weregild.currency.SEK {}, .HalfEven)?),
+            "NOK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.RON>(amount, move weregild.currency.RON {})?, table, move weregild.currency.NOK {}, .HalfEven)?),
+            "DKK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.RON>(amount, move weregild.currency.RON {})?, table, move weregild.currency.DKK {}, .HalfEven)?),
+            "PLN" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.RON>(amount, move weregild.currency.RON {})?, table, move weregild.currency.PLN {}, .HalfEven)?),
+            "CZK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.RON>(amount, move weregild.currency.RON {})?, table, move weregild.currency.CZK {}, .HalfEven)?),
+            "HUF" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.RON>(amount, move weregild.currency.RON {})?, table, move weregild.currency.HUF {}, .HalfEven)?),
+            "RON" => weregild.money.Money.format(weregild.money.Money.parse<weregild.currency.RON>(amount, move weregild.currency.RON {})?),
+            "BGN" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.RON>(amount, move weregild.currency.RON {})?, table, move weregild.currency.BGN {}, .HalfEven)?),
+            "KWD" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.RON>(amount, move weregild.currency.RON {})?, table, move weregild.currency.KWD {}, .HalfEven)?),
+            _ => fail std.Malformed { at: 0u64 },
+        },
+        "BGN" => match to {
+            "EUR" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.BGN>(amount, move weregild.currency.BGN {})?, table, move weregild.currency.EUR {}, .HalfEven)?),
+            "USD" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.BGN>(amount, move weregild.currency.BGN {})?, table, move weregild.currency.USD {}, .HalfEven)?),
+            "GBP" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.BGN>(amount, move weregild.currency.BGN {})?, table, move weregild.currency.GBP {}, .HalfEven)?),
+            "CHF" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.BGN>(amount, move weregild.currency.BGN {})?, table, move weregild.currency.CHF {}, .HalfEven)?),
+            "JPY" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.BGN>(amount, move weregild.currency.BGN {})?, table, move weregild.currency.JPY {}, .HalfEven)?),
+            "SEK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.BGN>(amount, move weregild.currency.BGN {})?, table, move weregild.currency.SEK {}, .HalfEven)?),
+            "NOK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.BGN>(amount, move weregild.currency.BGN {})?, table, move weregild.currency.NOK {}, .HalfEven)?),
+            "DKK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.BGN>(amount, move weregild.currency.BGN {})?, table, move weregild.currency.DKK {}, .HalfEven)?),
+            "PLN" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.BGN>(amount, move weregild.currency.BGN {})?, table, move weregild.currency.PLN {}, .HalfEven)?),
+            "CZK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.BGN>(amount, move weregild.currency.BGN {})?, table, move weregild.currency.CZK {}, .HalfEven)?),
+            "HUF" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.BGN>(amount, move weregild.currency.BGN {})?, table, move weregild.currency.HUF {}, .HalfEven)?),
+            "RON" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.BGN>(amount, move weregild.currency.BGN {})?, table, move weregild.currency.RON {}, .HalfEven)?),
+            "BGN" => weregild.money.Money.format(weregild.money.Money.parse<weregild.currency.BGN>(amount, move weregild.currency.BGN {})?),
+            "KWD" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.BGN>(amount, move weregild.currency.BGN {})?, table, move weregild.currency.KWD {}, .HalfEven)?),
+            _ => fail std.Malformed { at: 0u64 },
+        },
+        "KWD" => match to {
+            "EUR" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.KWD>(amount, move weregild.currency.KWD {})?, table, move weregild.currency.EUR {}, .HalfEven)?),
+            "USD" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.KWD>(amount, move weregild.currency.KWD {})?, table, move weregild.currency.USD {}, .HalfEven)?),
+            "GBP" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.KWD>(amount, move weregild.currency.KWD {})?, table, move weregild.currency.GBP {}, .HalfEven)?),
+            "CHF" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.KWD>(amount, move weregild.currency.KWD {})?, table, move weregild.currency.CHF {}, .HalfEven)?),
+            "JPY" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.KWD>(amount, move weregild.currency.KWD {})?, table, move weregild.currency.JPY {}, .HalfEven)?),
+            "SEK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.KWD>(amount, move weregild.currency.KWD {})?, table, move weregild.currency.SEK {}, .HalfEven)?),
+            "NOK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.KWD>(amount, move weregild.currency.KWD {})?, table, move weregild.currency.NOK {}, .HalfEven)?),
+            "DKK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.KWD>(amount, move weregild.currency.KWD {})?, table, move weregild.currency.DKK {}, .HalfEven)?),
+            "PLN" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.KWD>(amount, move weregild.currency.KWD {})?, table, move weregild.currency.PLN {}, .HalfEven)?),
+            "CZK" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.KWD>(amount, move weregild.currency.KWD {})?, table, move weregild.currency.CZK {}, .HalfEven)?),
+            "HUF" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.KWD>(amount, move weregild.currency.KWD {})?, table, move weregild.currency.HUF {}, .HalfEven)?),
+            "RON" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.KWD>(amount, move weregild.currency.KWD {})?, table, move weregild.currency.RON {}, .HalfEven)?),
+            "BGN" => weregild.money.Money.format(weregild.fx.to_target(weregild.money.Money.parse<weregild.currency.KWD>(amount, move weregild.currency.KWD {})?, table, move weregild.currency.BGN {}, .HalfEven)?),
+            "KWD" => weregild.money.Money.format(weregild.money.Money.parse<weregild.currency.KWD>(amount, move weregild.currency.KWD {})?),
+            _ => fail std.Malformed { at: 0u64 },
+        },
+        _ => fail std.Malformed { at: 0u64 },
+    }
+}
+
 priv fn fx_from_eur(
     eur: weregild.money.Money<weregild.currency.EUR>,
     to: str,
@@ -261,8 +510,12 @@ priv fn dispatch(cmd: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails {
                 return 1u8
             }
             let table = weregild.fx.FxTable.reference()
-            let eur: weregild.money.Money<weregild.currency.EUR> = try {
-                fx_to_eur(amount, from, table)?
+            if amount.starts_with("-") {
+                std.sys.Stdio.write_out("fx error: amount must not be negative '${echo_arg(amount)}'\n")?
+                return 1u8
+            }
+            let out: str = try {
+                fx_convert(amount, from, to, table)?
             } catch {
                 std.Malformed { .. } => {
                     std.sys.Stdio.write_out("fx error: invalid amount '${echo_arg(amount)}'\n")?
@@ -285,31 +538,7 @@ priv fn dispatch(cmd: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails {
                     return 1u8
                 },
             }
-            if weregild.money.Money.is_negative(eur) {
-                std.sys.Stdio.write_out("fx error: amount must not be negative '${echo_arg(amount)}'\n")?
-                return 1u8
-            }
-            let out: str = try {
-                fx_from_eur(eur, to, table)?
-            } catch {
-                std.Malformed { .. } => {
-                    std.sys.Stdio.write_out("fx error: invalid amount '${echo_arg(amount)}'\n")?
-                    return 1u8
-                },
-                decimal.InvalidScale { .. } => {
-                    std.sys.Stdio.write_out("fx error: invalid decimal scale '${echo_arg(amount)}'\n")?
-                    return 1u8
-                },
-                std.DivByZero { .. } => {
-                    std.sys.Stdio.write_out("fx error: zero exchange rate\n")?
-                    return 1u8
-                },
-                std.Overflow { .. } => {
-                    std.sys.Stdio.write_out("fx error: amount out of range '${echo_arg(amount)}'\n")?
-                    return 1u8
-                },
-            }
-            let result_text: str = if from == to { same_currency_text(amount, from) } else { out }
+            let result_text: str = out
             let msg = "fx: ${echo_arg(amount)} ${from} -> ${result_text}\n"
             std.sys.Stdio.write_out(msg)?
             0u8

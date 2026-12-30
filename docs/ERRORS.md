@@ -223,6 +223,7 @@ Infallible: `Money.zero`, accessors (`amount`, `minor_units`, `currency_code`, `
 | `Invoice.totals` | `{ decimal.InvalidScale, std.Overflow }` | Recomputes line nets and taxes on demand; sums exactly. |
 | `InvoiceBook.apply` | `{ InvoiceError }` | Same state-machine errors as the direct calls; a replay never fails and a failed command records no key. |
 | `InvoiceBook.apply_once` | `{ InvoiceError }` | Linear one-shot key variant; consumes the key; same replay/failure semantics as `apply`. |
+| `billing.run` | `{ InvoiceError, decimal.InvalidScale, std.Overflow }` | A failed run (empty invoice, line overflow) leaves the caller's book exactly as it was: no key recorded, no rebind. |
 | `InvoiceBook.next_number` | `{ std.Overflow }` | Counter at `u64::MAX` cannot advance; the book is left unchanged. |
 
 Infallible: `IdempotencyKey.from`, `value`, `is_empty`, `matches`, `Outcome.invoice`, `key`,

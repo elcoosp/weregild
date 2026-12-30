@@ -251,3 +251,11 @@ refuses that state). `weregild.wire.encode_book` is infallible, so a book advanc
 `decode_book` then rejects that payload as `std.Malformed`. The state requires a counter seeded
 at `u64::MAX - 1`; it is safe (no trap) and recorded here rather than widened into a wire-format
 change.
+
+## Wave 48 — FX conversion near the decimal ceiling
+
+`fx.to_target` computes `amount * to.per_eur / from.per_eur` exactly, so an amount within a few
+percent of the 96-bit decimal maximum converting into a stronger currency (for example the
+largest JPY amount into USD) overflows the intermediate product and fails `std.Overflow`, even
+when the final converted value would fit. Boundary-only: amounts whose scaled product fits are
+converted and rounded once as specified (WER-14).

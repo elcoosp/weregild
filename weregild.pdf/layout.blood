@@ -39,7 +39,17 @@ const TOTAL_VALUE_MAX_CHARS: u64 = 30u64
 
 /// Deterministic conservative text width in PDF points: 7/10 em per byte, integer only.
 pub fn text_width(text: str, size: u64) -> u64 {
-    text.len() * size * 7u64 / 10u64
+    let len: u64 = text.len()
+    if len == 0u64 || size == 0u64 {
+        return 0u64
+    }
+    if len > std.u64.MAX / size {
+        return std.u64.MAX
+    }
+    let area: u64 = len * size
+    let q: u64 = area / 10u64
+    let r: u64 = area % 10u64
+    q * 7u64 + (r * 7u64) / 10u64
 }
 
 /// Clips `text` to at most `max_chars` Unicode code points. When clipping is needed,
@@ -90,7 +100,7 @@ pub fn page_count_for_rows(row_count: u64) -> u64 {
     if row_count == 0u64 {
         1u64
     } else {
-        (row_count + ROWS_PER_PAGE - 1u64) / ROWS_PER_PAGE
+        (row_count - 1u64) / ROWS_PER_PAGE + 1u64
     }
 }
 

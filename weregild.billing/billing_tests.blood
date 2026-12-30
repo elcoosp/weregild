@@ -560,3 +560,22 @@ test "billing currency stays within its type per request" {
     assert weregild.money.Money.format(out_eur.totals.total) == "EUR 120.00"
     assert weregild.money.Money.format(out_jpy.totals.total) == "JPY 1200"
 }
+
+test "billing failed run leaves the caller book unchanged" {
+    // INV-id: WER-19, WER-02
+    let customer: weregild.billing.BillingCustomer = bt_customer("Acme SA", .FR, .DomesticTaxable)
+    let empty: Vec<weregild.invoice.LineItem<weregild.currency.EUR>> = Vec.new<weregild.invoice.LineItem<weregild.currency.EUR>>()
+    let req: weregild.billing.BillingRequest<weregild.currency.EUR> = bt_req_eur("INV-FAIL", customer, .None, empty)
+    let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = bt_book_eur()
+    let seq_before: u64 = book.sequence()
+    try {
+        let _ = weregild.billing.run(mut book, req, bt_key("run-fail"))?
+        assert false
+    } catch {
+        weregild.invoice.InvoiceError.EmptyInvoice { .. } => assert true,
+        _ => assert false
+    }
+    assert book.current().number != "INV-FAIL"
+    assert book.applied_count() == 0u64
+    assert book.sequence() == seq_before
+}

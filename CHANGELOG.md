@@ -445,3 +445,23 @@ The first release of weregild, the billing and invoicing library for the Blood l
   `docs/API.md`, `docs/TRAP_AUDIT.md` row 4). New tests `book next_number at the u64 counter
   ceiling fails Overflow instead of trapping` (WER-22, WER-17) and
   `store save_book refuses a book whose counter reached u64 max` (WER-26, WER-22). 689 tests.
+
+### Wave 48 (six published defects from a second red-team audit: fixed)
+
+- **`billing.run` recorded state on a failed run**: the book was rebound and the key journaled
+  before the fallible totals/PDF stages, so a request that failed `EmptyInvoice` or `std.Overflow`
+  left the caller's book mutated. The run now works on a clone and only assigns the caller's book
+  after every fallible stage succeeds (`docs/ERRORS.md`).
+- **CLI FX double rounding**: `weregild fx 0.03 USD GBP` returned `0.03` because the CLI converted
+  through EUR twice. A generated `fx_convert` dispatches straight to `weregild.fx.to_target`
+  (single rounding, WER-14); `0.03 USD -> GBP 0.02`.
+- **CLI accepted tiny negative FX amounts** (`-0.001 KWD EUR`) because the sign was checked on the
+  already-rounded EUR amount; the sign is now checked on the source text.
+- **`pdf.page_count_for_rows(u64::MAX)`** overflowed (`(n + 31) / 32`); now `(n - 1) / 32 + 1`.
+- **`pdf.text_width("A", u64::MAX)`** overflowed (`len * size * 7`); the product is now split as
+  `(area / 10) * 7 + (area % 10) * 7 / 10`, exact and saturation-safe.
+- **FX ceiling** (documented, not changed): an amount near the decimal maximum converting into a
+  stronger currency overflows the intermediate product (`docs/LIMITS.md`).
+- New tests `pdf text width and page count stay total at the u64 ceiling` (WER-16, WER-17),
+  `billing failed run leaves the caller book unchanged` (WER-19, WER-02); CLI adversarial table
+  gains two cases (now 35). 691 tests.

@@ -223,13 +223,14 @@ pub fn run<C: weregild.currency.Currency + std.Copy>(
         weregild.invoice.InvoiceError.MissingNumber => .None
     }
 
+    let working: weregild.invoice.InvoiceBook<C> = book.clone()
     let outcome: weregild.invoice.Outcome<C> = match recorded {
         .Some(replayed) => replayed,
         .None => {
-            let cur: C = book.current().cur
+            let cur: C = working.current().cur
             let draft: weregild.invoice.Invoice<C> = draft_invoice(request.clone(), move cur)
-            book = book.rebind(move draft)
-            book.apply(effective_key.clone(), weregild.invoice.InvoiceCommand.Issue)?
+            working = working.rebind(move draft)
+            working.apply(effective_key.clone(), weregild.invoice.InvoiceCommand.Issue)?
         }
     }
 
@@ -242,6 +243,7 @@ pub fn run<C: weregild.currency.Currency + std.Copy>(
 
     let doc: weregild.pdf.InvoiceDoc = invoice_doc_with(invoice, SELLER, recorded_buyer(invoice), totals)?
     let pdf: Vec<u8> = weregild.pdf.render_invoice(doc)
+    book = working
 
     BillingOutcome { outcome, totals, audit, pdf }
 }

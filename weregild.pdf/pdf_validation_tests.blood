@@ -158,3 +158,14 @@ test "pdf WER-16 multi page document numbers every page and carries the total on
     assert text.contains("Page 3 of 3")
     assert text.contains("Total: 1100")
 }
+
+test "pdf text width and page count stay total at the u64 ceiling" {
+    // INV-id: WER-16, WER-17
+    assert weregild.pdf.page_count_for_rows(std.u64.MAX) == 576460752303423488u64
+    assert weregild.pdf.text_width("A", std.u64.MAX) == 12912720851596686130u64
+    assert weregild.pdf.text_width("", std.u64.MAX) == 0u64
+    assert weregild.pdf.text_width("A", 10u64) == 7u64
+    assert weregild.pdf.page_count_for_rows(0u64) == 1u64
+    assert weregild.pdf.page_count_for_rows(32u64) == 1u64
+    assert weregild.pdf.page_count_for_rows(33u64) == 2u64
+}
