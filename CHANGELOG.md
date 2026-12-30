@@ -364,3 +364,12 @@ The first release of weregild, the billing and invoicing library for the Blood l
   rows. Captured at 1-minute load 44-53, so its `median_ns` columns are loaded wall-clock values
   and are not publishable; instruction and allocation columns are load-independent
   (`docs/PERF.md`, "Wave 37").
+
+### Wave 38 (store load path without per-row clones)
+
+- `weregild.store`: `unesc` now takes its field by `move` and hands the owned string straight back
+  when nothing needs unescaping, and `parse_events_section` / `parse_invoice_section` take
+  `move rows` and consume them with `for row in move rows`, skipping the four header rows by index
+  instead of cloning each row out of the vector. ABBA (3 samples, two arms each):
+  `bench_store_load_events_200` 437,077 -> 394,427 insts (-9.7%), allocs 615 -> 415;
+  `bench_store_load_invoice` 48,520 -> 44,492 insts (-8.3%), allocs 75 -> 55. 687 tests.

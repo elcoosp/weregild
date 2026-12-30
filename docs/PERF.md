@@ -653,3 +653,20 @@ themselves: `bench_store_load_events_200` 822,118 -> 441,412 (-46%),
 `bench_store_load_invoice` 101,959 -> 48,660 (-52%), `bench_billing_run_50` 388,189 ->
 309,665 (-20%), `bench_audit_verify_100` 159,088 -> 138,205 (-13%),
 `bench_store_load_book` 75,521 -> 61,359 (-19%).
+
+## Wave 38: store load path without per-row clones (ABBA instruction counts)
+
+Two remaining copies per loaded row: `unesc` took a read `str` and cloned it again on its fast
+path, and both parse loops cloned each row out of the section vector. Now `unesc(move field)`
+returns the owned field directly when nothing needs unescaping, and `parse_events_section` /
+`parse_invoice_section` take `move rows` and iterate `for row in move rows`, so each row is
+consumed instead of copied (the 4 header rows are skipped by index).
+
+A/B/B/A, `--samples 3`, `git stash` between arms:
+
+| Benchmark | before (B1, B2) insts / allocs | after (A1, A2) insts / allocs | Change |
+|---|---|---|---:|
+| `bench_store_load_events_200` | 436,890 / 615 · 437,077 / 615 | 393,646 / 415 · 395,208 / 415 | -9.7% insts, -200 allocs |
+| `bench_store_load_invoice` | 48,574 / 75 · 48,465 / 75 | 44,439 / 55 · 44,545 / 55 | -8.3% insts, -20 allocs |
+| `bench_store_load_book` | 61,291 · 61,303 | 61,090 · 61,192 | unchanged |
+| `bench_store_load_anchor` | 9,318 · 9,317 | 9,311 · 9,321 | unchanged |
