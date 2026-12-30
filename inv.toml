@@ -338,3 +338,27 @@ gate = "G7"
 status = "proven"
 extra_artifacts = ["proof/smt/wer28_anchor.smt2"]
 
+
+[[inv]]
+id = "WER-29"
+statement = "Credit conservation and over-credit bound: a credit note totals equal the invoice line arithmetic (subtotal = sum net, tax = sum tax, total = subtotal + tax) exactly in minor units; the cumulative gross credited against one invoice never exceeds that invoice's gross, an over-credit fails OverCredit and a refused credit records nothing."
+tier = "T3"
+target = "T3"
+mechanism = "credit note totals reuse Invoice.totals (WER-01 conservation, exact single-rounding decimal arithmetic) + typed-catch tests on CreditNote lifecycle, OverCredit / NotIssued / NonPositiveCredit refusals and credited_for bounds; z3 SMT-LIB2 proof: conservation shape, accepted credit stays within [0, gross], over-credit refused with credited unchanged, strict monotonicity, induced bound after k accepted credits (proof/smt/wer29_credit_bound.smt2)"
+artifact = ""
+artifact_hash = ""
+gate = "G2"
+status = "proven"
+extra_artifacts = ["proof/smt/wer29_credit_bound.smt2"]
+
+[[inv]]
+id = "WER-30"
+statement = "Credit numbering and idempotency: CreditLedger.next_number issues sequential, gap-free, zero-padded numbers (PREFIX-000001, ...); a credited key replays the recorded note and a refused credit records nothing, leaving credited totals, journal and counter unchanged."
+tier = "T3"
+target = "T1"
+mechanism = "bounded sequential numbering test (PREFIX-%06d, gap-free) + replay/refusal tests over a CreditLedger journal; z3 SMT-LIB2 proof: counter gap-free and strictly increasing, format injectivity on 0..12, a repeated key leaves the credit journal and credited total unchanged, a refused note records nothing and a fresh accepted key records one entry within the gross bound (proof/smt/wer30_credit_numbering.smt2)"
+artifact = ""
+artifact_hash = ""
+gate = "G2"
+status = "proven"
+extra_artifacts = ["proof/smt/wer30_credit_numbering.smt2"]

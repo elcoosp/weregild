@@ -538,3 +538,32 @@ The first release of weregild, the billing and invoicing library for the Blood l
 - Gate run on the migrated tree: `blood check` ok, `blood lint` 0 findings, `blood test`
   695/695, G0 no-float 54 files, INV-id 695/0, API coverage 163/163, trap audit 56/56,
   doc-counts OK (toolchain 0.0.28), SMT 25 files / 188 checks, failed 0.
+
+### Wave 55 (credit notes and the credit ledger)
+
+- New library module `weregild.credit`: `CreditNote<C>` reverses all or part of an issued
+  invoice with ordinary invoice `LineItem`s and `CreditNote.totals` delegating to
+  `Invoice.totals` (same single-rounding arithmetic, WER-01); lifecycle
+  `Draft -> Issued -> Void` with `add_line` only on Draft and `issue` requiring a line, a
+  number and an invoice reference.
+- `CreditLedger<C>` tracks the cumulative gross credited per invoice number, a journal of
+  applied idempotency keys and the credit-note number counter: `next_number` issues
+  `PREFIX-000001`, ... gap-free; `apply` accepts an Issued note with a positive total only
+  while the cumulative credit stays at or below the invoice gross (else `OverCredit`),
+  replays a recorded key without mutating anything and records nothing on refusal.
+- Two new invariants, both proven: **WER-29** (credit conservation + over-credit bound)
+  and **WER-30** (credit numbering + idempotency), with z3 SMT proofs
+  `proof/smt/wer29_credit_bound.smt2` (7 checks) and
+  `proof/smt/wer30_credit_numbering.smt2` (9 checks). 10 new tests (705 total, all
+  `WER-29`/`WER-30`-tagged), 16 new public functions mapped (179/179), 7 new guarded
+  index sites allowlisted (63/63), `docs/API.md`, `docs/ERRORS.md`, `SPEC.md` §3b and
+  `docs/LEMMAS.md` L6 updated.
+- Blind review caught two real holes, both closed with regression tests: (1) the over-credit
+  cap was trusted from the caller's `invoice_gross` on every call, so a later credit could
+  name a bigger gross and pass the bound; the ledger now stores the cap fixed by the first
+  credit and fails `GrossMismatch` on a different later value. (2) `CreditNote` fields are
+  `pub`, so a forged `Issued` note bypassed `issue` validation; `apply` now rejects a note
+  with no line, no number or no invoice reference before any mutation. Doc counts the gate
+  did not read (`28 invariants`, `163 entries`, `25 files / 188 checks`, `63 sites`) were
+  found stale and fixed, and `--doc-counts` now checks those phrases too. 707 tests, 66
+  allowlisted trap sites.

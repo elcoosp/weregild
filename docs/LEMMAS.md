@@ -414,6 +414,29 @@ H-10. All sums are checked; an overflow fails `std.Overflow` rather than wrappin
 0 failures; T1 contract artifact: `proof/wer01_contracts.json`, 262 checks over 12
 clauses).
 
+## 6b. Lemma L6 — WER-29 / WER-30 credit notes (paper + SMT)
+
+Sketched proof, machine-checked in `proof/smt/wer29_credit_bound.smt2` (7 obligations) and
+`proof/smt/wer30_credit_numbering.smt2` (9 obligations).
+
+1. `CreditNote.totals` constructs an invoice holding the note lines and calls
+   `Invoice.totals`, so L5 (WER-01) applies verbatim: `total = Σ net + Σ tax` with every
+   line rounded once. No second rounding path exists.
+2. Let `c` be the credited gross for an invoice of gross `G`, `c ≤ G`, and `n` the note
+   total. `apply` accepts iff `n > 0` and `c + n ≤ G`, and then sets `c' = c + n`; every
+   other case leaves `c` unchanged. By induction on the number of accepted credits `c`
+   stays in `[0, G]`; the refused branch is exactly `c + n > G`, so no chain of credits
+   can pass the gross and a refusal mutates nothing.
+3. `CreditLedger.next_number` increments the counter by one and renders the six-digit
+   zero-padded body, so the sequence is strictly increasing, gap-free (consecutive and `b − a`
+   apart for `b − a` calls) and injective on the padded range; a refused `apply` never
+   calls it.
+4. A journal lookup runs before any mutation: a recorded key returns the stored note and
+   leaves `c`, the journal length and the counter untouched; a fresh key records exactly
+   one entry.
+
+**Machine-checked:** z3 SMT-LIB2, both files `unsat`, 16 obligations, `sh proof/smt/run.sh`.
+
 ## 7. Recommended `inv.toml` tier updates
 
 The ratchet in `AGENTS.md` allows tiers to lower only, and defines T3 as "kernel proofs /

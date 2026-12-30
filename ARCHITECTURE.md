@@ -34,6 +34,7 @@ weregild/
   money/         # Money<Cur> over pkg/decimal (never f64)
   tax/           # comptime VAT rules
   invoice/       # typed invoice lifecycle
+  credit/        # credit notes + credit ledger (over-credit bound)
   subscription/  # proration
   usage/         # event ingestion
   fx/            # ECB rates

@@ -1,10 +1,10 @@
 # weregild — status
 
-Toolchain Blood 0.0.28. Proof-first: the library is defined by `inv.toml` (28 invariants),
+Toolchain Blood 0.0.28. Proof-first: the library is defined by `inv.toml` (30 invariants),
 `SPEC.md` (frozen semantics), `weregild.model` (slow integer reference model), `PROOF_HOLES.md`
 (dependency assumptions), `docs/TRAP_AUDIT.md` (56 audited trap sites, 0 unreviewed),
 `docs/LEMMAS.md` (paper proofs), `proof/` (artifacts with sha256 hashes), `proof/INV_MAP.md`
-(695 tests mapped), `docs/LIMITS.md` (honest limits).
+(707 tests mapped), `docs/LIMITS.md` (honest limits).
 
 ## CI (GitHub Actions)
 
@@ -27,20 +27,20 @@ cancelled).
 | G6 | PDF write path (WER-16) | pass |
 | G7 | hash-chained audit + anchor (WER-05/28) | pass |
 | G8 | aorte CLI + wire + store (WER-15/26) | pass |
-| G-INV | INV-id gate: 695 tests scanned, 0 missing | pass |
-| G-API | API coverage: 163/163 public functions mapped | pass |
-| G-TRAP | trap-audit gate: 56 sites, 56 allowlisted, 0 unreviewed, 0 stale | pass |
+| G-INV | INV-id gate: 707 tests scanned, 0 missing | pass |
+| G-API | API coverage: 179/179 public functions mapped | pass |
+| G-TRAP | trap-audit gate: 66 sites, 66 allowlisted, 0 unreviewed, 0 stale | pass |
 | G-DOCS | doc-counts gate: every quoted count matches the tree | pass |
-| G-SMT | z3 SMT suite: 25 files, 188 checks, all unsat | pass |
+| G-SMT | z3 SMT suite: 27 files, 204 checks, all unsat | pass |
 
 ## Test totals
 
-`blood test`: 695 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (10 members).
+`blood test`: 707 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (10 members).
 `blood run weregild.gates.main -- weregild`: G0 no-float OK (54 files).
 
 ## Proof-first registry (inv.toml)
 
-28 invariants — tiers: T0: 6, T2: 1, T3: 20, T4: 1; statuses: enforced: 6, modeled: 1, proven: 20, stated: 1; 20 artifact hashes stamped.
+30 invariants — tiers: T0: 6, T2: 1, T3: 22, T4: 1; statuses: enforced: 6, modeled: 1, proven: 22, stated: 1; 20 artifact hashes stamped.
 
 | INV | Tier | Target | Status | Artifact |
 |---|---|---|---|---|
@@ -96,7 +96,7 @@ cancelled).
 | W10 | z3 proofs for conservation/lifecycle/idempotency/audit/usage/store/fx/tiers/wire/numbering (11 more INV -> T3), 1000-line + 96-bit boundary tests, new @budget paths, W10 budgets | — | done |
 | W11 | z3 proofs for parse/PDF xref/cycle geometry/billing (4 more INV -> T3), tier audit refresh, docs sync | — | done |
 | W12 | trap-audit gate, CLI adversarial script (33 cases, 2 CLI fixes), PDF/invoice membership tests, RELEASE/CHANGELOG/RELEASE_EVIDENCE docs | — | done |
-| W21 | WER-28 anchor invariant + z3 proof (T2->T3), anchor benchmarks + W21 baseline (44 rows), docs sync (28 invariants) | — | done |
+| W21 | WER-28 anchor invariant + z3 proof (T2->T3), anchor benchmarks + W21 baseline (44 rows), docs sync (30 invariants) | — | done |
 | W20 | audit head anchor (keyed digest, rollback/rewrite detection) + store anchor, book/journal adversarial tests, 3-pass bench stability | — | done |
 | W19 | coag soak (2 seeds × 16,384/target, 294,912 execs 0 failures), multi-currency billing/book tests (USD/JPY/KWD), full CI dry run exit 0 | — | done |
 | W18 | InvoiceBook persistence (wire encode_book/decode_book, store save_book/load_book), second audit + CLI same-currency fix + store save bounds, W18 persistence budgets | — | done |

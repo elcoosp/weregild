@@ -1,0 +1,288 @@
+namespace weregild.credit
+
+/// Lifecycle state of a credit note. Legal transitions:
+/// Draft -> Issued (issue), Draft|Issued -> Void (void). Issued and Void are terminal.
+@derive(Copy, Eq, Show)
+pub enum CreditStatus {
+    Draft
+    Issued
+    Void
+}
+
+/// Typed failure of a credit note operation or of its bookkeeping in a credit ledger.
+@derive(Copy, Eq, Show)
+pub enum CreditError {
+    InvalidTransition { from: CreditStatus, to: CreditStatus }
+    NotIssued
+    EmptyCreditNote
+    MissingNumber
+    MissingInvoiceRef
+    NonPositiveCredit
+    OverCredit
+    GrossMismatch
+}
+
+/// A credit note reversing all or part of the invoice named by `invoice_number`, in
+/// currency `C`. Its lines carry the same single-rounding arithmetic as an invoice line.
+pub struct CreditNote<C: weregild.currency.Currency + std.Copy> {
+    pub number: str
+    pub invoice_number: str
+    pub status: CreditStatus
+    pub lines: Vec<weregild.invoice.LineItem<C>>
+    pub cur: C
+}
+
+/// A new empty Draft credit note numbered `number` against invoice `invoice_number`.
+pub fn CreditNote.new<C: weregild.currency.Currency + std.Copy>(number: str, invoice_number: str, move cur: C) -> CreditNote<C> {
+    CreditNote {
+        number: number.clone(),
+        invoice_number: invoice_number.clone(),
+        status: CreditStatus.Draft,
+        lines: Vec.new<weregild.invoice.LineItem<C>>(),
+        cur
+    }
+}
+
+/// Number of credited lines.
+pub fn CreditNote.line_count<C: weregild.currency.Currency + std.Copy>(note: CreditNote<C>) -> u64 {
+    note.lines.len()
+}
+
+/// Appends a credited line; only legal while the note is Draft.
+pub fn CreditNote.add_line<C: weregild.currency.Currency + std.Copy>(note: CreditNote<C>, item: weregild.invoice.LineItem<C>) -> CreditNote<C> fails { CreditError }
+    ensures { r => r.status == CreditStatus.Draft } {
+    match note.status {
+        CreditStatus.Draft => {
+            let lines: Vec<weregild.invoice.LineItem<C>> = note.lines.clone()
+            lines.push(item.clone())
+            CreditNote {
+                number: note.number.clone(),
+                invoice_number: note.invoice_number.clone(),
+                status: CreditStatus.Draft,
+                lines,
+                cur: note.cur
+            }
+        }
+        CreditStatus.Issued => fail CreditError.InvalidTransition { from: CreditStatus.Issued, to: CreditStatus.Draft },
+        CreditStatus.Void => fail CreditError.InvalidTransition { from: CreditStatus.Void, to: CreditStatus.Draft }
+    }
+}
+
+/// Draft -> Issued. Requires at least one line, a non-empty note number and a
+/// non-empty credited invoice reference.
+pub fn CreditNote.issue<C: weregild.currency.Currency + std.Copy>(note: CreditNote<C>) -> CreditNote<C> fails { CreditError }
+    ensures { r => r.status == CreditStatus.Issued } {
+    match note.status {
+        CreditStatus.Draft => {
+            if note.lines.len() == 0u64 { fail CreditError.EmptyCreditNote }
+            if note.number.is_empty() { fail CreditError.MissingNumber }
+            if note.invoice_number.is_empty() { fail CreditError.MissingInvoiceRef }
+            CreditNote {
+                number: note.number.clone(),
+                invoice_number: note.invoice_number.clone(),
+                status: CreditStatus.Issued,
+                lines: note.lines.clone(),
+                cur: note.cur
+            }
+        }
+        CreditStatus.Issued => fail CreditError.InvalidTransition { from: CreditStatus.Issued, to: CreditStatus.Issued },
+        CreditStatus.Void => fail CreditError.InvalidTransition { from: CreditStatus.Void, to: CreditStatus.Issued }
+    }
+}
+
+/// Draft or Issued -> Void. An issued credit note stays issuable only by never being
+/// voided twice; Void is absorbing.
+pub fn CreditNote.void<C: weregild.currency.Currency + std.Copy>(note: CreditNote<C>) -> CreditNote<C> fails { CreditError }
+    ensures { r => r.status == CreditStatus.Void } {
+    match note.status {
+        CreditStatus.Draft | CreditStatus.Issued => CreditNote {
+            number: note.number.clone(),
+            invoice_number: note.invoice_number.clone(),
+            status: CreditStatus.Void,
+            lines: note.lines.clone(),
+            cur: note.cur
+        },
+        CreditStatus.Void => fail CreditError.InvalidTransition { from: CreditStatus.Void, to: CreditStatus.Void }
+    }
+}
+
+/// Totals of a credit note, recomputed from its lines with exactly the invoice line
+/// arithmetic (WER-01): subtotal = sum(line net), tax = sum(line tax), total = subtotal +
+/// tax, each line rounded once HalfEven into the minor unit.
+pub fn CreditNote.totals<C: weregild.currency.Currency + std.Copy>(note: CreditNote<C>) -> weregild.invoice.Totals<C> fails { decimal.InvalidScale, std.Overflow } {
+    let as_invoice: weregild.invoice.Invoice<C> = weregild.invoice.Invoice {
+        number: note.number.clone(),
+        status: weregild.invoice.InvoiceStatus.Draft,
+        lines: note.lines.clone(),
+        cur: note.cur
+    }
+    as_invoice.totals()?
+}
+
+/// Result of crediting an invoice through a `CreditLedger`: freshly applied, or replayed
+/// for a repeated idempotency key.
+pub enum CreditOutcome<C: weregild.currency.Currency + std.Copy> {
+    Applied { note: CreditNote<C>, key: weregild.invoice.IdempotencyKey }
+    Replayed { note: CreditNote<C>, key: weregild.invoice.IdempotencyKey }
+}
+
+/// The credited note carried by an outcome (a copy).
+pub fn CreditOutcome.note<C: weregild.currency.Currency + std.Copy>(o: CreditOutcome<C>) -> CreditNote<C> {
+    match o {
+        CreditOutcome.Applied { note, .. } => note.clone(),
+        CreditOutcome.Replayed { note, .. } => note.clone()
+    }
+}
+
+/// The idempotency key carried by an outcome (a copy).
+pub fn CreditOutcome.key<C: weregild.currency.Currency + std.Copy>(o: CreditOutcome<C>) -> weregild.invoice.IdempotencyKey {
+    match o {
+        CreditOutcome.Applied { key, .. } => key.clone(),
+        CreditOutcome.Replayed { key, .. } => key.clone()
+    }
+}
+
+/// True when the credit was freshly applied.
+pub fn CreditOutcome.is_applied<C: weregild.currency.Currency + std.Copy>(o: CreditOutcome<C>) -> bool {
+    o is .Applied { .. }
+}
+
+/// True when the credit replayed a recorded key.
+pub fn CreditOutcome.is_replayed<C: weregild.currency.Currency + std.Copy>(o: CreditOutcome<C>) -> bool {
+    o is .Replayed { .. }
+}
+
+priv struct CreditedInvoice<C: weregild.currency.Currency + std.Copy> {
+    invoice_number: str
+    gross: weregild.money.Money<C>
+    amount: weregild.money.Money<C>
+}
+
+priv struct CreditJournalEntry<C: weregild.currency.Currency + std.Copy> {
+    key: weregild.invoice.IdempotencyKey
+    note: CreditNote<C>
+}
+
+/// One credit ledger: the credit-note number counter, the cumulative gross credited per
+/// invoice number and the journal of applied idempotency keys (WER-29, WER-30).
+pub struct CreditLedger<C: weregild.currency.Currency + std.Copy> {
+    seq: u64
+    credited: Vec<CreditedInvoice<C>>
+    journal: Vec<CreditJournalEntry<C>>
+}
+
+/// An empty ledger with counter zero, no credited invoice and no journal entry.
+pub fn CreditLedger.new<C: weregild.currency.Currency + std.Copy>() -> CreditLedger<C> {
+    CreditLedger {
+        seq: 0u64,
+        credited: Vec.new<CreditedInvoice<C>>(),
+        journal: Vec.new<CreditJournalEntry<C>>()
+    }
+}
+
+/// How many credit-note numbers the ledger has handed out.
+pub fn CreditLedger.sequence<C: weregild.currency.Currency + std.Copy>(ledger: CreditLedger<C>) -> u64 {
+    ledger.seq
+}
+
+/// How many distinct credit keys the ledger has applied.
+pub fn CreditLedger.note_count<C: weregild.currency.Currency + std.Copy>(ledger: CreditLedger<C>) -> u64 {
+    ledger.journal.len()
+}
+
+/// Gross amount already credited against `invoice_number`, zero when none was credited.
+pub fn CreditLedger.credited_for<C: weregild.currency.Currency + std.Copy>(ledger: CreditLedger<C>, invoice_number: str, move cur: C) -> weregild.money.Money<C> {
+    let n: u64 = ledger.credited.len()
+    let i: u64 = 0u64
+    while i < n {
+        if ledger.credited[i].invoice_number == invoice_number {
+            return ledger.credited[i].amount
+        }
+        i += 1u64
+    }
+    weregild.money.Money.zero(move cur)
+}
+
+/// Next sequential credit-note number in the form `PREFIX-000001`, `PREFIX-000002`, ...;
+/// the counter advances by exactly one per call, so a ledger never leaves a gap. A counter
+/// already at `u64::MAX` cannot advance and the call fails `std.Overflow`.
+pub fn CreditLedger.next_number<C: weregild.currency.Currency + std.Copy>(mut ledger: CreditLedger<C>, series_prefix: str) -> str fails { std.Overflow } {
+    if ledger.seq == std.u64.MAX {
+        fail std.Overflow {}
+    }
+    ledger.seq += 1u64
+    let n: u64 = ledger.seq
+    let body: str = ""
+    std.text.push_u64(mut body, n)
+    let width: u64 = body.len()
+    if width >= 6u64 { return "${series_prefix}-${body}" }
+    let pad: str = ""
+    let k: u64 = 6u64 - width
+    let i: u64 = 0u64
+    while i < k {
+        pad.push("0")
+        i += 1u64
+    }
+    "${series_prefix}-${pad}${body}"
+}
+
+/// Credits `invoice_gross` by an issued `note` under `key`.
+///
+/// A key already in the journal returns the recorded note as `Replayed` without changing
+/// the credited totals, the journal or the counter. Otherwise the note must be well formed
+/// (a line, a number and an invoice reference) and Issued, its gross total must be strictly
+/// positive, and the cumulative gross credited against `note.invoice_number` must stay at
+/// or below that invoice's gross; a refund that would pass that bound fails `OverCredit`.
+/// The gross cap of an invoice is fixed by its first credit: a later call naming a
+/// different `invoice_gross` for the same invoice fails `GrossMismatch`, so the bound
+/// cannot be widened after the fact. A refused credit records nothing and leaves the
+/// counter alone (WER-29, WER-30).
+pub fn CreditLedger.apply<C: weregild.currency.Currency + std.Copy>(mut ledger: CreditLedger<C>, key: weregild.invoice.IdempotencyKey, invoice_gross: weregild.money.Money<C>, note: CreditNote<C>) -> CreditOutcome<C> fails { CreditError, decimal.InvalidScale, std.Overflow } {
+    let n: u64 = ledger.journal.len()
+    let i: u64 = 0u64
+    while i < n {
+        if weregild.invoice.IdempotencyKey.matches(ledger.journal[i].key, key) {
+            return CreditOutcome.Replayed { note: ledger.journal[i].note.clone(), key: ledger.journal[i].key.clone() }
+        }
+        i += 1u64
+    }
+    if note.lines.len() == 0u64 { fail CreditError.EmptyCreditNote }
+    if note.number.is_empty() { fail CreditError.MissingNumber }
+    if note.invoice_number.is_empty() { fail CreditError.MissingInvoiceRef }
+    match note.status {
+        CreditStatus.Draft => fail CreditError.NotIssued,
+        CreditStatus.Void => fail CreditError.InvalidTransition { from: CreditStatus.Void, to: CreditStatus.Issued },
+        CreditStatus.Issued => {}
+    }
+    let total: weregild.money.Money<C> = note.totals()?.total
+    if !weregild.money.Money.is_positive(total) { fail CreditError.NonPositiveCredit }
+    let found: bool = false
+    let already: weregild.money.Money<C> = weregild.money.Money.zero(move note.cur)
+    let cap: weregild.money.Money<C> = invoice_gross.clone()
+    let m: u64 = ledger.credited.len()
+    let j: u64 = 0u64
+    while j < m {
+        if ledger.credited[j].invoice_number == note.invoice_number {
+            found = true
+            already = ledger.credited[j].amount.clone()
+            cap = ledger.credited[j].gross.clone()
+            if !weregild.money.Money.exact_eq(cap, invoice_gross) { fail CreditError.GrossMismatch }
+        }
+        j += 1u64
+    }
+    let next: weregild.money.Money<C> = weregild.money.Money.add(already, total)?
+    if weregild.money.Money.gt(next, cap) { fail CreditError.OverCredit }
+    let k: u64 = ledger.credited.len()
+    let i: u64 = 0u64
+    while i < k {
+        if ledger.credited[i].invoice_number == note.invoice_number {
+            ledger.credited[i].amount = next.clone()
+        }
+        i += 1u64
+    }
+    if !found {
+        ledger.credited.push(CreditedInvoice { invoice_number: note.invoice_number.clone(), gross: cap.clone(), amount: next })
+    }
+    ledger.journal.push(CreditJournalEntry { key: key.clone(), note: note.clone() })
+    CreditOutcome.Applied { note: note.clone(), key: key.clone() }
+}

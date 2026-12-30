@@ -12,14 +12,14 @@ classified as guarded, unreachable, checked (declared failure), or open.
 
 | Category | Sites | Guarded / unreachable / checked | Open caveats |
 |---|---:|---:|---:|
-| Indexing (`x[i]`, `[0]`) | 20 | 20 | 0 |
+| Indexing (`x[i]`, `[0]`) | 30 | 30 | 0 |
 | Division / checked decimal operations | 20 | 20 | 0 |
 | Integer conversions + wrapping arithmetic (private contract helper) | 2 | 2 | 0 |
 | Integer conversions | 7 | 7 | 0 |
 | `??` fallbacks | 5 | 5 | 0 |
 | Arithmetic that could trap | 16 | 16 | 0 |
 | T1 `ensures` contract checks | 13 | 13 | 0 |
-| **Total** | **83** | **83** | **0** |
+| **Total** | **93** | **93** | **0** |
 
 - `assert` sites in library source: **0** (grep-verified).
 - Native `/` operator sites in library source: **0**; every division is a `decimal.Decimal`
@@ -70,6 +70,16 @@ part of the declared `fails` set.
 | 18 | `weregild/audit.blood:89` | AuditLog.head: `entries[len - 1]` | guarded: len == 0 returns .None first | — |
 | 19 | `weregild/audit.blood:101` | verify_chain: `entries[i]` | guarded: for i in 0..n, n = entries.len() | — |
 | 20 | `weregild/audit.blood:108` | verify_chain: `payloads[i]` | guarded: payloads.len() == n checked before loop | — |
+| 21 | `weregild/credit.blood:196` | CreditLedger.credited_for: `credited[i]` | guarded: i < n = credited.len() | — |
+| 22 | `weregild/credit.blood:197` | CreditLedger.credited_for: `credited[i]` amount | guarded: same loop, i < credited.len() | — |
+| 23 | `weregild/credit.blood:239` | CreditLedger.apply: `journal[i]` key | guarded: i < n = journal.len() | — |
+| 24 | `weregild/credit.blood:240` | CreditLedger.apply: `journal[i]` replay | guarded: same loop, i < journal.len() | — |
+| 25 | `weregild/credit.blood:258` | CreditLedger.apply: `credited[j]` | guarded: j < m = credited.len() | — |
+| 26 | `weregild/credit.blood:259` | CreditLedger.apply: `credited[j]` amount | guarded: same loop, j < credited.len() | — |
+| 27 | `weregild/credit.blood:264` | CreditLedger.apply: `journal.push` | not indexed; push is measured | — |
+| 28 | `weregild/credit.blood:268` | CreditLedger.apply: `credited[j]` gross | guarded: j < m = credited.len() | — |
+| 29 | `weregild/credit.blood:272` | CreditLedger.apply: `credited[j]` amount | guarded: same loop, j < credited.len() | — |
+| 30 | `weregild/credit.blood:288` | CreditLedger.apply: `credited[i]` amount write | guarded: i < k = credited.len() | — |
 
 ## Division / checked decimal operations
 

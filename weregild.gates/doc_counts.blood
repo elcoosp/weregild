@@ -132,6 +132,10 @@ pub fn run_doc_counts() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sy
     claims_phrases.push("T4 1;")
     claims_phrases.push("$hashed invariants carry a present")
     claims_phrases.push("$hashed present")
+    claims_phrases.push("$invariants invariants")
+    claims_phrases.push("$api entries")
+    claims_phrases.push("${smt.0} files / ${smt.1} checks")
+    claims_phrases.push("$traps sites in the library, $traps allowlisted")
     let status_text: str = std.sys.Fs.read_text("docs/STATUS.md")?
     let status_phrases: Vec<str> = Vec.new<str>()
     status_phrases.push("($invariants invariants)")
@@ -144,6 +148,7 @@ pub fn run_doc_counts() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sy
     status_phrases.push("tiers: T0: 6, T2: $t2, T3: $t3, T4: 1")
     status_phrases.push("proven: $proven, stated: 1")
     status_phrases.push("$hashed artifact hashes stamped")
+    status_phrases.push("$invariants invariants")
     let checklist: str = std.sys.Fs.read_text("docs/RELEASE_CHECKLIST.md")?
     let checklist_phrases: Vec<str> = Vec.new<str>()
     checklist_phrases.push("($invariants invariants)")
@@ -155,6 +160,8 @@ pub fn run_doc_counts() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sy
     checklist_phrases.push("$api/$api mapped")
     checklist_phrases.push("${smt.0} files / ${smt.1} checks")
     checklist_phrases.push("($tests tests)")
+    checklist_phrases.push("`inv.toml` has $invariants invariants")
+    checklist_phrases.push("($api public functions)")
     let release: str = std.sys.Fs.read_text("docs/RELEASE.md")?
     let release_phrases: Vec<str> = Vec.new<str>()
     release_phrases.push("(expect: $tests passed, 0 failed)")
@@ -163,6 +170,8 @@ pub fn run_doc_counts() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sy
     release_phrases.push("(expect: files=${smt.0} checks=${smt.1} failed=0)")
     release_phrases.push("$targets targets)")
     release_phrases.push("Blood `$toolchain` on `PATH`")
+    release_phrases.push("`inv.toml` has $invariants invariants")
+    release_phrases.push("$traps sites, $traps allowlisted")
     let ci_text: str = std.sys.Fs.read_text(".github/workflows/ci.yml")?
     let ci_phrases: Vec<str> = Vec.new<str>()
     ci_phrases.push("Install Blood $toolchain")

@@ -1,11 +1,11 @@
 # weregild — public API reference
 
-Source-derived reference for weregild `0.1.0` on Blood `0.0.25`. Everything listed here is
+Source-derived reference for weregild `0.1.0` on Blood `0.0.28`. Everything listed here is
 `pub` in the workspace; private helpers are omitted. Signatures, `fails` sets and `needs`
 sets are copied from the source at the WAVE 21 snapshot (refreshed for the W9 API-coverage
 gate surface, the WAVE 13 wire/store/CLI hardening, WAVE 18 book persistence and the
 WAVE 20-21 audit anchor); `ensures` contracts are summarised
-(see [CONTRACTS.md](CONTRACTS.md) for the full clauses). The 163 public functions of
+(see [CONTRACTS.md](CONTRACTS.md) for the full clauses). The 179 public functions of
 package `weregild` are mapped to INV-ids in `proof/API_COVERAGE.md`.
 
 Conventions used below:
@@ -36,6 +36,7 @@ Conventions used below:
 | `weregild.vat` (`weregild/vat.blood`) | `weregild` | `weregild.vat` |
 | `weregild.tax` (`weregild/tax.blood`) | `weregild` | `weregild.tax` |
 | `weregild.invoice` (`weregild/invoice.blood`) | `weregild` | `weregild.invoice` |
+| `weregild.credit` (`weregild/credit.blood`) | `weregild` | `weregild.credit` |
 | `weregild.typed_invoice` (`weregild/typed_invoice.blood`) | `weregild` | `weregild.typed_invoice` |
 | `weregild.subscription` (`weregild/subscription.blood`) | `weregild` | `weregild.subscription` |
 | `weregild.proration` (`weregild/proration.blood`) | `weregild` | `weregild.proration` |
@@ -415,6 +416,66 @@ pub struct InvoiceBook<C: weregild.currency.Currency + std.Copy> {
 | `pub fn InvoiceBook.apply<C>(mut book: InvoiceBook<C>, key: IdempotencyKey, command: InvoiceCommand) -> Outcome<C> fails { InvoiceError }` | Applies a lifecycle command under `key`; a known key returns `Replayed` without changing state, journal or sequence; a refused command records nothing. |
 | `pub fn InvoiceBook.apply_once<C>(mut book: InvoiceBook<C>, move key: OneShotKey, command: InvoiceCommand) -> Outcome<C> fails { InvoiceError }` | Linear-key variant of `apply`: consumes the one-shot key; same replay/failure semantics. |
 - `InvoiceBook.rebind(book, move draft) -> InvoiceBook` — replaces `current` keeping `seq` and the key journal (WER-02/WER-19).
+
+---
+
+## weregild.credit
+
+Credit notes and the credit ledger: a credit note reverses all or part of an issued
+invoice using the same single-rounding line arithmetic as `weregild.invoice`, and the
+ledger bounds cumulative credits per invoice at the invoice gross, numbers credit notes
+sequentially and replays repeated idempotency keys (WER-29, WER-30).
+
+```blood
+@derive(Copy, Eq, Show)
+pub enum CreditStatus { Draft, Issued, Void }
+
+@derive(Copy, Eq, Show)
+pub enum CreditError {
+    InvalidTransition { from: CreditStatus, to: CreditStatus }
+    NotIssued
+    EmptyCreditNote
+    MissingNumber
+    MissingInvoiceRef
+    NonPositiveCredit
+    OverCredit
+    GrossMismatch
+}
+
+pub struct CreditNote<C: weregild.currency.Currency + std.Copy> {
+    pub number: str
+    pub invoice_number: str
+    pub status: CreditStatus
+    pub lines: Vec<weregild.invoice.LineItem<C>>
+    pub cur: C
+}
+
+pub enum CreditOutcome<C: weregild.currency.Currency + std.Copy> {
+    Applied { note: CreditNote<C>, key: weregild.invoice.IdempotencyKey }
+    Replayed { note: CreditNote<C>, key: weregild.invoice.IdempotencyKey }
+}
+
+pub struct CreditLedger<C: weregild.currency.Currency + std.Copy> // opaque: counter, credited totals, journal
+```
+
+| Function | Contract |
+|---|---|
+| `pub fn CreditNote.new<C>(number: str, invoice_number: str, move cur: C) -> CreditNote<C>` | New empty Draft credit note against `invoice_number` in currency `C`. |
+| `pub fn CreditNote.line_count<C>(note: CreditNote<C>) -> u64` | Number of credited lines. |
+| `pub fn CreditNote.add_line<C>(note: CreditNote<C>, item: LineItem<C>) -> CreditNote<C> fails { CreditError }` | Appends a credited line; only legal while Draft (`ensures` result is Draft). |
+| `pub fn CreditNote.issue<C>(note: CreditNote<C>) -> CreditNote<C> fails { CreditError }` | Draft -> Issued; needs one line, a non-empty number and a non-empty invoice reference. |
+| `pub fn CreditNote.void<C>(note: CreditNote<C>) -> CreditNote<C> fails { CreditError }` | Draft or Issued -> Void; Void is terminal. |
+| `pub fn CreditNote.totals<C>(note: CreditNote<C>) -> weregild.invoice.Totals<C> fails { decimal.InvalidScale, std.Overflow }` | Subtotals recomputed from the lines with the invoice line arithmetic (WER-01). |
+| `pub fn CreditOutcome.note<C>(o: CreditOutcome<C>) -> CreditNote<C>` | The credited note carried by the outcome. |
+| `pub fn CreditOutcome.key<C>(o: CreditOutcome<C>) -> weregild.invoice.IdempotencyKey` | The key carried by the outcome. |
+| `pub fn CreditOutcome.is_applied<C>(o: CreditOutcome<C>) -> bool` | True for the fresh `Applied` case. |
+| `pub fn CreditOutcome.is_replayed<C>(o: CreditOutcome<C>) -> bool` | True for the recorded `Replayed` case. |
+| `pub fn CreditLedger.new<C>() -> CreditLedger<C>` | Empty ledger: counter zero, no credited invoice, no journal entry. |
+| `pub fn CreditLedger.sequence<C>(ledger: CreditLedger<C>) -> u64` | How many credit numbers the ledger has handed out. |
+| `pub fn CreditLedger.note_count<C>(ledger: CreditLedger<C>) -> u64` | How many distinct credit keys the ledger has applied. |
+| `pub fn CreditLedger.credited_for<C>(ledger: CreditLedger<C>, invoice_number: str, move cur: C) -> weregild.money.Money<C>` | Gross already credited against `invoice_number`; zero when none. |
+| `pub fn CreditLedger.next_number<C>(mut ledger: CreditLedger<C>, series_prefix: str) -> str fails { std.Overflow }` | Next sequential number `PREFIX-000001`, ...; fails `std.Overflow` at `u64::MAX`. |
+| `pub fn CreditLedger.apply<C>(mut ledger: CreditLedger<C>, key: IdempotencyKey, invoice_gross: Money<C>, note: CreditNote<C>) -> CreditOutcome<C> fails { CreditError, decimal.InvalidScale, std.Overflow }` | Credits `invoice_gross` by a well-formed Issued note under `key`: replay for a recorded key, otherwise a positive total and a cumulative credit within the stored gross, else `OverCredit`; the gross cap is fixed by the first credit (`GrossMismatch` on a later different value); a refusal records nothing. |
 
 ---
 

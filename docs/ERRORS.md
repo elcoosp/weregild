@@ -235,6 +235,47 @@ Infallible: `IdempotencyKey.from`, `value`, `is_empty`, `matches`, `Outcome.invo
 `runtime_status`, `line_count`, `totals`; its fallible methods fail only `{ InvoiceError }`
 and its accessors are infallible. Illegal transitions are compile errors, not runtime errors.
 
+### `weregild.credit`
+
+| Function | `fails` | Triggers and notes |
+|---|---|---|
+| `CreditNote.add_line` | `{ CreditError }` | `InvalidTransition` unless the note is `Draft`. |
+| `CreditNote.issue` | `{ CreditError }` | `EmptyCreditNote`, `MissingNumber`, `MissingInvoiceRef`, or `InvalidTransition` unless `Draft`. |
+| `CreditNote.void` | `{ CreditError }` | `InvalidTransition` from `Void`. |
+| `CreditNote.totals` | `{ decimal.InvalidScale, std.Overflow }` | Recomputes the note totals from its lines with the invoice line arithmetic (WER-01). |
+| `CreditLedger.next_number` | `{ std.Overflow }` | Counter at `u64::MAX` cannot advance; the ledger is left unchanged. |
+| `CreditLedger.apply` | `{ CreditError, decimal.InvalidScale, std.Overflow }` | `EmptyCreditNote` / `MissingNumber` / `MissingInvoiceRef` for a malformed note, `NotIssued` for a Draft note, `InvalidTransition` for a Void note, `NonPositiveCredit` when the note total is not strictly positive, `GrossMismatch` when a later credit names a different gross for the same invoice, `OverCredit` when the cumulative credit would pass the invoice gross. A replay never fails, and a refusal records nothing (no journal entry, no credited change, no counter move). |
+
+#### `weregild.credit.CreditError`
+
+```blood
+@derive(Copy, Eq, Show)
+pub enum CreditError {
+    InvalidTransition { from: CreditStatus, to: CreditStatus }
+    NotIssued
+    EmptyCreditNote
+    MissingNumber
+    MissingInvoiceRef
+    NonPositiveCredit
+    OverCredit
+    GrossMismatch
+}
+```
+
+| Variant | Meaning | When |
+|---|---|---|
+| `InvalidTransition { from, to }` | The credit-note state machine does not allow `from -> to`. | `add_line` on `Issued`/`Void`; `issue` on `Issued`/`Void`; `void` on `Void`; `apply` on a `Void` note (`to = Issued`). |
+| `NotIssued` | `apply` called with a `Draft` note. | Credits only accept issued notes. |
+| `EmptyCreditNote` | `issue` called with zero lines. | Checked first. |
+| `MissingNumber` | `issue` called with an empty note number. | Checked second. |
+| `MissingInvoiceRef` | `issue` called with an empty `invoice_number`. | Checked third. |
+| `NonPositiveCredit` | `apply` on a note whose gross total is zero or negative. | Checked before the gross bound. |
+| `OverCredit` | `apply` would push the cumulative credit past the invoice gross. | The ledger stays exactly as it was. |
+| `GrossMismatch` | `apply` names an `invoice_gross` different from the one the invoice's first credit fixed. | The gross cap cannot be widened (or narrowed) after the first credit; the ledger stays exactly as it was. |
+
+Infallible: `CreditNote.new`, `line_count`, `CreditOutcome.note`, `key`, `is_applied`,
+`is_replayed`, `CreditLedger.new`, `sequence`, `note_count`, `credited_for`.
+
 ### `weregild.subscription`
 
 | Function | `fails` | Triggers and notes |

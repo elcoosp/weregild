@@ -1,7 +1,7 @@
 <div align="center">
   <img src="https://cdn.jsdelivr.net/gh/elcoosp/weregild@main/docs/logo.png" alt="weregild Logo" width="300"/>
   <p>
-    <strong>Proof-first billing and invoicing for Blood: exact minor-unit money, EU VAT, proration, usage rating and PDF invoices, with 28 machine-checked invariants.</strong><br/>
+    <strong>Proof-first billing and invoicing for Blood: exact minor-unit money, EU VAT, proration, usage rating and PDF invoices, with 30 machine-checked invariants.</strong><br/>
     weregild is a Blood library that keeps every amount a whole number of cents in a typed currency and
     never lets a float near a price. It covers the path from a priced line item to an issued, paid,
     idempotent invoice with an audit chain and a PDF. Every public function maps to a registered
@@ -12,9 +12,9 @@
     <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.1.0-blue?style=flat-square" alt="Version 0.1.0"/></a>
     <a href="LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square" alt="License: MIT OR Apache-2.0"/></a>
     <a href="workspace.blood"><img src="https://img.shields.io/badge/blood-0.0.28-B3122E?style=flat-square" alt="Blood toolchain 0.0.28"/></a>
-    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-695%20passing-brightgreen?style=flat-square" alt="Tests passing"/></a>
+    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-707%20passing-brightgreen?style=flat-square" alt="Tests passing"/></a>
     <a href="CLAIMS.md"><img src="https://img.shields.io/badge/unsafe-0-brightgreen?style=flat-square" alt="Zero unsafe"/></a>
-    <a href="inv.toml"><img src="https://img.shields.io/badge/proof-28%20invariants-B3122E?style=flat-square" alt="28 proven invariants"/></a>
+    <a href="inv.toml"><img src="https://img.shields.io/badge/proof-30%20invariants-B3122E?style=flat-square" alt="28 proven invariants"/></a>
   </p>
   <p>
     <a href="#quickstart">Quickstart</a> •
@@ -79,20 +79,24 @@ done
 - **Invoice lifecycle with idempotency** — Draft → Issued → Paid/Void as a checked state
   machine, a gap-free number sequence, and an `InvoiceBook` whose replay of a recorded key
   returns the same invoice without mutating anything.
+- **Credit notes and refunds** — a credit note reverses all or part of an issued invoice
+  with the same single-rounding lines, and a `CreditLedger` numbers notes sequentially,
+  replays a recorded idempotency key and refuses a cumulative over-credit past the invoice
+  gross.
 - **Subscriptions and metered usage** — half-open cycles, exact day proration, mid-cycle plan
   changes, idempotent event ingestion (duplicate vs conflict) and graduated/volume tiers.
 - **Audit chain, wire codecs and durable store** — SHA-256 hash chain with Merkle roots and
   an external anchor, validated JSON codecs, atomic file persistence.
 - **PDF invoices** — a from-scratch PDF 1.7 writer with byte-accurate xref, escaping and
   deterministic output.
-- **Proof, not just tests** — 28 registered invariants, 25 z3 SMT files (188 checks), an
+- **Proof, not just tests** — 30 registered invariants, 27 z3 SMT files (204 checks), an
   integer reference model as differential oracle, 9 coag fuzz targets and four gate
   binaries.
 
 ## How it works
 
-One pure library package (`weregild/`, `caps: []`) holds money, VAT, tax, invoice,
-subscription, proration, usage, FX, audit and wire. Thin workspace members wrap it:
+One pure library package (`weregild/`, `caps: []`) holds money, VAT, tax, invoice, credit
+notes, subscription, proration, usage, FX, audit and wire. Thin workspace members wrap it:
 `weregild.pdf` (PDF writer), `weregild.billing` (invoice + audit + PDF run), `weregild.store`
 (atomic files), `weregild.cli` (aorte commands), `weregild.gates` (gate scanners),
 `weregild.model` (reference model), `weregild.fuzz` (coag campaign target) and `weregild.bench`.
@@ -144,7 +148,7 @@ cites its invariant id. The tiers:
 |---|---|---|
 | T0 | construction / compiler theorem | `Money<C>` scale invariant, currency separation |
 | T2 | bounded exhaustive / FSM model-check | trap audit, lifecycle FSM |
-| T3 | algebraic / kernel lemma | 20 invariants with z3 SMT proofs in `proof/smt/` |
+| T3 | algebraic / kernel lemma | 22 invariants with z3 SMT proofs in `proof/smt/` |
 | T4 | justified residue | glotte locale data (external table) |
 
 ```bash
@@ -156,7 +160,7 @@ blood run weregild.gates.main -- --trap-audit                   # trap allowlist
 blood run weregild.gates.main -- --doc-counts                   # quoted counts vs the tree
 blood run weregild.gates.main -- --inv-map weregild weregild.model weregild.pdf \
   weregild.cli weregild.billing weregild.store weregild.fuzz weregild.bench weregild.gates
-sh proof/smt/run.sh                                             # 25 files / 188 checks unsat
+sh proof/smt/run.sh                                             # 27 files / 204 checks unsat
 ```
 
 ## Status
@@ -166,8 +170,8 @@ sh proof/smt/run.sh                                             # 25 files / 188
 > change before a tagged release.
 
 - Toolchain: Blood 0.0.28 (`workspace.blood`), macOS arm64 in CI.
-- Tests: 695 passing, 0 failing; API coverage 163/163; trap audit 56/56 allowlisted; SMT
-  25 files / 188 checks unsat; benchmarks 48 rows with `slo.toml` budgets.
+- Tests: 707 passing, 0 failing; API coverage 179/179; trap audit 66/66 allowlisted; SMT
+  27 files / 204 checks unsat; benchmarks 48 rows with `slo.toml` budgets.
 - Honest limits are listed in [docs/LIMITS.md](docs/LIMITS.md) (no `fsync`, keyed digest not
   HMAC for the anchor, allocation proof for n = 2..4 only, no locale decimal parsing, no
   database or multi-tenant service).

@@ -1,0 +1,462 @@
+namespace weregild
+
+// Credit note + credit ledger gate tests (WER-29 conservation and over-credit bound,
+// WER-30 numbering and idempotency). Every monetary expectation is exact text.
+
+priv fn cr_eur_zero() -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn cr_eur_money(text: str) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn cr_line(description: str, quantity: str, unit_price: str, vat_bps: u32) -> weregild.invoice.LineItem<weregild.currency.EUR> {
+    let q: decimal.Decimal = decimal.Decimal.parse(quantity) ?? decimal.Decimal.ZERO
+    weregild.invoice.LineItem.new(description, q, cr_eur_money(unit_price), vat_bps)
+}
+
+priv fn cr_draft(number: str, invoice_number: str) -> weregild.credit.CreditNote<weregild.currency.EUR> {
+    weregild.credit.CreditNote.new(number, invoice_number, move weregild.currency.EUR {})
+}
+
+priv fn cr_draft_with(number: str, invoice_number: str, item: weregild.invoice.LineItem<weregild.currency.EUR>) -> weregild.credit.CreditNote<weregild.currency.EUR> {
+    let note: weregild.credit.CreditNote<weregild.currency.EUR> = cr_draft(number, invoice_number)
+    note.add_line(item) ?? note
+}
+
+priv fn cr_issued(number: str, invoice_number: str, unit_price: str) -> weregild.credit.CreditNote<weregild.currency.EUR> {
+    let note: weregild.credit.CreditNote<weregild.currency.EUR> = cr_draft_with(number, invoice_number, cr_line("Refund line", "1", unit_price, 2000u32))
+    note.issue() ?? note
+}
+
+priv fn cr_issued_plain(number: str, invoice_number: str, amount: str) -> weregild.credit.CreditNote<weregild.currency.EUR> {
+    let note: weregild.credit.CreditNote<weregild.currency.EUR> = cr_draft_with(number, invoice_number, cr_line("Refund line", "1", amount, 0u32))
+    note.issue() ?? note
+}
+
+priv fn cr_eur_totals(note: weregild.credit.CreditNote<weregild.currency.EUR>) -> weregild.invoice.Totals<weregild.currency.EUR> {
+    note.totals() ?? weregild.invoice.Totals { subtotal: cr_eur_zero(), tax: cr_eur_zero(), total: cr_eur_zero() }
+}
+
+priv fn cr_ledger() -> weregild.credit.CreditLedger<weregild.currency.EUR> {
+    weregild.credit.CreditLedger.new<weregild.currency.EUR>()
+}
+
+priv fn cr_key(text: str) -> weregild.invoice.IdempotencyKey {
+    weregild.invoice.IdempotencyKey.from(text)
+}
+
+test "credit note totals conserve net tax gross exactly" {
+    // INV-id: WER-29, WER-01
+    let note: weregild.credit.CreditNote<weregild.currency.EUR> = cr_draft("CN-000001", "INV-000001")
+    let a: weregild.credit.CreditNote<weregild.currency.EUR> = note.add_line(cr_line("Hosting refund", "3.5", "19.99", 2000u32)) ?? note
+    let b: weregild.credit.CreditNote<weregild.currency.EUR> = a.add_line(cr_line("Discount reversal", "1", "10.00", 1000u32)) ?? a
+    let t: weregild.invoice.Totals<weregild.currency.EUR> = cr_eur_totals(b)
+    assert weregild.money.Money.format(t.subtotal) == "EUR 79.96"
+    assert weregild.money.Money.format(t.tax) == "EUR 14.99"
+    assert weregild.money.Money.format(t.total) == "EUR 94.95"
+    let issued: weregild.credit.CreditNote<weregild.currency.EUR> = b.issue() ?? b
+    let same: weregild.invoice.Totals<weregild.currency.EUR> = cr_eur_totals(issued)
+    assert weregild.money.Money.format(same.total) == "EUR 94.95"
+}
+
+test "credit note totals equal the invoice totals of the same lines" {
+    // INV-id: WER-29, WER-06
+    let item_a: weregild.invoice.LineItem<weregild.currency.EUR> = cr_line("Half cent a", "1", "0.05", 1000u32)
+    let item_b: weregild.invoice.LineItem<weregild.currency.EUR> = cr_line("Half cent b", "1", "0.05", 3000u32)
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("INV-000002", move weregild.currency.EUR {})
+    let inv2: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(item_a) ?? inv
+    let inv3: weregild.invoice.Invoice<weregild.currency.EUR> = inv2.add_line(item_b) ?? inv2
+    let inv_t: weregild.invoice.Totals<weregild.currency.EUR> = inv3.totals() ?? weregild.invoice.Totals { subtotal: cr_eur_zero(), tax: cr_eur_zero(), total: cr_eur_zero() }
+    let note: weregild.credit.CreditNote<weregild.currency.EUR> = cr_draft("CN-000002", "INV-000002")
+    let n1: weregild.credit.CreditNote<weregild.currency.EUR> = note.add_line(item_a) ?? note
+    let n2: weregild.credit.CreditNote<weregild.currency.EUR> = n1.add_line(item_b) ?? n1
+    let cr_t: weregild.invoice.Totals<weregild.currency.EUR> = cr_eur_totals(n2)
+    assert weregild.money.Money.format(cr_t.subtotal) == weregild.money.Money.format(inv_t.subtotal)
+    assert weregild.money.Money.format(cr_t.tax) == weregild.money.Money.format(inv_t.tax)
+    assert weregild.money.Money.format(cr_t.total) == weregild.money.Money.format(inv_t.total)
+    assert weregild.money.Money.format(cr_t.total) == "EUR 0.12"
+}
+
+test "credit note issue requires a line a number and an invoice reference" {
+    // INV-id: WER-29
+    let empty: weregild.credit.CreditNote<weregild.currency.EUR> = cr_draft("CN-000003", "INV-000003")
+    let no_line_refused: bool = try {
+        let _ = empty.issue()?
+        false
+    } catch {
+        weregild.credit.CreditError.EmptyCreditNote => true
+        weregild.credit.CreditError.NotIssued => false
+        weregild.credit.CreditError.MissingNumber => false
+        weregild.credit.CreditError.MissingInvoiceRef => false
+        weregild.credit.CreditError.NonPositiveCredit => false
+        weregild.credit.CreditError.OverCredit => false
+        weregild.credit.CreditError.InvalidTransition { .. } => false
+        weregild.credit.CreditError.GrossMismatch => false
+    }
+    assert no_line_refused
+    let no_number: weregild.credit.CreditNote<weregild.currency.EUR> = cr_draft_with("", "INV-000003", cr_line("Refund", "1", "5.00", 2000u32))
+    let no_number_refused: bool = try {
+        let _ = no_number.issue()?
+        false
+    } catch {
+        weregild.credit.CreditError.MissingNumber => true
+        weregild.credit.CreditError.NotIssued => false
+        weregild.credit.CreditError.EmptyCreditNote => false
+        weregild.credit.CreditError.MissingInvoiceRef => false
+        weregild.credit.CreditError.NonPositiveCredit => false
+        weregild.credit.CreditError.OverCredit => false
+        weregild.credit.CreditError.InvalidTransition { .. } => false
+        weregild.credit.CreditError.GrossMismatch => false
+    }
+    assert no_number_refused
+    let no_ref: weregild.credit.CreditNote<weregild.currency.EUR> = cr_draft_with("CN-000003", "", cr_line("Refund", "1", "5.00", 2000u32))
+    let no_ref_refused: bool = try {
+        let _ = no_ref.issue()?
+        false
+    } catch {
+        weregild.credit.CreditError.MissingInvoiceRef => true
+        weregild.credit.CreditError.NotIssued => false
+        weregild.credit.CreditError.EmptyCreditNote => false
+        weregild.credit.CreditError.MissingNumber => false
+        weregild.credit.CreditError.NonPositiveCredit => false
+        weregild.credit.CreditError.OverCredit => false
+        weregild.credit.CreditError.InvalidTransition { .. } => false
+        weregild.credit.CreditError.GrossMismatch => false
+    }
+    assert no_ref_refused
+    let good: weregild.credit.CreditNote<weregild.currency.EUR> = cr_draft_with("CN-000003", "INV-000003", cr_line("Refund", "1", "5.00", 2000u32)).issue() ?? no_ref
+    assert good.status == weregild.credit.CreditStatus.Issued
+    assert good.line_count() == 1u64
+}
+
+test "credit note lifecycle keeps issued and void terminal" {
+    // INV-id: WER-29
+    let note: weregild.credit.CreditNote<weregild.currency.EUR> = cr_issued("CN-000004", "INV-000004", "10.00")
+    assert note.status == weregild.credit.CreditStatus.Issued
+    let add_refused: bool = try {
+        let _ = note.add_line(cr_line("Late line", "1", "1.00", 2000u32))?
+        false
+    } catch {
+        weregild.credit.CreditError.InvalidTransition { from, to } => from is .Issued && to is .Draft
+        weregild.credit.CreditError.NotIssued => false
+        weregild.credit.CreditError.EmptyCreditNote => false
+        weregild.credit.CreditError.MissingNumber => false
+        weregild.credit.CreditError.MissingInvoiceRef => false
+        weregild.credit.CreditError.NonPositiveCredit => false
+        weregild.credit.CreditError.OverCredit => false
+        weregild.credit.CreditError.GrossMismatch => false
+    }
+    assert add_refused
+    let reissue_refused: bool = try {
+        let _ = note.issue()?
+        false
+    } catch {
+        weregild.credit.CreditError.InvalidTransition { from, to } => from is .Issued && to is .Issued
+        weregild.credit.CreditError.NotIssued => false
+        weregild.credit.CreditError.EmptyCreditNote => false
+        weregild.credit.CreditError.MissingNumber => false
+        weregild.credit.CreditError.MissingInvoiceRef => false
+        weregild.credit.CreditError.NonPositiveCredit => false
+        weregild.credit.CreditError.OverCredit => false
+        weregild.credit.CreditError.GrossMismatch => false
+    }
+    assert reissue_refused
+    let voided: weregild.credit.CreditNote<weregild.currency.EUR> = note.void() ?? note
+    assert voided.status == weregild.credit.CreditStatus.Void
+    let reissue_void_refused: bool = try {
+        let _ = voided.issue()?
+        false
+    } catch {
+        weregild.credit.CreditError.InvalidTransition { from, to } => from is .Void && to is .Issued
+        weregild.credit.CreditError.NotIssued => false
+        weregild.credit.CreditError.EmptyCreditNote => false
+        weregild.credit.CreditError.MissingNumber => false
+        weregild.credit.CreditError.MissingInvoiceRef => false
+        weregild.credit.CreditError.NonPositiveCredit => false
+        weregild.credit.CreditError.OverCredit => false
+        weregild.credit.CreditError.GrossMismatch => false
+    }
+    assert reissue_void_refused
+    let void_twice_refused: bool = try {
+        let _ = voided.void()?
+        false
+    } catch {
+        weregild.credit.CreditError.InvalidTransition { from, to } => from is .Void && to is .Void
+        weregild.credit.CreditError.NotIssued => false
+        weregild.credit.CreditError.EmptyCreditNote => false
+        weregild.credit.CreditError.MissingNumber => false
+        weregild.credit.CreditError.MissingInvoiceRef => false
+        weregild.credit.CreditError.NonPositiveCredit => false
+        weregild.credit.CreditError.OverCredit => false
+        weregild.credit.CreditError.GrossMismatch => false
+    }
+    assert void_twice_refused
+}
+
+test "credit ledger bounds cumulative credit at the invoice gross" {
+    // INV-id: WER-29
+    let gross: weregild.money.Money<weregild.currency.EUR> = cr_eur_money("120.00")
+    let ledger: weregild.credit.CreditLedger<weregild.currency.EUR> = cr_ledger()
+    let first: weregild.credit.CreditNote<weregild.currency.EUR> = cr_issued_plain("CN-000001", "INV-000001", "60.00")
+    let out1: weregild.credit.CreditOutcome<weregild.currency.EUR> = ledger.apply(cr_key("k1"), gross, first) ?? weregild.credit.CreditOutcome.Applied { note: first, key: cr_key("k1") }
+    assert out1.is_applied()
+    let second: weregild.credit.CreditNote<weregild.currency.EUR> = cr_issued_plain("CN-000002", "INV-000001", "60.00")
+    let out2: weregild.credit.CreditOutcome<weregild.currency.EUR> = ledger.apply(cr_key("k2"), gross, second) ?? weregild.credit.CreditOutcome.Applied { note: second, key: cr_key("k2") }
+    assert out2.is_applied()
+    assert weregild.money.Money.format(ledger.credited_for("INV-000001", move weregild.currency.EUR {})) == "EUR 120.00"
+    assert ledger.note_count() == 2u64
+    let third: weregild.credit.CreditNote<weregild.currency.EUR> = cr_issued_plain("CN-000003", "INV-000001", "0.01")
+    let out3: weregild.credit.CreditOutcome<weregild.currency.EUR> = ledger.apply(cr_key("k3"), gross, third) ?? weregild.credit.CreditOutcome.Replayed { note: third, key: cr_key("k3") }
+    assert !out3.is_applied()
+    assert ledger.note_count() == 2u64
+    assert weregild.money.Money.format(ledger.credited_for("INV-000001", move weregild.currency.EUR {})) == "EUR 120.00"
+}
+
+test "credit ledger refuses a single over-credit and records nothing" {
+    // INV-id: WER-29
+    let gross: weregild.money.Money<weregild.currency.EUR> = cr_eur_money("100.00")
+    let ledger: weregild.credit.CreditLedger<weregild.currency.EUR> = cr_ledger()
+    let big: weregild.credit.CreditNote<weregild.currency.EUR> = cr_issued_plain("CN-000001", "INV-000001", "100.01")
+    let refused: bool = try {
+        let _ = ledger.apply(cr_key("big"), gross, big)?
+        false
+    } catch {
+        weregild.credit.CreditError.OverCredit => true
+        weregild.credit.CreditError.GrossMismatch => false
+        weregild.credit.CreditError.NotIssued => false
+        weregild.credit.CreditError.EmptyCreditNote => false
+        weregild.credit.CreditError.MissingNumber => false
+        weregild.credit.CreditError.MissingInvoiceRef => false
+        weregild.credit.CreditError.NonPositiveCredit => false
+        weregild.credit.CreditError.InvalidTransition { .. } => false
+        decimal.InvalidScale { .. } => false
+        std.Overflow { .. } => false
+    }
+    assert refused
+    assert ledger.credited_for("INV-000001", move weregild.currency.EUR {}).is_zero()
+    assert ledger.note_count() == 0u64
+    assert ledger.sequence() == 0u64
+    let fit: weregild.credit.CreditNote<weregild.currency.EUR> = cr_issued_plain("CN-000002", "INV-000001", "100.00")
+    let ok: weregild.credit.CreditOutcome<weregild.currency.EUR> = ledger.apply(cr_key("big"), gross, fit) ?? weregild.credit.CreditOutcome.Replayed { note: fit, key: cr_key("big") }
+    assert ok.is_applied()
+    assert weregild.money.Money.format(ledger.credited_for("INV-000001", move weregild.currency.EUR {})) == "EUR 100.00"
+}
+
+test "credit ledger refuses a draft or non-positive note" {
+    // INV-id: WER-29
+    let gross: weregild.money.Money<weregild.currency.EUR> = cr_eur_money("100.00")
+    let ledger: weregild.credit.CreditLedger<weregild.currency.EUR> = cr_ledger()
+    let draft: weregild.credit.CreditNote<weregild.currency.EUR> = cr_draft_with("CN-000001", "INV-000001", cr_line("Draft", "1", "10.00", 2000u32))
+    let draft_refused: bool = try {
+        let _ = ledger.apply(cr_key("d"), gross, draft)?
+        false
+    } catch {
+        weregild.credit.CreditError.NotIssued => true
+        weregild.credit.CreditError.EmptyCreditNote => false
+        weregild.credit.CreditError.MissingNumber => false
+        weregild.credit.CreditError.MissingInvoiceRef => false
+        weregild.credit.CreditError.NonPositiveCredit => false
+        weregild.credit.CreditError.OverCredit => false
+        weregild.credit.CreditError.InvalidTransition { .. } => false
+        decimal.InvalidScale { .. } => false
+        std.Overflow { .. } => false
+        weregild.credit.CreditError.GrossMismatch => false
+    }
+    assert draft_refused
+    let zero: weregild.credit.CreditNote<weregild.currency.EUR> = cr_draft_with("CN-000002", "INV-000001", cr_line("Zero", "1", "0.00", 2000u32))
+    let zero_issued: weregild.credit.CreditNote<weregild.currency.EUR> = zero.issue() ?? zero
+    let zero_refused: bool = try {
+        let _ = ledger.apply(cr_key("z"), gross, zero_issued)?
+        false
+    } catch {
+        weregild.credit.CreditError.NonPositiveCredit => true
+        weregild.credit.CreditError.NotIssued => false
+        weregild.credit.CreditError.EmptyCreditNote => false
+        weregild.credit.CreditError.MissingNumber => false
+        weregild.credit.CreditError.MissingInvoiceRef => false
+        weregild.credit.CreditError.OverCredit => false
+        weregild.credit.CreditError.InvalidTransition { .. } => false
+        decimal.InvalidScale { .. } => false
+        std.Overflow { .. } => false
+        weregild.credit.CreditError.GrossMismatch => false
+    }
+    assert zero_refused
+    let voided: weregild.credit.CreditNote<weregild.currency.EUR> = cr_issued_plain("CN-000003", "INV-000001", "10.00")
+    let void_note: weregild.credit.CreditNote<weregild.currency.EUR> = voided.void() ?? voided
+    let void_refused: bool = try {
+        let _ = ledger.apply(cr_key("v"), gross, void_note)?
+        false
+    } catch {
+        weregild.credit.CreditError.InvalidTransition { from, to } => from is .Void && to is .Issued
+        weregild.credit.CreditError.NotIssued => false
+        weregild.credit.CreditError.EmptyCreditNote => false
+        weregild.credit.CreditError.MissingNumber => false
+        weregild.credit.CreditError.MissingInvoiceRef => false
+        weregild.credit.CreditError.NonPositiveCredit => false
+        weregild.credit.CreditError.OverCredit => false
+        decimal.InvalidScale { .. } => false
+        std.Overflow { .. } => false
+        weregild.credit.CreditError.GrossMismatch => false
+    }
+    assert void_refused
+    assert ledger.credited_for("INV-000001", move weregild.currency.EUR {}).is_zero()
+    assert ledger.note_count() == 0u64
+}
+
+test "credit ledger credits each invoice independently" {
+    // INV-id: WER-29
+    let ledger: weregild.credit.CreditLedger<weregild.currency.EUR> = cr_ledger()
+    let a: weregild.credit.CreditNote<weregild.currency.EUR> = cr_issued_plain("CN-000001", "INV-000001", "40.00")
+    let out_a: weregild.credit.CreditOutcome<weregild.currency.EUR> = ledger.apply(cr_key("a"), cr_eur_money("40.00"), a) ?? weregild.credit.CreditOutcome.Applied { note: a, key: cr_key("a") }
+    assert out_a.is_applied()
+    let b: weregild.credit.CreditNote<weregild.currency.EUR> = cr_issued_plain("CN-000002", "INV-000002", "10.00")
+    let out_b: weregild.credit.CreditOutcome<weregild.currency.EUR> = ledger.apply(cr_key("b"), cr_eur_money("10.00"), b) ?? weregild.credit.CreditOutcome.Applied { note: b, key: cr_key("b") }
+    assert out_b.is_applied()
+    assert weregild.money.Money.format(ledger.credited_for("INV-000001", move weregild.currency.EUR {})) == "EUR 40.00"
+    assert weregild.money.Money.format(ledger.credited_for("INV-000002", move weregild.currency.EUR {})) == "EUR 10.00"
+    assert ledger.credited_for("INV-000003", move weregild.currency.EUR {}).is_zero()
+    let c: weregild.credit.CreditNote<weregild.currency.EUR> = cr_issued_plain("CN-000003", "INV-000001", "1.00")
+    let out_c: weregild.credit.CreditOutcome<weregild.currency.EUR> = ledger.apply(cr_key("c"), cr_eur_money("40.00"), c) ?? weregild.credit.CreditOutcome.Replayed { note: c, key: cr_key("c") }
+    assert !out_c.is_applied()
+    assert weregild.money.Money.format(ledger.credited_for("INV-000002", move weregild.currency.EUR {})) == "EUR 10.00"
+}
+
+test "credit ledger numbers sequential gap free and zero padded" {
+    // INV-id: WER-30
+    let ledger: weregild.credit.CreditLedger<weregild.currency.EUR> = cr_ledger()
+    assert (ledger.next_number("CN") ?? "") == "CN-000001"
+    assert (ledger.next_number("CN") ?? "") == "CN-000002"
+    assert (ledger.next_number("CN") ?? "") == "CN-000003"
+    assert ledger.sequence() == 3u64
+    let note: weregild.credit.CreditNote<weregild.currency.EUR> = cr_issued_plain("CN-000004", "INV-000001", "5.00")
+    let out: weregild.credit.CreditOutcome<weregild.currency.EUR> = ledger.apply(cr_key("k"), cr_eur_money("50.00"), note) ?? weregild.credit.CreditOutcome.Applied { note: note, key: cr_key("k") }
+    assert out.is_applied()
+    assert ledger.sequence() == 3u64
+    assert (ledger.apply(cr_key("over"), cr_eur_money("1.00"), cr_issued_plain("CN-000005", "INV-000001", "5.00")) ?? out).is_applied()
+    assert ledger.sequence() == 3u64
+}
+
+test "credit ledger replays a recorded key without changing the totals" {
+    // INV-id: WER-30, WER-02
+    let ledger: weregild.credit.CreditLedger<weregild.currency.EUR> = cr_ledger()
+    let note: weregild.credit.CreditNote<weregild.currency.EUR> = cr_issued_plain("CN-000001", "INV-000001", "25.00")
+    let out: weregild.credit.CreditOutcome<weregild.currency.EUR> = ledger.apply(cr_key("same"), cr_eur_money("50.00"), note) ?? weregild.credit.CreditOutcome.Applied { note: note, key: cr_key("same") }
+    assert out.is_applied()
+    let again: weregild.credit.CreditNote<weregild.currency.EUR> = cr_issued_plain("CN-000002", "INV-000001", "24.99")
+    let replay: weregild.credit.CreditOutcome<weregild.currency.EUR> = ledger.apply(cr_key("same"), cr_eur_money("50.00"), again.clone()) ?? weregild.credit.CreditOutcome.Applied { note: again.clone(), key: cr_key("same") }
+    assert replay.is_replayed()
+    assert replay.note().number == "CN-000001"
+    assert replay.key().value() == "same"
+    assert ledger.note_count() == 1u64
+    assert weregild.money.Money.format(ledger.credited_for("INV-000001", move weregild.currency.EUR {})) == "EUR 25.00"
+    let another: weregild.credit.CreditOutcome<weregild.currency.EUR> = ledger.apply(cr_key("other"), cr_eur_money("50.00"), again) ?? weregild.credit.CreditOutcome.Replayed { note: again, key: cr_key("other") }
+    assert another.is_applied()
+    assert ledger.note_count() == 2u64
+    assert weregild.money.Money.format(ledger.credited_for("INV-000001", move weregild.currency.EUR {})) == "EUR 49.99"
+}
+
+test "credit ledger fixes the gross cap on the first credit" {
+    // INV-id: WER-29
+    let ledger: weregild.credit.CreditLedger<weregild.currency.EUR> = cr_ledger()
+    let first: weregild.credit.CreditNote<weregild.currency.EUR> = cr_issued_plain("CN-000001", "INV-000001", "60.00")
+    let out1: weregild.credit.CreditOutcome<weregild.currency.EUR> = ledger.apply(cr_key("k1"), cr_eur_money("100.00"), first) ?? weregild.credit.CreditOutcome.Replayed { note: first, key: cr_key("k1") }
+    assert out1.is_applied()
+    let second: weregild.credit.CreditNote<weregild.currency.EUR> = cr_issued_plain("CN-000002", "INV-000001", "50.00")
+    let widened: bool = try {
+        let _ = ledger.apply(cr_key("k2"), cr_eur_money("1000.00"), second)?
+        false
+    } catch {
+        weregild.credit.CreditError.GrossMismatch => true
+        weregild.credit.CreditError.InvalidTransition { .. } => false
+        weregild.credit.CreditError.NotIssued => false
+        weregild.credit.CreditError.EmptyCreditNote => false
+        weregild.credit.CreditError.MissingNumber => false
+        weregild.credit.CreditError.MissingInvoiceRef => false
+        weregild.credit.CreditError.NonPositiveCredit => false
+        weregild.credit.CreditError.OverCredit => false
+        decimal.InvalidScale { .. } => false
+        std.Overflow { .. } => false
+    }
+    assert widened
+    assert weregild.money.Money.format(ledger.credited_for("INV-000001", move weregild.currency.EUR {})) == "EUR 60.00"
+    assert ledger.note_count() == 1u64
+    let over: bool = try {
+        let _ = ledger.apply(cr_key("k3"), cr_eur_money("100.00"), second)?
+        false
+    } catch {
+        weregild.credit.CreditError.OverCredit => true
+        weregild.credit.CreditError.InvalidTransition { .. } => false
+        weregild.credit.CreditError.NotIssued => false
+        weregild.credit.CreditError.EmptyCreditNote => false
+        weregild.credit.CreditError.MissingNumber => false
+        weregild.credit.CreditError.MissingInvoiceRef => false
+        weregild.credit.CreditError.NonPositiveCredit => false
+        weregild.credit.CreditError.GrossMismatch => false
+        decimal.InvalidScale { .. } => false
+        std.Overflow { .. } => false
+    }
+    assert over
+    assert weregild.money.Money.format(ledger.credited_for("INV-000001", move weregild.currency.EUR {})) == "EUR 60.00"
+    let fits: weregild.credit.CreditNote<weregild.currency.EUR> = cr_issued_plain("CN-000003", "INV-000001", "40.00")
+    let out4: weregild.credit.CreditOutcome<weregild.currency.EUR> = ledger.apply(cr_key("k4"), cr_eur_money("100.00"), fits) ?? weregild.credit.CreditOutcome.Replayed { note: fits, key: cr_key("k4") }
+    assert out4.is_applied()
+    assert weregild.money.Money.format(ledger.credited_for("INV-000001", move weregild.currency.EUR {})) == "EUR 100.00"
+}
+
+test "credit ledger refuses a forged note missing number or reference" {
+    // INV-id: WER-29
+    let ledger: weregild.credit.CreditLedger<weregild.currency.EUR> = cr_ledger()
+    let good_line: weregild.invoice.LineItem<weregild.currency.EUR> = cr_line("Refund line", "1", "10.00", 0u32)
+    let lines: Vec<weregild.invoice.LineItem<weregild.currency.EUR>> = Vec.new<weregild.invoice.LineItem<weregild.currency.EUR>>()
+    lines.push(good_line)
+    let forged: weregild.credit.CreditNote<weregild.currency.EUR> = weregild.credit.CreditNote {
+        number: "",
+        invoice_number: "",
+        status: weregild.credit.CreditStatus.Issued,
+        lines: lines.clone(),
+        cur: weregild.currency.EUR {}
+    }
+    let refused: bool = try {
+        let _ = ledger.apply(cr_key("forged"), cr_eur_money("100.00"), forged)?
+        false
+    } catch {
+        weregild.credit.CreditError.MissingNumber => true
+        weregild.credit.CreditError.InvalidTransition { .. } => false
+        weregild.credit.CreditError.NotIssued => false
+        weregild.credit.CreditError.EmptyCreditNote => false
+        weregild.credit.CreditError.MissingInvoiceRef => false
+        weregild.credit.CreditError.NonPositiveCredit => false
+        weregild.credit.CreditError.OverCredit => false
+        weregild.credit.CreditError.GrossMismatch => false
+        decimal.InvalidScale { .. } => false
+        std.Overflow { .. } => false
+    }
+    assert refused
+    let no_number: weregild.credit.CreditNote<weregild.currency.EUR> = weregild.credit.CreditNote {
+        number: "",
+        invoice_number: "INV-000001",
+        status: weregild.credit.CreditStatus.Issued,
+        lines: lines.clone(),
+        cur: weregild.currency.EUR {}
+    }
+    let refused_number: bool = try {
+        let _ = ledger.apply(cr_key("forged2"), cr_eur_money("100.00"), no_number)?
+        false
+    } catch {
+        weregild.credit.CreditError.MissingNumber => true
+        weregild.credit.CreditError.InvalidTransition { .. } => false
+        weregild.credit.CreditError.NotIssued => false
+        weregild.credit.CreditError.EmptyCreditNote => false
+        weregild.credit.CreditError.MissingInvoiceRef => false
+        weregild.credit.CreditError.NonPositiveCredit => false
+        weregild.credit.CreditError.OverCredit => false
+        weregild.credit.CreditError.GrossMismatch => false
+        decimal.InvalidScale { .. } => false
+        std.Overflow { .. } => false
+    }
+    assert refused_number
+    assert ledger.note_count() == 0u64
+    assert ledger.credited_for("INV-000001", move weregild.currency.EUR {}).is_zero()
+}

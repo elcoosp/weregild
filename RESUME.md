@@ -6,25 +6,25 @@ Toolchain: `export PATH="$HOME/.blood/bin:$PATH"` (Blood 0.0.28); z3 at `/opt/ho
 
 ## Where we are
 
-- HEAD: `2efdcbf` on `main`, working tree clean, pushed; tag `v0.1.0` (release 0.1.0, predates
-  waves 26–52). Ten workspace members: `weregild`, `weregild.model`, `weregild.bench`,
+- HEAD: `753ac6f` on `main` (wave 55 adds `weregild.credit` on top), working tree clean,
+  pushed; tag `v0.1.0` (release 0.1.0, predates waves 26–55). Ten workspace members: `weregild`, `weregild.model`, `weregild.bench`,
   `weregild.gates`, `weregild.pdf`, `weregild.cli`, `weregild.billing`, `weregild.store`,
   `weregild.fuzz`, `examples`.
-- Registry: `inv.toml` 28 invariants (WER-01..WER-28). 695 tests, 163/163 API coverage,
-  56 trap sites allowlisted, z3 SMT 25 files / 188 checks unsat, 48 bench rows.
+- Registry: `inv.toml` 30 invariants (WER-01..WER-30). 707 tests, 179/179 API coverage,
+  66 trap sites allowlisted, z3 SMT 27 files / 204 checks unsat, 48 bench rows.
 
-## Gate (wave 52, `tools/ci.sh` runs the same steps)
+## Gate (wave 55, `tools/ci.sh` runs the same steps)
 
 ```
 blood check            -> ok
 blood lint             -> 0 findings
-blood test             -> 695 passed, 0 failed
-blood run weregild.gates.main -- weregild                     -> G0 no-float OK (54 files)
-blood run weregild.gates.main -- --inv-map <9 members>        -> OK (695 tests scanned)
-blood run weregild.gates.main -- --api-coverage weregild      -> OK (163/163)
-blood run weregild.gates.main -- --trap-audit                 -> OK (56 sites, 56 allowlisted)
+blood test             -> 707 passed, 0 failed
+blood run weregild.gates.main -- weregild                     -> G0 no-float OK (56 files)
+blood run weregild.gates.main -- --inv-map <9 members>        -> OK (707 tests scanned)
+blood run weregild.gates.main -- --api-coverage weregild      -> OK (179/179)
+blood run weregild.gates.main -- --trap-audit                 -> OK (66 sites, 66 allowlisted)
 blood run weregild.gates.main -- --doc-counts                 -> OK (quoted counts match the tree)
-sh proof/smt/run.sh                                           -> files=25 checks=188 failed=0
+sh proof/smt/run.sh                                           -> files=27 checks=204 failed=0
 bash tools/cli_adversarial.sh <cli-binary>                    -> 35 passed, 0 failed
 ```
 

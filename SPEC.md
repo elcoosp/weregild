@@ -45,6 +45,21 @@ obligations.
   (WER-02). A failed command records nothing.
 - Numbering: `PREFIX-000001`, `PREFIX-000002`, ... strictly increasing, no gaps on one book.
 
+## 3b. Credit notes
+
+- A `CreditNote` reverses all or part of an invoice named by `invoice_number`; its lines
+  are ordinary invoice `LineItem`s and its totals are the invoice totals of those lines
+  (WER-01, WER-29): `subtotal = Σ net`, `tax = Σ tax`, `total = subtotal + tax`.
+- Lifecycle states `Draft`, `Issued`, `Void`; `add_line` only on `Draft`; `issue` needs
+  ≥ 1 line, a non-empty number and a non-empty invoice reference; `Void` is terminal.
+- A `CreditLedger` keeps, per invoice number, the cumulative gross credited, a journal of
+  applied idempotency keys and the credit-note number counter:
+  - numbers are `PREFIX-000001`, `PREFIX-000002`, ... strictly increasing, gap-free;
+  - `apply` accepts an Issued note with a strictly positive total only when the cumulative
+    credit after it stays at or below the invoice gross, otherwise `OverCredit`;
+  - a repeated key returns the recorded note as `Replayed` without changing the credited
+    total, the journal or the counter; a refusal records nothing (WER-30).
+
 ## 4. Subscription proration
 
 - `Cycle` is a half-open day range `[start_day, end_day)`; length must fit in `i64`.
