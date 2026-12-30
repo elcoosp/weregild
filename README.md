@@ -12,7 +12,7 @@
     <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.1.0-blue?style=flat-square" alt="Version 0.1.0"/></a>
     <a href="LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square" alt="License: MIT OR Apache-2.0"/></a>
     <a href="workspace.blood"><img src="https://img.shields.io/badge/blood-0.0.26-B3122E?style=flat-square" alt="Blood toolchain 0.0.26"/></a>
-    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-686%20passing-brightgreen?style=flat-square" alt="Tests passing"/></a>
+    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-687%20passing-brightgreen?style=flat-square" alt="Tests passing"/></a>
     <a href="CLAIMS.md"><img src="https://img.shields.io/badge/unsafe-0-brightgreen?style=flat-square" alt="Zero unsafe"/></a>
     <a href="inv.toml"><img src="https://img.shields.io/badge/proof-28%20invariants-B3122E?style=flat-square" alt="28 proven invariants"/></a>
   </p>

@@ -612,3 +612,24 @@ escaping bodies are unchanged for the rare fields that do need them. Same machin
 Allocation counts are unchanged (the fast paths still return one owned string). The store suite
 (66 tests) plus a new round-trip test covering plain fields, empty-free unicode fields and each
 single escape (`\`, tab, LF, CR, trailing backslash) stays green.
+
+## Wave 36: store row parsing without split (ABBA instruction counts)
+
+`parse_events_section` and `parse_invoice_section` cloned each row, ran `split("\t")` (a
+five-element vector of fresh strings) and then cloned the fields again into the decoders. They now
+scan tab positions with `field_end(row, from)` and slice the row into views, cloning only the
+escaped fields that `unesc` keeps (`field_end` itself is one byte loop, no allocation).
+
+A/B/B/A on the same machine (`--samples 3`, `git stash` between arms; instruction counts and
+allocations are load-independent):
+
+| Benchmark | before (B1, B2) insts / allocs | after (A1, A2) insts / allocs | Change |
+|---|---|---|---:|
+| `bench_store_load_events_200` | 496,305 / 915 · 495,852 / 915 | 438,156 / 615 · 436,825 / 615 | -11.8% insts, -300 allocs |
+| `bench_store_load_invoice` | 52,273 / 95 · 52,405 / 95 | 47,912 / 75 · 47,734 / 75 | -8.6% insts, -20 allocs |
+| `bench_store_load_book` | 59,076 / 97 · 59,154 / 97 | 59,167 / 97 · 59,133 / 97 | unchanged (book rows do not use the scan) |
+| `bench_store_load_anchor` | 9,177 / 18 · 9,183 / 18 | 9,196 / 18 · 9,207 / 18 | unchanged |
+
+Note on measurement: single-run `insts` on this host drifts by up to ~20% between runs on
+benchmarks whose code did not change, so a wave that changes a hot path is accepted on an
+interleaved A/B/B/A pair of runs, not on one before/after pair.

@@ -574,3 +574,46 @@ test "store adversarial failed save never deletes or alters unrelated files" {
     }
     }
 }
+
+test "store adversarial event and line rows with a wrong tab count fail Malformed" {
+    // INV-id: WER-26, WER-17
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-adv-tabs")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let bad_rows: [str; 5] = [
+            "WEREGILD-STORE\t1\n@events\nCOUNT\t1\nEVENT\te1\tm\t1.5\n",
+            "WEREGILD-STORE\t1\n@events\nCOUNT\t1\nEVENT\te1\tm\t1.5\t7\textra\n",
+            "WEREGILD-STORE\t1\n@events\nCOUNT\t1\nEVENT\te1\tm\t1.5\tnotanumber\n",
+            "WEREGILD-STORE\t1\n@invoice\nCUR\tEUR\nNUMBER\tN-1\nSTATUS\tIssued\nLINES\t1\nLINE\tdesc\t1.5\t19.99\n",
+            "WEREGILD-STORE\t1\n@invoice\nCUR\tEUR\nNUMBER\tN-1\nSTATUS\tIssued\nLINES\t1\nLINE\tdesc\t1.5\t19.99\t2000\textra\n"
+        ]
+        let i: u64 = 0u64
+        while i < 5u64 {
+            let path = "${dir}/tabs-${i}.wg"
+            sadv_write(path, bad_rows[i].clone())
+            if i < 3u64 {
+                try {
+                    let _ = weregild.store.load_events(path)?
+                    assert false
+                } catch {
+                    std.Malformed { .. } => assert true,
+                    _ => assert false
+                }
+            } else {
+                try {
+                    let _ = weregild.store.load_invoice(path, move weregild.currency.EUR {})?
+                    assert false
+                } catch {
+                    std.Malformed { .. } => assert true,
+                    _ => assert false
+                }
+            }
+            i += 1u64
+        }
+    } catch {
+        _ => assert false
+    }
+    }
+}

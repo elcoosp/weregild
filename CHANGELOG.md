@@ -343,3 +343,13 @@ The first release of weregild, the billing and invoicing library for the Blood l
   125,165 -> 97,807 (-22%), `bench_store_save_events_200` 571,327 -> 506,169 (-11%).
 - New test `store plain fields and single-char escapes round trip exactly` (WER-15) pins the plain
   and unicode fast paths and each single escape character. 686 tests.
+
+### Wave 36 (store row parsing without split)
+
+- `weregild.store`: `parse_events_section` and `parse_invoice_section` now locate their tab
+  separators with a `field_end` byte scan and slice the row, instead of `split("\t")` plus a
+  second clone per field. ABBA (2 arms each, 3 samples): `bench_store_load_events_200`
+  496,305 -> 438,156 insts (-11.8%), 915 -> 615 allocs; `bench_store_load_invoice` 52,273 ->
+  47,912 insts (-8.6%), 95 -> 75 allocs; book and anchor loaders unchanged.
+- New adversarial test `store adversarial event and line rows with a wrong tab count fail
+  Malformed` (WER-26, WER-17) covers short rows, extra fields and a non-numeric `at`. 687 tests.

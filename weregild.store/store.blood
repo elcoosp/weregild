@@ -177,6 +177,18 @@ priv fn unesc(field: str) -> Option<str> {
     .Some(out)
 }
 
+priv fn field_end(text: str, from: u64) -> Option<u64> {
+    let i: u64 = from
+    let n: u64 = text.len()
+    while i < n {
+        if text.byte(i) == 9u8 {
+            return .Some(i)
+        }
+        i += 1u64
+    }
+    .None
+}
+
 priv fn status_text(status: weregild.invoice.InvoiceStatus) -> str {
     match status {
         weregild.invoice.InvoiceStatus.Draft => "Draft",
@@ -401,24 +413,43 @@ priv fn parse_invoice_section<C: weregild.currency.Currency + std.Copy>(
     let i: u64 = 0u64
     while i < count {
         let row: str = rows[4u64 + i].clone()
-        let r: Vec<str> = row.split("\t")
-        if r.len() != 5u64 || r[0] != "LINE" {
-            fail std.Malformed { at: 0u64 }
-        }
-        let description: str = match unesc(r[1].clone()) {
+        let t1: u64 = match field_end(row, 0u64) {
             .Some(v) => v,
             .None => fail std.Malformed { at: 0u64 }
         }
-        let quantity: decimal.Decimal = match parse_dec_opt(r[2].clone()) {
+        if row[0u64..t1] != "LINE" {
+            fail std.Malformed { at: 0u64 }
+        }
+        let t2: u64 = match field_end(row, t1 + 1u64) {
+            .Some(v) => v,
+            .None => fail std.Malformed { at: 0u64 }
+        }
+        let t3: u64 = match field_end(row, t2 + 1u64) {
+            .Some(v) => v,
+            .None => fail std.Malformed { at: 0u64 }
+        }
+        let t4: u64 = match field_end(row, t3 + 1u64) {
+            .Some(v) => v,
+            .None => fail std.Malformed { at: 0u64 }
+        }
+        match field_end(row, t4 + 1u64) {
+            .Some(_) => fail std.Malformed { at: 0u64 },
+            .None => ()
+        }
+        let description: str = match unesc(row[t1 + 1u64..t2].clone()) {
+            .Some(v) => v,
+            .None => fail std.Malformed { at: 0u64 }
+        }
+        let quantity: decimal.Decimal = match parse_dec_opt(row[t2 + 1u64..t3]) {
             .Some(v) => v,
             .None => fail std.Malformed { at: 0u64 }
         }
         let cur_i: C = cur
-        let unit_price: weregild.money.Money<C> = match parse_money_opt<C>(r[3].clone(), move cur_i) {
+        let unit_price: weregild.money.Money<C> = match parse_money_opt<C>(row[t3 + 1u64..t4], move cur_i) {
             .Some(v) => v,
             .None => fail std.Malformed { at: 0u64 }
         }
-        let bps64: u64 = match parse_u64_opt(r[4].clone()) {
+        let bps64: u64 = match parse_u64_opt(row[t4 + 1u64..row.len()]) {
             .Some(v) => v,
             .None => fail std.Malformed { at: 0u64 }
         }
@@ -748,23 +779,42 @@ priv fn parse_events_section(rows: Vec<str>) -> Vec<weregild.usage.UsageEvent> f
     let i: u64 = 0u64
     while i < count {
         let row: str = rows[1u64 + i].clone()
-        let r: Vec<str> = row.split("\t")
-        if r.len() != 5u64 || r[0] != "EVENT" {
+        let t1: u64 = match field_end(row, 0u64) {
+            .Some(v) => v,
+            .None => fail std.Malformed { at: 0u64 }
+        }
+        if row[0u64..t1] != "EVENT" {
             fail std.Malformed { at: 0u64 }
         }
-        let id: str = match unesc(r[1].clone()) {
+        let t2: u64 = match field_end(row, t1 + 1u64) {
             .Some(v) => v,
             .None => fail std.Malformed { at: 0u64 }
         }
-        let metric: str = match unesc(r[2].clone()) {
+        let t3: u64 = match field_end(row, t2 + 1u64) {
             .Some(v) => v,
             .None => fail std.Malformed { at: 0u64 }
         }
-        let quantity: decimal.Decimal = match parse_dec_opt(r[3].clone()) {
+        let t4: u64 = match field_end(row, t3 + 1u64) {
             .Some(v) => v,
             .None => fail std.Malformed { at: 0u64 }
         }
-        let at: u64 = match parse_u64_opt(r[4].clone()) {
+        match field_end(row, t4 + 1u64) {
+            .Some(_) => fail std.Malformed { at: 0u64 },
+            .None => ()
+        }
+        let id: str = match unesc(row[t1 + 1u64..t2].clone()) {
+            .Some(v) => v,
+            .None => fail std.Malformed { at: 0u64 }
+        }
+        let metric: str = match unesc(row[t2 + 1u64..t3].clone()) {
+            .Some(v) => v,
+            .None => fail std.Malformed { at: 0u64 }
+        }
+        let quantity: decimal.Decimal = match parse_dec_opt(row[t3 + 1u64..t4]) {
+            .Some(v) => v,
+            .None => fail std.Malformed { at: 0u64 }
+        }
+        let at: u64 = match parse_u64_opt(row[t4 + 1u64..row.len()]) {
             .Some(v) => v,
             .None => fail std.Malformed { at: 0u64 }
         }
