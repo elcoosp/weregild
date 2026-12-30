@@ -1,90 +1,61 @@
 # weregild — RESUME (read this first after the machine is back)
 
-Local-only project (`~/Documents/Repos/weregild`, no GitHub push, no PRs — Louis's hold).
-Toolchain: `export PATH="$HOME/.blood/bin:$PATH"` (Blood 0.0.25); z3 at `/opt/homebrew/bin/z3`.
+Local project at `~/Documents/Repos/weregild`, remote `origin` =
+`https://github.com/elcoosp/weregild` (PRIVATE; no PRs, no issues, Louis pushes himself).
+Toolchain: `export PATH="$HOME/.blood/bin:$PATH"` (Blood 0.0.26); z3 at `/opt/homebrew/bin/z3`.
 
 ## Where we are
 
-- HEAD: `6b95318`, tag `v0.1.0` (release 0.1.0). Remote `origin` =
-  `https://github.com/elcoosp/weregild` (PRIVATE). Working tree clean.
-- Waves 1–26 are committed locally. 10 workspace members: `weregild`, `weregild.model`,
-  `weregild.bench`, `weregild.gates`, `weregild.pdf`, `weregild.cli`, `weregild.billing`,
-  `weregild.store`, `weregild.fuzz`, `examples`.
-- Registry: `inv.toml` 28 invariants (WER-01..WER-28). 694 tests, 163/163 API coverage,
-  56 trap sites all allowlisted, z3 SMT 25 files / 188 checks unsat, 48 bench rows.
+- HEAD: `2efdcbf` on `main`, working tree clean, pushed; tag `v0.1.0` (release 0.1.0, predates
+  waves 26–52). Ten workspace members: `weregild`, `weregild.model`, `weregild.bench`,
+  `weregild.gates`, `weregild.pdf`, `weregild.cli`, `weregild.billing`, `weregild.store`,
+  `weregild.fuzz`, `examples`.
+- Registry: `inv.toml` 28 invariants (WER-01..WER-28). 695 tests, 163/163 API coverage,
+  56 trap sites allowlisted, z3 SMT 25 files / 188 checks unsat, 48 bench rows.
 
-## Last measured gate (wave 26, before the pause)
+## Gate (wave 52, `tools/ci.sh` runs the same steps)
 
 ```
 blood check            -> ok
 blood lint             -> 0 findings
-blood test             -> 694 passed, 0 failed
+blood test             -> 695 passed, 0 failed
 blood run weregild.gates.main -- weregild                     -> G0 no-float OK (54 files)
-blood run weregild.gates.main -- --inv-map <9 members>        -> OK (694 tests scanned)
+blood run weregild.gates.main -- --inv-map <9 members>        -> OK (695 tests scanned)
 blood run weregild.gates.main -- --api-coverage weregild      -> OK (163/163)
 blood run weregild.gates.main -- --trap-audit                 -> OK (56 sites, 56 allowlisted)
+blood run weregild.gates.main -- --doc-counts                 -> OK (quoted counts match the tree)
 sh proof/smt/run.sh                                           -> files=25 checks=188 failed=0
+bash tools/cli_adversarial.sh <cli-binary>                    -> 35 passed, 0 failed
 ```
 
 Use an isolated db dir per lane: `blood --db /tmp/wg-<lane>-db ...`.
 
-## What wave 26 changed (perf pass, instruction-count verified)
+## Rules that keep it honest
 
-| benchmark | insts/iter before -> after | allocs | change |
-|---|---:|---|---|
-| `bench_invoice_totals_1000` | 545,009 -> 326,448 (-40%) | 0 | `line_tax_from_net(item, net)` private helper; `Invoice.totals` / `LineItem.gross` stop recomputing the net |
-| `bench_billing_run_50` | 452,326 -> 368,674 (-18%) | — | `billing.run` passes its totals to private `invoice_doc_with` |
-| `bench_audit_verify_500` | 935,835 -> 804,328 (-14%) | 1000 -> 501 | one reusable 8-byte `Bytes` (`seq_digest_into`) across the chain walk |
-| `bench_pdf_render_invoice_60` | 173,045 -> 114,958 (-34%) | 179 -> 39 | `push_escaped_text` writes escapes straight into the content-stream buffer |
+- A hot-path change is accepted on an interleaved A/B/B/A pair (`git stash` between arms),
+  never on a single before/after run; instruction counts and allocations are load-independent,
+  wall-clock ns on this shared host are not publishable unless load < 8.
+- Every wave is blind-reviewed by a subagent that did not write it; only a live repro blocks.
+- The doc-counts gate (`--doc-counts`) fails when a count quoted in `README.md` or `CLAIMS.md`
+  drifts from the tree. Update the quoted number or the tree, never the gate's expectations.
 
-Reverted as noise: a `wrap()` scale fast path in `Money.add` (-0.6% insts only).
-Trap allowlist updated (`line_tax_from_net:cast|fallback` replaces `LineItem.tax:*`).
+## What is in the tree from the overnight waves (26–52)
 
-## What was in flight at the pause
+- Toolchain 0.0.26 migration; `Money.add` signed-magnitude fast path; `payload_digest` stack
+  buffer; store `esc`/`unesc` fast paths, tab-scan row parsing, consumed rows, direct buffer
+  writes; PDF `clip_text`/`push_escaped_text` fast paths; shared `line_item_row`; wire path
+  proven to sit at the std JSON codec floor (`bench/wire_profile.sh`).
+- `bench/baseline.json` refreshed twice (48 rows); its `median_ns` columns are loaded values.
+- Defects fixed: `InvoiceBook.next_number` overflow at the `u64` ceiling (now fails
+  `std.Overflow`), store loaders now enforce the 64 KiB field bound, `billing.run` no longer
+  mutates the caller's book on a failed run, CLI `fx` single rounding and negative-amount
+  check, `pdf.page_count_for_rows`/`text_width` overflow guards, reference model and gate
+  tokenizer totality. Details per wave in `CHANGELOG.md` and `docs/PERF.md`.
 
-- A fresh 47-row `bench/baseline.json` save (`blood bench weregild.bench --samples 8
-  --warmup-ms 50 --min-ms 50 --save bench/baseline.json`) was started right before the
-  pause. `--save` **appends** a second JSON object; if the file has two lines, keep the
-  last line only (otherwise `--compare` fails with Extra data), then run
-  `blood bench weregild.bench --samples 8 --warmup-ms 50 --min-ms 50 --compare bench/baseline.json`
-  (expect exit 0; `wall_suspect` rows clear after 3 passes; the machine is shared and
-  loaded, so a retry is normal).
-- If the baseline save did not finish, `bench/baseline.json` is still the valid wave-22
-  47-row baseline; just re-run the save above.
+## Next candidates, in order of expected value
 
-## Exactly what to do next (when the machine is back)
-
-1. `cd ~/Documents/Repos/weregild && git status --short` — expect clean. Confirm `blood
-   --version` is 0.0.25.
-2. Normalise `bench/baseline.json` if it has two JSON objects (keep the newest line),
-   commit if it changed, then run the compare above.
-3. Re-run the gate block from "Last measured gate" above to confirm nothing drifted.
-4. Perf improvements continue from here — the next candidates, in order of expected value:
-   - `weregild.pdf/layout.blood`: `clip_text` allocates a new `str` per row field; a
-     `clip_text_into(out, ...)` or width-bounded slice would cut the remaining 39 allocs.
-   - `weregild.wire.encode_invoice` / `decode_invoice` (1.8M / 1.2M insts per 1000 lines):
-     string building via `decimal.Decimal.to_str` and JSON struct cloning.
-   - `AuditLog.append`: still allocates `std.bytes.of_str(payload)` per append; short
-     payloads (<128 bytes) could be copied to a stack buffer (needs a trap-allowlist entry).
-   - Measure with `insts` (`--save` a temp JSON and read the `insts` field), not wall
-     time: the shared Mac mini is at load 70–90 and wall medians swing 2–3x.
-5. Competitor context (docs/internal/COMPETITORS.md): blood-money is ~1.5x faster on dependent
-   `Money.add` chains; weregild is 55–70x faster on multiply+round. Its source copy and
-   bench copy live under `~/.capy/work/wg-competitors/` (never inside this repo).
-
-## Useful commands
-
-```sh
-export PATH="$HOME/.blood/bin:$PATH"
-cd ~/Documents/Repos/weregild
-blood --db /tmp/wg-w27-db check && blood --db /tmp/wg-w27-db lint && blood --db /tmp/wg-w27-db test
-blood --db /tmp/wg-w27-db run weregild.gates.main -- weregild
-blood --db /tmp/wg-w27-db run weregild.gates.main -- --inv-map weregild weregild.model \
-  weregild.pdf weregild.cli weregild.billing weregild.store weregild.fuzz weregild.bench weregild.gates
-blood --db /tmp/wg-w27-db run weregild.gates.main -- --api-coverage weregild
-blood --db /tmp/wg-w27-db run weregild.gates.main -- --trap-audit
-sh proof/smt/run.sh
-```
-
-Captain artifacts: `~/.capy/artifacts/captain-bloody/reports/jam_01MAWVP37ZC7R50F0CNHT19RGP.md`
-(waves 1–25; wave 26 is in CHANGELOG.md and docs/PERF.md).
+- `weregild.store` load: `bench_store_load_events_200` ~394k insts (200 events) — the per-event
+  `unesc` clones are inherent to the owned API; the rest is `decimal.Decimal.parse`.
+- `bench_pdf_render_invoice_128` ~155k insts — remaining cost is per-row text operators.
+- `bench_wire_encode_invoice_1000` ~1.6M insts — at the std JSON codec floor (documented).
+- A version bump and release note before any public push (the `v0.1.0` tag predates waves 26–52).

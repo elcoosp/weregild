@@ -1,8 +1,7 @@
 # weregild — release readiness checklist
 
-Release: **0.1.0** (2026-12-28). Toolchain: Blood `0.0.25`. This checklist is verified
-against the repository tree at the WAVE 19 snapshot (678 tests); every ticked line names the file or
-command that proves it. Unticked items are not present in the tree and are not claimed.
+Release: **0.1.0** (2026-12-28). Toolchain: Blood `0.0.26`. This checklist is verified
+against the current tree (695 tests); every ticked line names the file or command that proves it. Unticked items are not present in the tree and are not claimed.
 
 ## Licensing and top-level files
 
@@ -41,12 +40,12 @@ command that proves it. Unticked items are not present in the tree and are not c
       T3 20, T4 1 (`WER-21`); all statuses present.
 - [x] The single T4 entry `WER-21` carries a `justification` (glotte CLDR dataset, exact
       fallback path).
-- [x] Artifact hashes current: all 19 hashed artifacts in `inv.toml` match the SHA-256 of
+- [x] Artifact hashes current: all 20 hashed artifacts in `inv.toml` match the SHA-256 of
       their `proof/` file (verified by recomputation).
 - [x] `docs/TRAP_AUDIT.md` summary: 83 sites, 83 classified, 0 open caveats, 0 `assert`,
       0 native `/` in library source.
 - [x] `proof/TIER_AUDIT.md` and `proof/API_COVERAGE.md` present.
-- [x] `proof/INV_MAP.md` present (694 tests mapped, 0 missing INV-id; W19 INV-id gate scanned 652).
+- [x] `proof/INV_MAP.md` present (695 tests mapped, 0 missing INV-id).
 - [x] `proof/z3_proofs.json` and `proof/smt/run.sh` present; 25 `.smt2` files (188
       checks) in `proof/smt/`.
 - [x] `proof/coag_campaign.json` present (9 targets; two-seed soak 294,912 executions at
@@ -58,12 +57,12 @@ command that proves it. Unticked items are not present in the tree and are not c
 
 - [x] `check` — 9 workspace members ok.
 - [x] `lint` — 0 findings.
-- [x] `test` — 694 tests passed, 0 failed; full `tools/ci.sh --with-bench --with-cli` dry
+- [x] `test` — 695 tests passed, 0 failed; full `tools/ci.sh --with-bench --with-cli` dry
       run exits 0 (`docs/RELEASE_EVIDENCE.md`, Wave 19 dry run).
 - [x] Trap-audit gate (`--trap-audit`) — 56 sites, 56 allowlisted, 0 unreviewed, 0 stale.
 - [x] G0 no-float gate — `blood run weregild.gates.main -- weregild` green (54 files
       scanned).
-- [x] INV-id gate (`--inv-map` over all 9 members) — 694 tests scanned, 0 missing.
+- [x] INV-id gate (`--inv-map` over all 9 members) — 695 tests scanned, 0 missing.
 - [x] API-coverage gate (`--api-coverage weregild`) — 163/163 mapped, 0 uncovered,
       0 stale.
 - [x] SMT proofs — `sh proof/smt/run.sh`, 25 files / 188 checks, 0 failures, all

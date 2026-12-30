@@ -42,26 +42,26 @@ phase gates map as noted in `inv.toml`.
 | WER-25 | Gate self-consistency: the INV-id gate counts test titles, preceding comments and body comments correctly and never accepts near-miss tokens. | T0 | enforced | — (`weregild.gates/invmap_tests.blood`) |
 | WER-26 | Store atomic replacement: a save leaves either the old or the new file, never a torn file, and no temp file survives a successful save. | T3 | proven | `proof/wer26_store_atomic.json` |
 | WER-27 | Money addition is commutative and associative on the bounded domain (`a+b = b+a`, `(a+b)+c = a+(b+c)`). | T3 | proven | `proof/wer27_add_algebra.json` |
-| WER-28 | Audit anchor soundness: an `Anchor` (head, size, keyed mac) verifies a log only if the log's Merkle root and length equal the anchored ones and the keyed digest matches, so rollback, extension and rewrite of the log fail verification. | T2 | stated | `proof/wer28_anchor.json` (declared in `inv.toml`, not yet written; `artifact_hash` empty; model proof `proof/smt/wer28_anchor.smt2` present) |
+| WER-28 | Audit anchor soundness: an `Anchor` (head, size, keyed mac) verifies a log only if the log's Merkle root and length equal the anchored ones and the keyed digest matches, so rollback, extension and rewrite of the log fail verification. | T3 | proven | `proof/wer28_anchor.json` |
 
-Registry-wide totals (checked against `inv.toml`): 28 invariants — tiers T0 6, T2 2, T3 19,
-T4 1; statuses enforced 6, modeled 1, proven 19, stated 2 (WER-21, WER-28). 19 invariants
-carry a present SHA-256-stamped JSON artifact under `proof/`; WER-28 declares
-`proof/wer28_anchor.json` with an empty `artifact_hash`, which is not yet on disk (its
-T2 tests and the `proof/smt/wer28_anchor.smt2` model proof exist, so the row stays
-`stated`/T2 and the artifact + T3 promotion are pending). WER-01..WER-28 also carry the
+Registry-wide totals (checked against `inv.toml`): 28 invariants — tiers T0 6, T2 1, T3 20,
+T4 1; statuses enforced 6, modeled 1, proven 20, stated 1 (WER-21, the T4 justified
+residue). 20 invariants carry a present SHA-256-stamped JSON artifact under `proof/`; the
+rows without an artifact hash are the six T0 enforced invariants, the SMT-only WER-22
+(`artifact = ""`) and the T4 residue WER-21. WER-01..WER-28 also
+carry the
 SMT files, contracts and phase-gate assignments listed in `inv.toml` under
 `extra_artifacts`, `mechanism` and `gate`; read those from the registry.
 
 ## Gates
 
 The finish gate (see `docs/STATUS.md`) runs the whole evidence set. Current state measured
-on the W19 tree (2026-12-28, Blood 0.0.25):
+on the wave-51 tree (2026-12-30, Blood 0.0.26):
 
 | Gate | Command | Meaning | State |
 |---|---|---|---|
 | G0 | `blood run weregild.gates.main -- weregild` | No binary float in library source (token-level scan; 54 files) + spec/API invariants. | pass |
-| INV-id | `blood run weregild.gates.main -- --inv-map <members>` | Every test cites an INV-id (694 tests scanned, 0 missing); map in `proof/INV_MAP.md`. | pass |
+| INV-id | `blood run weregild.gates.main -- --inv-map <members>` | Every test cites an INV-id (695 tests scanned, 0 missing); map in `proof/INV_MAP.md`. | pass |
 | API-coverage | `blood run weregild.gates.main -- --api-coverage weregild` | Every public function of package `weregild` maps to an INV-id (163/163 mapped, 163 entries, 0 uncovered, 0 stale; `proof/API_COVERAGE.md`). | pass |
 | trap-audit | `blood run weregild.gates.main -- --trap-audit` | Every trap site in the library is allowlisted/reviewed (56 sites, 56 allowlisted, 0 unreviewed, 0 stale; `docs/TRAP_AUDIT.md`). | pass |
 | SMT | `sh proof/smt/run.sh` | Every `(check-sat)` in `proof/smt/*.smt2` answers `unsat` under Z3 5.5.0 (25 files, 188 checks, 0 failed; `docs/SMT_PROOFS.md`, `proof/z3_proofs.json`). | pass |
@@ -75,13 +75,13 @@ are recorded per invariant in `inv.toml` and summarised in `docs/STATUS.md`.
 | Evidence | Count | Where |
 |---|---:|---|
 | Invariants in the registry | 28 | `inv.toml` |
-| Primary proof artifacts (SHA-256 stamped) | 19 present; 1 declared pending (WER-28 `proof/wer28_anchor.json`) | `proof/wer*.json` |
+| Primary proof artifacts (SHA-256 stamped) | 20 present (the T0 enforced rows, WER-22 and WER-21 carry no artifact hash) | `proof/wer*.json` |
 | Contract artifacts (additional, referenced by `extra_artifacts`) | 6 | `proof/wer*_contracts.json` |
 | SMT-LIB2 proof files / obligations | 25 files / 188 checks, 0 failed | `proof/smt/*.smt2`, `docs/SMT_PROOFS.md` |
 | External Python-decimal oracle entries | 52,116 entries, 0 failures | `fixtures/goldens.json`, `docs/ORACLE.md`, `proof/oracle_diff.json` |
 | Coag campaign targets | 9 targets; latest run 147,456 executions (16,384 each, seed 20261229); two-seed soak 294,912 executions, 0 failures | `proof/coag_campaign.json`, `docs/FUZZING.md` |
 | Trap sites audited | 56 sites in the library, 56 allowlisted, 0 unreviewed, 0 stale (gate); 83 sites classified in the audit, 0 open | `docs/TRAP_AUDIT.md`, `proof/trap_allowlist.txt` |
-| Test declarations mapped to INV-ids | 694 tests, 0 missing | `proof/INV_MAP.md` |
+| Test declarations mapped to INV-ids | 695 tests, 0 missing | `proof/INV_MAP.md` |
 | Public functions mapped to INV-ids | 163/163 | `proof/API_COVERAGE.md` |
 
 Every claim above is backed by the named file or gate; a claim without a live artifact or

@@ -493,3 +493,21 @@ The first release of weregild, the billing and invoicing library for the Blood l
 - `bench/baseline.json` merged with two full-suite passes (`--samples 5`, load 31-36); no row moved
   more than 4% against the wave-46 file, confirming the wave-47 to wave-50 correctness fixes did
   not disturb the hot paths. 48 rows.
+
+### Wave 52 (README/doc refresh + doc-counts gate)
+
+- Refreshed top-level docs after the overnight waves: `README.md` (nine → 9 coag fuzz targets,
+  counts 695), `RESUME.md` rewritten to the wave-52 state, `ARCHITECTURE.md` toolchain pin
+  0.0.26, `CLAIMS.md` snapshot header (wave-51 tree, Blood 0.0.26), `docs/STATUS.md` gate row.
+  Quickstart commands re-run and byte-compared against the README output blocks.
+- New gate `blood run weregild.gates.main -- --doc-counts`: recomputes the live counts (tests
+  mapped to an INV-id, registry invariants with T3/T2/T4 split, proven status, hashed artifacts,
+  mapped public functions, allowlisted trap sites, SMT files/checks, benchmark rows, coag fuzz
+  targets, toolchain pin) and fails when a phrase quoted in `README.md` or `CLAIMS.md` no longer
+  matches, or has been dropped. Wired into `tools/ci.sh`, the README command block and
+  `docs/RELEASE.md`. Self-test `doc counts gate flags a drifted or missing quoted count`
+  (WER-25). 695 tests.
+- Stale registry claims fixed in `CLAIMS.md` (WER-28 is T3/proven with its artifact; totals now
+  T2 1, T3 20, proven 20, stated 1 (WER-21), 20 hashed artifacts), `docs/RELEASE.md` (toolchain
+  0.0.26, 20/20 hashed artifacts, WAVE 14 paragraph relabelled historical) and
+  `docs/RELEASE_CHECKLIST.md` (toolchain and 695-test snapshot).

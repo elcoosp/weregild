@@ -20,7 +20,7 @@ rolled back, and how its dependencies are pinned. It is the companion to
 
 ## Release gate command list
 
-Run every command from the repository root with Blood `0.0.25` on `PATH`:
+Run every command from the repository root with Blood `0.0.26` on `PATH`:
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
@@ -32,7 +32,7 @@ blood --db "$DB" check
 # 2. Lint (expect: ok: 0 lint findings)
 blood --db "$DB" lint
 
-# 3. Full deterministic test suite (expect: 549 passed, 0 failed)
+# 3. Full deterministic test suite (expect: 695 passed, 0 failed)
 blood --db "$DB" test
 
 # 4. G0 no-float gate over the library source
@@ -44,6 +44,7 @@ blood --db "$DB" run weregild.gates.main -- --inv-map \
   weregild.store weregild.fuzz weregild.bench weregild.gates
 
 # 6. Trap-site gate: every trap site is allowlisted (expect: 56 sites, 56 allowlisted)
+blood run weregild.gates.main -- --doc-counts   # quoted counts in README/CLAIMS vs the tree
 blood --db "$DB" run weregild.gates.main -- --trap-audit
 
 # 7. API-coverage gate: every public function is mapped to an INV-id (163/163)
@@ -65,14 +66,14 @@ blood --db "$DB" build weregild.cli.main -o /tmp/weregild
 /tmp/weregild fx 100.00 EUR USD
 /tmp/weregild invoice --out /tmp/weregild-invoice.pdf
 
-# 11. Coag fuzz campaign edge (fresh work directory; 8 targets)
+# 11. Coag fuzz campaign edge (fresh work directory; 9 targets)
 blood --db "$DB" check weregild.fuzz
 blood --db "$DB" build weregild.fuzz.main -o /tmp/wg-fuzz
 rm -rf /tmp/wg-fuzz-work /tmp/wg-fuzz-evidence.json
 /tmp/wg-fuzz 20261228 4096 2 /tmp/wg-fuzz-work /tmp/wg-fuzz-evidence.json
 ```
 
-Expected evidence for the current snapshot (WAVE 14, 645 tests): 9 members checked, 535
+Historical evidence (WAVE 14 snapshot, 645 tests; kept as a record — current counts are in `docs/STATUS.md`): 9 members checked, 535
 tests passed, G0 `OK` over the library tree (45 files scanned), INV-id gate `0 missing`,
 trap-audit gate `54 sites, 54 allowlisted, 0 unreviewed, 0 stale`, API coverage `162/162
 mapped, 0 uncovered, 0 stale`, SMT `files=24 checks=178 failed=0` over
@@ -93,7 +94,7 @@ A release is ready only when all of the following hold:
    caveats, 0 `assert` sites and 0 native `/` sites in library source (`WER-17`); the
    automated trap-site gate reports 56 sites, 56 allowlisted, 0 unreviewed, 0 stale.
 3. **Artifact hashes are current.** Every `artifact_hash` in `inv.toml` must match the
-   bytes of its `proof/` artifact. Verified for 19/19 hashed artifacts at this snapshot:
+   bytes of its `proof/` artifact. Verified for 20/20 hashed artifacts at this snapshot:
    `sha256sum proof/...` matches `inv.toml`.
 4. **No T4 without justification.** The single registry T4 entry (`WER-21`, locale
    formatting through glotte) carries a `justification` naming the external CLDR-derived
@@ -155,13 +156,13 @@ Never consume another project of this org by cloning it into the tree; use a `De
 
 | Dependency | Source | Pin | Notes |
 |---|---|---|---|
-| `decimal` | Blood 0.0.25 std (`pkg/decimal`) | `.Blood` 0.0.25 | exact base-10 arithmetic; no binary float |
-| `merkle` | Blood 0.0.25 std (`pkg/merkle`) | `.Blood` 0.0.25 | SHA-256 leaf/node hashing for the audit chain |
-| `pdf` | Blood 0.0.25 std (`pkg/pdf`) | `.Blood` 0.0.25 | PDF validator used by tests/edge only |
-| `glotte` | `https://github.com/elcoosp/glotte.git` | tag `v0.4.0` | locale money formatting data |
+| `decimal` | Blood 0.0.26 std (`pkg/decimal`) | `.Blood` 0.0.26 | exact base-10 arithmetic; no binary float |
+| `merkle` | Blood 0.0.26 std (`pkg/merkle`) | `.Blood` 0.0.26 | SHA-256 leaf/node hashing for the audit chain |
+| `pdf` | Blood 0.0.26 std (`pkg/pdf`) | `.Blood` 0.0.26 | PDF validator used by tests/edge only |
+| `glotte` | `https://github.com/elcoosp/glotte.git` | tag `v0.5.0` | locale money formatting data |
 | `aorte` | `https://github.com/elcoosp/aorte.git` | tag `v0.1.1` | CLI argument parsing edge |
-| `coag` (`coag.campaign`, `coag.corpus`, `coag.cov`, `coag.fit`, `coag.report`) | `https://github.com/elcoosp/coag.git` | tag `v0.1.0` | fuzz campaign edge |
-| `config`, `toml`, `verify` | Blood 0.0.25 std | `.Blood` 0.0.25 | transitive dependencies of the edge tools |
+| `coag` (`coag.campaign`, `coag.corpus`, `coag.cov`, `coag.fit`, `coag.report`) | `https://github.com/elcoosp/coag.git` | tag `v0.1.1` | fuzz campaign edge |
+| `config`, `toml`, `verify` | Blood 0.0.26 std | `.Blood` 0.0.26 | transitive dependencies of the edge tools |
 
 - Pin new dependencies by annotated tag or full commit SHA, then regenerate
   `package.lock`; never float a branch.

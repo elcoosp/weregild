@@ -113,6 +113,13 @@ pub fn main() fails { std.sys.IoError, std.Malformed } {
             }
             return
         }
+        if args.len() > 0u64 && args[0u64] == "--doc-counts" {
+            let code: u8 = run_doc_counts()?
+            if code != 0u8 {
+                std.sys.Process.exit(code)
+            }
+            return
+        }
         if args.len() > 0u64 && args[0u64] == "--trap-audit" {
             let roots: Vec<str> = Vec.new<str>()
             let allowlist: str = "proof/trap_allowlist.txt"

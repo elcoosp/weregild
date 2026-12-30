@@ -1,0 +1,19 @@
+namespace weregild.gates
+
+// Doc-drift gate self-tests (engineering assertions, listed as unclassified like the
+// other gate tests).
+
+test "doc counts gate flags a drifted or missing quoted count" {
+    // INV-id: WER-25
+    let phrases: Vec<str> = Vec.new<str>()
+    phrases.push("Tests: 694 passing")
+    phrases.push("benchmarks 48 rows")
+    let good: str = "Tests: 694 passing, 0 failing; benchmarks 48 rows with budgets."
+    assert missing_phrases(good, phrases).len() == 0u64
+    let drifted: str = "Tests: 693 passing, 0 failing; benchmarks 48 rows with budgets."
+    let miss: Vec<str> = missing_phrases(drifted, phrases)
+    assert miss.len() == 1u64
+    assert miss[0u64] == "Tests: 694 passing"
+    let empty: str = ""
+    assert missing_phrases(empty, phrases).len() == 2u64
+}

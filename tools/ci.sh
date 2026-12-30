@@ -102,6 +102,7 @@ run_step "INV-id gate" "${BLOOD[@]}" run weregild.gates.main -- --inv-map \
     weregild.store weregild.fuzz weregild.bench weregild.gates
 run_step "API-coverage gate" "${BLOOD[@]}" run weregild.gates.main -- --api-coverage weregild
 run_step "trap-audit gate" "${BLOOD[@]}" run weregild.gates.main -- --trap-audit
+run_step "doc-counts gate" "${BLOOD[@]}" run weregild.gates.main -- --doc-counts
 run_step "SMT proofs" sh proof/smt/run.sh
 
 if [ "$WITH_BENCH" -eq 1 ]; then

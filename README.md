@@ -12,7 +12,7 @@
     <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.1.0-blue?style=flat-square" alt="Version 0.1.0"/></a>
     <a href="LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square" alt="License: MIT OR Apache-2.0"/></a>
     <a href="workspace.blood"><img src="https://img.shields.io/badge/blood-0.0.26-B3122E?style=flat-square" alt="Blood toolchain 0.0.26"/></a>
-    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-694%20passing-brightgreen?style=flat-square" alt="Tests passing"/></a>
+    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-695%20passing-brightgreen?style=flat-square" alt="Tests passing"/></a>
     <a href="CLAIMS.md"><img src="https://img.shields.io/badge/unsafe-0-brightgreen?style=flat-square" alt="Zero unsafe"/></a>
     <a href="inv.toml"><img src="https://img.shields.io/badge/proof-28%20invariants-B3122E?style=flat-square" alt="28 proven invariants"/></a>
   </p>
@@ -86,7 +86,7 @@ done
 - **PDF invoices** — a from-scratch PDF 1.7 writer with byte-accurate xref, escaping and
   deterministic output.
 - **Proof, not just tests** — 28 registered invariants, 25 z3 SMT files (188 checks), an
-  integer reference model as differential oracle, eight coag fuzz targets and four gate
+  integer reference model as differential oracle, 9 coag fuzz targets and four gate
   binaries.
 
 ## How it works
@@ -153,6 +153,7 @@ blood check && blood lint && blood test
 blood run weregild.gates.main -- weregild                       # G0 no-float scan
 blood run weregild.gates.main -- --api-coverage weregild       # API-invariant coverage
 blood run weregild.gates.main -- --trap-audit                   # trap allowlist
+blood run weregild.gates.main -- --doc-counts                   # quoted counts vs the tree
 blood run weregild.gates.main -- --inv-map weregild weregild.model weregild.pdf \
   weregild.cli weregild.billing weregild.store weregild.fuzz weregild.bench weregild.gates
 sh proof/smt/run.sh                                             # 25 files / 188 checks unsat
@@ -165,7 +166,7 @@ sh proof/smt/run.sh                                             # 25 files / 188
 > change before a tagged release.
 
 - Toolchain: Blood 0.0.26 (`workspace.blood`), macOS arm64 in CI.
-- Tests: 694 passing, 0 failing; API coverage 163/163; trap audit 56/56 allowlisted; SMT
+- Tests: 695 passing, 0 failing; API coverage 163/163; trap audit 56/56 allowlisted; SMT
   25 files / 188 checks unsat; benchmarks 48 rows with `slo.toml` budgets.
 - Honest limits are listed in [docs/LIMITS.md](docs/LIMITS.md) (no `fsync`, keyed digest not
   HMAC for the anchor, allocation proof for n = 2..4 only, no locale decimal parsing, no

@@ -1,0 +1,163 @@
+namespace weregild.gates
+
+// Doc-drift gate: every count quoted at the top of the repository must still match the tree.
+//
+// The gate recomputes the live counts (tests mapped to an INV-id, registry invariants and
+// their T3 share, mapped public functions, allowlisted trap sites, SMT files and checks,
+// benchmark baseline rows, coag fuzz targets and the pinned toolchain) and refuses a README
+// or CLAIMS.md phrase that quotes a different number. A phrase that no longer appears at all
+// is also a failure, so rewording cannot silently drop a claim.
+
+priv fn dc_count(text: str, needle: str) -> u64 {
+    let parts: Vec<str> = text.split(needle)
+    if parts.len() == 0u64 { 0u64 } else { parts.len() - 1u64 }
+}
+
+priv fn dc_collect(path: str, mut files: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } {
+    let entries = std.sys.Fs.list(path) catch {
+        _ => {
+            std.sys.Stdio.eprintln("doc counts: cannot list $path")
+            return
+        }
+    }
+    for ent in entries {
+        let child: str = std.path.join(path, ent.name)
+        if ent.kind is .Dir {
+            dc_collect(child, mut files)
+        } else if ent.name.ends_with(".blood") {
+            files.push(child)
+        }
+    }
+}
+
+priv fn dc_test_count(roots: [str]) -> u64 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let files: Vec<str> = Vec.new<str>()
+    for r in roots {
+        dc_collect(r, mut files)
+    }
+    let total: u64 = 0u64
+    for f in files {
+        let text: str = std.sys.Fs.read_text(f)?
+        total += scan_tests(text).len()
+    }
+    total
+}
+
+priv fn dc_trap_count(root: str) -> u64 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let files: Vec<str> = Vec.new<str>()
+    dc_collect(root, mut files)
+    let total: u64 = 0u64
+    for f in files {
+        if f.ends_with("_tests.blood") { continue }
+        let text: str = std.sys.Fs.read_text(f)?
+        total += scan_trap_sites(f, text).len()
+    }
+    total
+}
+
+priv fn dc_smt_counts() -> (u64, u64) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let entries = std.sys.Fs.list("proof/smt")?
+    let files: u64 = 0u64
+    let checks: u64 = 0u64
+    for ent in entries {
+        if !ent.name.ends_with(".smt2") { continue }
+        files += 1u64
+        let text: str = std.sys.Fs.read_text(std.path.join("proof/smt", ent.name))?
+        checks += dc_count(text, "\n(check-sat)\n")
+    }
+    (files, checks)
+}
+
+/// Phrase(s) that must appear in `text`; returns the missing ones in order.
+pub fn missing_phrases(text: str, phrases: Vec<str>) -> Vec<str> {
+    let missing: Vec<str> = Vec.new<str>()
+    for p in phrases {
+        if !text.contains(p) {
+            missing.push(p.clone())
+        }
+    }
+    missing
+}
+
+pub fn run_doc_counts() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let roots: [str; 9] = [
+        "weregild", "weregild.model", "weregild.pdf", "weregild.cli", "weregild.billing",
+        "weregild.store", "weregild.fuzz", "weregild.bench", "weregild.gates"
+    ]
+    let tests: u64 = dc_test_count(roots)?
+    let inv_text: str = std.sys.Fs.read_text("inv.toml")?
+    let invariants: u64 = dc_count(inv_text, "[[inv]]")
+    let t3: u64 = dc_count(inv_text, "tier = \"T3\"")
+    let proven: u64 = dc_count(inv_text, "status = \"proven\"")
+    let hashed: u64 = dc_count(inv_text, "artifact_hash = \"sha256:")
+    let api: u64 = API_TABLE.len()
+    let traps: u64 = dc_trap_count("weregild")?
+    let smt: (u64, u64) = dc_smt_counts()?
+    let bench_text: str = std.sys.Fs.read_text("bench/baseline.json")?
+    let rows: u64 = dc_count(bench_text, "\"name\":\"weregild.bench.")
+    let fuzz_text: str = std.sys.Fs.read_text("weregild.fuzz/main.blood")?
+    let targets: u64 = dc_count(fuzz_text, "fn name() -> str { \"wer-")
+    let ws_text: str = std.sys.Fs.read_text("workspace.blood")?
+    let toolchain: str = workspace_toolchain(ws_text)
+
+    std.sys.Stdio.write_out("doc counts: live tests=$tests invariants=$invariants t3=$t3 api=$api trap_sites=$traps smt=${smt.0}/${smt.1} bench_rows=$rows fuzz_targets=$targets toolchain=$toolchain\n")?
+
+    let readme: str = std.sys.Fs.read_text("README.md")?
+    let claims: str = std.sys.Fs.read_text("CLAIMS.md")?
+    let readme_phrases: Vec<str> = Vec.new<str>()
+    readme_phrases.push("tests-$tests%20passing")
+    readme_phrases.push("proof-$invariants%20invariants")
+    readme_phrases.push("$invariants machine-checked invariants")
+    readme_phrases.push("$invariants registered invariants")
+    readme_phrases.push("Tests: $tests passing")
+    readme_phrases.push("API coverage $api/$api")
+    readme_phrases.push("trap audit $traps/$traps allowlisted")
+    readme_phrases.push("${smt.0} files / ${smt.1} checks unsat")
+    readme_phrases.push("benchmarks $rows rows")
+    readme_phrases.push("$t3 invariants with z3 SMT proofs")
+    readme_phrases.push("$targets coag fuzz targets")
+    readme_phrases.push("Toolchain: Blood $toolchain")
+    readme_phrases.push("blood-$toolchain-")
+    let claims_phrases: Vec<str> = Vec.new<str>()
+    claims_phrases.push("$tests tests scanned")
+    claims_phrases.push("($api/$api mapped")
+    claims_phrases.push("$traps sites, $traps allowlisted")
+    claims_phrases.push("${smt.0} files, ${smt.1} checks")
+    claims_phrases.push("$tests tests, 0 missing")
+    claims_phrases.push("$api/$api |")
+    claims_phrases.push("proven $proven")
+    claims_phrases.push("T3 $t3,")
+    claims_phrases.push("T4 1;")
+    claims_phrases.push("$hashed invariants carry a present")
+    claims_phrases.push("$hashed present")
+    let readme_missing: Vec<str> = missing_phrases(readme, readme_phrases)
+    let claims_missing: Vec<str> = missing_phrases(claims, claims_phrases)
+    for p in readme_missing {
+        std.sys.Stdio.write_out("doc counts: README.md is missing the phrase \"$p\"\n")?
+    }
+    for p in claims_missing {
+        std.sys.Stdio.write_out("doc counts: CLAIMS.md is missing the phrase \"$p\"\n")?
+    }
+    let failures: u64 = readme_missing.len() + claims_missing.len()
+
+    if failures > 0u64 {
+        std.sys.Stdio.write_out("doc counts gate: FAIL ($failures quoted count(s) drifted from the tree)\n")?
+        1u8
+    } else {
+        std.sys.Stdio.write_out("doc counts gate: OK (tests $tests, invariants $invariants, T3 $t3, proven $proven, hashed $hashed, API $api, traps $traps, SMT ${smt.0}/${smt.1}, bench rows $rows, fuzz targets $targets, toolchain $toolchain)\n")?
+        0u8
+    }
+}
+
+priv fn workspace_toolchain(text: str) -> str {
+    let parts: Vec<str> = text.split("toolchain: \"")
+    if parts.len() < 2u64 {
+        return ""
+    }
+    let rest: str = parts[1].clone()
+    let tail: Vec<str> = rest.split("\"")
+    if tail.len() == 0u64 {
+        return ""
+    }
+    tail[0].clone()
+}
