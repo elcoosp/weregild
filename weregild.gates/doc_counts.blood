@@ -6,7 +6,8 @@ namespace weregild.gates
 // their T3 share, mapped public functions, allowlisted trap sites, SMT files and checks,
 // benchmark baseline rows, coag fuzz targets and the pinned toolchain) and refuses a README
 // or CLAIMS.md phrase that quotes a different number. A phrase that no longer appears at all
-// is also a failure, so rewording cannot silently drop a claim.
+// is also a failure, so rewording cannot silently drop a claim. The CI workflow must install
+// the same pinned toolchain the workspace declares.
 
 priv fn dc_count(text: str, needle: str) -> u64 {
     let parts: Vec<str> = text.split(needle)
@@ -162,11 +163,15 @@ pub fn run_doc_counts() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sy
     release_phrases.push("(expect: files=${smt.0} checks=${smt.1} failed=0)")
     release_phrases.push("$targets targets)")
     release_phrases.push("Blood `$toolchain` on `PATH`")
+    let ci_text: str = std.sys.Fs.read_text(".github/workflows/ci.yml")?
+    let ci_phrases: Vec<str> = Vec.new<str>()
+    ci_phrases.push("Install Blood $toolchain")
+    ci_phrases.push("--version $toolchain")
     let failures: u64 = 0u64
-    let checks: [str; 5] = ["README.md", "CLAIMS.md", "docs/STATUS.md", "docs/RELEASE_CHECKLIST.md", "docs/RELEASE.md"]
-    let texts: [str; 5] = [readme, claims, status_text, checklist, release]
-    let phrase_sets: [Vec<str>; 5] = [readme_phrases, claims_phrases, status_phrases, checklist_phrases, release_phrases]
-    for k in 0..5u64 {
+    let checks: [str; 6] = ["README.md", "CLAIMS.md", "docs/STATUS.md", "docs/RELEASE_CHECKLIST.md", "docs/RELEASE.md", ".github/workflows/ci.yml"]
+    let texts: [str; 6] = [readme, claims, status_text, checklist, release, ci_text]
+    let phrase_sets: [Vec<str>; 6] = [readme_phrases, claims_phrases, status_phrases, checklist_phrases, release_phrases, ci_phrases]
+    for k in 0..6u64 {
         let miss: Vec<str> = missing_phrases(texts[k], phrase_sets[k])
         for p in miss {
             std.sys.Stdio.write_out("doc counts: ${checks[k]} is missing the phrase \"$p\"\n")?

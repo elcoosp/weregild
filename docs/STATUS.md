@@ -1,6 +1,6 @@
 # weregild — status
 
-Toolchain Blood 0.0.26. Proof-first: the library is defined by `inv.toml` (28 invariants),
+Toolchain Blood 0.0.28. Proof-first: the library is defined by `inv.toml` (28 invariants),
 `SPEC.md` (frozen semantics), `weregild.model` (slow integer reference model), `PROOF_HOLES.md`
 (dependency assumptions), `docs/TRAP_AUDIT.md` (56 audited trap sites, 0 unreviewed),
 `docs/LEMMAS.md` (paper proofs), `proof/` (artifacts with sha256 hashes), `proof/INV_MAP.md`

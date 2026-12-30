@@ -519,3 +519,22 @@ The first release of weregild, the billing and invoicing library for the Blood l
   artifact-hash total, SMT files/checks, "expect:" lines in the release command list, the
   toolchain pin), in addition to `README.md` and `CLAIMS.md`. Missing or drifted phrases fail
   the gate. No quoted number changed except the toolchain bump below. 695 tests.
+
+### Wave 54 (Blood 0.0.28 toolchain migration)
+
+- Workspace pin moved to `toolchain: "0.0.28"` with an explicit `source` on every root Grant
+  (`aorte` → `https://github.com/anomalyco/blood.git` path `pkg/config`, `coag.fit` path `fit`,
+  `coag.report` path `report`, and a new `coag.cov` path `cov` grant), `package.lock` refreshed
+  (`blood pkg update`: decimal/merkle/pdf/toml/verify/config to the 0.0.28 tag, `glotte` v0.8.0,
+  `aorte` v0.1.2, `coag` v0.2.5).
+- Dependency table in `docs/RELEASE.md`, the proof-hole ledger dependences
+  (`PROOF_HOLES.md` glotte v0.8.0, aorte v0.1.2, H-10 toolchain 0.0.28), `AGENTS.md`,
+  `ARCHITECTURE.md`, `inv.toml`, `slo.toml` and `tools/ci.sh` follow the pin.
+- Blind review caught the CI workflow still installing Blood 0.0.26: both
+  `.github/workflows/ci.yml` install steps now request 0.0.28, and `--doc-counts` reads that
+  file too, failing when `Install Blood <pin>` or `--version <pin>` drifts from
+  `workspace.blood`. Live docs still quoting 0.0.25 (`AGENTS.md`, `docs/CONTRACTS.md`,
+  `docs/EXAMPLES.md`, `docs/LIMITS.md`) bumped.
+- Gate run on the migrated tree: `blood check` ok, `blood lint` 0 findings, `blood test`
+  695/695, G0 no-float 54 files, INV-id 695/0, API coverage 163/163, trap audit 56/56,
+  doc-counts OK (toolchain 0.0.28), SMT 25 files / 188 checks, failed 0.

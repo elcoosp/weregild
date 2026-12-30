@@ -3,7 +3,7 @@
 ## Ground rules
 
 - Language: **English only** in code, comments, docs, tests.
-- Toolchain: Blood `0.0.25`. Put it on PATH in every shell: `export PATH="$HOME/.blood/bin:$PATH"`.
+- Toolchain: Blood `0.0.28`. Put it on PATH in every shell: `export PATH="$HOME/.blood/bin:$PATH"`.
 - Read `ARCHITECTURE.md` before editing. It is the contract: thesis, juice ledger, architecture,
   perf budget, correctness gates, roadmap.
 - License: MIT OR Apache-2.0. Keep both files at the repo root.

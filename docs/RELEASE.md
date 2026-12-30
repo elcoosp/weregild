@@ -20,7 +20,7 @@ rolled back, and how its dependencies are pinned. It is the companion to
 
 ## Release gate command list
 
-Run every command from the repository root with Blood `0.0.26` on `PATH`:
+Run every command from the repository root with Blood `0.0.28` on `PATH`:
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
@@ -156,13 +156,13 @@ Never consume another project of this org by cloning it into the tree; use a `De
 
 | Dependency | Source | Pin | Notes |
 |---|---|---|---|
-| `decimal` | Blood 0.0.26 std (`pkg/decimal`) | `.Blood` 0.0.26 | exact base-10 arithmetic; no binary float |
-| `merkle` | Blood 0.0.26 std (`pkg/merkle`) | `.Blood` 0.0.26 | SHA-256 leaf/node hashing for the audit chain |
-| `pdf` | Blood 0.0.26 std (`pkg/pdf`) | `.Blood` 0.0.26 | PDF validator used by tests/edge only |
-| `glotte` | `https://github.com/elcoosp/glotte.git` | tag `v0.5.0` | locale money formatting data |
-| `aorte` | `https://github.com/elcoosp/aorte.git` | tag `v0.1.1` | CLI argument parsing edge |
-| `coag` (`coag.campaign`, `coag.corpus`, `coag.cov`, `coag.fit`, `coag.report`) | `https://github.com/elcoosp/coag.git` | tag `v0.1.1` | fuzz campaign edge |
-| `config`, `toml`, `verify` | Blood 0.0.26 std | `.Blood` 0.0.26 | transitive dependencies of the edge tools |
+| `decimal` | Blood 0.0.28 std (`pkg/decimal`) | `.Blood` 0.0.28 | exact base-10 arithmetic; no binary float |
+| `merkle` | Blood 0.0.28 std (`pkg/merkle`) | `.Blood` 0.0.28 | SHA-256 leaf/node hashing for the audit chain |
+| `pdf` | Blood 0.0.28 std (`pkg/pdf`) | `.Blood` 0.0.28 | PDF validator used by tests/edge only |
+| `glotte` | `https://github.com/elcoosp/glotte.git` | tag `v0.8.0` | locale money formatting data |
+| `aorte` | `https://github.com/elcoosp/aorte.git` | tag `v0.1.2` | CLI argument parsing edge |
+| `coag` (`coag.campaign`, `coag.corpus`, `coag.cov`, `coag.fit`, `coag.report`) | `https://github.com/elcoosp/coag.git` | tag `v0.2.5` | fuzz campaign edge |
+| `config`, `toml`, `verify` | Blood 0.0.28 std | `.Blood` 0.0.28 | transitive dependencies of the edge tools |
 
 - Pin new dependencies by annotated tag or full commit SHA, then regenerate
   `package.lock`; never float a branch.

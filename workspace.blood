@@ -1,9 +1,10 @@
 Workspace {
-    toolchain: "0.0.26"
+    toolchain: "0.0.28"
     members: ["weregild", "weregild.model", "weregild.bench", "weregild.gates", "weregild.pdf", "weregild.cli", "weregild.billing", "weregild.store", "weregild.fuzz", "examples"]
     grants: [
-        Grant { via: ["aorte", "config"], caps: [.Env, .Fs] }
-        Grant { via: ["coag.campaign", "coag.fit"], caps: [.Fs] }
-        Grant { via: ["coag.campaign", "coag.report"], caps: [.Fs] }
+        Grant { via: ["aorte", "config"], source: .Git { url: "https://github.com/anomalyco/blood.git", path: "pkg/config" }, caps: [.Env, .Fs] }
+        Grant { via: ["coag.campaign", "coag.fit"], source: .Git { url: "https://github.com/elcoosp/coag.git", path: "fit" }, caps: [.Fs] }
+        Grant { via: ["coag.campaign", "coag.report"], source: .Git { url: "https://github.com/elcoosp/coag.git", path: "report" }, caps: [.Fs] }
+        Grant { via: ["coag.campaign", "coag.cov"], source: .Git { url: "https://github.com/elcoosp/coag.git", path: "cov" }, caps: [.Fs] }
     ]
 }

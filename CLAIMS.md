@@ -56,7 +56,7 @@ SMT files, contracts and phase-gate assignments listed in `inv.toml` under
 ## Gates
 
 The finish gate (see `docs/STATUS.md`) runs the whole evidence set. Current state measured
-on the wave-51 tree (2026-12-30, Blood 0.0.26):
+on the wave-51 tree (2026-12-30, Blood 0.0.28):
 
 | Gate | Command | Meaning | State |
 |---|---|---|---|
