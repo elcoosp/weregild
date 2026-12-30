@@ -1,6 +1,6 @@
 # weregild — totality / trap audit (WER-17)
 
-Audit snapshot: 2026-12-28 (Blood 0.0.25). Scope: every public function of the pure
+Audit snapshot: 2026-12-28 (Blood 0.0.25); the gate totals were refreshed 2026-12-30 on Blood 0.0.26. Scope: every public function of the pure
 library (`weregild/*.blood`, non-test files). Private helpers are listed when a public
 function reaches them (notably the `dec_add_eq` contract helpers used by T1 `ensures`).
 
@@ -206,8 +206,8 @@ Allowlist format (`proof/trap_allowlist.txt`): one entry per line as
 authorizes every site of that kind in that function; a function with several
 sites of one kind needs only one row. Blank lines and `#` comments are ignored.
 
-Current snapshot (2026-12-28): **51 sites found, 51 allowlisted, 0 unreviewed,
-0 stale** — `index` 26, `cast` 20, `fallback` 5, `assert` 0, `div` 0. Every site
+Current snapshot (2026-12-30, Blood 0.0.26 on the wave-41 tree): **56 sites found,
+56 allowlisted, 0 unreviewed, 0 stale** (live output of `--trap-audit`). Every site
 is the guarded / unreachable / checked site described above: indexing is bounded
 by a dominating check or early return (including the five `vat.table_valid` sites
 bounded by `0..table.len()` loops), narrowing casts are widening (`u32 -> u64`,

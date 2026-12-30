@@ -337,14 +337,14 @@ See "Dependency trust".
   output path are caller-supplied CLI arguments.
 - `weregild.gates` is a read-only scanner edge (`caps: [.Fs, .Env, .Stdio, .Process]`). The
   G0 no-float scanner, the INV-id gate, the API-coverage gate and the WER-17 trap-audit
-  gate (`--trap-audit`, 54 sites, 54 allowlisted in `proof/trap_allowlist.txt`) are
+  gate (`--trap-audit`, 56 sites, 56 allowlisted in `proof/trap_allowlist.txt`) are
   token-level lexers (no regex) that skip comments and string literals; they never execute
   scanned source and never write files. The INV-id gate scans test declarations, preceding standalone comments and
   the first body comment block, and rejects near-miss tokens such as `WER-1x` or embedded
   identifiers (WER-25, covered by `weregild.gates/invmap_tests.blood`). The API-coverage
   gate (`--api-coverage weregild`) scans every non-test `pub fn` in package `weregild` and
   requires each to be mapped to at least one INV-id in a hardened string table
-  (`API_TABLE`, 162 rows; see `proof/API_COVERAGE.md`). Its output is advisory until a CI
+  (`API_TABLE`, 163 rows; see `proof/API_COVERAGE.md`). Its output is advisory until a CI
   step runs it; a missing INV-id or uncovered public function exits `1` and the finish gate
   is part of the repository workflow.
 - `weregild.model` is a pure reference model (`caps: []`) with no I/O and no dependency on

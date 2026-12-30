@@ -390,3 +390,15 @@ The first release of weregild, the billing and invoicing library for the Blood l
   224,052 -> 154,892 insts (-31%), `bench_pdf_render_invoice_60` 114,768 -> 81,993 (-28%),
   `bench_pdf_render_invoice_32` 61,928 -> 43,688 (-29%), `bench_pdf_render_invoice_1`
   23,866 -> 21,711 (-9%). Allocations unchanged. 687 tests.
+
+### Wave 42 (documentation drift sweep)
+
+- Brought the stated counts back in line with the live gates and the current tree across
+  `docs/API.md`, `docs/RELEASE.md`, `docs/RELEASE_CHECKLIST.md`, `docs/SECURITY.md`,
+  `docs/GOLDENS.md`, `docs/STATUS.md`, `docs/TRAP_AUDIT.md`, `docs/PERF.md`, `README.md`,
+  `CLAIMS.md` and `RESUME.md`: 163 public functions (was 162 in several places), 56 trap
+  sites (was 54), 687 tests (was 683), 54 G0 files (was 45), 48 benchmark rows (was 47),
+  28 invariants (T3 20, was 27 / T3 19), 25 SMT files / 188 checks (was 24 / 178).
+  Only current-state claims were changed: historical quotes stay untouched
+  (`docs/RELEASE_EVIDENCE.md`, the dated WAVE 13/14/21 snapshots in `docs/SECURITY.md` and the
+  WAVE 14 paragraph in `docs/RELEASE.md`). No source change.

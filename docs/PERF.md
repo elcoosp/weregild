@@ -486,7 +486,7 @@ the four anchor rows held instruction counts at 38789 (from_log), 39190 (verify)
 Three money benchmarks were added — `bench_money_parse`,
 `bench_money_write` and `bench_money_chain_sum_1000` (a 1,000-amount dependent sum that the
 optimizer cannot hoist out of the timed loop) — and saved a fresh `bench/baseline.json`
-(47 rows, `--samples 8 --warmup-ms 50 --min-ms 50 --save bench/baseline.json`; the `--save`
+(48 rows, `--samples 8 --warmup-ms 50 --min-ms 50 --save bench/baseline.json`; the `--save`
 output appended a second JSON object, so the file was normalised to the newest object
 before comparing). A follow-up `blood bench weregild.bench --samples 8 --warmup-ms 50
 --min-ms 50 --compare bench/baseline.json` exited 0: one `wall_suspect` row

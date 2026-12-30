@@ -5,7 +5,7 @@ Source-derived reference for weregild `0.1.0` on Blood `0.0.25`. Everything list
 sets are copied from the source at the WAVE 21 snapshot (refreshed for the W9 API-coverage
 gate surface, the WAVE 13 wire/store/CLI hardening, WAVE 18 book persistence and the
 WAVE 20-21 audit anchor); `ensures` contracts are summarised
-(see [CONTRACTS.md](CONTRACTS.md) for the full clauses). The 162 public functions of
+(see [CONTRACTS.md](CONTRACTS.md) for the full clauses). The 163 public functions of
 package `weregild` are mapped to INV-ids in `proof/API_COVERAGE.md`.
 
 Conventions used below:
@@ -1023,7 +1023,7 @@ pub struct ApiReport {
     pub errors: Vec<str>
 }
 
-pub const API_TABLE: [str; 162]
+pub const API_TABLE: [str; 163]
 
 pub fn is_inv_id(token: str) -> bool
 pub fn scan_public_fns(src: str) -> Vec<str>
@@ -1044,7 +1044,7 @@ pub fn run_api_coverage(roots: Vec<str>, table: [str]) -> u8 needs { std.sys.Fs,
 | `parse_api_table(rows)` | Parses `symbol|WER-xx[,WER-yy...]` rows into `ApiEntry` values and collects malformed-row errors. |
 | `check_api_coverage(table, public_fns)` | Checks the table against the scanned public functions and reports uncovered, stale, duplicate and empty mappings (`ApiReport`). |
 | `run_api_coverage(roots, table)` | Scans non-test `.blood` files under the roots, runs the check, prints diagnostics and `API coverage gate: OK (n/n public functions mapped, ...)` or `FAIL (...)`; returns `0`/`1`. |
-| `API_TABLE` | The declared mapping for the 162 public functions of package `weregild`; see `proof/API_COVERAGE.md`. |
+| `API_TABLE` | The declared mapping for the 163 public functions of package `weregild`; see `proof/API_COVERAGE.md`. |
 
 Trap-audit types and functions (`trap_audit.blood`):
 
@@ -1079,9 +1079,9 @@ blood run weregild.gates.main -- --inv-map --map \
   weregild weregild.model weregild.pdf weregild.cli weregild.billing \
   weregild.store weregild.fuzz weregild.bench weregild.gates
 blood run weregild.gates.main -- --api-coverage weregild
-# API coverage gate: OK (162/162 public functions mapped, 162 entries, 0 uncovered, 0 stale)
+# API coverage gate: OK (163/163 public functions mapped, 163 entries, 0 uncovered, 0 stale)
 blood run weregild.gates.main -- --trap-audit
-# trap audit gate: OK (54 sites, 54 allowlisted, 0 unreviewed, 0 stale)
+# trap audit gate: OK (56 sites, 56 allowlisted, 0 unreviewed, 0 stale)
 ```
 
 ---
