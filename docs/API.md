@@ -411,7 +411,7 @@ pub struct InvoiceBook<C: weregild.currency.Currency + std.Copy> {
 | `pub fn InvoiceBook.current<C>(book: InvoiceBook<C>) -> Invoice<C>` | The book's current invoice (a copy). |
 | `pub fn InvoiceBook.sequence<C>(book: InvoiceBook<C>) -> u64` | How many numbers the book has handed out. |
 | `pub fn InvoiceBook.applied_count<C>(book: InvoiceBook<C>) -> u64` | How many distinct keys the book has applied. |
-| `pub fn InvoiceBook.next_number<C>(mut book: InvoiceBook<C>, series_prefix: str) -> str` | Next sequential number `PREFIX-000001`, `PREFIX-000002`, ...; the counter advances by one per call. |
+| `pub fn InvoiceBook.next_number<C>(mut book: InvoiceBook<C>, series_prefix: str) -> str fails { std.Overflow }` | Next sequential number `PREFIX-000001`, `PREFIX-000002`, ...; the counter advances by one per call and fails `std.Overflow` at `u64::MAX`. |
 | `pub fn InvoiceBook.apply<C>(mut book: InvoiceBook<C>, key: IdempotencyKey, command: InvoiceCommand) -> Outcome<C> fails { InvoiceError }` | Applies a lifecycle command under `key`; a known key returns `Replayed` without changing state, journal or sequence; a refused command records nothing. |
 | `pub fn InvoiceBook.apply_once<C>(mut book: InvoiceBook<C>, move key: OneShotKey, command: InvoiceCommand) -> Outcome<C> fails { InvoiceError }` | Linear-key variant of `apply`: consumes the one-shot key; same replay/failure semantics. |
 - `InvoiceBook.rebind(book, move draft) -> InvoiceBook` — replaces `current` keeping `seq` and the key journal (WER-02/WER-19).

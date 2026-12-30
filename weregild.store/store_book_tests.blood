@@ -37,17 +37,17 @@ priv fn sb_periods() -> weregild.invoice.InvoiceBook<weregild.currency.EUR> {
     let book = sb_book("INV-000001")
     let first: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply(weregild.invoice.IdempotencyKey.from("key-1"), weregild.invoice.InvoiceCommand.Issue) ?? sb_reject()
     assert first.is_applied()
-    let n1: str = book.next_number("INV")
+    let n1: str = (book.next_number("INV") ?? "")
     assert n1 == "INV-000001"
     let book2 = weregild.invoice.InvoiceBook.rebind(book, sb_draft("INV-000002"))
     let second: weregild.invoice.Outcome<weregild.currency.EUR> = book2.apply(weregild.invoice.IdempotencyKey.from("key-2"), weregild.invoice.InvoiceCommand.Void) ?? sb_reject()
     assert second.is_applied()
-    let n2: str = book2.next_number("INV")
+    let n2: str = (book2.next_number("INV") ?? "")
     assert n2 == "INV-000002"
     let book3 = weregild.invoice.InvoiceBook.rebind(book2, sb_draft("INV-000003"))
     let third: weregild.invoice.Outcome<weregild.currency.EUR> = book3.apply(weregild.invoice.IdempotencyKey.from("key-3"), weregild.invoice.InvoiceCommand.Issue) ?? sb_reject()
     assert third.is_applied()
-    let n3: str = book3.next_number("INV")
+    let n3: str = (book3.next_number("INV") ?? "")
     assert n3 == "INV-000003"
     book3
 }
@@ -91,7 +91,7 @@ store book round trip empty book" {
         assert back.current().line_count() == 1u64
         let records: Vec<weregild.invoice.JournalRecord<weregild.currency.EUR>> = back.journal()
         assert records.len() == 0u64
-        let next: str = back.next_number("INV")
+        let next: str = (back.next_number("INV") ?? "")
         assert next == "INV-000001"
         assert back.sequence() == 1u64
     } catch {
@@ -131,7 +131,7 @@ store book restart replays recorded keys and continues numbering" {
         assert fresh.is_applied()
         assert fresh.invoice().status == weregild.invoice.InvoiceStatus.Paid
         assert back.applied_count() == 4u64
-        let next: str = back.next_number("INV")
+        let next: str = (back.next_number("INV") ?? "")
         assert next == "INV-000004"
         assert back.sequence() == 4u64
         weregild.store.save_book(path, back)?
@@ -239,7 +239,7 @@ store book rejects wrong currency and round trips JPY" {
         let book = weregild.invoice.InvoiceBook.new(draft.clone())
         let issued: weregild.invoice.Outcome<weregild.currency.JPY> = book.apply(weregild.invoice.IdempotencyKey.from("jpy-1"), weregild.invoice.InvoiceCommand.Issue) ?? weregild.invoice.Outcome.Replayed { invoice: draft.clone(), key: weregild.invoice.IdempotencyKey.from("reject") }
         assert issued.is_applied()
-        let num: str = book.next_number("INV")
+        let num: str = (book.next_number("INV") ?? "")
         assert num == "INV-000001"
         weregild.store.save_book(jpy_path, book)?
         let back: weregild.invoice.InvoiceBook<weregild.currency.JPY> = weregild.store.load_book(jpy_path, move weregild.currency.JPY {})?

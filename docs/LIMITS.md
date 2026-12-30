@@ -241,3 +241,13 @@ is not a weregild guarantee. In particular: no production-grade cryptographic co
 (pre-alpha crypto dependency), no guarantee that `pkg/pdf`, `glotte`, `aorte` or the Blood
 std packages are internally correct, and no end-to-end verification beyond the stated
 tier/refinement assumptions.
+
+## Wave 47 — wire encoder can emit a book its decoder refuses
+
+`InvoiceBook.next_number` fails `std.Overflow` once the counter reaches `u64::MAX`, and
+`weregild.store.save_book` refuses to write a book whose counter is `u64::MAX` (its loader
+refuses that state). `weregild.wire.encode_book` is infallible, so a book advanced to
+`u64::MAX` through `from_parts(u64::MAX - 1, ..)` plus one `next_number` still encodes, and
+`decode_book` then rejects that payload as `std.Malformed`. The state requires a counter seeded
+at `u64::MAX - 1`; it is safe (no trap) and recorded here rather than widened into a wire-format
+change.

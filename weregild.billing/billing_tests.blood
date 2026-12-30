@@ -247,7 +247,7 @@ test "billing numbering sequence across two runs" {
     // INV-id: WER-19
     let customer: weregild.billing.BillingCustomer = bt_customer("Acme SA", .FR, .DomesticTaxable)
     let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = bt_book_eur()
-    let n1: str = book.next_number("INV")
+    let n1: str = (book.next_number("INV") ?? "")
     assert n1 == "INV-000001"
     let req1: weregild.billing.BillingRequest<weregild.currency.EUR> = bt_req_eur(
         n1,
@@ -256,7 +256,7 @@ test "billing numbering sequence across two runs" {
         Vec.new<weregild.invoice.LineItem<weregild.currency.EUR>>()
     )
     let out1: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, req1, bt_key("seq-1")) ?? bt_fallback_eur()
-    let n2: str = book.next_number("INV")
+    let n2: str = (book.next_number("INV") ?? "")
     assert n2 == "INV-000002"
     let req2: weregild.billing.BillingRequest<weregild.currency.EUR> = bt_req_eur(
         n2,

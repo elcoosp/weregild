@@ -33,17 +33,17 @@ priv fn wbp_periods() -> weregild.invoice.InvoiceBook<weregild.currency.EUR> {
     let book = wbp_book("INV-000001")
     let first: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply(weregild.invoice.IdempotencyKey.from("key-1"), weregild.invoice.InvoiceCommand.Issue) ?? wbp_reject()
     assert first.is_applied()
-    let n1: str = book.next_number("INV")
+    let n1: str = (book.next_number("INV") ?? "")
     assert n1 == "INV-000001"
     let book2 = weregild.invoice.InvoiceBook.rebind(book, wbp_draft("INV-000002"))
     let second: weregild.invoice.Outcome<weregild.currency.EUR> = book2.apply(weregild.invoice.IdempotencyKey.from("key-2"), weregild.invoice.InvoiceCommand.Void) ?? wbp_reject()
     assert second.is_applied()
-    let n2: str = book2.next_number("INV")
+    let n2: str = (book2.next_number("INV") ?? "")
     assert n2 == "INV-000002"
     let book3 = weregild.invoice.InvoiceBook.rebind(book2, wbp_draft("INV-000003"))
     let third: weregild.invoice.Outcome<weregild.currency.EUR> = book3.apply(weregild.invoice.IdempotencyKey.from("key-3"), weregild.invoice.InvoiceCommand.Issue) ?? wbp_reject()
     assert third.is_applied()
-    let n3: str = book3.next_number("INV")
+    let n3: str = (book3.next_number("INV") ?? "")
     assert n3 == "INV-000003"
     book3
 }
@@ -76,7 +76,7 @@ test "wire book round trip empty book" {
     let records: Vec<weregild.invoice.JournalRecord<weregild.currency.EUR>> = back.journal()
     assert records.len() == 0u64
     assert weregild.wire.encode_book(back) == text
-    let next: str = back.next_number("INV")
+    let next: str = (back.next_number("INV") ?? "")
     assert next == "INV-000001"
     assert back.sequence() == 1u64
 }
@@ -112,7 +112,7 @@ test "wire book round trip multi period replays recorded keys and continues numb
     assert fresh.is_applied()
     assert fresh.invoice().status == weregild.invoice.InvoiceStatus.Paid
     assert back.applied_count() == 4u64
-    let next: str = back.next_number("INV")
+    let next: str = (back.next_number("INV") ?? "")
     assert next == "INV-000004"
     assert back.sequence() == 4u64
 }

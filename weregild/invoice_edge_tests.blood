@@ -303,11 +303,11 @@ test "h2i sequential numbering 1 to 12 format and prefix change" {
     let expected: [str; 12] = ["INV-000001", "INV-000002", "INV-000003", "INV-000004", "INV-000005", "INV-000006", "INV-000007", "INV-000008", "INV-000009", "INV-000010", "INV-000011", "INV-000012"]
     let i: u64 = 0u64
     while i < 12u64 {
-        assert book.next_number("INV") == expected[i]
+        assert (book.next_number("INV") ?? "") == expected[i]
         i += 1u64
     }
     assert book.sequence() == 12u64
-    assert book.next_number("CR") == "CR-000013"
+    assert (book.next_number("CR") ?? "") == "CR-000013"
     assert book.sequence() == 13u64
 }
 

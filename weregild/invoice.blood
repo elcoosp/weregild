@@ -434,8 +434,12 @@ pub fn InvoiceBook.from_parts<C: weregild.currency.Currency + std.Copy>(move cur
 }
 
 /// Next sequential number in the form `PREFIX-000001`, `PREFIX-000002`, ...; the counter
-/// advances by exactly one per call so a single-instance book never leaves a gap.
-pub fn InvoiceBook.next_number<C: weregild.currency.Currency + std.Copy>(mut book: InvoiceBook<C>, series_prefix: str) -> str {
+/// advances by exactly one per call so a single-instance book never leaves a gap. A counter
+/// already at `u64::MAX` cannot advance, so the call fails `std.Overflow` instead of trapping.
+pub fn InvoiceBook.next_number<C: weregild.currency.Currency + std.Copy>(mut book: InvoiceBook<C>, series_prefix: str) -> str fails { std.Overflow } {
+    if book.seq == std.u64.MAX {
+        fail std.Overflow {}
+    }
     book.seq += 1u64
     let n: u64 = book.seq
     let body: str = ""

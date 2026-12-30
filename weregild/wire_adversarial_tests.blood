@@ -447,7 +447,7 @@ test "wire adversarial book seq at u64 max is refused as Malformed" {
     let inv2: str = "{\"number\":\"INV-1\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[]}"
     let ok_json: str = "{\"current\":${inv2},\"seq\":18446744073709551614,\"journal\":[]}"
     let book = weregild.wire.decode_book(ok_json, move weregild.currency.EUR {}) ?? weregild.invoice.InvoiceBook.new(weregild.invoice.Invoice.new("INV-0", move weregild.currency.EUR {}))
-    let nxt: str = weregild.invoice.InvoiceBook.next_number(mut book, "INV")
+    let nxt: str = weregild.invoice.InvoiceBook.next_number(mut book, "INV")?
     assert nxt == "INV-18446744073709551615"
 }
 

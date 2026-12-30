@@ -10,7 +10,7 @@ Toolchain: `export PATH="$HOME/.blood/bin:$PATH"` (Blood 0.0.25); z3 at `/opt/ho
 - Waves 1–26 are committed locally. 10 workspace members: `weregild`, `weregild.model`,
   `weregild.bench`, `weregild.gates`, `weregild.pdf`, `weregild.cli`, `weregild.billing`,
   `weregild.store`, `weregild.fuzz`, `examples`.
-- Registry: `inv.toml` 28 invariants (WER-01..WER-28). 687 tests, 163/163 API coverage,
+- Registry: `inv.toml` 28 invariants (WER-01..WER-28). 689 tests, 163/163 API coverage,
   56 trap sites all allowlisted, z3 SMT 25 files / 188 checks unsat, 48 bench rows.
 
 ## Last measured gate (wave 26, before the pause)
@@ -18,9 +18,9 @@ Toolchain: `export PATH="$HOME/.blood/bin:$PATH"` (Blood 0.0.25); z3 at `/opt/ho
 ```
 blood check            -> ok
 blood lint             -> 0 findings
-blood test             -> 687 passed, 0 failed
+blood test             -> 689 passed, 0 failed
 blood run weregild.gates.main -- weregild                     -> G0 no-float OK (54 files)
-blood run weregild.gates.main -- --inv-map <9 members>        -> OK (687 tests scanned)
+blood run weregild.gates.main -- --inv-map <9 members>        -> OK (689 tests scanned)
 blood run weregild.gates.main -- --api-coverage weregild      -> OK (163/163)
 blood run weregild.gates.main -- --trap-audit                 -> OK (56 sites, 56 allowlisted)
 sh proof/smt/run.sh                                           -> files=25 checks=188 failed=0

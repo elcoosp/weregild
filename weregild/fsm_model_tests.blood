@@ -424,7 +424,7 @@ priv fn fsm_sweep() -> FsmSweepCounts {
             for key in FSM_KEYS {
                 cases += 1u64
                 let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = weregild.invoice.InvoiceBook.new(fsm_build_inv(st))
-                let num: str = book.next_number("INV")
+                let num: str = (book.next_number("INV") ?? "")
                 assert num == "INV-000001"
                 let before: str = fsm_book_snapshot(book)
                 let res1: FsmBookResult = fsm_book_apply(mut book, key, cmd)
@@ -470,7 +470,7 @@ priv fn fsm_sweep() -> FsmSweepCounts {
                                     _ => assert false
                                 }
                                 let book2: weregild.invoice.InvoiceBook<weregild.currency.EUR> = weregild.invoice.InvoiceBook.new(fsm_build_inv(st))
-                                let num2: str = book2.next_number("INV")
+                                let num2: str = (book2.next_number("INV") ?? "")
                                 assert num2 == "INV-000001"
                                 let fail2: FsmBookResult = fsm_book_apply(mut book2, key, cmd)
                                 match fail2 {
@@ -503,7 +503,7 @@ priv fn fsm_sweep() -> FsmSweepCounts {
 priv fn fsm_run_history(cmds: [weregild.invoice.InvoiceCommand; 2], keys: [str; 2], len: u64) -> u64 {
     let start: AbsState = FSM_ALL_STATES[3u64]
     let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = weregild.invoice.InvoiceBook.new(fsm_build_inv(start))
-    let num: str = book.next_number("INV")
+    let num: str = (book.next_number("INV") ?? "")
     assert num == "INV-000001"
     let k1_recorded: bool = false
     let k1_snap: str = ""

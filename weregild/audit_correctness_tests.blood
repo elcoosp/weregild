@@ -734,9 +734,9 @@ test "x3 invoice numbering sequence and totals on negative lines" {
     // INV-id: WER-22, WER-01
     let book = weregild.invoice.InvoiceBook.new(x3_draft(""))
     assert book.sequence() == 0u64
-    assert book.next_number("INV") == "INV-000001"
-    assert book.next_number("INV") == "INV-000002"
-    assert book.next_number("CR") == "CR-000003"
+    assert (book.next_number("INV") ?? "") == "INV-000001"
+    assert (book.next_number("INV") ?? "") == "INV-000002"
+    assert (book.next_number("CR") ?? "") == "CR-000003"
     assert book.sequence() == 3u64
     let inv = x3_draft("INV-X-004")
     let inv1 = inv.add_line(x3_line("Credit", "1", "-100.00", 2000u32)) ?? inv

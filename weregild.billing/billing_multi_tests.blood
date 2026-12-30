@@ -91,7 +91,7 @@ test "multi billing three consecutive periods numbering and totals" {
     // INV-id: WER-19, WER-22, WER-01
     let customer: weregild.billing.BillingCustomer = xm_customer("Acme SA")
     let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = xm_book()
-    let n1: str = book.next_number("INV")
+    let n1: str = (book.next_number("INV") ?? "")
     assert n1 == "INV-000001"
     let out1: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, xm_req_p1(n1, customer), xm_key("")) ?? xm_fallback()
     assert out1.outcome.is_applied()
@@ -101,7 +101,7 @@ test "multi billing three consecutive periods numbering and totals" {
     assert weregild.money.Money.format(out1.totals.total) == "EUR 156.00"
     assert weregild.invoice.IdempotencyKey.value(out1.outcome.key()) == "billing:Acme SA:19723:19753"
     assert out1.audit.verify()
-    let n2: str = book.next_number("INV")
+    let n2: str = (book.next_number("INV") ?? "")
     assert n2 == "INV-000002"
     let out2: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, xm_req_p2(n2, customer), xm_key("")) ?? xm_fallback()
     assert out2.outcome.is_applied()
@@ -111,7 +111,7 @@ test "multi billing three consecutive periods numbering and totals" {
     assert weregild.money.Money.format(out2.totals.total) == "EUR 180.00"
     assert weregild.invoice.IdempotencyKey.value(out2.outcome.key()) == "billing:Acme SA:19753:19783"
     assert out2.audit.verify()
-    let n3: str = book.next_number("INV")
+    let n3: str = (book.next_number("INV") ?? "")
     assert n3 == "INV-000003"
     let out3: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, xm_req_p3(n3, customer), xm_key("")) ?? xm_fallback()
     assert out3.outcome.is_applied()
@@ -130,7 +130,7 @@ test "multi billing each period replays identically immediately after its run" {
     // INV-id: WER-19, WER-02, WER-16
     let customer: weregild.billing.BillingCustomer = xm_customer("Acme SA")
     let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = xm_book()
-    let n1: str = book.next_number("INV")
+    let n1: str = (book.next_number("INV") ?? "")
     let first: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, xm_req_p1(n1, customer), xm_key("multi-p1")) ?? xm_fallback()
     let replay1: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, xm_req_p1(n1, customer), xm_key("multi-p1")) ?? xm_fallback()
     assert first.outcome.is_applied()
@@ -139,14 +139,14 @@ test "multi billing each period replays identically immediately after its run" {
     assert weregild.money.Money.exact_eq(replay1.totals.total, first.totals.total)
     assert replay1.pdf == first.pdf
     assert weregild.AuditLog.digest_hex(replay1.audit) == weregild.AuditLog.digest_hex(first.audit)
-    let n2: str = book.next_number("INV")
+    let n2: str = (book.next_number("INV") ?? "")
     let second: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, xm_req_p2(n2, customer), xm_key("multi-p2")) ?? xm_fallback()
     let replay2: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, xm_req_p2(n2, customer), xm_key("multi-p2")) ?? xm_fallback()
     assert second.outcome.is_applied()
     assert replay2.outcome.is_replayed()
     assert replay2.outcome.invoice().number == "INV-000002"
     assert replay2.pdf == second.pdf
-    let n3: str = book.next_number("INV")
+    let n3: str = (book.next_number("INV") ?? "")
     let third: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, xm_req_p3(n3, customer), xm_key("multi-p3")) ?? xm_fallback()
     let replay3: weregild.billing.BillingOutcome<weregild.currency.EUR> = weregild.billing.run(mut book, xm_req_p3(n3, customer), xm_key("multi-p3")) ?? xm_fallback()
     assert third.outcome.is_applied()
@@ -288,5 +288,5 @@ test "multi billing cross-period replay of an earlier key returns the recorded i
     assert replayed.pdf == first.pdf
     assert book.applied_count() == 2u64
     assert book.sequence() == 0u64
-    assert book.next_number("INV") == "INV-000001"
+    assert (book.next_number("INV") ?? "") == "INV-000001"
 }

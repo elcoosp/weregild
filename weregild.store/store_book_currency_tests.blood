@@ -58,12 +58,12 @@ priv fn sbk_jpy_periods() -> weregild.invoice.InvoiceBook<weregild.currency.JPY>
     let book = weregild.invoice.InvoiceBook.new(sbk_jpy_draft("INV-JPY-000001", "Unit", "3", "450", 1000u32))
     let first: weregild.invoice.Outcome<weregild.currency.JPY> = book.apply(sbk_key("jpy-key-1"), weregild.invoice.InvoiceCommand.Issue) ?? sbk_jpy_reject()
     assert first.is_applied()
-    let n1: str = book.next_number("INV")
+    let n1: str = (book.next_number("INV") ?? "")
     assert n1 == "INV-000001"
     let book2: weregild.invoice.InvoiceBook<weregild.currency.JPY> = weregild.invoice.InvoiceBook.rebind(book, sbk_jpy_draft("INV-JPY-000002", "Seats", "12", "1000", 1000u32))
     let second: weregild.invoice.Outcome<weregild.currency.JPY> = book2.apply(sbk_key("jpy-key-2"), weregild.invoice.InvoiceCommand.Issue) ?? sbk_jpy_reject()
     assert second.is_applied()
-    let n2: str = book2.next_number("INV")
+    let n2: str = (book2.next_number("INV") ?? "")
     assert n2 == "INV-000002"
     book2
 }
@@ -74,12 +74,12 @@ priv fn sbk_kwd_periods() -> weregild.invoice.InvoiceBook<weregild.currency.KWD>
     let book = weregild.invoice.InvoiceBook.new(sbk_kwd_draft("INV-KWD-000001", "Fine assay", "2", "12.345", 500u32))
     let first: weregild.invoice.Outcome<weregild.currency.KWD> = book.apply(sbk_key("kwd-key-1"), weregild.invoice.InvoiceCommand.Issue) ?? sbk_kwd_reject()
     assert first.is_applied()
-    let n1: str = book.next_number("INV")
+    let n1: str = (book.next_number("INV") ?? "")
     assert n1 == "INV-000001"
     let book2: weregild.invoice.InvoiceBook<weregild.currency.KWD> = weregild.invoice.InvoiceBook.rebind(book, sbk_kwd_draft("INV-KWD-000002", "Seats", "1.5", "3.333", 500u32))
     let second: weregild.invoice.Outcome<weregild.currency.KWD> = book2.apply(sbk_key("kwd-key-2"), weregild.invoice.InvoiceCommand.Issue) ?? sbk_kwd_reject()
     assert second.is_applied()
-    let n2: str = book2.next_number("INV")
+    let n2: str = (book2.next_number("INV") ?? "")
     assert n2 == "INV-000002"
     book2
 }
@@ -161,7 +161,7 @@ test "store book JPY two periods save load reload and replay" {
         assert fresh.is_applied()
         assert fresh.invoice().status == weregild.invoice.InvoiceStatus.Paid
         assert back.applied_count() == 3u64
-        let next: str = back.next_number("INV")
+        let next: str = (back.next_number("INV") ?? "")
         assert next == "INV-000003"
         assert back.sequence() == 3u64
         weregild.store.save_book(path, back)?
@@ -241,7 +241,7 @@ test "store book KWD two periods save load reload and replay" {
         assert fresh.is_applied()
         assert fresh.invoice().status == weregild.invoice.InvoiceStatus.Paid
         assert back.applied_count() == 3u64
-        let next: str = back.next_number("INV")
+        let next: str = (back.next_number("INV") ?? "")
         assert next == "INV-000003"
         assert back.sequence() == 3u64
         weregild.store.save_book(path, back)?

@@ -132,9 +132,9 @@ part of the declared `fails` set.
 | 1 | `weregild/money.blood:137` | Money.minor: `0 - mag` | guarded: earlier checks keep 0 <= mag < 2^63, negation cannot overflow | — |
 | 2 | `weregild/money.blood:174` | Money.scale_by: checked_mul | checked: fails declared std.Overflow, no wrap | — |
 | 3 | `weregild/tax.blood:99` | tax.tax_from_gross: `10000 + bps` | guarded: max 4294967295 + 10000 = 4294977295 < u64::MAX | — |
-| 4 | `weregild/invoice.blood:245` | InvoiceBook.next_number: `seq += 1` | potential overflow only after 2^64 - 1 numberings; unreachable in practice | documented accepted; signature is infallible by API contract |
-| 5 | `weregild/invoice.blood:252` | InvoiceBook.next_number: `6 - width` | guarded: early return when width >= 6, so k in 0..6 | — |
-| 6 | `weregild/invoice.blood:256` | InvoiceBook.next_number: padding loop counter | bounded by k <= 6 | — |
+| 4 | `weregild/invoice.blood:443` | InvoiceBook.next_number: `seq += 1` | guarded: the counter is checked against `u64::MAX` first and the call fails `std.Overflow` (wave 47) | — |
+| 5 | `weregild/invoice.blood:450` | InvoiceBook.next_number: `6 - width` | guarded: early return when width >= 6, so k in 0..6 | — |
+| 6 | `weregild/invoice.blood:452` | InvoiceBook.next_number: padding loop counter | bounded by k <= 6 | — |
 | 7 | `weregild/invoice.blood:273` | InvoiceBook.apply: journal loop counter | bounded by journal.len() | — |
 | 8 | `weregild/subscription.blood:15` | Cycle.new: `start_day + i64::MAX` | guarded: only evaluated inside start_day < 0 branch; result in [-1, MAX-1] | — |
 | 9 | `weregild/subscription.blood:23` | Cycle.days: `std.i64.saturating_sub(end_day, start_day)` | saturating: exact for every range accepted by Cycle.new; an overflowing direct literal clamps to the i64 range, no trap | closed (WER-17 regression in subscription_edge_tests.blood) |

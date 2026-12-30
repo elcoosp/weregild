@@ -614,6 +614,9 @@ priv fn build_book_section<C: weregild.currency.Currency + std.Copy>(
         fail std.Malformed { at: 0u64 }
     }
     let records: Vec<weregild.invoice.JournalRecord<C>> = book.journal()
+    if book.sequence() == std.u64.MAX {
+        fail std.Malformed { at: 0u64 }
+    }
     let out: str = ""
     push_line(mut out, "@book")
     push_line(mut out, "CUR\t${code}")

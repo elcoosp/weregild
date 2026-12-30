@@ -431,3 +431,17 @@ The first release of weregild, the billing and invoicing library for the Blood l
   504,942 -> 355,529, `bench_store_load_events_200` 441,412 -> 397,051,
   `bench_store_load_invoice` 48,660 -> 43,138. Loaded `median_ns` columns are not publishable
   (`docs/PERF.md`, "Wave 46").
+
+### Wave 47 (invoice-book counter ceiling: published defect, fixed)
+
+- **Defect (found by a red-team audit)**: `InvoiceBook.from_parts` accepted a counter of
+  `u64::MAX - 1` (only `u64::MAX` was refused), so `InvoiceBook.next_number` reached
+  `u64::MAX` after one call and the next call trapped with `integer_overflow` — a public trap
+  against WER-17 — and `weregild.store.save_book` could write a `SEQ\t18446744073709551615`
+  document that its own `load_book` refused (WER-26).
+- **Fix**: `InvoiceBook.next_number` now fails `std.Overflow` when the counter is already
+  `u64::MAX` (signature change, declared failure, book unchanged); `build_book_section` refuses
+  to save a book at `u64::MAX` with `std.Malformed`. Call sites updated (`docs/ERRORS.md`,
+  `docs/API.md`, `docs/TRAP_AUDIT.md` row 4). New tests `book next_number at the u64 counter
+  ceiling fails Overflow instead of trapping` (WER-22, WER-17) and
+  `store save_book refuses a book whose counter reached u64 max` (WER-26, WER-22). 689 tests.

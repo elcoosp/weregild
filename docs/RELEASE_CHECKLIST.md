@@ -46,7 +46,7 @@ command that proves it. Unticked items are not present in the tree and are not c
 - [x] `docs/TRAP_AUDIT.md` summary: 83 sites, 83 classified, 0 open caveats, 0 `assert`,
       0 native `/` in library source.
 - [x] `proof/TIER_AUDIT.md` and `proof/API_COVERAGE.md` present.
-- [x] `proof/INV_MAP.md` present (687 tests mapped, 0 missing INV-id; W19 INV-id gate scanned 652).
+- [x] `proof/INV_MAP.md` present (689 tests mapped, 0 missing INV-id; W19 INV-id gate scanned 652).
 - [x] `proof/z3_proofs.json` and `proof/smt/run.sh` present; 25 `.smt2` files (188
       checks) in `proof/smt/`.
 - [x] `proof/coag_campaign.json` present (9 targets; two-seed soak 294,912 executions at
@@ -58,12 +58,12 @@ command that proves it. Unticked items are not present in the tree and are not c
 
 - [x] `check` — 9 workspace members ok.
 - [x] `lint` — 0 findings.
-- [x] `test` — 687 tests passed, 0 failed; full `tools/ci.sh --with-bench --with-cli` dry
+- [x] `test` — 689 tests passed, 0 failed; full `tools/ci.sh --with-bench --with-cli` dry
       run exits 0 (`docs/RELEASE_EVIDENCE.md`, Wave 19 dry run).
 - [x] Trap-audit gate (`--trap-audit`) — 56 sites, 56 allowlisted, 0 unreviewed, 0 stale.
 - [x] G0 no-float gate — `blood run weregild.gates.main -- weregild` green (54 files
       scanned).
-- [x] INV-id gate (`--inv-map` over all 9 members) — 687 tests scanned, 0 missing.
+- [x] INV-id gate (`--inv-map` over all 9 members) — 689 tests scanned, 0 missing.
 - [x] API-coverage gate (`--api-coverage weregild`) — 163/163 mapped, 0 uncovered,
       0 stale.
 - [x] SMT proofs — `sh proof/smt/run.sh`, 25 files / 188 checks, 0 failures, all

@@ -245,3 +245,29 @@ test "store book adversarial seq at u64 max fails Malformed" {
     }
     }
 }
+
+test "store save_book refuses a book whose counter reached u64 max" {
+    // INV-id: WER-26, WER-22
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-book-maxseq")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/maxseq.wg"
+        let journal: Vec<weregild.invoice.JournalRecord<weregild.currency.EUR>> = Vec.new<weregild.invoice.JournalRecord<weregild.currency.EUR>>()
+        let book = weregild.invoice.InvoiceBook.from_parts(bsa_inv("INV-MAXSEQ"), 18446744073709551614u64, journal)?
+        let last: str = (weregild.invoice.InvoiceBook.next_number(mut book, "INV") ?? "")
+        assert last == "INV-18446744073709551615"
+        assert book.sequence() == 18446744073709551615u64
+        try {
+            weregild.store.save_book(path, book)?
+            assert false
+        } catch {
+            std.Malformed { .. } => assert true,
+            _ => assert false
+        }
+    } catch {
+        _ => assert false
+    }
+    }
+}

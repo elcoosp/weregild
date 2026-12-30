@@ -53,12 +53,12 @@ priv fn ba_book_two_keys() -> weregild.invoice.InvoiceBook<weregild.currency.EUR
     let book = weregild.invoice.InvoiceBook.new(ba_inv("INV-1"))
     let first: weregild.invoice.Outcome<weregild.currency.EUR> = book.apply(weregild.invoice.IdempotencyKey.from("k1"), weregild.invoice.InvoiceCommand.Issue) ?? ba_reject()
     assert first.is_applied()
-    let n1: str = book.next_number("INV")
+    let n1: str = (book.next_number("INV") ?? "")
     assert n1 == "INV-000001"
     let book2 = weregild.invoice.InvoiceBook.rebind(book, ba_inv("INV-2"))
     let second: weregild.invoice.Outcome<weregild.currency.EUR> = book2.apply(weregild.invoice.IdempotencyKey.from("k2"), weregild.invoice.InvoiceCommand.Void) ?? ba_reject()
     assert second.is_applied()
-    let n2: str = book2.next_number("INV")
+    let n2: str = (book2.next_number("INV") ?? "")
     assert n2 == "INV-000002"
     book2
 }
@@ -116,7 +116,7 @@ test "book adversarial from_parts duplicate keys fail Malformed and empty journa
     let records: Vec<weregild.invoice.JournalRecord<weregild.currency.EUR>> = book.journal()
     assert records.len() == 0u64
     assert book.current().number == "INV-CUR"
-    let next: str = book.next_number("INV")
+    let next: str = (book.next_number("INV") ?? "")
     assert next == "INV-000008"
     assert book.sequence() == 8u64
 }
@@ -300,4 +300,21 @@ test "book adversarial decode_book tampered seq and status fail declared errors"
     let bad_bps_text: str = text.replace("\"vat_bps\":2000", "\"vat_bps\":4294967296")
     assert bad_bps_text != text
     assert ba_decode_malformed(bad_bps_text)
+}
+
+test "book next_number at the u64 counter ceiling fails Overflow instead of trapping" {
+    // INV-id: WER-22, WER-17
+    let inv = weregild.invoice.Invoice.new("INV-CEIL", move weregild.currency.EUR {})
+    let journal: Vec<weregild.invoice.JournalRecord<weregild.currency.EUR>> = Vec.new<weregild.invoice.JournalRecord<weregild.currency.EUR>>()
+    let book = weregild.invoice.InvoiceBook.from_parts(inv, 18446744073709551614u64, journal)?
+    let top: str = weregild.invoice.InvoiceBook.next_number(mut book, "INV")?
+    assert top == "INV-18446744073709551615"
+    assert book.sequence() == 18446744073709551615u64
+    try {
+        let _ = weregild.invoice.InvoiceBook.next_number(mut book, "INV")?
+        assert false
+    } catch {
+        std.Overflow { .. } => assert true
+    }
+    assert book.sequence() == 18446744073709551615u64
 }

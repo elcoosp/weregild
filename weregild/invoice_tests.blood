@@ -323,7 +323,7 @@ test "invoice idempotency replay does not advance numbering or state" {
     // INV-id: WER-02
     let draft = eur_draft_with("INV-000017", eur_line("Hosting", "1", "100.00", 2000u32))
     let book = weregild.invoice.InvoiceBook.new(draft)
-    let first_number = book.next_number("INV")
+    let first_number = (book.next_number("INV") ?? "")
     assert first_number == "INV-000001"
     let key = weregild.invoice.IdempotencyKey.from("req-0002")
     let applied = book.apply(key, weregild.invoice.InvoiceCommand.Issue) ?? reject_outcome()
@@ -331,7 +331,7 @@ test "invoice idempotency replay does not advance numbering or state" {
     let replayed = book.apply(key, weregild.invoice.InvoiceCommand.Pay) ?? reject_outcome()
     assert replayed.is_replayed()
     assert replayed.invoice().status == weregild.invoice.InvoiceStatus.Issued
-    let second_number = book.next_number("INV")
+    let second_number = (book.next_number("INV") ?? "")
     assert second_number == "INV-000002"
     assert book.sequence() == 2u64
     assert book.applied_count() == 1u64
@@ -387,11 +387,11 @@ test "invoice book sequential numbering has no gaps" {
     // INV-id: WER-22
     let draft = eur_draft("INV-000020")
     let book = weregild.invoice.InvoiceBook.new(draft)
-    assert book.next_number("INV") == "INV-000001"
-    assert book.next_number("INV") == "INV-000002"
-    assert book.next_number("INV") == "INV-000003"
+    assert (book.next_number("INV") ?? "") == "INV-000001"
+    assert (book.next_number("INV") ?? "") == "INV-000002"
+    assert (book.next_number("INV") ?? "") == "INV-000003"
     assert book.sequence() == 3u64
-    assert book.next_number("CR") == "CR-000004"
+    assert (book.next_number("CR") ?? "") == "CR-000004"
     assert book.sequence() == 4u64
 }
 

@@ -53,7 +53,7 @@ test "idempotency same key replayed five times leaves state numbering and journa
         assert book.current().status == weregild.invoice.InvoiceStatus.Issued
         i += 1u64
     }
-    assert book.next_number("SEC") == "SEC-000001"
+    assert (book.next_number("SEC") ?? "") == "SEC-000001"
 }
 
 test "idempotency same key text on two independent books applies once per book" {

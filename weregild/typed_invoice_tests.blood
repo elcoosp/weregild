@@ -224,7 +224,7 @@ test "one shot key fresh token with same text replays without mutation" {
     let first_key = weregild.invoice.OneShotKey.from("os-0002")
     let first = book.apply_once(move first_key, weregild.invoice.InvoiceCommand.Issue) ?? ti_reject_outcome()
     assert first.is_applied()
-    let first_number = book.next_number("TINV")
+    let first_number = (book.next_number("TINV") ?? "")
     let second_key = weregild.invoice.OneShotKey.from("os-0002")
     let second = book.apply_once(move second_key, weregild.invoice.InvoiceCommand.Pay) ?? ti_reject_outcome()
     assert second.is_replayed()
@@ -233,7 +233,7 @@ test "one shot key fresh token with same text replays without mutation" {
     assert book.applied_count() == 1u64
     assert book.current().status == weregild.invoice.InvoiceStatus.Issued
     assert first_number == "TINV-000001"
-    assert book.next_number("TINV") == "TINV-000002"
+    assert (book.next_number("TINV") ?? "") == "TINV-000002"
     assert book.sequence() == 2u64
 }
 
