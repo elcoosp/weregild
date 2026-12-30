@@ -670,3 +670,20 @@ A/B/B/A, `--samples 3`, `git stash` between arms:
 | `bench_store_load_invoice` | 48,574 / 75 · 48,465 / 75 | 44,439 / 55 · 44,545 / 55 | -8.3% insts, -20 allocs |
 | `bench_store_load_book` | 61,291 · 61,303 | 61,090 · 61,192 | unchanged |
 | `bench_store_load_anchor` | 9,318 · 9,317 | 9,311 · 9,321 | unchanged |
+
+## Wave 39: store save path without the temp row strings (ABBA instruction counts)
+
+`validate_doc` split the whole document into lines only to bound each line's length, and
+`build_events_section` / `build_invoice_body` formatted each row into a temporary string before
+appending it plus its newline. `validate_doc` now walks the bytes once tracking the current line
+start, and the two builders `push` each field straight into the buffer (`std.text.push_u64` for
+the `at` / `vat_bps` columns).
+
+A/B/B/A, `--samples 3`, `git stash` between arms:
+
+| Benchmark | before (B1, B2) insts / allocs | after (A1, A2) insts / allocs | Change |
+|---|---|---|---:|
+| `bench_store_save_events_200` | 492,886 / 572 · 497,323 / 572 | 340,855 / 73 · 341,880 / 73 | -31% insts, -499 allocs |
+| `bench_store_save_invoice` | 83,993 / 107 · 96,285 / 107 | 70,910 / 67 · 89,487 / 67 | -40 allocs (this row is bimodal, see the wave-37 note) |
+| `bench_store_save_book` | 88,943 / 91 · 88,792 / 91 | 74,730 / 86 · 87,056 / 86 | -5 allocs |
+| `bench_store_save_anchor` | 83,791 · 83,528 | 83,185 · 83,349 | unchanged |

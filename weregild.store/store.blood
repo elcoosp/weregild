@@ -343,9 +343,16 @@ priv fn build_invoice_body<C: weregild.currency.Currency + std.Copy>(
     for line in invoice.lines {
         let q: str = decimal.Decimal.to_str(line.quantity)
         let amount: str = decimal.Decimal.to_str(weregild.money.Money.amount(line.unit_price))
-        let bps: str = "${line.vat_bps}"
         let description_field: str = fit_field(line.description)?
-        push_line(mut out, "LINE\t${description_field}\t${q}\t${amount}\t${bps}")
+        out.push("LINE\t")
+        out.push(description_field)
+        out.push("\t")
+        out.push(q)
+        out.push("\t")
+        out.push(amount)
+        out.push("\t")
+        std.text.push_u64(mut out, line.vat_bps.to_u64())
+        out.push("\n")
     }
     out
 }
@@ -473,11 +480,20 @@ priv fn validate_doc(text: str) -> () fails { std.Malformed } {
     if text.len() > MAX_DOC_BYTES {
         fail std.Malformed { at: 0u64 }
     }
-    let lines: Vec<str> = text.split("\n")
-    for l in lines {
-        if l.len() > MAX_LINE_BYTES {
-            fail std.Malformed { at: 0u64 }
+    let n: u64 = text.len()
+    let start: u64 = 0u64
+    let i: u64 = 0u64
+    while i < n {
+        if text.byte(i) == 10u8 {
+            if i - start > MAX_LINE_BYTES {
+                fail std.Malformed { at: 0u64 }
+            }
+            start = i + 1u64
         }
+        i += 1u64
+    }
+    if n - start > MAX_LINE_BYTES {
+        fail std.Malformed { at: 0u64 }
     }
 }
 
@@ -754,7 +770,15 @@ priv fn build_events_section(
         let q: str = decimal.Decimal.to_str(event.quantity)
         let id_field: str = fit_field(event.id)?
         let metric_field: str = fit_field(event.metric)?
-        push_line(mut out, "EVENT\t${id_field}\t${metric_field}\t${q}\t${event.at}")
+        out.push("EVENT\t")
+        out.push(id_field)
+        out.push("\t")
+        out.push(metric_field)
+        out.push("\t")
+        out.push(q)
+        out.push("\t")
+        std.text.push_u64(mut out, event.at)
+        out.push("\n")
     }
     out
 }

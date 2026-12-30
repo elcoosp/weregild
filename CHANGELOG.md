@@ -373,3 +373,11 @@ The first release of weregild, the billing and invoicing library for the Blood l
   instead of cloning each row out of the vector. ABBA (3 samples, two arms each):
   `bench_store_load_events_200` 437,077 -> 394,427 insts (-9.7%), allocs 615 -> 415;
   `bench_store_load_invoice` 48,520 -> 44,492 insts (-8.3%), allocs 75 -> 55. 687 tests.
+
+### Wave 39 (store save path without temp row strings)
+
+- `weregild.store`: `validate_doc` bounds line lengths with a single byte scan instead of
+  `split("\n")`, and `build_events_section` / `build_invoice_body` push each column directly into
+  the document buffer instead of formatting a temporary row string. ABBA (3 samples, two arms):
+  `bench_store_save_events_200` 497,323 -> 341,880 insts (-31%), allocs 572 -> 73;
+  `bench_store_save_invoice` allocs 107 -> 67; `bench_store_save_book` allocs 91 -> 86. 687 tests.
