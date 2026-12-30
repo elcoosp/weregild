@@ -350,3 +350,18 @@ blood --db /tmp/wg-w33-db build weregild.fuzz.main -o /tmp/wg-W33-fuzz
 Totals: 147,456 execs per seed, **294,912 execs, 0 failures, 0 rejected, 0 replayed,
 0 drifts, no witness token**. The evidence files live in `/tmp` (not committed); the saved
 campaign of record remains `proof/coag_campaign.json`.
+
+## 9. Wave 45 soak on the wave-44 tree
+
+Seeds `20261235` and `20261236`, 16,384 execs per target, 2 workers per target, 9 targets, fresh
+work dir per seed, binary rebuilt from the wave-44 tree:
+
+```sh
+blood --db /tmp/wg-w45-db build weregild.fuzz.main -o /tmp/wg-W45-fuzz
+/tmp/wg-W45-fuzz 20261235 16384 2 /tmp/wg-W45-soak-a /tmp/wg-W45-ev-a.json
+/tmp/wg-W45-fuzz 20261236 16384 2 /tmp/wg-W45-soak-b /tmp/wg-W45-ev-b.json
+```
+
+Totals: 147,456 execs per seed, **294,912 execs, 0 failures, 0 rejected, 0 replayed, 0 drifts,
+no witness token**. The evidence files live in `/tmp` (not committed); the saved campaign of
+record remains `proof/coag_campaign.json`.

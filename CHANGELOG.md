@@ -417,3 +417,9 @@ The first release of weregild, the billing and invoicing library for the Blood l
   rows now use the `field_end` tab scan instead of `split("\t")`; the audit change has no
   benchmark row of its own and is covered by the store suites. ABBA on
   `bench_store_load_book`: 57,912 -> 57,335 insts (-1.0%), allocs 93 -> 90. 687 tests.
+
+### Wave 45 (fuzz soak on the wave-44 tree)
+
+- Two fresh seeds (20261235, 20261236) x 16,384 execs per target x 9 targets = 294,912 execs:
+  0 failures, 0 rejected, 0 replayed, 0 drifts, no witness token (`docs/FUZZING.md` §9). No
+  source change.
