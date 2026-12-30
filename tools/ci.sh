@@ -7,7 +7,8 @@
 #   --with-cli    also run the adversarial CLI invocation table (tools/cli_adversarial.sh)
 #   --db DIR      isolated Blood store directory (default /tmp/wg-ci-db, or $WG_DB)
 #
-# Requires Blood 0.0.28 on PATH (or in $HOME/.blood/bin) and z3 for proof/smt/run.sh.
+# Requires Blood 0.0.28 on PATH (or in $HOME/.blood/bin), z3 for proof/smt/run.sh and
+# tools/tla_idempotency.sh (sTLA+ TLC pinned by the Captain).
 
 set -euo pipefail
 
@@ -104,6 +105,7 @@ run_step "API-coverage gate" "${BLOOD[@]}" run weregild.gates.main -- --api-cove
 run_step "trap-audit gate" "${BLOOD[@]}" run weregild.gates.main -- --trap-audit
 run_step "doc-counts gate" "${BLOOD[@]}" run weregild.gates.main -- --doc-counts
 run_step "SMT proofs" sh proof/smt/run.sh
+run_step "TLA+ idempotency model" bash tools/tla_idempotency.sh
 
 if [ "$WITH_BENCH" -eq 1 ]; then
     run_step "benchmark compare" "${BLOOD[@]}" bench weregild.bench \

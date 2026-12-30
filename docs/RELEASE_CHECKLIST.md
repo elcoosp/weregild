@@ -65,6 +65,8 @@ against the current tree (707 tests); every ticked line names the file or comman
 - [x] INV-id gate (`--inv-map` over all 9 members) — 707 tests scanned, 0 missing.
 - [x] API-coverage gate (`--api-coverage weregild`) — 179/179 mapped, 0 uncovered,
       0 stale.
+- [x] TLA+ idempotency model — `bash tools/tla_idempotency.sh`, 4 configs (main + 3
+      mutants), all expected verdicts (`docs/TLA_MODEL.md`).
 - [x] SMT proofs — `sh proof/smt/run.sh`, 27 files / 204 checks, 0 failures, all
       obligations `unsat`.
 - [x] Bench baseline `bench/baseline.json` refreshed (48 rows, wave 37) and `bench/ledger.jsonl`

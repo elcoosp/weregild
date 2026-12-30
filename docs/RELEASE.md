@@ -52,6 +52,7 @@ blood --db "$DB" run weregild.gates.main -- --api-coverage weregild
 
 # 8. Machine-checked SMT proofs (expect: files=27 checks=204 failed=0)
 sh proof/smt/run.sh
+bash tools/tla_idempotency.sh   # TLA+ InvoiceBook idempotency model, 4 configs
 
 # 9. Benchmark baseline save + compare (same flags on both runs)
 blood --db "$DB" bench weregild.bench \
