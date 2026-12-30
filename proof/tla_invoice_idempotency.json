@@ -1,0 +1,32 @@
+{
+  "gate": "TLA-IDEMPOTENCY",
+  "content": "TLA+ model of weregild InvoiceBook idempotency (WER-02): replay, failed commands, numbering, and cross-period rebind with journal preservation",
+  "date": "2026-12-30",
+  "toolchain": "0.0.26",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-02", "WER-22"],
+  "evidence": {
+    "gate": "tools/tla_idempotency.sh (exit 0; 4 configs)",
+    "model": "specs/weregild_invoice_idempotency.tla",
+    "configs": [
+      "specs/weregild_invoice_idempotency.cfg",
+      "specs/weregild_invoice_idempotency-mutant-replay.cfg",
+      "specs/weregild_invoice_idempotency-mutant-failed.cfg",
+      "specs/weregild_invoice_idempotency-mutant-rebind.cfg"
+    ],
+    "main": "No error has been found; 1757 states generated, 236 distinct states found; JournalUnique, ReplayStatusMatches, ReplayNoMutation, FailedNoMutation, RebindPreserves, NumberStep, AppliedRecords",
+    "mutants": "mutant-replay (11/11), mutant-failed (3/3), mutant-rebind (16/14) all violate Inv",
+    "docs": "docs/TLA_MODEL.md",
+    "artifacts": [
+      "specs/weregild_invoice_idempotency.tla",
+      "specs/weregild_invoice_idempotency.cfg",
+      "specs/weregild_invoice_idempotency-mutant-replay.cfg",
+      "specs/weregild_invoice_idempotency-mutant-failed.cfg",
+      "specs/weregild_invoice_idempotency-mutant-rebind.cfg",
+      "tools/tla_idempotency.sh",
+      "docs/TLA_MODEL.md"
+    ],
+    "fixed_defects": []
+  }
+}

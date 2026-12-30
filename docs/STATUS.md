@@ -32,6 +32,7 @@ cancelled).
 | G-TRAP | trap-audit gate: 56 sites, 56 allowlisted, 0 unreviewed, 0 stale | pass |
 | G-DOCS | doc-counts gate: every quoted count matches the tree | pass |
 | G-SMT | z3 SMT suite: 25 files, 188 checks, all unsat | pass |
+| G-TLA | TLA+ InvoiceBook idempotency model (4 configs, main + 3 mutants) | pass |
 
 ## Test totals
 
