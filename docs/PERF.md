@@ -725,3 +725,19 @@ A/B/B/A, `--samples 3`, `git stash` between arms:
 | `bench_store_load_invoice` | 43,884 / 55 · 43,890 / 55 | 42,810 / 55 · 42,831 / 55 | -2.4% insts |
 | `bench_store_load_events_200` | 394,798 / 415 · 394,453 / 415 | 394,332 / 415 · 394,120 / 415 | unchanged |
 | `bench_store_load_anchor` | 9,203 · 9,212 | 9,212 · 9,193 | unchanged |
+
+## Wave 44: journal and audit rows on the tab scan (ABBA instruction counts)
+
+The store's last record-row `split("\t")` readers — the book's journal `ENTRY` row and the
+audit section's `ENTRY` / `PAYLOAD` rows — now use the same `field_end` byte scan and slice their
+columns, cloning only the hex strings and the escaped payload they keep. (The single-value header
+rows such as `CUR`, `NUMBER`, `COUNT` and the anchor rows still use `split("\t")`.)
+
+A/B/B/A on `bench_store_load_book`, `--samples 3`, `git stash` between arms:
+
+| Benchmark | before (B1, B2) insts / allocs | after (A1, A2) insts / allocs | Change |
+|---|---|---|---:|
+| `bench_store_load_book` | 57,873 / 93 · 57,952 / 93 | 57,292 / 90 · 57,378 / 90 | -1.0% insts, -3 allocs |
+
+The audit section has no dedicated benchmark row (`bench_audit_*` measure the in-memory chain,
+not the file reader), so its change is covered by the store suites rather than by a measurement.

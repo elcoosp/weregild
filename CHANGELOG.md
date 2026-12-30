@@ -410,3 +410,10 @@ The first release of weregild, the billing and invoicing library for the Blood l
   `parse_invoice_body_at` call it, removing the duplicated `split("\t")` decoder. ABBA:
   `bench_store_load_book` 59,073 -> 57,705 insts (-2.3%), allocs 97 -> 93;
   `bench_store_load_invoice` 43,887 -> 42,820 insts (-2.4%). 687 tests.
+
+### Wave 44 (journal and audit rows on the tab scan)
+
+- `weregild.store`: the book's journal `ENTRY` row and the audit section's `ENTRY` / `PAYLOAD`
+  rows now use the `field_end` tab scan instead of `split("\t")`; the audit change has no
+  benchmark row of its own and is covered by the store suites. ABBA on
+  `bench_store_load_book`: 57,912 -> 57,335 insts (-1.0%), allocs 93 -> 90. 687 tests.

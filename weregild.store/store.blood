@@ -672,11 +672,19 @@ priv fn parse_book_section<C: weregild.currency.Currency + std.Copy>(
         if pos >= rows.len() {
             fail std.Malformed { at: 0u64 }
         }
-        let er: Vec<str> = rows[pos].clone().split("\t")
-        if er.len() != 2u64 || er[0] != "ENTRY" {
+        let erow: str = rows[pos].clone()
+        let e1: u64 = match field_end(erow, 0u64) {
+            .Some(v) => v,
+            .None => fail std.Malformed { at: 0u64 }
+        }
+        if erow[0u64..e1] != "ENTRY" {
             fail std.Malformed { at: 0u64 }
         }
-        let key: str = match unesc(er[1].clone()) {
+        match field_end(erow, e1 + 1u64) {
+            .Some(_) => fail std.Malformed { at: 0u64 },
+            .None => ()
+        }
+        let key: str = match unesc(erow[e1 + 1u64..erow.len()].clone()) {
             .Some(v) => v,
             .None => fail std.Malformed { at: 0u64 }
         }
@@ -924,28 +932,54 @@ priv fn parse_audit_section(rows: Vec<str>) -> Vec<RawAudit> fails { std.Malform
     let i: u64 = 0u64
     while i < count {
         let erow: str = rows[1u64 + 2u64 * i].clone()
-        let er: Vec<str> = erow.split("\t")
-        if er.len() != 5u64 || er[0] != "ENTRY" {
+        let t1: u64 = match field_end(erow, 0u64) {
+            .Some(v) => v,
+            .None => fail std.Malformed { at: 0u64 }
+        }
+        if erow[0u64..t1] != "ENTRY" {
             fail std.Malformed { at: 0u64 }
         }
-        let seq: u64 = match parse_u64_opt(er[1].clone()) {
+        let t2: u64 = match field_end(erow, t1 + 1u64) {
+            .Some(v) => v,
+            .None => fail std.Malformed { at: 0u64 }
+        }
+        let t3: u64 = match field_end(erow, t2 + 1u64) {
+            .Some(v) => v,
+            .None => fail std.Malformed { at: 0u64 }
+        }
+        let t4: u64 = match field_end(erow, t3 + 1u64) {
+            .Some(v) => v,
+            .None => fail std.Malformed { at: 0u64 }
+        }
+        match field_end(erow, t4 + 1u64) {
+            .Some(_) => fail std.Malformed { at: 0u64 },
+            .None => ()
+        }
+        let seq: u64 = match parse_u64_opt(erow[t1 + 1u64..t2]) {
             .Some(v) => v,
             .None => fail std.Malformed { at: 0u64 }
         }
         let prow: str = rows[2u64 + 2u64 * i].clone()
-        let pr: Vec<str> = prow.split("\t")
-        if pr.len() != 2u64 || pr[0] != "PAYLOAD" {
+        let p1: u64 = match field_end(prow, 0u64) {
+            .Some(v) => v,
+            .None => fail std.Malformed { at: 0u64 }
+        }
+        if prow[0u64..p1] != "PAYLOAD" {
             fail std.Malformed { at: 0u64 }
         }
-        let payload: str = match unesc(pr[1].clone()) {
+        match field_end(prow, p1 + 1u64) {
+            .Some(_) => fail std.Malformed { at: 0u64 },
+            .None => ()
+        }
+        let payload: str = match unesc(prow[p1 + 1u64..prow.len()].clone()) {
             .Some(v) => v,
             .None => fail std.Malformed { at: 0u64 }
         }
         out.push(RawAudit {
             seq,
-            prev: er[2].clone(),
-            payload_hash: er[3].clone(),
-            hash: er[4].clone(),
+            prev: erow[t2 + 1u64..t3].clone(),
+            payload_hash: erow[t3 + 1u64..t4].clone(),
+            hash: erow[t4 + 1u64..erow.len()].clone(),
             payload
         })
         i += 1u64
