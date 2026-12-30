@@ -423,3 +423,11 @@ The first release of weregild, the billing and invoicing library for the Blood l
 - Two fresh seeds (20261235, 20261236) x 16,384 execs per target x 9 targets = 294,912 execs:
   0 failures, 0 rejected, 0 replayed, 0 drifts, no witness token (`docs/FUZZING.md` §9). No
   source change.
+
+### Wave 46 (baseline refresh on the wave-44 tree)
+
+- `bench/baseline.json` re-saved from two full-suite passes merged by lowest `insts` per row
+  (48 rows): `bench_pdf_render_invoice_128` 258,003 -> 160,311, `bench_store_save_events_200`
+  504,942 -> 355,529, `bench_store_load_events_200` 441,412 -> 397,051,
+  `bench_store_load_invoice` 48,660 -> 43,138. Loaded `median_ns` columns are not publishable
+  (`docs/PERF.md`, "Wave 46").

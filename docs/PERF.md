@@ -741,3 +741,27 @@ A/B/B/A on `bench_store_load_book`, `--samples 3`, `git stash` between arms:
 
 The audit section has no dedicated benchmark row (`bench_audit_*` measure the in-memory chain,
 not the file reader), so its change is covered by the store suites rather than by a measurement.
+
+## Wave 46: baseline refreshed on the wave-44 tree
+
+`bench/baseline.json` re-saved (two `--samples 5` full-suite passes merged with the previous
+file by lowest `insts` per row; 48 rows, 1-minute load 56-62 during the runs, so the `median_ns`
+columns remain loaded values and are not publishable). Rows that moved by more than 5%:
+
+| Benchmark | wave-37 baseline insts | wave-46 baseline insts | Change |
+|---|---:|---:|---:|
+| `bench_pdf_render_invoice_128` | 258,003 | 160,311 | -38% |
+| `bench_pdf_render_invoice_64` | 137,098 | 87,550 | -36% |
+| `bench_pdf_render_invoice_60` | 131,536 | 84,664 | -36% |
+| `bench_pdf_render_invoice_32` | 70,985 | 45,130 | -36% |
+| `bench_pdf_render_invoice` | 52,513 | 35,634 | -32% |
+| `bench_store_save_events_200` | 504,942 | 355,529 | -30% |
+| `bench_store_load_invoice` | 48,660 | 43,138 | -11% |
+| `bench_store_load_events_200` | 441,412 | 397,051 | -10% |
+| `bench_store_load_book` | 61,359 | 57,263 | -7% |
+| `bench_billing_run_50` | 309,665 | 290,058 | -6% |
+| `bench_billing_run` | 50,822 | 47,172 | -7% |
+| `bench_store_save_invoice` | 122,571 | 115,825 | -6% |
+
+The billing rows carry no code change since wave 31; their move is session-to-session drift
+(the reason wave-by-wave claims use interleaved ABBA pairs rather than this file).
