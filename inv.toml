@@ -434,3 +434,15 @@ artifact_hash = "sha256:fb81de53f1a4fe7febb84e03f71d4b4f7076914942404d28300cdcdf
 gate = "G6"
 status = "proven"
 extra_artifacts = []
+
+[[inv]]
+id = "WER-37"
+statement = "Cross-currency settlement: reconcile.settle_converted converts every payment through the EUR cross of the FX table with a single rounding into the invoice currency and then applies the WER-34 settlement rules exactly in that currency's minor units; both currency codes must be carried by the table (a same-currency table payment is the WER-14 identity), and a payment that converts to zero or below or an unknown currency code fails std.Malformed."
+tier = "T3"
+target = "T2"
+mechanism = "single-rounding FX conversion of WER-14 (fx.to_target through the EUR cross) feeding the exact minor-unit settlement core of WER-34 in weregild/reconcile.blood; 25 assertions in weregild/convert_tests.blood over the exact 108.23 USD = 100.00 EUR pair, a to_target differential, the same-currency identity with a two-invoice cascade and three refusals (a 1-fils KWD payment, an unknown currency and a zero payment)"
+artifact = "proof/wer37_fx_settle.json"
+artifact_hash = "sha256:a70ae55938c757004ccb11535990a2423a53553fe038dd8c2bd23444efbec8f6"
+gate = "G6"
+status = "proven"
+extra_artifacts = []

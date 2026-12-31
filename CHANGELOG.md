@@ -772,3 +772,18 @@ The first release of weregild, the billing and invoicing library for the Blood l
   (762 total, 65 assertions) across `weregild/refund_tests.blood` and
   `weregild.store/store_recon_tests.blood`; API coverage 202/202; trap audit 147/147; doc
   counts synced; `docs/LIMITS.md` narrowed (a refund records no reason or date).
+
+### Wave 67 (cross-currency settlement)
+
+- `weregild.reconcile.settle_converted(payments, invoices, table, rounding, cur)` settles
+  invoices from payments made in another currency: every payment is converted through the
+  EUR cross of the FX table with one rounding into the invoice currency (`WER-14`
+  `to_target`), then applied with the `settle` rules. Both currency codes must be
+  carried by the FX table — for a table currency, paying in the invoice currency is the
+  `WER-14` identity — and a payment that converts to zero or below, an unknown source or
+  target currency code and a refused rounding fail their declared error; `108.23 USD`
+  settles a `100.00 EUR` invoice exactly.
+- WER-37 registered (T3, target T2, proven, `proof/wer37_fx_settle.json`); 4 new tests
+  (766 total, 25 assertions) in `weregild/convert_tests.blood`; API coverage 203/203; doc
+  counts synced; `docs/LIMITS.md` narrowed (payment fees and a per-payment rate date remain
+  out of scope).

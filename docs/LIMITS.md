@@ -242,9 +242,12 @@ retention and secret handling are out of scope (`docs/SECURITY.md`).
   to an Issued invoice by exact reference-and-gross, then by a unique gross; `settle` is the
   partial-payment path (reference first, then a cascade across the Issued invoices in input
   order, leftover reported as unapplied; an `Issued` invoice with a non-positive gross is
-  skipped and a non-positive payment is refused). Multi-currency conversion, payment fees,
-  a paid-date per settlement is out of scope (`refund` reverses a settled amount but records no
-  reason or date); the journal itself persists
+  skipped and a non-positive payment is refused). `settle_converted` converts payments in
+  another currency through the single-rounding EUR cross of the bundled FX table
+  (`WER-37`) and requires both currency codes to be in that table, even when the payment is
+  already in the invoice currency; a per-payment rate date, payment fees and a refund reason or date are out of
+  scope (`refund` reverses a settled amount but records no reason or date); the journal
+  itself persists
   through `store.save_reconciliation` / `load_reconciliation` (`@recon` section) and
   `reconcile.resume` carries it into the next run. Budget envelopes, lock dates and SQL over
   postings are not provided.

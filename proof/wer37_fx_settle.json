@@ -1,0 +1,19 @@
+{
+  "inv": "WER-37",
+  "tier": "T2",
+  "method": "cross-currency settlement (reconcile.settle_converted): every payment is converted through the EUR cross of the FX table with a single rounding into the invoice currency (WER-14 to_target), then applied with the WER-34 settlement rules; a payment that converts to zero or below and an unknown currency code are refused",
+  "domain": "4 test groups over EUR invoices paid in USD, EUR and KWD at the bundled ECB-style reference table: the exact 108.23 USD = 100.00 EUR pair, a 23.37 USD payment checked against to_target, the EUR identity with a two-invoice cascade, and three refusals (a 1-fils KWD payment that rounds to 0.00 EUR, an unknown ZZZ source currency, a zero payment)",
+  "checks": 25,
+  "failures": 0,
+  "test_files": [
+    "weregild/convert_tests.blood"
+  ],
+  "generated": "2026-12-31",
+  "assertions": [
+    "10823 USD minor units settle a 10000 EUR minor-unit invoice exactly and fully at the reference rate",
+    "a 2337 USD minor-unit payment settles exactly the amount to_target produces, and the outstanding balance is gross minus that amount",
+    "an EUR payment in the same currency converts to itself (WER-14 identity for a table currency) and cascades across two invoices, leaving the surplus unapplied",
+    "a 1-fils KWD payment that rounds to 0.00 EUR, an unknown ZZZ source currency and a zero payment all fail std.Malformed"
+  ],
+  "doc_note": "both currency codes must be carried by the FX table; the same-currency identity assertion uses EUR, which the table carries"
+}

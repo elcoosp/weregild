@@ -497,3 +497,30 @@ pub fn refund<C: weregild.currency.Currency + std.Copy>(
     }
     Reconciliation { settlements: out, unapplied_minor: prior.unapplied_minor }
 }
+
+/// Settles invoices in `C` from payments made in another currency `P`: each payment is
+/// converted through the EUR cross of `table` with a single rounding into `C`'s minor unit
+/// (WER-14 `to_target`), then applied with the `settle` rules of WER-34. The conversion is
+/// exact to the cent of the invoice currency, a payment whose converted amount rounds to
+/// zero or below is refused as `std.Malformed`, and an unknown source or target currency
+/// code in `table` fails `std.Malformed` — both currencies must be carried by the table,
+/// even when the payment is already in the invoice currency (for a table currency that case
+/// is the identity of WER-14).
+pub fn settle_converted<C: weregild.currency.Currency + std.Copy, P: weregild.currency.Currency + std.Copy>(
+    payments: Vec<Payment<P>>,
+    invoices: Vec<weregild.invoice.Invoice<C>>,
+    table: weregild.fx.FxTable,
+    rounding: decimal.Rounding,
+    move cur: C
+) -> Reconciliation fails { std.Malformed, decimal.InvalidScale, std.Overflow, std.DivByZero } {
+    let converted: Vec<Payment<C>> = Vec.new<Payment<C>>()
+    for payment in payments {
+        let moved: weregild.money.Money<C> = weregild.fx.to_target(payment.amount, table, move cur, rounding)?
+        converted.push(Payment {
+            date: payment.date.clone(),
+            amount: moved,
+            reference: payment.reference.clone(),
+        })
+    }
+    settle(converted, invoices)?
+}

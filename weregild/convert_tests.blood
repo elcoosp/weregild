@@ -1,0 +1,122 @@
+namespace weregild
+
+// WER-37 — cross-currency settlement: settle_converted converts each payment through the EUR
+// cross with one rounding into the invoice currency (WER-14) and then applies the WER-34
+// settlement rules; an amount that converts to zero and an unknown currency are refused.
+
+@derive(Copy)
+priv struct TestZZZ {}
+impl weregild.currency.Currency for TestZZZ {
+    fn code(c: Self) -> str { "ZZZ" }
+    fn minor_units(c: Self) -> u8 { 2u8 }
+    fn symbol(c: Self) -> str { "ZZZ" }
+}
+
+priv fn cv_eur(minor: i64) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn cv_usd(minor: i64) -> weregild.money.Money<weregild.currency.USD> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.USD {}) ?? weregild.money.Money.zero(move weregild.currency.USD {})
+}
+
+priv fn cv_invoice(number: str, net_minor: i64) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    let line = weregild.invoice.LineItem.new("services", decimal.Decimal.parse("1") ?? decimal.Decimal.ZERO, cv_eur(net_minor), 0u32)
+    weregild.invoice.Invoice.new(number, move weregild.currency.EUR {}).add_line(line) ?? weregild.invoice.Invoice.new("BROKEN", move weregild.currency.EUR {})
+}
+
+priv fn cv_issued(number: str, net_minor: i64) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    cv_invoice(number, net_minor).issue() ?? cv_invoice("BROKEN", 0i64)
+}
+
+priv fn cv_usd_pay(date: str, minor: i64, reference: str) -> weregild.Payment<weregild.currency.USD> {
+    weregild.Payment.new(date, cv_usd(minor), reference)
+}
+
+test "reconcile WER-37 a foreign-currency payment settles at the single-rounding cross rate" {
+    // INV-id: WER-37
+    let table: weregild.fx.FxTable = weregild.fx.FxTable.reference()
+    let payments: Vec<weregild.Payment<weregild.currency.USD>> = Vec.new<weregild.Payment<weregild.currency.USD>>()
+    payments.push(cv_usd_pay("2026-01-05", 10823i64, "INV-A"))
+    let invoices: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    invoices.push(cv_issued("INV-A", 10000i64))
+    let r = weregild.settle_converted(payments, invoices, table, .HalfEven, move weregild.currency.EUR {})?
+    assert r.settlements.len() == 1u64
+    assert r.settlements[0u64].number == "INV-A"
+    assert r.settlements[0u64].paid_minor == 10000i64
+    assert r.settlements[0u64].outstanding_minor == 0i64
+    assert r.unapplied_minor == 0i64
+}
+
+test "reconcile WER-37 conversion agrees with to_target and the reference rate is exact" {
+    // INV-id: WER-37
+    let table: weregild.fx.FxTable = weregild.fx.FxTable.reference()
+    let amount: weregild.money.Money<weregild.currency.USD> = cv_usd(2337i64)
+    let expected: weregild.money.Money<weregild.currency.EUR> = weregild.fx.to_target(amount, table, move weregild.currency.EUR {}, .HalfEven)?
+    let expected_minor: i64 = weregild.money.Money.minor(expected) ?? -1i64
+    assert expected_minor > 0i64
+    let payments: Vec<weregild.Payment<weregild.currency.USD>> = Vec.new<weregild.Payment<weregild.currency.USD>>()
+    payments.push(cv_usd_pay("2026-01-05", 2337i64, ""))
+    let invoices: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    invoices.push(cv_issued("INV-A", 100000i64))
+    let r = weregild.settle_converted(payments, invoices, table, .HalfEven, move weregild.currency.EUR {})?
+    assert r.settlements[0u64].paid_minor == expected_minor
+    assert r.settlements[0u64].outstanding_minor == 100000i64 - expected_minor
+}
+
+test "reconcile WER-37 same-currency conversion is the identity and partial payments cascade" {
+    // INV-id: WER-37
+    let table: weregild.fx.FxTable = weregild.fx.FxTable.reference()
+    let payments: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+    payments.push(weregild.Payment.new("2026-01-05", cv_eur(6000i64), "INV-A"))
+    let invoices: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    invoices.push(cv_issued("INV-A", 10000i64))
+    invoices.push(cv_issued("INV-B", 5000i64))
+    let r = weregild.settle_converted(payments, invoices, table, .HalfEven, move weregild.currency.EUR {})?
+    assert r.settlements[0u64].paid_minor == 6000i64
+    assert r.settlements[0u64].outstanding_minor == 4000i64
+    assert r.settlements[1u64].paid_minor == 0i64
+    let usd: Vec<weregild.Payment<weregild.currency.USD>> = Vec.new<weregild.Payment<weregild.currency.USD>>()
+    usd.push(cv_usd_pay("2026-01-05", 10823i64, ""))
+    usd.push(cv_usd_pay("2026-01-06", 10823i64, ""))
+    let inv2: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    inv2.push(cv_issued("INV-A", 10000i64))
+    inv2.push(cv_issued("INV-B", 5000i64))
+    let r2 = weregild.settle_converted(usd, inv2, table, .HalfEven, move weregild.currency.EUR {})?
+    assert r2.settlements[0u64].paid_minor == 10000i64
+    assert r2.settlements[0u64].outstanding_minor == 0i64
+    assert r2.settlements[1u64].paid_minor == 5000i64
+    assert r2.settlements[1u64].outstanding_minor == 0i64
+    assert r2.unapplied_minor == 5000i64
+}
+
+test "reconcile WER-37 a payment that converts to zero and an unknown currency are refused" {
+    // INV-id: WER-37
+    let table: weregild.fx.FxTable = weregild.fx.FxTable.reference()
+    let tiny: Vec<weregild.Payment<weregild.currency.KWD>> = Vec.new<weregild.Payment<weregild.currency.KWD>>()
+    let one_fils: weregild.money.Money<weregild.currency.KWD> = weregild.money.Money.from_minor(1i64, move weregild.currency.KWD {})?
+    tiny.push(weregild.Payment.new("2026-01-05", one_fils, "INV-A"))
+    let invoices: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    invoices.push(cv_issued("INV-A", 10000i64))
+    try { let _ = weregild.settle_converted(tiny, invoices, table, .HalfEven, move weregild.currency.EUR {})?; assert false } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    let good: Vec<weregild.Payment<TestZZZ>> = Vec.new<weregild.Payment<TestZZZ>>()
+    let zzz_amount: weregild.money.Money<TestZZZ> = weregild.money.Money.from_minor(1000i64, move TestZZZ {})?
+    good.push(weregild.Payment.new("2026-01-05", zzz_amount, "INV-A"))
+    let invoices2: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    invoices2.push(cv_issued("INV-A", 10000i64))
+    try { let _ = weregild.settle_converted(good, invoices2, table, .HalfEven, move weregild.currency.EUR {})?; assert false } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    let zero: Vec<weregild.Payment<weregild.currency.USD>> = Vec.new<weregild.Payment<weregild.currency.USD>>()
+    zero.push(cv_usd_pay("2026-01-05", 0i64, "INV-A"))
+    let invoices3: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    invoices3.push(cv_issued("INV-A", 10000i64))
+    try { let _ = weregild.settle_converted(zero, invoices3, table, .HalfEven, move weregild.currency.EUR {})?; assert false } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+}

@@ -1,10 +1,10 @@
 # weregild — status
 
-Toolchain Blood 0.0.28. Proof-first: the library is defined by `inv.toml` (36 invariants),
+Toolchain Blood 0.0.28. Proof-first: the library is defined by `inv.toml` (37 invariants),
 `SPEC.md` (frozen semantics), `weregild.model` (slow integer reference model), `PROOF_HOLES.md`
 (dependency assumptions), `docs/TRAP_AUDIT.md` (147 audited trap sites, 0 unreviewed),
 `docs/LEMMAS.md` (paper proofs), `proof/` (artifacts with sha256 hashes), `proof/INV_MAP.md`
-(762 tests mapped), `docs/LIMITS.md` (honest limits).
+(766 tests mapped), `docs/LIMITS.md` (honest limits).
 
 ## CI (GitHub Actions)
 
@@ -27,8 +27,8 @@ cancelled).
 | G6 | PDF write path (WER-16) | pass |
 | G7 | hash-chained audit + anchor (WER-05/28) | pass |
 | G8 | aorte CLI + wire + store (WER-15/26) | pass |
-| G-INV | INV-id gate: 762 tests scanned, 0 missing | pass |
-| G-API | API coverage: 202/202 public functions mapped | pass |
+| G-INV | INV-id gate: 766 tests scanned, 0 missing | pass |
+| G-API | API coverage: 203/203 public functions mapped | pass |
 | G-TRAP | trap-audit gate: 147 sites, 147 allowlisted, 0 unreviewed, 0 stale | pass |
 | G-DOCS | doc-counts gate: every quoted count matches the tree | pass |
 | G-SMT | z3 SMT suite: 28 files, 211 checks, all unsat | pass |
@@ -37,12 +37,12 @@ cancelled).
 
 ## Test totals
 
-`blood test`: 762 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (10 members).
+`blood test`: 766 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (10 members).
 `blood run weregild.gates.main -- weregild`: G0 no-float OK (59 files).
 
 ## Proof-first registry (inv.toml)
 
-36 invariants — tiers: T0: 6, T2: 1, T3: 28, T4: 1; statuses: enforced: 6, modeled: 1, proven: 28, stated: 1; 26 artifact hashes stamped.
+37 invariants — tiers: T0: 6, T2: 1, T3: 29, T4: 1; statuses: enforced: 6, modeled: 1, proven: 29, stated: 1; 27 artifact hashes stamped.
 
 | INV | Tier | Target | Status | Artifact |
 |---|---|---|---|---|
@@ -82,6 +82,7 @@ cancelled).
 | WER-34 | T3 | T2 | proven | `proof/wer34_settlement.json` |
 | WER-35 | T3 | T2 | proven | `proof/wer35_recon_journal.json` |
 | WER-36 | T3 | T2 | proven | `proof/wer36_refund.json` |
+| WER-37 | T3 | T2 | proven | `proof/wer37_fx_settle.json` |
 
 ## Phase log
 
