@@ -1,0 +1,19 @@
+{
+  "inv": "WER-40",
+  "tier": "T2",
+  "method": "accounts-receivable ageing in weregild/aging.blood: days_past_due counts whole proleptic-Gregorian calendar days between two validated ISO YYYY-MM-DD dates (wrapping-free Howard Hinnant civil-day count, negative when the due date is after as_of); aging buckets each item's exact minor-unit outstanding (gross - paid) into current (days <= 0), 1-30, 31-60, 61-90 and 90+ (91 or more days past due), refuses a negative outstanding, negative gross/paid or a malformed date with std.Malformed, counts a fully paid invoice with zero outstanding, and returns five fixed-order buckets whose outstanding total equals total_minor",
+  "domain": "5 test groups in weregild/aging_tests.blood: calendar-day arithmetic and leap years, bucket edges at 0/1/30/31/60/61/90/91, future due dates and partial payments, refused inputs, and the bucket-sum and empty-list identities",
+  "checks": 70,
+  "failures": 0,
+  "test_files": [
+    "weregild/aging_tests.blood"
+  ],
+  "generated": "2026-12-31",
+  "assertions": [
+    "days_past_due matches whole Gregorian day counts including month, year and leap-year boundaries (2024-02-28 to 2024-03-01 is 2, 2023-02-28 to 2023-03-01 is 1) and is negative when due_date is after as_of",
+    "bucket edges: day 0 is current, 1 and 30 are 1-30, 31 and 60 are 31-60, 61 and 90 are 61-90, 91 is 90+",
+    "an invoice due after as_of is current; a partially paid invoice contributes gross - paid and a fully paid invoice adds count with zero outstanding",
+    "negative outstanding (paid above gross), negative gross or paid, a non-calendar due date and a malformed as_of fail std.Malformed",
+    "the five buckets sum exactly to total_minor and an empty list yields five zero buckets with total_minor zero"
+  ]
+}

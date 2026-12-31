@@ -1,0 +1,179 @@
+namespace weregild
+
+/// Accounts-receivable ageing (WER-40): a snapshot of one issued invoice's due date and
+/// exact minor-unit amounts. The caller supplies the due date; no interest, penalties or
+/// dunning state is derived.
+pub struct AgingItem {
+    pub invoice_number: str
+    pub due_date: str
+    pub gross_minor: i64
+    pub paid_minor: i64
+}
+
+/// One ageing bucket: its label, how many items fell in it and the outstanding minor-unit
+/// total of those items.
+pub struct AgingBucket {
+    pub label: str
+    pub count: u64
+    pub outstanding_minor: i64
+}
+
+/// The ageing report as of one ISO date: the five buckets in fixed order
+/// ("current", "1-30", "31-60", "61-90", "90+") and the sum of their outstanding totals.
+pub struct AgingReport {
+    pub as_of: str
+    pub buckets: Vec<AgingBucket>
+    pub total_minor: i64
+}
+
+/// Whole days from `due_date` to `as_of` on the proleptic Gregorian calendar (the floor of
+/// `as_of - due_date` in days). Both dates must be real ISO `YYYY-MM-DD` dates (a year in
+/// 1..9999, a month in 1..12, a day inside that month, February taking 29 only in a leap
+/// year); a malformed date fails `std.Malformed`. A due date after `as_of` (a future due
+/// date, not yet due) yields a negative number of days.
+pub fn days_past_due(due_date: str, as_of: str) -> i64 fails { std.Malformed } {
+    if !ag_date_ok(due_date) || !ag_date_ok(as_of) {
+        fail std.Malformed { at: 0u64 }
+    }
+    ag_day_number(as_of) - ag_day_number(due_date)
+}
+
+/// Ages `items` as of `as_of` into the five fixed buckets. Each item's outstanding amount is
+/// `gross_minor - paid_minor`; a negative gross or paid amount, `paid_minor > gross_minor`
+/// (negative outstanding) and a malformed due date or `as_of` fail `std.Malformed`. An item
+/// is placed by `days_past_due(due_date, as_of)`: `current` when not yet due or due today
+/// (days <= 0, including a due date after `as_of`), `1-30` for 1..30, `31-60` for 31..60,
+/// `61-90` for 61..90 and `90+` for 91 or more days past due. A fully paid invoice still
+/// adds one to its bucket's count and zero to its outstanding. The buckets are returned in
+/// fixed order and their outstanding totals sum exactly to `total_minor`.
+pub fn aging(items: Vec<AgingItem>, as_of: str) -> AgingReport fails { std.Malformed } {
+    if !ag_date_ok(as_of) {
+        fail std.Malformed { at: 0u64 }
+    }
+    let c0: u64 = 0u64
+    let t0: i64 = 0i64
+    let c1: u64 = 0u64
+    let t1: i64 = 0i64
+    let c2: u64 = 0u64
+    let t2: i64 = 0i64
+    let c3: u64 = 0u64
+    let t3: i64 = 0i64
+    let c4: u64 = 0u64
+    let t4: i64 = 0i64
+    for item in items {
+        if !ag_date_ok(item.due_date) || item.gross_minor < 0i64 || item.paid_minor < 0i64 || item.paid_minor > item.gross_minor {
+            fail std.Malformed { at: 0u64 }
+        }
+        let outstanding: i64 = item.gross_minor - item.paid_minor
+        let days: i64 = ag_day_number(as_of) - ag_day_number(item.due_date)
+        if days <= 0i64 {
+            c0 += 1u64
+            t0 += outstanding
+        } else if days <= 30i64 {
+            c1 += 1u64
+            t1 += outstanding
+        } else if days <= 60i64 {
+            c2 += 1u64
+            t2 += outstanding
+        } else if days <= 90i64 {
+            c3 += 1u64
+            t3 += outstanding
+        } else {
+            c4 += 1u64
+            t4 += outstanding
+        }
+    }
+    let buckets: Vec<AgingBucket> = Vec.new<AgingBucket>()
+    buckets.push(AgingBucket { label: "current", count: c0, outstanding_minor: t0 })
+    buckets.push(AgingBucket { label: "1-30", count: c1, outstanding_minor: t1 })
+    buckets.push(AgingBucket { label: "31-60", count: c2, outstanding_minor: t2 })
+    buckets.push(AgingBucket { label: "61-90", count: c3, outstanding_minor: t3 })
+    buckets.push(AgingBucket { label: "90+", count: c4, outstanding_minor: t4 })
+    let total: i64 = t0 + t1 + t2 + t3 + t4
+    AgingReport { as_of: as_of.clone(), buckets: buckets, total_minor: total }
+}
+
+/// Days since 1970-01-01 on the proleptic Gregorian calendar (Howard Hinnant's civil-day
+/// count), valid for every date this module accepts.
+priv fn ag_day_number(text: str) -> i64 {
+    let year: i64 = ag_field(text, 0u64).to_i64()
+    let month: i64 = ag_field2(text, 5u64).to_i64()
+    let day: i64 = ag_field2(text, 8u64).to_i64()
+    let y: i64 = if month <= 2i64 { year - 1i64 } else { year }
+    let era: i64 = ag_floor_div(y, 400i64)
+    let yoe: i64 = y - era * 400i64
+    let mp: i64 = if month > 2i64 { month - 3i64 } else { month + 9i64 }
+    let doy: i64 = (153i64 * mp + 2i64) / 5i64 + day - 1i64
+    let doe: i64 = yoe * 365i64 + yoe / 4i64 - yoe / 100i64 + doy
+    era * 146097i64 + doe - 719468i64
+}
+
+priv fn ag_floor_div(a: i64, b: i64) -> i64 {
+    if a >= 0i64 { a / b } else { -((-a + b - 1i64) / b) }
+}
+
+/// `YYYY-MM-DD` naming a real Gregorian calendar date, the same rule as reconcile.
+priv fn ag_date_ok(text: str) -> bool {
+    if text.len() != 10u64 {
+        return false
+    }
+    if text.byte(4u64) != 45u8 || text.byte(7u64) != 45u8 {
+        return false
+    }
+    if !ag_digits(text, 0u64, 4u64) || !ag_digits(text, 5u64, 7u64) || !ag_digits(text, 8u64, 10u64) {
+        return false
+    }
+    let year: u64 = ag_field(text, 0u64)
+    if year < 1u64 {
+        return false
+    }
+    let month: u64 = ag_field2(text, 5u64)
+    let day: u64 = ag_field2(text, 8u64)
+    if month < 1u64 || month > 12u64 {
+        return false
+    }
+    if day < 1u64 || day > ag_month_days(month, ag_leap(year)) {
+        return false
+    }
+    true
+}
+
+priv fn ag_leap(year: u64) -> bool {
+    if year % 400u64 == 0u64 {
+        return true
+    }
+    if year % 100u64 == 0u64 {
+        return false
+    }
+    year % 4u64 == 0u64
+}
+
+priv fn ag_digits(text: str, a: u64, b: u64) -> bool {
+    let i: u64 = a
+    while i < b {
+        let c: u8 = text.byte(i)
+        if c < 48u8 || c > 57u8 {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+priv fn ag_field2(text: str, a: u64) -> u64 {
+    (text.byte(a) - 48u8).to_u64() * 10u64 + (text.byte(a + 1u64) - 48u8).to_u64()
+}
+
+priv fn ag_field(text: str, a: u64) -> u64 {
+    (text.byte(a) - 48u8).to_u64() * 1000u64 + (text.byte(a + 1u64) - 48u8).to_u64() * 100u64 + (text.byte(a + 2u64) - 48u8).to_u64() * 10u64 + (text.byte(a + 3u64) - 48u8).to_u64()
+}
+
+priv fn ag_month_days(month: u64, leap: bool) -> u64 {
+    if month == 2u64 {
+        if leap { 29u64 } else { 28u64 }
+    } else if month == 4u64 || month == 6u64 || month == 9u64 || month == 11u64 {
+        30u64
+    } else {
+        31u64
+    }
+}
