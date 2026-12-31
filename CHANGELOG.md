@@ -1037,3 +1037,21 @@ Two parallel lanes, integrated:
   release gate is now 20 steps with eight TLA+ models.
 - Totals after the merge: 817 tests, 40 invariants (32 T3, 32 proven, 30 hashed artifacts),
   API coverage 208/208, trap audit 188/188, SMT 36 files / 246 checks.
+
+## Wave 80b — Blood 0.0.29 migration, allocation TLA model, review nits
+
+- **Toolchain migrated to Blood 0.0.29**: the `workspace.blood` pin, `package.lock` (config,
+  decimal, merkle, pdf, toml, verify refreshed), `glotte` moved to v0.9.1 (v0.8/v0.9.0 call
+  the removed `decimal.Decimal.div_with`/`mul_with`), the CI workflow and `tools/ci.sh`
+  install 0.0.29, and every documented pin says 0.0.29. `FxRate.eur_per_unit` now calls
+  `decimal.Decimal.checked_div(ONE, per_eur, .HalfEven)`. `blood check`, `blood lint` (0
+  findings — the new `too_many_params` / `bool_param_flag` rules flag nothing in this repo),
+  and the 817-test suite all pass on 0.0.29.
+- **TLA+ allocation model** (`WER-07`, from `tla/weregild-allocation`):
+  `specs/weregild_allocation.tla`, 8 mutants, `tools/tla_allocation.sh`,
+  `docs/TLA_ALLOCATION.md`, `proof/tla_allocation.json`; the release gate is now 21 steps
+  with nine TLA+ models.
+- **Wave-80 review nits**: `aging` documents that duplicate invoice numbers are counted
+  twice and that bucket accumulation traps on overflow past `i64::MAX`, and
+  `tools/tla_audit_chain.sh` prefers the vendored `tools/tla/tlc.sh` over `PATH` like the
+  other gate scripts.

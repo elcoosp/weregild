@@ -40,6 +40,7 @@ cancelled).
 | G-TLA-LIFECYCLE | TLA+ invoice lifecycle and numbering model (6 configs; `docs/TLA_LIFECYCLE.md`) | pass |
 | G-TLA-USAGE | TLA+ usage idempotency model: duplicate and conflicting events, window totals (6 configs; `docs/TLA_USAGE_IDEMPOTENCY.md`) | pass |
 | G-TLA-AUDIT | TLA+ audit chain model: append-only hash chain, tamper detection (7 configs; `docs/TLA_AUDIT_CHAIN.md`) | pass |
+| G-TLA-ALLOC | TLA+ allocation model: largest-remainder allocation conservation and tie rules (configs and mutants; `docs/TLA_ALLOCATION.md`) | pass |
 
 ## Test totals
 
@@ -133,9 +134,9 @@ export PATH="$HOME/.blood/bin:$PATH"
 bash tools/ci.sh --db /tmp/wg-ci-db --with-bench --with-cli
 ```
 
-Last full run (2026-12-31, wave 77, Blood 0.0.29, `--with-cli`, bench compare skipped):
-`PASS: weregild release gate (20 steps)` — check, lint, 817 tests, G0 no-float (68 files),
-INV-id, API coverage 208/208, trap audit 188/188, doc counts, SMT 36/246, the eight TLA+
+Last full run (2026-12-31, wave 80, Blood 0.0.29, `--with-cli`, bench compare skipped):
+`PASS: weregild release gate (21 steps)` — check, lint, 817 tests, G0 no-float (68 files),
+INV-id, API coverage 208/208, trap audit 188/188, doc counts, SMT 36/246, the nine TLA+
 gates (idempotency, credit ledger, settlement, billing run, refund, lifecycle, usage
-idempotency, audit chain) and 67
+idempotency, audit chain, allocation) and 67
 adversarial CLI cases all green in one uninterrupted run.

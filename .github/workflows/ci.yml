@@ -22,9 +22,9 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Install Blood 0.0.28
+      - name: Install Blood 0.0.29
         run: |
-          curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.28
+          curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.29
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
       - name: Install z3
@@ -47,9 +47,9 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Install Blood 0.0.28
+      - name: Install Blood 0.0.29
         run: |
-          curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.28
+          curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.29
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
       - name: Install z3
