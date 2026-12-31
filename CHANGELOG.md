@@ -827,3 +827,14 @@ The first release of weregild, the billing and invoicing library for the Blood l
 - WER-38 `extra_artifacts` now names the SMT file; the SMT suite is 29 files / 216 checks,
   `docs/SMT_PROOFS.md` gains §10 and the quoted counts in README, CLAIMS, STATUS, RELEASE
   and RELEASE_CHECKLIST follow.
+
+### Wave 71 (SMT proof of the three-invoice cascade bound)
+
+- New z3 SMT-LIB2 proof `proof/smt/wer34_cascade_bound.smt2` (6 obligations, all `unsat`)
+  for the WER-34 greedy cascade: every applied amount stays inside its own invoice's gross,
+  applied plus unapplied equals the payment, the unapplied remainder is the payment above the
+  total gross, each outstanding balance is gross minus paid and the outstanding total equals
+  total gross minus total applied, and two successive payments on one invoice keep the
+  settled amount inside the gross without losing the first payment.
+- WER-34 `extra_artifacts` names the SMT file; the SMT suite is 30 files / 222 checks,
+  `docs/SMT_PROOFS.md` gains §11 and the quoted counts follow.

@@ -50,7 +50,7 @@ blood --db "$DB" run weregild.gates.main -- --trap-audit
 # 7. API-coverage gate: every public function is mapped to an INV-id (204/204)
 blood --db "$DB" run weregild.gates.main -- --api-coverage weregild
 
-# 8. Machine-checked SMT proofs (expect: files=29 checks=216 failed=0)
+# 8. Machine-checked SMT proofs (expect: files=30 checks=222 failed=0)
 sh proof/smt/run.sh
 bash tools/tla_idempotency.sh   # TLA+ InvoiceBook idempotency model, 4 configs
 bash tools/tla_credit_ledger.sh # TLA+ credit-ledger model, 4 configs

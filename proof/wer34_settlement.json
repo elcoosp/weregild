@@ -17,6 +17,8 @@
     "Draft and Void invoices appear in no settlement and absorb no payment money, alone or in a mixed list",
     "cent-level partial payments accumulate to the exact gross and a repeat of the same inputs produces the same paid, outstanding and unapplied values",
     "an empty payment list reports every Issued invoice at its gross outstanding and an empty invoice list reports every payment as unapplied",
-    "a zero or negative payment fails std.Malformed, an Issued invoice with a negative gross is skipped and its money is unapplied, a Draft invoice whose totals would overflow does not block settling a real invoice, and duplicate Issued numbers settle in input order with the reference taking the first match"
-  ]
+    "a zero or negative payment fails std.Malformed, an Issued invoice with a negative gross is skipped and its money is unapplied, a Draft invoice whose totals would overflow does not block settling a real invoice, and duplicate Issued numbers settle in input order with the reference taking the first match",
+    "z3 SMT-LIB2 proof (proof/smt/wer34_cascade_bound.smt2, 6 checks) that the three-invoice cascade keeps every applied amount inside its own gross, applied plus unapplied equals the payment, the unapplied remainder is the payment above the total gross, the outstanding total is total gross minus total applied, and two successive payments keep a settled invoice inside its gross without losing the first payment"
+  ],
+  "smt": "proof/smt/wer34_cascade_bound.smt2"
 }

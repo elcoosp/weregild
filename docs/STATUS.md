@@ -31,7 +31,7 @@ cancelled).
 | G-API | API coverage: 204/204 public functions mapped | pass |
 | G-TRAP | trap-audit gate: 152 sites, 152 allowlisted, 0 unreviewed, 0 stale | pass |
 | G-DOCS | doc-counts gate: every quoted count matches the tree | pass |
-| G-SMT | z3 SMT suite: 29 files, 216 checks, all unsat | pass |
+| G-SMT | z3 SMT suite: 30 files, 222 checks, all unsat | pass |
 | G-TLA | TLA+ InvoiceBook idempotency model (4 configs, main + 3 mutants) | pass |
 | G-TLA-CREDIT | TLA+ credit-ledger model: gross bound, journal conservation, replay, key uniqueness (4 configs) | pass |
 

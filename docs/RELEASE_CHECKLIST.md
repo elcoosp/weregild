@@ -46,7 +46,7 @@ against the current tree (774 tests); every ticked line names the file or comman
       0 native `/` in library source.
 - [x] `proof/TIER_AUDIT.md` and `proof/API_COVERAGE.md` present.
 - [x] `proof/INV_MAP.md` present (774 tests mapped, 0 missing INV-id).
-- [x] `proof/z3_proofs.json` and `proof/smt/run.sh` present; 29 `.smt2` files (216
+- [x] `proof/z3_proofs.json` and `proof/smt/run.sh` present; 30 `.smt2` files (222
       checks) in `proof/smt/`.
 - [x] `proof/coag_campaign.json` present (9 targets; two-seed soak 294,912 executions at
       16,384 per target, 0 failures).
@@ -69,7 +69,7 @@ against the current tree (774 tests); every ticked line names the file or comman
       mutants), all expected verdicts (`docs/TLA_MODEL.md`).
 - [x] TLA+ credit-ledger model — `bash tools/tla_credit_ledger.sh`, 4 configs (main + 3
       mutants), all expected verdicts (`docs/TLA_CREDIT_LEDGER.md`).
-- [x] SMT proofs — `sh proof/smt/run.sh`, 29 files / 216 checks, 0 failures, all
+- [x] SMT proofs — `sh proof/smt/run.sh`, 30 files / 222 checks, 0 failures, all
       obligations `unsat`.
 - [x] Bench baseline `bench/baseline.json` refreshed (48 rows, wave 37) and `bench/ledger.jsonl`
       carries the W19 line; `--compare` passes 3/3 runs, 0 `CHECKSUM_MISMATCH`,

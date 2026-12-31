@@ -12,7 +12,7 @@ Toolchain: `export PATH="$HOME/.blood/bin:$PATH"` (Blood 0.0.28); z3 at `/opt/ho
   `weregild.gates`, `weregild.pdf`, `weregild.cli`, `weregild.billing`, `weregild.store`,
   `weregild.fuzz`, `examples`.
 - Registry: `inv.toml` 38 invariants (WER-01..WER-38). 774 tests, 204/204 API coverage,
-  152 trap sites allowlisted, z3 SMT 29 files / 216 checks unsat, 48 bench rows.
+  152 trap sites allowlisted, z3 SMT 30 files / 222 checks unsat, 48 bench rows.
 
 ## Gate (wave 70, `tools/ci.sh` runs the same steps)
 
@@ -25,7 +25,7 @@ blood run weregild.gates.main -- --inv-map <9 members>        -> OK (774 tests s
 blood run weregild.gates.main -- --api-coverage weregild      -> OK (204/204)
 blood run weregild.gates.main -- --trap-audit                 -> OK (152 sites, 152 allowlisted)
 blood run weregild.gates.main -- --doc-counts                 -> OK (quoted counts match the tree)
-sh proof/smt/run.sh                                           -> files=29 checks=216 failed=0
+sh proof/smt/run.sh                                           -> files=30 checks=222 failed=0
 bash tools/cli_adversarial.sh <cli-binary>                    -> 60 passed, 0 failed
 ```
 

@@ -295,3 +295,15 @@ unbounded-Z/no-overflow caveat as §5 (`size` is a `u64` in the implementation).
 covered by the WER-38 unit tests, not by this file — and assumes unbounded
 integers (`i64` minor units are bounded in the implementation, same caveat as
 §5).
+
+## 11. Lane F2 addition: WER-34 three-invoice cascade bound
+
+| INV | file | checks | statement |
+|---|---|---:|---|
+| WER-34 | `proof/smt/wer34_cascade_bound.smt2` | 6 | Unbounded-integer model of the greedy cascade in `weregild/reconcile.blood`: one payment `p ≥ 0` applied in invoice order over grosses `g1, g2, g3` as `a1 = min(g1, p)`, `r1 = p − a1`, `a2 = min(g2, r1)`, `r2 = r1 − a2`, `a3 = min(g3, r2)`, `r3 = r2 − a3`. Proved: every applied amount stays inside its own gross; applied plus unapplied equals the payment (no money created); total applied never exceeds the payment; the unapplied remainder is exactly `p − min(p, g1 + g2 + g3)`; each outstanding balance is gross minus paid, is non-negative and the outstanding total equals total gross minus total applied; and two successive payments on one invoice keep the settled amount inside the gross without losing the first payment. |
+
+`sh proof/smt/run.sh` now reports `files=30 checks=222 failed=0` under Z3
+`5.5.0 - 64 bit`. The model is fixed at three invoices in the cascade order the
+implementation walks, and assumes unbounded integers (the same `i64` caveat as
+§5); the reference-first pass and the `Draft`/`Paid`/`Void` filter are covered
+by the WER-34 tests, not by this file.
