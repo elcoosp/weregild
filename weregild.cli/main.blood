@@ -81,6 +81,21 @@ pub enum Command {
         @cli.Command(long: "fee-bps", help: "Payment-processor fee in basis points (0 = none)", default: "0")
         fee_bps: str,
     },
+    @cli.Command(help: "Refund part of a settled invoice and print the journal record")
+    Refund {
+        @cli.Command(long: "invoice", help: "Refunded invoice number", default: "INV-2026-001")
+        invoice: str,
+        @cli.Command(long: "paid", help: "Invoice paid amount (EUR)", default: "100.00")
+        paid: str,
+        @cli.Command(long: "gross", help: "Invoice gross amount (EUR); omit to use --paid", default: "")
+        gross: str,
+        @cli.Command(long: "amount", help: "Refund amount (EUR)", default: "25.00")
+        amount: str,
+        @cli.Command(long: "reason", help: "Reason for the refund", default: "")
+        reason: str,
+        @cli.Command(long: "date", help: "Refund date YYYY-MM-DD", default: "2026-12-31")
+        date: str,
+    },
 }
 
 priv struct CliInvoice {
@@ -954,7 +969,172 @@ priv fn dispatch(cmd: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails {
             std.sys.Stdio.write_out("reconcile: unapplied=${unapplied}\n")?
             0u8
         },
+        .Refund { invoice, paid, gross, amount, reason, date } => {
+            let text: str = try {
+                refund_cli_text(RefundArgs {
+                    invoice: invoice.clone(),
+                    paid: paid.clone(),
+                    gross: gross.clone(),
+                    amount: amount.clone(),
+                    reason: reason.clone(),
+                    date: date.clone(),
+                })?
+            } catch {
+                RefundCliError.BadPaid => {
+                    std.sys.Stdio.eprintln("refund error: invalid paid amount '${echo_arg(paid)}' (expected a decimal such as 100.00)")
+                    return 1u8
+                },
+                RefundCliError.BadGross => {
+                    std.sys.Stdio.eprintln("refund error: invalid gross amount '${echo_arg(gross)}' (expected a decimal such as 100.00)")
+                    return 1u8
+                },
+                RefundCliError.PaidAboveGross => {
+                    std.sys.Stdio.eprintln("refund error: paid amount '${echo_arg(paid)}' exceeds gross '${echo_arg(gross)}'")
+                    return 1u8
+                },
+                RefundCliError.BadAmount => {
+                    std.sys.Stdio.eprintln("refund error: invalid amount '${echo_arg(amount)}' (expected a decimal such as 25.00)")
+                    return 1u8
+                },
+                RefundCliError.NonPositive => {
+                    std.sys.Stdio.eprintln("refund error: amount must be positive '${echo_arg(amount)}'")
+                    return 1u8
+                },
+                RefundCliError.OverPaid => {
+                    std.sys.Stdio.eprintln("refund error: amount '${echo_arg(amount)}' exceeds the paid amount '${echo_arg(paid)}'")
+                    return 1u8
+                },
+                RefundCliError.BlankInvoice => {
+                    std.sys.Stdio.eprintln("refund error: invoice number is blank")
+                    return 1u8
+                },
+                RefundCliError.BadReason => {
+                    std.sys.Stdio.eprintln("refund error: reason must be 1 to 200 bytes with no control characters")
+                    return 1u8
+                },
+                RefundCliError.BadDate => {
+                    std.sys.Stdio.eprintln("refund error: invalid date '${echo_arg(date)}' (expected a real YYYY-MM-DD date)")
+                    return 1u8
+                },
+                RefundCliError.Refused => {
+                    std.sys.Stdio.eprintln("refund error: the refund was refused")
+                    return 1u8
+                },
+                std.Overflow { .. } => {
+                    std.sys.Stdio.eprintln("refund error: amount out of range")
+                    return 1u8
+                },
+            }
+            std.sys.Stdio.write_out(text)?
+            0u8
+        },
     }
+}
+
+/// Why a `refund` invocation was refused; each variant carries its own stderr diagnostic.
+@derive(Copy, Eq, Show)
+priv enum RefundCliError {
+    BadAmount
+    NonPositive
+    BadPaid
+    BadGross
+    PaidAboveGross
+    BlankInvoice
+    BadReason
+    BadDate
+    OverPaid
+    Refused
+}
+
+priv fn refund_cli_prior(invoice: str, gross_minor: i64, paid_minor: i64) -> weregild.RefundJournal {
+    let settlements: Vec<weregild.Settlement> = [weregild.Settlement {
+        number: invoice.clone(),
+        gross_minor: gross_minor,
+        paid_minor: paid_minor,
+        outstanding_minor: gross_minor - paid_minor,
+    }]
+    let rows: Vec<weregild.RefundRecord> = Vec.new<weregild.RefundRecord>()
+    weregild.RefundJournal {
+        reconciliation: weregild.Reconciliation { settlements: settlements, unapplied_minor: 0i64 },
+        refunds: rows,
+    }
+}
+
+priv struct RefundArgs {
+    invoice: str,
+    paid: str,
+    gross: str,
+    amount: str,
+    reason: str,
+    date: str,
+}
+
+/// Builds the one-invoice settlement journal from `--paid` (gross defaulting to paid),
+/// applies `refund_recorded` with the trimmed reason and date, and returns the exact stdout
+/// lines: the resulting settlement balance followed by one `refund record:` line per field.
+priv fn refund_cli_text(args: RefundArgs) -> str fails { RefundCliError, std.Overflow } {
+    let RefundArgs { invoice, paid, gross, amount, reason, date } = args
+    let paid_text: str = paid
+    let gross_text: str = gross
+    let amount_text: str = amount
+    if invoice.len() == 0u64 {
+        fail RefundCliError.BlankInvoice
+    }
+    let paid: weregild.money.Money<weregild.currency.EUR> = match parse_eur(paid_text) {
+        .Some(m) => m,
+        .None => fail RefundCliError.BadPaid
+    }
+    let gross: weregild.money.Money<weregild.currency.EUR> = if gross_text.len() == 0u64 {
+        paid
+    } else {
+        match parse_eur(gross_text) {
+            .Some(m) => m,
+            .None => fail RefundCliError.BadGross
+        }
+    }
+    if weregild.money.Money.is_negative(paid) {
+        fail RefundCliError.BadPaid
+    }
+    if weregild.money.Money.is_negative(gross) {
+        fail RefundCliError.BadGross
+    }
+    if weregild.money.Money.gt(paid, gross) {
+        fail RefundCliError.PaidAboveGross
+    }
+    let amount: weregild.money.Money<weregild.currency.EUR> = match parse_eur(amount_text) {
+        .Some(m) => m,
+        .None => fail RefundCliError.BadAmount
+    }
+    if !weregild.money.Money.is_positive(amount) {
+        fail RefundCliError.NonPositive
+    }
+    if weregild.money.Money.gt(amount, paid) {
+        fail RefundCliError.OverPaid
+    }
+    let gross_minor: i64 = weregild.money.Money.minor(gross)?
+    let paid_minor: i64 = weregild.money.Money.minor(paid)?
+    let reason_probe: weregild.RefundJournal = weregild.refund_recorded(refund_cli_prior(invoice, gross_minor, paid_minor), invoice, amount, reason, "2026-01-01") catch {
+        std.Malformed { .. } => fail RefundCliError.BadReason,
+        std.Overflow { .. } => fail RefundCliError.Refused,
+    }
+    let _ = reason_probe
+    let date_probe: weregild.RefundJournal = weregild.refund_recorded(refund_cli_prior(invoice, gross_minor, paid_minor), invoice, amount, "reason", date) catch {
+        std.Malformed { .. } => fail RefundCliError.BadDate,
+        std.Overflow { .. } => fail RefundCliError.Refused,
+    }
+    let _ = date_probe
+    let after: weregild.RefundJournal = weregild.refund_recorded(refund_cli_prior(invoice, gross_minor, paid_minor), invoice, amount, reason, date) catch {
+        std.Malformed { .. } => fail RefundCliError.Refused,
+        std.Overflow { .. } => fail RefundCliError.Refused,
+    }
+    let st: weregild.Settlement = after.reconciliation.settlements[0u64]
+    let record: weregild.RefundRecord = after.refunds[after.refunds.len() - 1u64]
+    let out: str = "refund: invoice=${echo_arg(invoice)} gross=${minor_text(st.gross_minor)} paid=${minor_text(st.paid_minor)} outstanding=${minor_text(st.outstanding_minor)} unapplied=${minor_text(after.reconciliation.unapplied_minor)}\n"
+    out.push("refund record: invoice=${echo_arg(record.invoice_number)}\n")
+    out.push("refund record: amount=${minor_text(record.amount_minor)}\n")
+    out.push("refund record: reason=${echo_arg(record.reason)}\n")
+    out.push("refund record: date=${record.date}\n")
+    out
 }
 
 /// Formats a minor-unit amount as a plain decimal string (`9710` -> `"97.10"` for EUR).
