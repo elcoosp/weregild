@@ -70,7 +70,7 @@ on the wave-51 tree (2026-12-30, Blood 0.0.28):
 
 | Gate | Command | Meaning | State |
 |---|---|---|---|
-| G0 | `blood run weregild.gates.main -- weregild` | No binary float in library source (token-level scan; 59 files) + spec/API invariants. | pass |
+| G0 | `blood run weregild.gates.main -- weregild` | No binary float in library source (token-level scan; 66 files) + spec/API invariants. | pass |
 | INV-id | `blood run weregild.gates.main -- --inv-map <members>` | Every test cites an INV-id (774 tests scanned, 0 missing); map in `proof/INV_MAP.md`. | pass |
 | API-coverage | `blood run weregild.gates.main -- --api-coverage weregild` | Every public function of package `weregild` maps to an INV-id (204/204 mapped, 204 entries, 0 uncovered, 0 stale; `proof/API_COVERAGE.md`). | pass |
 | trap-audit | `blood run weregild.gates.main -- --trap-audit` | Every trap site in the library is allowlisted/reviewed (152 sites, 152 allowlisted, 0 unreviewed, 0 stale; `docs/TRAP_AUDIT.md`). | pass |

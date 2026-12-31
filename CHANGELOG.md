@@ -851,3 +851,17 @@ The first release of weregild, the billing and invoicing library for the Blood l
   distinct) and both mutants — over-settle and over-refund — violate `Inv` as expected.
   Wired into `tools/ci.sh`, documented in `docs/TLA_SETTLEMENT.md`, recorded in
   `proof/tla_settlement.json` and listed as a WER-34 extra artifact.
+
+### Wave 73 (release gate verification run)
+
+- Full release gate exercised end to end in one uninterrupted run:
+  `bash tools/ci.sh --with-cli --db /tmp/wg-ci-73` -> `PASS: weregild release gate
+  (15 steps)` (check, lint, 774 tests, G0 no-float 66 files, INV-id, API coverage 204/204,
+  trap audit 152/152, doc counts, SMT 30/222, the three TLA+ gates, and 60 adversarial CLI
+  cases). The bench comparison was skipped for this run because the shared host's load was
+  above 8, so no timing claim is made. `docs/STATUS.md` records the run under its finish gate
+  and `RESUME.md` points at it.
+- The verification run caught a stale quoted count: STATUS, CLAIMS, RELEASE_CHECKLIST,
+  RESUME and CHANGELOG said the G0 no-float scan covers 59 files while the gate scans 66.
+  Every quote now says 66, and the doc-counts gate checks the G0 file count as a phrase so it
+  cannot drift again.

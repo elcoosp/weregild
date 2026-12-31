@@ -94,6 +94,9 @@ pub fn run_doc_counts() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sy
     let hashed: u64 = dc_count(inv_text, "artifact_hash = \"sha256:")
     let api: u64 = API_TABLE.len()
     let traps: u64 = dc_trap_count("weregild")?
+    let g0_list: Vec<str> = Vec.new<str>()
+    dc_collect("weregild", mut g0_list)
+    let g0_files: u64 = g0_list.len()
     let smt: (u64, u64) = dc_smt_counts()?
     let bench_text: str = std.sys.Fs.read_text("bench/baseline.json")?
     let rows: u64 = dc_count(bench_text, "\"name\":\"weregild.bench.")
@@ -102,7 +105,7 @@ pub fn run_doc_counts() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sy
     let ws_text: str = std.sys.Fs.read_text("workspace.blood")?
     let toolchain: str = workspace_toolchain(ws_text)
 
-    std.sys.Stdio.write_out("doc counts: live tests=$tests invariants=$invariants t3=$t3 api=$api trap_sites=$traps smt=${smt.0}/${smt.1} bench_rows=$rows fuzz_targets=$targets toolchain=$toolchain\n")?
+    std.sys.Stdio.write_out("doc counts: live tests=$tests invariants=$invariants t3=$t3 api=$api trap_sites=$traps g0_files=$g0_files smt=${smt.0}/${smt.1} bench_rows=$rows fuzz_targets=$targets toolchain=$toolchain\n")?
 
     let readme: str = std.sys.Fs.read_text("README.md")?
     let claims: str = std.sys.Fs.read_text("CLAIMS.md")?
@@ -114,6 +117,7 @@ pub fn run_doc_counts() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sy
     readme_phrases.push("Tests: $tests passing")
     readme_phrases.push("API coverage $api/$api")
     readme_phrases.push("trap audit $traps/$traps allowlisted")
+    readme_phrases.push("G0 no-float $g0_files files")
     readme_phrases.push("${smt.0} files / ${smt.1} checks unsat")
     readme_phrases.push("benchmarks $rows rows")
     readme_phrases.push("$t3 invariants; `proof/smt/` carries ${smt.0} z3 files (${smt.1} checks)")

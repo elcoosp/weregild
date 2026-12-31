@@ -39,7 +39,7 @@ cancelled).
 ## Test totals
 
 `blood test`: 774 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (10 members).
-`blood run weregild.gates.main -- weregild`: G0 no-float OK (59 files).
+`blood run weregild.gates.main -- weregild`: G0 no-float OK (66 files).
 
 ## Proof-first registry (inv.toml)
 
@@ -125,3 +125,8 @@ cancelled).
 export PATH="$HOME/.blood/bin:$PATH"
 bash tools/ci.sh --db /tmp/wg-ci-db --with-bench --with-cli
 ```
+
+Last full run (2026-12-31, wave 73, Blood 0.0.28, `--with-cli`, bench compare skipped):
+`PASS: weregild release gate (15 steps)` — check, lint, 774 tests, G0 no-float (66 files),
+INV-id, API coverage 204/204, trap audit 152/152, doc counts, SMT 30/222, the three TLA+
+gates and 60 adversarial CLI cases all green in one uninterrupted run.

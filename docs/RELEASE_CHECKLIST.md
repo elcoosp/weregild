@@ -60,7 +60,7 @@ against the current tree (774 tests); every ticked line names the file or comman
 - [x] `test` — 774 tests passed, 0 failed; full `tools/ci.sh --with-bench --with-cli` dry
       run exits 0 (`docs/RELEASE_EVIDENCE.md`, Wave 19 dry run).
 - [x] Trap-audit gate (`--trap-audit`) — 152 sites, 152 allowlisted, 0 unreviewed, 0 stale.
-- [x] G0 no-float gate — `blood run weregild.gates.main -- weregild` green (59 files
+- [x] G0 no-float gate — `blood run weregild.gates.main -- weregild` green (66 files
       scanned).
 - [x] INV-id gate (`--inv-map` over all 9 members) — 774 tests scanned, 0 missing.
 - [x] API-coverage gate (`--api-coverage weregild`) — 204/204 mapped, 0 uncovered,
