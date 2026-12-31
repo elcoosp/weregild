@@ -1,10 +1,10 @@
 # weregild — status
 
-Toolchain Blood 0.0.28. Proof-first: the library is defined by `inv.toml` (39 invariants),
+Toolchain Blood 0.0.28. Proof-first: the library is defined by `inv.toml` (40 invariants),
 `SPEC.md` (frozen semantics), `weregild.model` (slow integer reference model), `PROOF_HOLES.md`
-(dependency assumptions), `docs/TRAP_AUDIT.md` (174 audited trap sites, 0 unreviewed),
+(dependency assumptions), `docs/TRAP_AUDIT.md` (188 audited trap sites, 0 unreviewed),
 `docs/LEMMAS.md` (paper proofs), `proof/` (artifacts with sha256 hashes), `proof/INV_MAP.md`
-(810 tests mapped), `docs/LIMITS.md` (honest limits).
+(817 tests mapped), `docs/LIMITS.md` (honest limits).
 
 ## CI (GitHub Actions)
 
@@ -27,9 +27,9 @@ cancelled).
 | G6 | PDF write path (WER-16) | pass |
 | G7 | hash-chained audit + anchor (WER-05/28) | pass |
 | G8 | aorte CLI + wire + store (WER-15/26) | pass |
-| G-INV | INV-id gate: 810 tests scanned, 0 missing | pass |
-| G-API | API coverage: 206/206 public functions mapped | pass |
-| G-TRAP | trap-audit gate: 174 sites, 174 allowlisted, 0 unreviewed, 0 stale | pass |
+| G-INV | INV-id gate: 817 tests scanned, 0 missing | pass |
+| G-API | API coverage: 208/208 public functions mapped | pass |
+| G-TRAP | trap-audit gate: 188 sites, 188 allowlisted, 0 unreviewed, 0 stale | pass |
 | G-DOCS | doc-counts gate: every quoted count matches the tree | pass |
 | G-SMT | z3 SMT suite: 36 files, 246 checks, all unsat | pass |
 | G-TLA | TLA+ InvoiceBook idempotency model (4 configs, main + 3 mutants) | pass |
@@ -39,15 +39,16 @@ cancelled).
 | G-TLA-REFUND | TLA+ refund ledger model: conservation, paid monotonicity, refund bound, record append-only and failed-refund no-mutation (5 configs; `docs/TLA_REFUND.md`) | pass |
 | G-TLA-LIFECYCLE | TLA+ invoice lifecycle and numbering model (6 configs; `docs/TLA_LIFECYCLE.md`) | pass |
 | G-TLA-USAGE | TLA+ usage idempotency model: duplicate and conflicting events, window totals (6 configs; `docs/TLA_USAGE_IDEMPOTENCY.md`) | pass |
+| G-TLA-AUDIT | TLA+ audit chain model: append-only hash chain, tamper detection (7 configs; `docs/TLA_AUDIT_CHAIN.md`) | pass |
 
 ## Test totals
 
-`blood test`: 810 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (10 members).
-`blood run weregild.gates.main -- weregild`: G0 no-float OK (66 files).
+`blood test`: 817 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (10 members).
+`blood run weregild.gates.main -- weregild`: G0 no-float OK (68 files).
 
 ## Proof-first registry (inv.toml)
 
-39 invariants — tiers: T0: 6, T2: 1, T3: 31, T4: 1; statuses: enforced: 6, modeled: 1, proven: 31, stated: 1; 29 artifact hashes stamped.
+40 invariants — tiers: T0: 6, T2: 1, T3: 32, T4: 1; statuses: enforced: 6, modeled: 1, proven: 32, stated: 1; 30 artifact hashes stamped.
 
 | INV | Tier | Target | Status | Artifact |
 |---|---|---|---|---|
@@ -90,6 +91,7 @@ cancelled).
 | WER-37 | T3 | T2 | proven | `proof/wer37_fx_settle.json` |
 | WER-38 | T3 | T2 | proven | `proof/wer38_fees.json` |
 | WER-39 | T3 | T2 | proven | `proof/wer39_store_lock.json` |
+| WER-40 | T3 | T2 | proven | `proof/wer40_aging.json` |
 
 ## Phase log
 
@@ -132,8 +134,8 @@ bash tools/ci.sh --db /tmp/wg-ci-db --with-bench --with-cli
 ```
 
 Last full run (2026-12-31, wave 77, Blood 0.0.28, `--with-cli`, bench compare skipped):
-`PASS: weregild release gate (19 steps)` — check, lint, 810 tests, G0 no-float (66 files),
-INV-id, API coverage 206/206, trap audit 174/174, doc counts, SMT 35/246, the seven TLA+
+`PASS: weregild release gate (20 steps)` — check, lint, 817 tests, G0 no-float (68 files),
+INV-id, API coverage 208/208, trap audit 188/188, doc counts, SMT 36/246, the eight TLA+
 gates (idempotency, credit ledger, settlement, billing run, refund, lifecycle, usage
-idempotency) and 67
+idempotency, audit chain) and 67
 adversarial CLI cases all green in one uninterrupted run.

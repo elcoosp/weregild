@@ -4,7 +4,7 @@ Generated from `API_TABLE` in `weregild.gates/api_coverage.blood` (refreshed for
 2026-12-31, Blood 0.0.28). Doctrine: every public API must have at least one invariant
 from `inv.toml`.
 
-Scope: every public function the static scan finds: **206 public functions**, all mapped
+Scope: every public function the static scan finds: **208 public functions**, all mapped
 (0 uncovered, 0 stale).
 
 ## Gate command
@@ -12,10 +12,10 @@ Scope: every public function the static scan finds: **206 public functions**, al
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 blood --db /tmp/wg-api-db run weregild.gates.main -- --api-coverage weregild
-# API coverage gate: OK (206/206 public functions mapped, 206 entries, 0 uncovered, 0 stale)
+# API coverage gate: OK (208/208 public functions mapped, 208 entries, 0 uncovered, 0 stale)
 ```
 
-## Full mapping (206 symbols)
+## Full mapping (208 symbols)
 
 | Public symbol | INV-id(s) |
 |---|---|
@@ -225,3 +225,5 @@ blood --db /tmp/wg-api-db run weregild.gates.main -- --api-coverage weregild
 | `decode_usage_event` | WER-13,WER-15,WER-17 |
 | `encode_audit_entry` | WER-05,WER-15 |
 | `decode_audit_entry` | WER-05,WER-15 |
+| `days_past_due` | WER-40 |
+| `aging` | WER-40 |

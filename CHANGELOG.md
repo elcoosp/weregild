@@ -1016,3 +1016,24 @@ Two parallel lanes, integrated:
   `specs/weregild_usage_idempotency.tla` with 6 configs (main plus five mutants that violate
   `Inv`), `tools/tla_usage_idempotency.sh`, `docs/TLA_USAGE_IDEMPOTENCY.md`,
   `proof/tla_usage_idempotency.json`; the release gate is now 19 steps.
+
+## Wave 80 — receivables ageing (WER-40), a CLI journal reader, and two more TLA models
+
+- **Accounts-receivable ageing** (`WER-40`, new module `weregild.aging`):
+  `AgingItem { invoice_number, due_date, gross_minor, paid_minor }`,
+  `AgingBucket { label, count, outstanding_minor }`, `AgingReport { as_of, buckets,
+  total_minor }`, `days_past_due(due_date, as_of)` (whole proleptic-Gregorian days, negative
+  when the due date is in the future) and `aging(items, as_of)`. Buckets: `current` (days ≤ 0,
+  including future due dates), `1-30`, `31-60`, `61-90`, `90+` (day 90 lands in `61-90`);
+  outstanding is `gross - paid`, a negative or paid-above-gross item and a bad date fail
+  `std.Malformed`, and the bucket sums equal `total_minor`. 5 test groups / 70 assertions,
+  `proof/wer40_aging.json`, registry now 40 invariants.
+- **CLI `journal` reader** (`WER-36`): `weregild journal --path PATH` loads a refund journal
+  read-only and prints its settlements, unapplied money and records, exiting 1 with
+  `journal error:` on a missing, corrupt or wrong-currency file. 13 more adversarial CLI
+  cases (80 total).
+- **TLA+ audit-chain model** (`WER-05`, from `tla/weregild-audit-chain`) and the
+  `tla/tlc-precedence` fix that makes the vendored `tools/tla/tlc.sh` win over `PATH`; the
+  release gate is now 20 steps with eight TLA+ models.
+- Totals after the merge: 817 tests, 40 invariants (32 T3, 32 proven, 30 hashed artifacts),
+  API coverage 208/208, trap audit 188/188, SMT 36 files / 246 checks.

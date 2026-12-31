@@ -1,7 +1,7 @@
 <div align="center">
   <img src="https://cdn.jsdelivr.net/gh/elcoosp/weregild@main/docs/logo.png" alt="weregild Logo" width="300"/>
   <p>
-    <strong>Proof-first billing and invoicing for Blood: exact minor-unit money, EU VAT, proration, usage rating and PDF invoices, with 39 machine-checked invariants.</strong><br/>
+    <strong>Proof-first billing and invoicing for Blood: exact minor-unit money, EU VAT, proration, usage rating and PDF invoices, with 40 machine-checked invariants.</strong><br/>
     weregild is a Blood library that keeps every amount a whole number of cents in a typed currency and
     never lets a float near a price. It covers the path from a priced line item to an issued, paid,
     idempotent invoice with an audit chain and a PDF. Every public function maps to a registered
@@ -12,9 +12,9 @@
     <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.1.0-blue?style=flat-square" alt="Version 0.1.0"/></a>
     <a href="LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square" alt="License: MIT OR Apache-2.0"/></a>
     <a href="workspace.blood"><img src="https://img.shields.io/badge/blood-0.0.28-B3122E?style=flat-square" alt="Blood toolchain 0.0.28"/></a>
-    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-810%20passing-brightgreen?style=flat-square" alt="Tests passing"/></a>
+    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-817%20passing-brightgreen?style=flat-square" alt="Tests passing"/></a>
     <a href="CLAIMS.md"><img src="https://img.shields.io/badge/unsafe-0-brightgreen?style=flat-square" alt="Zero unsafe"/></a>
-    <a href="inv.toml"><img src="https://img.shields.io/badge/proof-39%20invariants-B3122E?style=flat-square" alt="31 proven invariants"/></a>
+    <a href="inv.toml"><img src="https://img.shields.io/badge/proof-40%20invariants-B3122E?style=flat-square" alt="32 proven invariants"/></a>
   </p>
   <p>
     <a href="#quickstart">Quickstart</a> •
@@ -93,7 +93,7 @@ done
 - **PDF invoices and credit notes** — a from-scratch PDF 1.7 writer with byte-accurate
   xref, escaping and deterministic output; `render_credit_note` prints the credited
   invoice number on the document.
-- **Proof, not just tests** — 39 registered invariants, 36 z3 SMT files (246 checks), an
+- **Proof, not just tests** — 40 registered invariants, 36 z3 SMT files (246 checks), an
   integer reference model as differential oracle, 9 coag fuzz targets and four gate
   binaries.
 
@@ -154,7 +154,7 @@ cites its invariant id. The tiers:
 |---|---|---|
 | T0 | construction / compiler theorem | `Money<C>` scale invariant, currency separation |
 | T2 | bounded exhaustive / FSM model-check | trap audit, lifecycle FSM |
-| T3 | algebraic / kernel lemma | 31 invariants; `proof/smt/` carries 36 z3 files (246 checks) |
+| T3 | algebraic / kernel lemma | 32 invariants; `proof/smt/` carries 36 z3 files (246 checks) |
 | T4 | justified residue | glotte locale data (external table) |
 
 ```bash
@@ -176,7 +176,7 @@ sh proof/smt/run.sh                                             # 36 files / 246
 > change before a tagged release.
 
 - Toolchain: Blood 0.0.28 (`workspace.blood`), macOS arm64 in CI.
-- Tests: 810 passing, 0 failing; API coverage 206/206; trap audit 174/174 allowlisted; G0 no-float 66 files; SMT
+- Tests: 817 passing, 0 failing; API coverage 208/208; trap audit 188/188 allowlisted; G0 no-float 68 files; SMT
   36 files / 246 checks unsat; benchmarks 48 rows with `slo.toml` budgets.
 - Honest limits are listed in [docs/LIMITS.md](docs/LIMITS.md) (no `fsync`, keyed digest not
   HMAC for the anchor, allocation proof for n = 2..4 only, locale decimal parsing for ASCII digits

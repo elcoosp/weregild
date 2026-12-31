@@ -1,7 +1,7 @@
 # weregild — release readiness checklist
 
 Release: **0.1.0** (2026-12-28). Toolchain: Blood `0.0.28`. This checklist is verified
-against the current tree (810 tests); every ticked line names the file or command that proves it. Unticked items are not present in the tree and are not claimed.
+against the current tree (817 tests); every ticked line names the file or command that proves it. Unticked items are not present in the tree and are not claimed.
 
 ## Licensing and top-level files
 
@@ -11,12 +11,12 @@ against the current tree (810 tests); every ticked line names the file or comman
 - [x] `README.md` present (module map, build and gate commands).
 - [x] `CHANGELOG.md` present (Keep-a-Changelog, 0.1.0 entry).
 - [x] `AGENTS.md`, `ARCHITECTURE.md`, `SPEC.md`, `CLAIMS.md`, `PROOF_HOLES.md` present.
-- [x] `inv.toml` present (39 invariants), `slo.toml` present, `package.lock` present,
+- [x] `inv.toml` present (40 invariants), `slo.toml` present, `package.lock` present,
       `workspace.blood` present (9 members).
 
 ## Required documentation
 
-- [x] `docs/API.md` — public API reference (206 public functions).
+- [x] `docs/API.md` — public API reference (208 public functions).
 - [x] `docs/SECURITY.md` — threat model and security review.
 - [x] `docs/ERRORS.md` — typed error model.
 - [x] `docs/GOLDENS.md` — golden expectations catalogue.
@@ -24,7 +24,7 @@ against the current tree (810 tests); every ticked line names the file or comman
 - [x] `docs/FUZZING.md` — tape suite and coag campaign.
 - [x] `docs/SMT_PROOFS.md` — Z3 SMT-LIB2 machine-checked proofs.
 - [x] `docs/TRAP_AUDIT.md` — totality/trap audit (186 classified sites, 0 open; automated
-      trap-audit gate 174 sites, 174 allowlisted).
+      trap-audit gate 188 sites, 188 allowlisted).
 - [x] `docs/STORE.md` — durable store format and limitations.
 - [x] `docs/STATUS.md`, `docs/LEMMAS.md`, `docs/FORMATS.md`, `docs/CONTRACTS.md`.
 - [x] `docs/RELEASE.md` — versioning, gate list, readiness criteria, publish, rollback, pins.
@@ -36,16 +36,16 @@ against the current tree (810 tests); every ticked line names the file or comman
 
 ## Proof-first readiness
 
-- [x] `inv.toml` has 39 invariants: T0 6 (`WER-03/09/10/18/20/25`), T2 1 (`WER-17`),
-      T3 31, T4 1 (`WER-21`); all statuses present.
+- [x] `inv.toml` has 40 invariants: T0 6 (`WER-03/09/10/18/20/25`), T2 1 (`WER-17`),
+      T3 32, T4 1 (`WER-21`); all statuses present.
 - [x] The single T4 entry `WER-21` carries a `justification` (glotte CLDR dataset, exact
       fallback path).
 - [x] Artifact hashes current: all 29 hashed artifacts in `inv.toml` match the SHA-256 of
       their `proof/` file (verified by recomputation).
-- [x] `docs/TRAP_AUDIT.md` summary: 174 sites, 186 classified, 0 open caveats, 0 `assert`,
+- [x] `docs/TRAP_AUDIT.md` summary: 188 sites, 186 classified, 0 open caveats, 0 `assert`,
       0 native `/` in library source.
 - [x] `proof/TIER_AUDIT.md` and `proof/API_COVERAGE.md` present.
-- [x] `proof/INV_MAP.md` present (810 tests mapped, 0 missing INV-id).
+- [x] `proof/INV_MAP.md` present (817 tests mapped, 0 missing INV-id).
 - [x] `proof/z3_proofs.json` and `proof/smt/run.sh` present; 36 `.smt2` files (246
       checks) in `proof/smt/`.
 - [x] `proof/coag_campaign.json` present (9 targets; two-seed soak 294,912 executions at
@@ -57,13 +57,13 @@ against the current tree (810 tests); every ticked line names the file or comman
 
 - [x] `check` — 9 workspace members ok.
 - [x] `lint` — 0 findings.
-- [x] `test` — 810 tests passed, 0 failed; full `tools/ci.sh --with-bench --with-cli` dry
+- [x] `test` — 817 tests passed, 0 failed; full `tools/ci.sh --with-bench --with-cli` dry
       run exits 0 (`docs/RELEASE_EVIDENCE.md`, Wave 19 dry run).
-- [x] Trap-audit gate (`--trap-audit`) — 174 sites, 174 allowlisted, 0 unreviewed, 0 stale.
-- [x] G0 no-float gate — `blood run weregild.gates.main -- weregild` green (66 files
+- [x] Trap-audit gate (`--trap-audit`) — 188 sites, 188 allowlisted, 0 unreviewed, 0 stale.
+- [x] G0 no-float gate — `blood run weregild.gates.main -- weregild` green (68 files
       scanned).
-- [x] INV-id gate (`--inv-map` over all 9 members) — 810 tests scanned, 0 missing.
-- [x] API-coverage gate (`--api-coverage weregild`) — 206/206 mapped, 0 uncovered,
+- [x] INV-id gate (`--inv-map` over all 9 members) — 817 tests scanned, 0 missing.
+- [x] API-coverage gate (`--api-coverage weregild`) — 208/208 mapped, 0 uncovered,
       0 stale.
 - [x] TLA+ idempotency model — `bash tools/tla_idempotency.sh`, 4 configs (main + 3
       mutants), all expected verdicts (`docs/TLA_MODEL.md`).
