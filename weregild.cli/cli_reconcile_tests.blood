@@ -1,0 +1,60 @@
+namespace weregild.cli
+
+// Wave 69 — the `weregild reconcile` command helpers: NUMBER:GROSS invoice specs, minor-unit
+// text formatting and the statement-to-settlement path (WER-33, WER-34, WER-38).
+
+test "cli reconcile invoice specs parse pairs and refuse malformed lists" {
+    // INV-id: WER-34
+    let ok: Vec<CliInvoice> = parse_invoice_specs("INV-1:100.00,INV-2:50.00") ?? Vec.new<CliInvoice>()
+    assert ok.len() == 2u64
+    assert ok[0u64].number == "INV-1"
+    assert (weregild.money.Money.minor(ok[0u64].gross) ?? -1i64) == 10000i64
+    assert ok[1u64].number == "INV-2"
+    assert (weregild.money.Money.minor(ok[1u64].gross) ?? -1i64) == 5000i64
+    assert parse_invoice_specs("").is_none()
+    assert parse_invoice_specs("INV-1").is_none()
+    assert parse_invoice_specs("INV-1:abc").is_none()
+    assert parse_invoice_specs(":10.00").is_none()
+    assert parse_invoice_specs("INV-1:-1.00").is_none()
+    assert parse_invoice_specs("INV-1:10.00:extra").is_none()
+    assert parse_invoice_specs("INV-1:10.00,").is_none()
+    assert parse_invoice_specs("INV-1:0.00").is_none()
+    assert parse_invoice_specs("INV-1:0.00,INV-2:10.00").is_none()
+}
+
+test "cli reconcile minor text prints exact cents" {
+    // INV-id: WER-34
+    assert minor_text(9710i64) == "97.10"
+    assert minor_text(0i64) == "0.00"
+    assert minor_text(5i64) == "0.05"
+    assert minor_text(50i64) == "0.50"
+    assert minor_text(10000i64) == "100.00"
+    assert minor_text(-150i64) == "-1.50"
+    assert minor_text(-5i64) == "-0.05"
+    assert minor_text(-9223372036854775807i64 - 1i64) == "-92233720368547758.08"
+}
+
+test "cli reconcile path settles a parsed statement with a fee" {
+    // INV-id: WER-33, WER-34, WER-38
+    let csv: str = "date,amount,reference\n2026-01-05,100.00,INV-1\n2026-01-06,60.00,\n"
+    let payments: Vec<weregild.Payment<weregild.currency.EUR>> = weregild.parse_payments(csv, "en-US", move weregild.currency.EUR {}) ?? Vec.new<weregild.Payment<weregild.currency.EUR>>()
+    assert payments.len() == 2u64
+    let specs: Vec<CliInvoice> = parse_invoice_specs("INV-1:100.00,INV-2:60.00") ?? Vec.new<CliInvoice>()
+    let inv_list: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    for spec in specs {
+        let draft: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new(spec.number.clone(), move weregild.currency.EUR {})
+        let line: weregild.invoice.LineItem<weregild.currency.EUR> = weregild.invoice.LineItem.new("services", one_decimal(), spec.gross, 0u32)
+        let with_line: weregild.invoice.Invoice<weregild.currency.EUR> = draft.add_line(line) ?? draft
+        let issued: weregild.invoice.Invoice<weregild.currency.EUR> = with_line.issue() ?? with_line
+        inv_list.push(issued)
+    }
+    let recon: weregild.Reconciliation = weregild.settle_with_fee(payments, inv_list, 290u32, .HalfEven, move weregild.currency.EUR {}) ?? weregild.Reconciliation { settlements: Vec.new<weregild.Settlement>(), unapplied_minor: 0i64 }
+    assert recon.settlements.len() == 2u64
+    assert minor_text(recon.settlements[0u64].paid_minor) == "100.00"
+    assert minor_text(recon.settlements[0u64].outstanding_minor) == "0.00"
+    assert minor_text(recon.settlements[1u64].paid_minor) == "55.36"
+    assert minor_text(recon.settlements[1u64].outstanding_minor) == "4.64"
+    assert minor_text(recon.unapplied_minor) == "0.00"
+    let bad: Vec<weregild.Payment<weregild.currency.EUR>> = weregild.parse_payments("2026-01-05,bad,INV-1", "en-US", move weregild.currency.EUR {}) ?? Vec.new<weregild.Payment<weregild.currency.EUR>>()
+    assert bad.len() == 0u64
+}

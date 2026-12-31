@@ -70,6 +70,53 @@ pub enum Command {
         @cli.Command(long: "pdf", help: "Write the credit note PDF here; omit to skip", default: "")
         pdf: str,
     },
+    @cli.Command(help: "Settle a bank-statement CSV against issued invoices")
+    Reconcile {
+        @cli.Command(long: "csv", help: "Path to a date,amount,reference CSV file", default: "")
+        csv: str,
+        @cli.Command(long: "locale", help: "Locale tag for amount parsing", default: "en-US")
+        locale: str,
+        @cli.Command(long: "invoices", help: "Comma-separated NUMBER:GROSS pairs", default: "")
+        invoices: str,
+        @cli.Command(long: "fee-bps", help: "Payment-processor fee in basis points (0 = none)", default: "0")
+        fee_bps: str,
+    },
+}
+
+priv struct CliInvoice {
+    number: str,
+    gross: weregild.money.Money<weregild.currency.EUR>
+}
+
+/// Parses `NUMBER:GROSS` pairs separated by commas into EUR invoices; an empty list, a pair
+/// without exactly two colon-separated fields, an empty number or an unparseable gross
+/// yields `.None`.
+priv fn parse_invoice_specs(text: str) -> Option<Vec<CliInvoice>> {
+    let out: Vec<CliInvoice> = Vec.new<CliInvoice>()
+    let parts: Vec<str> = text.split(",")
+    for raw in parts {
+        let pair: Vec<str> = raw.split(":")
+        if pair.len() != 2u64 {
+            return .None
+        }
+        let number: str = pair[0u64].clone()
+        let gross_text: str = pair[1u64].clone()
+        if number.len() == 0u64 {
+            return .None
+        }
+        let gross: weregild.money.Money<weregild.currency.EUR> = match parse_eur(gross_text) {
+            .Some(m) => m,
+            .None => return .None
+        }
+        if weregild.money.Money.is_negative(gross) || weregild.money.Money.is_zero(gross) {
+            return .None
+        }
+        out.push(CliInvoice { number: number, gross: gross })
+    }
+    if out.len() == 0u64 {
+        return .None
+    }
+    .Some(out)
 }
 
 
@@ -815,7 +862,121 @@ priv fn dispatch(cmd: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails {
             }
             0u8
         },
+        .Reconcile { csv, locale, invoices, fee_bps } => {
+            if csv.len() == 0u64 {
+                std.sys.Stdio.write_out("reconcile error: --csv is required\n")?
+                return 1u8
+            }
+            let specs: Vec<CliInvoice> = match parse_invoice_specs(invoices) {
+                .Some(v) => v,
+                .None => {
+                    std.sys.Stdio.write_out("reconcile error: --invoices must be NUMBER:GROSS pairs\n")?
+                    return 1u8
+                },
+            }
+            let bps: u32 = std.num.parse_u32(fee_bps) catch {
+                std.Malformed { .. } => {
+                    std.sys.Stdio.write_out("reconcile error: invalid --fee-bps '${echo_arg(fee_bps)}'\n")?
+                    return 1u8
+                },
+                std.Overflow { .. } => {
+                    std.sys.Stdio.write_out("reconcile error: --fee-bps out of range\n")?
+                    return 1u8
+                },
+            }
+            let text: str = std.sys.Fs.read_text(csv) catch {
+                _ => {
+                    std.sys.Stdio.write_out("reconcile error: cannot read CSV '${echo_arg(csv)}'\n")?
+                    return 1u8
+                },
+            }
+            let payments: Vec<weregild.Payment<weregild.currency.EUR>> = weregild.parse_payments(text, locale, move weregild.currency.EUR {}) catch {
+                std.Malformed { .. } => {
+                    std.sys.Stdio.write_out("reconcile error: malformed statement row\n")?
+                    return 1u8
+                },
+                decimal.Inexact { .. } => {
+                    std.sys.Stdio.write_out("reconcile error: amount has more digits than the currency allows\n")?
+                    return 1u8
+                },
+                decimal.InvalidScale { .. } => {
+                    std.sys.Stdio.write_out("reconcile error: invalid decimal scale\n")?
+                    return 1u8
+                },
+                std.Overflow { .. } => {
+                    std.sys.Stdio.write_out("reconcile error: amount out of range\n")?
+                    return 1u8
+                },
+            }
+            let inv_list: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+            for spec in specs {
+                let draft: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new(spec.number.clone(), move weregild.currency.EUR {})
+                let line: weregild.invoice.LineItem<weregild.currency.EUR> = weregild.invoice.LineItem.new("services", one_decimal(), spec.gross, 0u32)
+                let with_line: weregild.invoice.Invoice<weregild.currency.EUR> = draft.add_line(line) catch {
+                    _ => {
+                        std.sys.Stdio.write_out("reconcile error: invoice line refused\n")?
+                        return 1u8
+                    },
+                }
+                let issued: weregild.invoice.Invoice<weregild.currency.EUR> = with_line.issue() catch {
+                    _ => {
+                        std.sys.Stdio.write_out("reconcile error: invoice refused\n")?
+                        return 1u8
+                    },
+                }
+                inv_list.push(issued)
+            }
+            let recon: weregild.Reconciliation = weregild.settle_with_fee(payments, inv_list, bps, .HalfEven, move weregild.currency.EUR {}) catch {
+                std.Malformed { .. } => {
+                    std.sys.Stdio.write_out("reconcile error: fee rate above 10000 basis points or a payment netting to zero\n")?
+                    return 1u8
+                },
+                decimal.InvalidScale { .. } => {
+                    std.sys.Stdio.write_out("reconcile error: invalid decimal scale\n")?
+                    return 1u8
+                },
+                std.DivByZero { .. } => {
+                    std.sys.Stdio.write_out("reconcile error: division by zero\n")?
+                    return 1u8
+                },
+                std.Overflow { .. } => {
+                    std.sys.Stdio.write_out("reconcile error: amount out of range\n")?
+                    return 1u8
+                },
+            }
+            for st in recon.settlements {
+                let gross: str = minor_text(st.gross_minor)
+                let paid: str = minor_text(st.paid_minor)
+                let owed: str = minor_text(st.outstanding_minor)
+                std.sys.Stdio.write_out("reconcile: ${echo_arg(st.number)} gross=${gross} paid=${paid} outstanding=${owed}\n")?
+            }
+            let unapplied: str = minor_text(recon.unapplied_minor)
+            std.sys.Stdio.write_out("reconcile: unapplied=${unapplied}\n")?
+            0u8
+        },
     }
+}
+
+/// Formats a minor-unit amount as a plain decimal string (`9710` -> `"97.10"` for EUR).
+priv fn minor_text(minor: i64) -> str {
+    if minor == -9223372036854775807i64 - 1i64 {
+        return "-92233720368547758.08"
+    }
+    let neg: bool = minor < 0i64
+    let mag: i64 = if neg { 0i64 - minor } else { minor }
+    let whole: i64 = mag / 100i64
+    let cents: i64 = mag % 100i64
+    let out: str = ""
+    if neg {
+        out.push("-")
+    }
+    std.text.push_i64(mut out, whole)
+    out.push(".")
+    if cents < 10i64 {
+        out.push("0")
+    }
+    std.text.push_i64(mut out, cents)
+    out
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {

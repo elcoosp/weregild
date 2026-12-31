@@ -52,6 +52,10 @@ test "reconcile WER-33 parse_payments reads header, CRLF, blank rows and grouped
     assert rc_parse_refused("date,amount,reference\n2026-01-05,\"1,234.56\",INV-1\n")
     let header_only = weregild.parse_payments("date,amount,reference\n", "en-US", move weregild.currency.EUR {})?
     assert header_only.len() == 0u64
+    let bom: str = "\u{feff}date,amount,reference\n2026-01-09,12.34,INV-BOM\n"
+    let bom_rows = weregild.parse_payments(bom, "en-US", move weregild.currency.EUR {})?
+    assert bom_rows.len() == 1u64
+    assert bom_rows[0u64].reference == "INV-BOM"
 }
 
 test "reconcile WER-33 malformed rows, dates and amounts are declared refusals" {

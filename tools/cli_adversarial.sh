@@ -185,6 +185,19 @@ check "credit refuses a negative amount" 1 "must not be negative" credit --amoun
 check "credit refuses an invalid gross" 1 "invalid invoice gross" credit --gross nope
 check "credit refuses a zero note" 1 "must be positive" credit --amount 0.00
 
+printf 'date,amount,reference\n2026-01-05,108.23,INV-1\n2026-01-06,50.00,\n' > "$WORK/statement.csv"
+printf 'date,amount,reference\n2026-01-05,1,234.56,INV-1\n' > "$WORK/statement-bad.csv"
+printf 'date,amount,reference\n2026-02-30,10.00,INV-1\n' > "$WORK/statement-date.csv"
+check "reconcile settles a statement with a fee" 0 "reconcile: INV-1 gross=100.00 paid=100.00 outstanding=0.00" reconcile --csv "$WORK/statement.csv" --invoices "INV-1:100.00,INV-2:50.00" --fee-bps 290
+check "reconcile reports unapplied money" 0 "reconcile: unapplied=3.64" reconcile --csv "$WORK/statement.csv" --invoices "INV-1:100.00,INV-2:50.00" --fee-bps 290
+check "reconcile refuses a missing csv" 1 "reconcile error:" reconcile --invoices "INV-1:100.00"
+check "reconcile refuses malformed invoice specs" 1 "reconcile error:" reconcile --csv "$WORK/statement.csv" --invoices "bogus"
+check "reconcile refuses an impossible fee rate" 1 "reconcile error:" reconcile --csv "$WORK/statement.csv" --invoices "INV-1:100.00" --fee-bps 20000
+check "reconcile refuses a non-numeric fee rate" 1 "reconcile error:" reconcile --csv "$WORK/statement.csv" --invoices "INV-1:100.00" --fee-bps xyz
+check "reconcile refuses a malformed row" 1 "malformed statement row" reconcile --csv "$WORK/statement-bad.csv" --invoices "INV-1:100.00"
+check "reconcile refuses a non-calendar date" 1 "malformed statement row" reconcile --csv "$WORK/statement-date.csv" --invoices "INV-1:100.00"
+check "reconcile refuses a zero-gross invoice" 1 "reconcile error:" reconcile --csv "$WORK/statement.csv" --invoices "INV-1:0.00"
+
 echo "cli adversarial: ${PASS} passed, ${FAIL} failed"
 
 if [ "$FAIL" -ne 0 ]; then

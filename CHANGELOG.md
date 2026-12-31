@@ -800,3 +800,18 @@ The first release of weregild, the billing and invoicing library for the Blood l
   differential on a 2.5-cent tie (half-even 2, half-away-from-zero 3); API coverage 204/204; trap audit
   151/151; doc counts synced; `docs/LIMITS.md` narrowed (no per-payment fee record or bundled
   fee schedule).
+
+### Wave 69 (CLI reconcile command)
+
+- `weregild reconcile --csv PATH [--locale en-US] [--invoices NUMBER:GROSS,...] [--fee-bps N]`
+  exposes the bank-statement ingest and settlement chain (WER-33, WER-34, WER-38) on the
+  command line: it reads a `date,amount,reference` CSV, builds one zero-VAT `Issued` invoice
+  per `NUMBER:GROSS` pair, settles the statement with `settle_with_fee` (HalfEven, 0 basis
+  points for none) and prints one `reconcile: NUMBER gross=… paid=… outstanding=…` line per
+  invoice plus `reconcile: unapplied=…`. A missing or unreadable CSV, a malformed invoice
+  list, a non-numeric or above-10000 fee rate, a malformed or non-calendar statement row and
+  a payment netting to zero fail with a `reconcile error:` line and exit 1.
+- The statement reader also strips a leading UTF-8 byte-order mark, so a spreadsheet export
+  saved with a BOM parses; a zero-gross invoice is refused by the command.
+- 3 new CLI tests (`weregild.cli/cli_reconcile_tests.blood`, 774 total) and 9 new
+  `tools/cli_adversarial.sh` cases (60 passed, 0 failed).

@@ -44,7 +44,8 @@ pub fn parse_payments<C: weregild.currency.Currency + std.Copy>(
     let rows: Vec<str> = text.split("\n")
     let head_pending: bool = true
     for raw in rows {
-        let row: str = rc_trim_cr(raw)
+        let raw_row: str = rc_trim_cr(raw)
+        let row: str = rc_strip_bom(raw_row)
         if row.len() == 0u64 {
             continue
         }
@@ -156,6 +157,16 @@ pub fn reconcile<C: weregild.currency.Currency + std.Copy>(
         index += 1u64
     }
     out
+}
+
+/// Strips a leading UTF-8 byte-order mark (`EF BB BF`) from a row, so a spreadsheet export
+/// saved with a BOM still parses its header or first payment.
+priv fn rc_strip_bom(text: str) -> str {
+    let n: u64 = text.len()
+    if n >= 3u64 && text.byte(0u64) == 239u8 && text.byte(1u64) == 187u8 && text.byte(2u64) == 191u8 {
+        return text[3u64..n].clone()
+    }
+    text.clone()
 }
 
 /// Trims ASCII spaces and tabs at both ends.
