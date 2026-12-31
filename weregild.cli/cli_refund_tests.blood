@@ -180,6 +180,64 @@ test "cli refund --out to a missing directory fails with no partial file" {
     }
 }
 
+priv fn cj_err(path: str) -> str needs { std.sys.Fs } {
+    try {
+        let _ = journal_cli_text(path)?
+        "ok"
+    } catch {
+        RefundIoError.ReadFailed => "read-failed"
+        RefundIoError.WriteFailed => "write-failed"
+    }
+}
+
+test "cli journal reads a written journal and prints its settlements and records" {
+    // INV-id: WER-36
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-cli-journal")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/journal.wg"
+        let _ = refund_cli_run(cr_args("returned goods"), path, false)?
+        let text: str = journal_cli_text(path)?
+        assert text.contains("journal settle: invoice=INV-2026-001 gross=100.00 paid=75.00 outstanding=25.00")
+        assert text.contains("journal unapplied: 0.00")
+        assert text.contains("journal record: invoice=INV-2026-001 amount=25.00 reason=returned goods date=2026-12-31")
+        assert text.contains("journal records: 1")
+        let before: str = std.sys.Fs.read_text(path)?
+        let _ = journal_cli_text(path)?
+        let after: str = std.sys.Fs.read_text(path)?
+        assert before == after
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "cli journal refuses a missing empty or corrupt journal file" {
+    // INV-id: WER-36
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-cli-journal-bad")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        assert cj_err("") == "read-failed"
+        assert cj_err("${dir}/missing.wg") == "read-failed"
+        let corrupt = "${dir}/corrupt.wg"
+        std.sys.Fs.write_atomic(corrupt, std.bytes.of_str("not a journal\n"))?
+        assert cj_err(corrupt) == "read-failed"
+        let empty = "${dir}/empty.wg"
+        std.sys.Fs.write_atomic(empty, std.bytes.of_str(""))?
+        assert cj_err(empty) == "read-failed"
+        let wrong_cur = "${dir}/wrong-cur.wg"
+        std.sys.Fs.write_atomic(wrong_cur, std.bytes.of_str("WEREGILD-STORE\t1\n@refunds\nCUR\tUSD\nUNAPPLIED\t0\nSETTLES\t0\nREFUNDS\t0\n"))?
+        assert cj_err(wrong_cur) == "read-failed"
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
 test "cli refund without --out writes nothing and prints only the record lines" {
     // INV-id: WER-36
     provide { std.sys.SystemFs, std.sys.SystemEnv } {

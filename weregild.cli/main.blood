@@ -100,6 +100,11 @@ pub enum Command {
         @cli.Command(long: "show", help: "Reload the --out journal and print its first record")
         show: bool = false,
     },
+    @cli.Command(help: "Read a refund journal file and print its settlements and records")
+    Journal {
+        @cli.Command(long: "path", help: "Path to the refund journal file to read")
+        path: str,
+    },
 }
 
 priv struct CliInvoice {
@@ -1044,6 +1049,22 @@ priv fn dispatch(cmd: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails {
             std.sys.Stdio.write_out(text)?
             0u8
         },
+        .Journal { path } => {
+            if path.len() == 0u64 {
+                std.sys.Stdio.eprintln("journal error: --path is required")
+                return 1u8
+            }
+            let text: str = try {
+                journal_cli_text(path)?
+            } catch {
+                _ => {
+                    std.sys.Stdio.eprintln("journal error: cannot read refund journal '${echo_arg(path)}'")
+                    return 1u8
+                },
+            }
+            std.sys.Stdio.write_out(text)?
+            0u8
+        },
     }
 }
 
@@ -1063,7 +1084,8 @@ priv enum RefundCliError {
     ShowNeedsOut
 }
 
-/// Why a refund journal write or reload failed; each variant carries its own stderr diagnostic.
+/// Why a refund journal write or read failed; each variant carries its own stderr diagnostic.
+/// `WriteFailed` is raised by `refund --out`; `ReadFailed` by `journal` and `refund --show`.
 @derive(Copy, Eq, Show)
 priv enum RefundIoError {
     WriteFailed
@@ -1142,6 +1164,29 @@ priv fn refund_cli_run(
         }
     }
     text
+}
+
+/// Reads the refund journal at `path` (EUR) and formats it: one `journal settle:` line per
+/// settlement, the `journal unapplied:` line, one `journal record:` line per refund record and
+/// the `journal records:` count. A missing, unreadable or corrupt file fails
+/// `RefundIoError.ReadFailed`; nothing is written.
+priv fn journal_cli_text(path: str) -> str needs { std.sys.Fs } fails { RefundIoError } {
+    let journal: weregild.RefundJournal = try {
+        weregild.store.load_refund_journal(path, move weregild.currency.EUR {})?
+    } catch {
+        std.sys.IoError { .. } => fail RefundIoError.ReadFailed,
+        std.Malformed { .. } => fail RefundIoError.ReadFailed,
+    }
+    let out: str = ""
+    for st in journal.reconciliation.settlements {
+        out.push("journal settle: invoice=${echo_arg(st.number)} gross=${minor_text(st.gross_minor)} paid=${minor_text(st.paid_minor)} outstanding=${minor_text(st.outstanding_minor)}\n")
+    }
+    out.push("journal unapplied: ${minor_text(journal.reconciliation.unapplied_minor)}\n")
+    for rec in journal.refunds {
+        out.push("journal record: invoice=${echo_arg(rec.invoice_number)} amount=${minor_text(rec.amount_minor)} reason=${echo_arg(rec.reason)} date=${rec.date}\n")
+    }
+    out.push("journal records: ${journal.refunds.len()}\n")
+    out
 }
 
 /// Sanitises a path for a diagnostic line: control characters become `?`, no truncation.

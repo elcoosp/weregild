@@ -204,6 +204,21 @@ check "refund refuses a zero amount" 1 "refund error:" refund --invoice INV-1 --
 check "refund refuses a non-calendar date" 1 "refund error:" refund --invoice INV-1 --paid 100.00 --amount 25.00 --reason "returned goods" --date 2026-02-30
 check "refund refuses a blank reason" 1 "refund error:" refund --invoice INV-1 --paid 100.00 --amount 25.00 --reason "" --date 2026-12-31
 check "refund refuses an unparseable amount" 1 "refund error:" refund --invoice INV-1 --paid 100.00 --amount "1,2" --reason "returned goods" --date 2026-12-31
+check "refund --out writes the journal" 0 "refund journal: $WORK/refund.wg" refund --invoice INV-1 --paid 100.00 --amount 25.00 --reason "returned goods" --date 2026-12-31 --out "$WORK/refund.wg"
+check_text_file "refund journal carries the REFUND row" "REFUND	INV-1	2500	returned goods	2026-12-31" "$WORK/refund.wg"
+check "refund --show reloads the written journal" 0 "refund journal record: invoice=INV-1" refund --invoice INV-1 --paid 100.00 --amount 25.00 --reason "returned goods" --date 2026-12-31 --out "$WORK/refund-show.wg" --show
+check "refund --out refuses a missing directory" 1 "refund error:" refund --invoice INV-1 --paid 100.00 --amount 25.00 --reason "returned goods" --date 2026-12-31 --out "$WORK/missing-dir/refund.wg"
+check "refund --show requires --out" 1 "refund error:" refund --invoice INV-1 --paid 100.00 --amount 25.00 --reason "returned goods" --date 2026-12-31 --show
+check "journal prints the stored settlements" 0 "journal settle: invoice=INV-1 gross=100.00 paid=75.00 outstanding=25.00" journal --path "$WORK/refund.wg"
+check "journal prints the stored records" 0 "journal record: invoice=INV-1 amount=25.00 reason=returned goods date=2026-12-31" journal --path "$WORK/refund.wg"
+check "journal prints the record count" 0 "journal records: 1" journal --path "$WORK/refund.wg"
+check "journal without --path is a usage error" 2 "required arguments" journal
+check "journal refuses an empty --path" 1 "journal error:" journal --path ""
+check "journal refuses a missing file" 1 "journal error:" journal --path "$WORK/no-such-journal.wg"
+printf 'not a refund journal\n' > "$WORK/journal-corrupt.wg"
+check "journal refuses a corrupt file" 1 "journal error:" journal --path "$WORK/journal-corrupt.wg"
+printf 'WEREGILD-STORE\t1\n@refunds\nCUR\tUSD\nUNAPPLIED\t0\nSETTLES\t0\nREFUNDS\t0\n' > "$WORK/journal-usd.wg"
+check "journal refuses a journal in another currency" 1 "journal error:" journal --path "$WORK/journal-usd.wg"
 
 echo "cli adversarial: ${PASS} passed, ${FAIL} failed"
 
