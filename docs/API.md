@@ -775,11 +775,15 @@ namespace `weregild`, so the names are `weregild.Payment`, `weregild.parse_payme
 | `pub fn Payment.new<C>(date: str, amount: weregild.money.Money<C>, reference: str) -> Payment<C>` | Builds a payment, owning copies of the strings. |
 | `pub fn parse_payments<C>(text: str, locale_tag: str, move cur: C) -> Vec<Payment<C>> fails { std.Malformed, decimal.InvalidScale, decimal.Inexact, std.Overflow }` | Reads comma-separated `date,amount,reference` rows (LF or CRLF, an optional `date,amount,reference` header, blank rows skipped, fields trimmed, never quoted: a field containing a comma or a double quote fails the row). The amount is parsed with `parse_money` under `locale_tag` and must be positive; the date must be a real Gregorian `YYYY-MM-DD` calendar date (year 1..9999, 29 February only in a leap year). |
 | `pub fn reconcile<C>(payments: Vec<Payment<C>>, invoices: Vec<weregild.invoice.Invoice<C>>) -> Vec<ReconLine> fails { decimal.InvalidScale, std.Overflow }` | Settles payments in order: first an unmatched `Issued` invoice whose number equals the reference and whose gross equals the amount; otherwise the single remaining unmatched `Issued` invoice with that gross. Ambiguous or unknown payments stay unmatched; `Draft`, `Paid` and `Void` invoices are never matched and each invoice settles at most once. Returns one line per payment, in input order. |
+| `pub struct Settlement` | `pub number: str`, `pub gross_minor: i64`, `pub paid_minor: i64`, `pub outstanding_minor: i64` — how far one `Issued` invoice is settled. |
+| `pub struct Reconciliation` | `pub settlements: Vec<Settlement>`, `pub unapplied_minor: i64` — one settlement per `Issued` invoice in input order plus the payment money that found no balance. |
+| `pub fn settle<C>(payments: Vec<Payment<C>>, invoices: Vec<weregild.invoice.Invoice<C>>) -> Reconciliation fails { std.Malformed, decimal.InvalidScale, std.Overflow }` | Applies payments in order with partial payments and one payment settling several invoices: each payment goes first to the first `Issued` invoice its reference names, up to that invoice's outstanding balance, then any remainder cascades across the remaining `Issued` invoices in input order; a balance never goes negative, non-`Issued` invoices and `Issued` invoices with a non-positive gross are never settled (and their totals are never read), a non-positive payment fails `std.Malformed`, and leftover money is reported as `unapplied_minor` (`WER-34`). |
 
 Because fields are never quoted, a comma-decimal locale's amount cannot carry a comma in
 this format (the extra comma is refused as a malformed row); write plain decimal cents or
-use a dot-decimal locale tag. Partial payments, many-invoices-per-payment and a persisted
-reconciliation journal are out of scope.
+use a dot-decimal locale tag. `reconcile` is all-or-nothing per payment; `settle` is the
+partial-payment path. Neither persists anything: a reconciliation journal, currency
+conversion and payment-fee handling are out of scope.
 
 ---
 

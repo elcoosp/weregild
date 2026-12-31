@@ -239,10 +239,13 @@ retention and secret handling are out of scope (`docs/SECURITY.md`).
   reads unquoted comma-separated `date,amount,reference` rows only — no quoted fields, so a
   comma-decimal locale's amount cannot be written inline, no header mapping, no bank dialect
   sniffing — and it is not a statement format for every bank. `reconcile` matches a payment
-  to an Issued invoice by exact reference-and-gross, then by a unique gross; partial
-  payments, one payment settling several invoices, multi-currency conversion and a persisted
-  reconciliation journal are out of scope. Budget envelopes, lock dates and SQL over postings
-  are not provided.
+  to an Issued invoice by exact reference-and-gross, then by a unique gross; `settle` is the
+  partial-payment path (reference first, then a cascade across the Issued invoices in input
+  order, leftover reported as unapplied; an `Issued` invoice with a non-positive gross is
+  skipped and a non-positive payment is refused). Multi-currency conversion, payment fees,
+  refunds, a
+  persisted reconciliation journal and a paid-date per settlement are out of scope. Budget
+  envelopes, lock dates and SQL over postings are not provided.
 
 ## Not claimed
 

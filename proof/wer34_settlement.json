@@ -1,0 +1,22 @@
+{
+  "inv": "WER-34",
+  "tier": "T2",
+  "method": "partial-payment settlement (reconcile.settle): each payment is applied first to the first Issued invoice its reference names, up to that invoice's outstanding balance, then any remainder cascades across the Issued invoices in input order; balances never go negative, Draft/Paid/Void invoices and Issued invoices with a non-positive gross are never settled, a non-positive payment fails std.Malformed, and money that finds no balance is reported as unapplied",
+  "domain": "7 test groups over EUR invoices with exact minor units: partial payment, a 12000 payment cascading across a 10000 and a 5000 invoice, a follow-up 2500 payment, reference priority, a 50000 over-payment, Draft and Void invoices, a negative-gross Issued invoice, a Draft invoice whose totals would overflow, duplicate Issued numbers, zero and negative payments, cent-level accumulation and the two empty-input cases",
+  "checks": 58,
+  "failures": 0,
+  "test_files": [
+    "weregild/settle_tests.blood"
+  ],
+  "generated": "2026-12-31",
+  "assertions": [
+    "a 4000 payment against a 10000 invoice leaves paid 4000 and outstanding 6000, nothing unapplied",
+    "a 12000 payment settles a 10000 invoice fully and puts 2000 on the next 5000 invoice; a later 2500 payment goes to the first invoice with an outstanding balance",
+    "a payment whose reference names the second invoice settles that invoice even though the first one comes earlier in input order",
+    "a 50000 over-payment settles a 10000 invoice and reports the remaining 40000 as unapplied instead of making the balance negative",
+    "Draft and Void invoices appear in no settlement and absorb no payment money, alone or in a mixed list",
+    "cent-level partial payments accumulate to the exact gross and a repeat of the same inputs produces the same paid, outstanding and unapplied values",
+    "an empty payment list reports every Issued invoice at its gross outstanding and an empty invoice list reports every payment as unapplied",
+    "a zero or negative payment fails std.Malformed, an Issued invoice with a negative gross is skipped and its money is unapplied, a Draft invoice whose totals would overflow does not block settling a real invoice, and duplicate Issued numbers settle in input order with the reference taking the first match"
+  ]
+}

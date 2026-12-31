@@ -263,3 +263,111 @@ priv fn rc_month_days(month: u64, leap: bool) -> u64 {
         31u64
     }
 }
+
+/// How far one invoice is settled: its gross, the amount payments have been applied to it
+/// and the remaining balance. Only `Issued` invoices appear in a `Reconciliation`.
+pub struct Settlement {
+    pub number: str
+    pub gross_minor: i64
+    pub paid_minor: i64
+    pub outstanding_minor: i64
+}
+
+/// The result of applying a list of payments: one `Settlement` per `Issued` invoice in input
+/// order, and the total of payment money that found no outstanding balance to settle.
+pub struct Reconciliation {
+    pub settlements: Vec<Settlement>
+    pub unapplied_minor: i64
+}
+
+/// Applies `payments` to `invoices` in order, allowing partial payments and one payment
+/// settling several invoices. Each payment first goes to the first `Issued` invoice whose
+/// number equals its reference, up to that invoice's outstanding balance, and any remainder
+/// cascades across the remaining `Issued` invoices in input order; whatever is left once no
+/// invoice has an outstanding balance is reported as `unapplied_minor`. `Draft`, `Paid` and
+/// `Void` invoices — and `Issued` invoices whose gross is not positive — are never settled
+/// and appear in no settlement, an over-payment never makes a balance negative, a payment
+/// that is not positive fails `std.Malformed`, and the result depends only on the inputs.
+pub fn settle<C: weregild.currency.Currency + std.Copy>(
+    payments: Vec<Payment<C>>,
+    invoices: Vec<weregild.invoice.Invoice<C>>
+) -> Reconciliation fails { std.Malformed, decimal.InvalidScale, std.Overflow } {
+    let numbers: Vec<str> = Vec.new<str>()
+    let issued: Vec<bool> = Vec.new<bool>()
+    let gross: Vec<i64> = Vec.new<i64>()
+    for inv in invoices {
+        let number: str = inv.number.clone()
+        if inv.status != weregild.invoice.InvoiceStatus.Issued {
+            numbers.push(number)
+            issued.push(false)
+            gross.push(0i64)
+            continue
+        }
+        let totals: weregild.invoice.Totals<C> = weregild.invoice.Invoice.totals(inv)?
+        let minor: i64 = weregild.money.Money.minor(totals.total)?
+        numbers.push(number)
+        issued.push(minor > 0i64)
+        gross.push(minor)
+    }
+    let paid: Vec<i64> = Vec.new<i64>()
+    let seed: u64 = 0u64
+    while seed < numbers.len() {
+        paid.push(0i64)
+        seed += 1u64
+    }
+    let unapplied: i64 = 0i64
+    for payment in payments {
+        let remaining: i64 = weregild.money.Money.minor(payment.amount)?
+        if remaining <= 0i64 {
+            fail std.Malformed { at: 0u64 }
+        }
+        let target: u64 = numbers.len()
+        let r: u64 = 0u64
+        while r < numbers.len() {
+            if target == numbers.len() && issued[r] && numbers[r] == payment.reference {
+                target = r
+            }
+            r += 1u64
+        }
+        if target != numbers.len() && remaining > 0i64 {
+            let due: i64 = gross[target] - paid[target]
+            if due > 0i64 {
+                let take: i64 = if remaining < due { remaining } else { due }
+                paid[target] = paid[target] + take
+                remaining = remaining - take
+            }
+        }
+        let c: u64 = 0u64
+        while c < numbers.len() && remaining > 0i64 {
+            if issued[c] {
+                let due: i64 = gross[c] - paid[c]
+                if due > 0i64 {
+                    let take: i64 = if remaining < due { remaining } else { due }
+                    paid[c] = paid[c] + take
+                    remaining = remaining - take
+                }
+            }
+            c += 1u64
+        }
+        if remaining > 0i64 {
+            if remaining > 9223372036854775807i64 - unapplied {
+                fail std.Overflow {}
+            }
+            unapplied = unapplied + remaining
+        }
+    }
+    let settlements: Vec<Settlement> = Vec.new<Settlement>()
+    let i: u64 = 0u64
+    while i < numbers.len() {
+        if issued[i] {
+            settlements.push(Settlement {
+                number: numbers[i].clone(),
+                gross_minor: gross[i],
+                paid_minor: paid[i],
+                outstanding_minor: gross[i] - paid[i],
+            })
+        }
+        i += 1u64
+    }
+    Reconciliation { settlements: settlements, unapplied_minor: unapplied }
+}

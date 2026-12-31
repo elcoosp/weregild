@@ -723,3 +723,20 @@ The first release of weregild, the billing and invoicing library for the Blood l
   (744 total, 56 assertions) in `weregild/reconcile_tests.blood`; API coverage 199/199; trap
   audit 121/121 (16 new sites allowlisted); doc counts synced; `docs/LIMITS.md` narrowed to
   the remaining ledger gaps (partial payments, persisted reconciliation journal).
+
+### Wave 64 (partial payments and cascade settlement)
+
+- `weregild.reconcile` gains `Settlement`, `Reconciliation` and `settle(payments, invoices)`:
+  each payment is applied first to the first `Issued` invoice its reference names, up to
+  that invoice's outstanding balance, then any remainder cascades across the remaining
+  `Issued` invoices in input order. Balances never go negative, `Draft`/`Paid`/`Void`
+  invoices and `Issued` invoices with a non-positive gross are never settled (their totals
+  are never read, so a broken draft cannot block a real invoice), a non-positive payment
+  fails `std.Malformed`, leftover money is reported as `unapplied_minor`, and the outcome
+  depends only on the inputs. All arithmetic stays in exact minor units; the unapplied
+  accumulator is overflow-guarded (`std.Overflow`).
+- WER-34 registered (T3, target T2, proven, `proof/wer34_settlement.json`); 7 new tests
+  (751 total, 58 assertions) in `weregild/settle_tests.blood`; API coverage 200/200; trap
+  audit 138/138 (17 new sites allowlisted); doc counts synced; `docs/LIMITS.md` narrowed to
+  the remaining ledger gaps (persisted reconciliation journal, multi-currency conversion,
+  payment fees and refunds).

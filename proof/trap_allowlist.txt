@@ -74,3 +74,7 @@ weregild/reconcile.blood:reconcile:index
 weregild/reconcile.blood:rc_trim:index
 weregild/reconcile.blood:rc_trim_cr:index
 weregild/reconcile.blood:rc_two:cast
+#
+# Partial-payment settlement (WER-34): invoice-table indexes bounded by the parallel
+# vectors' len() and the guarded remaining-balance loop conditions.
+weregild/reconcile.blood:settle:index

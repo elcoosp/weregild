@@ -398,3 +398,15 @@ artifact_hash = "sha256:433f31857fa952d80be0f6de4ecec5ac0d6621666085061b0d32acc3
 gate = "G6"
 status = "proven"
 extra_artifacts = []
+
+[[inv]]
+id = "WER-34"
+statement = "Partial payments and cascade settlement: reconcile.settle applies each payment to the first Issued invoice its reference names up to that invoice's outstanding balance and cascades the remainder across the Issued invoices in input order, in exact minor units; a balance never goes negative, Draft, Paid and Void invoices and Issued invoices with a non-positive gross are never settled, a non-positive payment fails std.Malformed, money that finds no balance is reported as unapplied, and the outcome depends only on the inputs."
+tier = "T3"
+target = "T2"
+mechanism = "exact minor-unit settlement loop in weregild/reconcile.blood over the invoice totals of WER-01 and the invoice arithmetic of weregild.invoice (Issued-only eligibility, per-invoice outstanding bound, overflow-guarded unapplied accumulator); 58 assertions in weregild/settle_tests.blood covering partial payment, cascade, reference priority, over-payment, non-issued and non-positive-gross invoices, refused non-positive payments, duplicate numbers, cent accumulation and determinism"
+artifact = "proof/wer34_settlement.json"
+artifact_hash = "sha256:f04dd49d5056ae7634366a253f1e9777f0d394d418959264b9e05fd2b79a5f82"
+gate = "G6"
+status = "proven"
+extra_artifacts = []
