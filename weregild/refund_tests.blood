@@ -1,0 +1,155 @@
+namespace weregild
+
+// WER-36 — refunds against a settled reconciliation: refund lowers one settlement's paid
+// amount and re-opens the matching outstanding balance, validates the whole prior journal
+// like resume does, refuses an unknown invoice, a non-positive refund or one larger than
+// what was paid, and the refunded journal resumes and round trips through the store.
+
+priv fn rf_eur(minor: i64) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn rf_invoice(number: str, net_minor: i64) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    let line = weregild.invoice.LineItem.new("services", decimal.Decimal.parse("1") ?? decimal.Decimal.ZERO, rf_eur(net_minor), 0u32)
+    weregild.invoice.Invoice.new(number, move weregild.currency.EUR {}).add_line(line) ?? weregild.invoice.Invoice.new("BROKEN", move weregild.currency.EUR {})
+}
+
+priv fn rf_issued(number: str, net_minor: i64) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    rf_invoice(number, net_minor).issue() ?? rf_invoice("BROKEN", 0i64)
+}
+
+priv fn rf_pay(date: str, minor: i64, reference: str) -> weregild.Payment<weregild.currency.EUR> {
+    weregild.Payment.new(date, rf_eur(minor), reference)
+}
+
+priv fn rf_seeded() -> weregild.Reconciliation {
+    let payments: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+    payments.push(rf_pay("2026-01-05", 4000i64, "INV-A"))
+    let invoices: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    invoices.push(rf_issued("INV-A", 10000i64))
+    invoices.push(rf_issued("INV-B", 5000i64))
+    weregild.settle(payments, invoices) ?? weregild.Reconciliation { settlements: Vec.new<weregild.Settlement>(), unapplied_minor: 0i64 }
+}
+
+test "reconcile WER-36 a partial refund lowers paid and re-opens the outstanding balance" {
+    // INV-id: WER-36
+    let prior = rf_seeded()
+    let after = weregild.refund(prior, "INV-A", rf_eur(1500i64))?
+    assert after.settlements.len() == 2u64
+    assert after.settlements[0u64].number == "INV-A"
+    assert after.settlements[0u64].paid_minor == 2500i64
+    assert after.settlements[0u64].outstanding_minor == 7500i64
+    assert after.settlements[1u64].number == "INV-B"
+    assert after.settlements[1u64].paid_minor == 0i64
+    assert after.settlements[1u64].outstanding_minor == 5000i64
+    assert after.unapplied_minor == 0i64
+}
+
+test "reconcile WER-36 a full refund re-opens the invoice completely" {
+    // INV-id: WER-36
+    let prior = rf_seeded()
+    let after = weregild.refund(prior, "INV-A", rf_eur(4000i64))?
+    assert after.settlements[0u64].paid_minor == 0i64
+    assert after.settlements[0u64].outstanding_minor == 10000i64
+    let payments: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+    payments.push(rf_pay("2026-02-05", 6000i64, "INV-A"))
+    let invoices: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    invoices.push(rf_issued("INV-A", 10000i64))
+    invoices.push(rf_issued("INV-B", 5000i64))
+    let resumed = weregild.resume(after, payments, invoices)?
+    assert resumed.settlements[0u64].paid_minor == 6000i64
+    assert resumed.settlements[0u64].outstanding_minor == 4000i64
+    assert resumed.settlements[1u64].paid_minor == 0i64
+}
+
+test "reconcile WER-36 refunds refuse unknown invoices, non-positive amounts and over-refunds" {
+    // INV-id: WER-36
+    let prior = rf_seeded()
+    try { let _ = weregild.refund(prior, "INV-Z", rf_eur(100i64))?; assert false } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    let prior2 = rf_seeded()
+    try { let _ = weregild.refund(prior2, "INV-A", rf_eur(4001i64))?; assert false } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    let prior3 = rf_seeded()
+    try { let _ = weregild.refund(prior3, "INV-A", rf_eur(0i64))?; assert false } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    let prior4 = rf_seeded()
+    try { let _ = weregild.refund(prior4, "INV-A", rf_eur(-100i64))?; assert false } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    let prior5 = rf_seeded()
+    try { let _ = weregild.refund(prior5, "", rf_eur(100i64))?; assert false } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    let prior6 = rf_seeded()
+    try { let _ = weregild.refund(prior6, "INV-B", rf_eur(100i64))?; assert false } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+}
+
+test "reconcile WER-36 a refunded journal resumes with exact cents and carried unapplied" {
+    // INV-id: WER-36
+    let payments: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+    payments.push(rf_pay("2026-01-05", 12000i64, ""))
+    let invoices: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    invoices.push(rf_issued("INV-A", 10000i64))
+    let prior = weregild.settle(payments, invoices)?
+    assert prior.unapplied_minor == 2000i64
+    let after = weregild.refund(prior, "INV-A", rf_eur(2500i64))?
+    assert after.settlements[0u64].paid_minor == 7500i64
+    assert after.settlements[0u64].outstanding_minor == 2500i64
+    assert after.unapplied_minor == 2000i64
+    let more: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+    more.push(rf_pay("2026-02-05", 1000i64, ""))
+    let invoices2: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    invoices2.push(rf_issued("INV-A", 10000i64))
+    let resumed = weregild.resume(after, more, invoices2)?
+    assert resumed.settlements[0u64].paid_minor == 8500i64
+    assert resumed.settlements[0u64].outstanding_minor == 1500i64
+    assert resumed.unapplied_minor == 0i64
+}
+
+test "reconcile WER-36 refund refuses an inconsistent prior journal and leaves the store-valid one saveable" {
+    // INV-id: WER-36
+    let bad_rows: Vec<weregild.Settlement> = Vec.new<weregild.Settlement>()
+    bad_rows.push(weregild.Settlement { number: "INV-A", gross_minor: 1000i64, paid_minor: 2000i64, outstanding_minor: -1000i64 })
+    let bad = weregild.Reconciliation { settlements: bad_rows, unapplied_minor: 0i64 }
+    try { let _ = weregild.refund(bad, "INV-A", rf_eur(100i64))?; assert false } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    let neg_rows: Vec<weregild.Settlement> = Vec.new<weregild.Settlement>()
+    neg_rows.push(weregild.Settlement { number: "INV-A", gross_minor: -1000i64, paid_minor: 0i64, outstanding_minor: -1000i64 })
+    let neg = weregild.Reconciliation { settlements: neg_rows, unapplied_minor: 0i64 }
+    try { let _ = weregild.refund(neg, "INV-A", rf_eur(1i64))?; assert false } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    let dup_rows: Vec<weregild.Settlement> = Vec.new<weregild.Settlement>()
+    dup_rows.push(weregild.Settlement { number: "INV-A", gross_minor: 10000i64, paid_minor: 4000i64, outstanding_minor: 6000i64 })
+    dup_rows.push(weregild.Settlement { number: "INV-A", gross_minor: 10000i64, paid_minor: 1000i64, outstanding_minor: 9000i64 })
+    let dup = weregild.Reconciliation { settlements: dup_rows, unapplied_minor: 0i64 }
+    try { let _ = weregild.refund(dup, "INV-A", rf_eur(100i64))?; assert false } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    let empty_name: Vec<weregild.Settlement> = Vec.new<weregild.Settlement>()
+    empty_name.push(weregild.Settlement { number: "", gross_minor: 10000i64, paid_minor: 4000i64, outstanding_minor: 6000i64 })
+    let untitled = weregild.Reconciliation { settlements: empty_name, unapplied_minor: 0i64 }
+    try { let _ = weregild.refund(untitled, "INV-A", rf_eur(100i64))?; assert false } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    let good = weregild.refund(rf_seeded(), "INV-A", rf_eur(1000i64))?
+    assert good.settlements[0u64].paid_minor == 3000i64
+    assert good.settlements[0u64].outstanding_minor == 7000i64
+}

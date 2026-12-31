@@ -1,0 +1,21 @@
+{
+  "inv": "WER-36",
+  "tier": "T2",
+  "method": "refund against a settled reconciliation: refund(prior, invoice_number, amount) lowers that settlement's paid amount and re-opens the matching outstanding balance by the same amount, leaves every other settlement and the unapplied total untouched, and refuses an unknown invoice, a non-positive refund and a refund larger than was paid",
+  "domain": "6 test groups over EUR settlements: a 1500 refund of 4000 paid on a 10000 invoice, a full 4000 refund followed by a 6000 resume, six refused refunds (unknown invoice, 4001 on 4000 paid, zero, negative, empty invoice number, an invoice with nothing paid), a 2500 refund on an over-paid invoice resumed with 1000 more, four refused inconsistent priors (paid above gross, negative gross, duplicate rows, empty invoice number) and a refunded journal round trip through the store",
+  "checks": 65,
+  "failures": 0,
+  "test_files": [
+    "weregild/refund_tests.blood",
+    "weregild.store/store_recon_tests.blood"
+  ],
+  "generated": "2026-12-31",
+  "assertions": [
+    "a 1500 refund of a 4000 payment on a 10000 invoice leaves paid 2500 and outstanding 7500, with the other settlement and the unapplied total untouched",
+    "a full refund re-opens the invoice to its gross and a later 6000 payment resumes it to paid 6000 with 4000 outstanding",
+    "an unknown invoice, a refund above the paid amount, a zero refund, a negative refund, an empty invoice number and an invoice with nothing paid all fail std.Malformed",
+    "a refunded over-paid journal keeps the unapplied total and resumes at the exact settled cents",
+    "refund validates the whole prior journal like resume: a paid amount above the gross, a negative gross, duplicate invoice rows and an empty invoice number are all refused",
+    "a refunded settlement saves and reloads through the store with paid 2500 and outstanding 7500"
+  ]
+}

@@ -32,7 +32,7 @@ blood --db "$DB" check
 # 2. Lint (expect: ok: 0 lint findings)
 blood --db "$DB" lint
 
-# 3. Full deterministic test suite (expect: 756 passed, 0 failed)
+# 3. Full deterministic test suite (expect: 762 passed, 0 failed)
 blood --db "$DB" test
 
 # 4. G0 no-float gate over the library source
@@ -43,11 +43,11 @@ blood --db "$DB" run weregild.gates.main -- --inv-map \
   weregild weregild.model weregild.pdf weregild.cli weregild.billing \
   weregild.store weregild.fuzz weregild.bench weregild.gates
 
-# 6. Trap-site gate: every trap site is allowlisted (expect: 146 sites, 146 allowlisted)
+# 6. Trap-site gate: every trap site is allowlisted (expect: 147 sites, 147 allowlisted)
 blood run weregild.gates.main -- --doc-counts   # quoted counts in README/CLAIMS vs the tree
 blood --db "$DB" run weregild.gates.main -- --trap-audit
 
-# 7. API-coverage gate: every public function is mapped to an INV-id (201/201)
+# 7. API-coverage gate: every public function is mapped to an INV-id (202/202)
 blood --db "$DB" run weregild.gates.main -- --api-coverage weregild
 
 # 8. Machine-checked SMT proofs (expect: files=28 checks=211 failed=0)
@@ -89,14 +89,14 @@ entries with 0 failures (`docs/ORACLE.md`, `proof/oracle_diff.json`).
 
 A release is ready only when all of the following hold:
 
-1. **Registry is complete and honest.** `inv.toml` has 35 invariants, each with a
+1. **Registry is complete and honest.** `inv.toml` has 36 invariants, each with a
    current tier, a target tier, and a status. Snapshot: T0 6 (`WER-03/09/10/18/20/25`),
-   T2 1 (`WER-17`), T3 27, T4 1 (`WER-21`). No tier is above its declared target.
-2. **No open trap caveats.** `docs/TRAP_AUDIT.md` reports 173 classified sites, 0 open
+   T2 1 (`WER-17`), T3 28, T4 1 (`WER-21`). No tier is above its declared target.
+2. **No open trap caveats.** `docs/TRAP_AUDIT.md` reports 174 classified sites, 0 open
    caveats, 0 `assert` sites and 0 native `/` sites in library source (`WER-17`); the
-   automated trap-site gate reports 146 sites, 146 allowlisted, 0 unreviewed, 0 stale.
+   automated trap-site gate reports 147 sites, 147 allowlisted, 0 unreviewed, 0 stale.
 3. **Artifact hashes are current.** Every `artifact_hash` in `inv.toml` must match the
-   bytes of its `proof/` artifact. Verified for 25/25 hashed artifacts at this snapshot:
+   bytes of its `proof/` artifact. Verified for 26/26 hashed artifacts at this snapshot:
    `sha256sum proof/...` matches `inv.toml`.
 4. **No T4 without justification.** The single registry T4 entry (`WER-21`, locale
    formatting through glotte) carries a `justification` naming the external CLDR-derived

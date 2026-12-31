@@ -760,3 +760,15 @@ The first release of weregild, the billing and invoicing library for the Blood l
   (756 total, 41 assertions) in `weregild.store/store_recon_tests.blood`; API coverage
   201/201; trap audit 145/145; doc counts synced; `docs/LIMITS.md` narrowed (persisted
   journal closed, remaining gaps are multi-currency conversion, refunds and payment fees).
+
+### Wave 66 (settlement refunds)
+
+- `weregild.reconcile.refund(prior, invoice_number, amount)` lowers one settlement's paid
+  amount and re-opens its outstanding balance by the same amount, carrying every other
+  settlement and the unapplied total unchanged so a later `resume` continues from the
+  refunded state. An unknown or empty invoice number, a zero or negative refund, a refund
+  larger than what was paid and a prior naming the invoice twice fail `std.Malformed`.
+- WER-36 registered (T3, target T2, proven, `proof/wer36_refund.json`); 6 new tests
+  (762 total, 65 assertions) across `weregild/refund_tests.blood` and
+  `weregild.store/store_recon_tests.blood`; API coverage 202/202; trap audit 147/147; doc
+  counts synced; `docs/LIMITS.md` narrowed (a refund records no reason or date).

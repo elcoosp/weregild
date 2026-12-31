@@ -437,3 +437,63 @@ priv fn settle_core<C: weregild.currency.Currency + std.Copy>(
     }
     Reconciliation { settlements: settlements, unapplied_minor: unapplied }
 }
+
+/// Refunds `amount` of a settled invoice: the settlement named `invoice_number` in `prior`
+/// must exist and its already-paid amount must cover the refund. The refunded amount leaves
+/// the settlement — paid drops by `amount`, outstanding rises by the same — so a later
+/// `resume` re-opens the balance; `unapplied_minor` of `prior` is carried unchanged. The
+/// whole prior journal is validated the way `resume` validates it — every settlement needs a
+/// non-empty unique invoice number, a non-negative gross, a paid amount inside `0..=gross`
+/// and an outstanding amount equal to `gross - paid` — and a zero or negative refund, an
+/// unknown invoice number or a refund larger than what was paid fails `std.Malformed`, so
+/// `refund` never returns a journal the store would refuse.
+pub fn refund<C: weregild.currency.Currency + std.Copy>(
+    prior: Reconciliation,
+    invoice_number: str,
+    amount: weregild.money.Money<C>
+) -> Reconciliation fails { std.Malformed, std.Overflow } {
+    let minor: i64 = weregild.money.Money.minor(amount)?
+    if minor <= 0i64 || invoice_number.len() == 0u64 {
+        fail std.Malformed { at: 0u64 }
+    }
+    let out: Vec<Settlement> = Vec.new<Settlement>()
+    let seen_numbers: Vec<str> = Vec.new<str>()
+    let hits: bool = false
+    for st in prior.settlements {
+        if st.number.len() == 0u64 || st.gross_minor < 0i64 || st.paid_minor < 0i64 || st.paid_minor > st.gross_minor || st.outstanding_minor != st.gross_minor - st.paid_minor {
+            fail std.Malformed { at: 0u64 }
+        }
+        let dup: u64 = 0u64
+        while dup < seen_numbers.len() {
+            if seen_numbers[dup] == st.number {
+                fail std.Malformed { at: 0u64 }
+            }
+            dup += 1u64
+        }
+        seen_numbers.push(st.number.clone())
+        if st.number == invoice_number {
+            if hits || minor > st.paid_minor {
+                fail std.Malformed { at: 0u64 }
+            }
+            let paid: i64 = st.paid_minor - minor
+            out.push(Settlement {
+                number: st.number.clone(),
+                gross_minor: st.gross_minor,
+                paid_minor: paid,
+                outstanding_minor: st.gross_minor - paid,
+            })
+            hits = true
+        } else {
+            out.push(Settlement {
+                number: st.number.clone(),
+                gross_minor: st.gross_minor,
+                paid_minor: st.paid_minor,
+                outstanding_minor: st.outstanding_minor,
+            })
+        }
+    }
+    if !hits {
+        fail std.Malformed { at: 0u64 }
+    }
+    Reconciliation { settlements: out, unapplied_minor: prior.unapplied_minor }
+}

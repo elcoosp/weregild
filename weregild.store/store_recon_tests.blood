@@ -218,3 +218,31 @@ test "store reconciliation journal refuses duplicate rows and resume starts unap
     }
     }
 }
+
+test "store reconciliation journal round trips a refunded settlement" {
+    // INV-id: WER-36, WER-35
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-refund-rt")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/refunded.wg"
+        let payments: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+        payments.push(sr_pay("2026-01-05", 4000i64, "INV-A"))
+        let invoices: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+        invoices.push(sr_issued("INV-A", 10000i64))
+        invoices.push(sr_issued("INV-B", 5000i64))
+        let settled = weregild.settle(payments, invoices)?
+        let refunded = weregild.refund(settled, "INV-A", sr_eur(1500i64))?
+        weregild.store.save_reconciliation(path, refunded, move weregild.currency.EUR {})?
+        let back: weregild.Reconciliation = weregild.store.load_reconciliation(path, move weregild.currency.EUR {})?
+        assert back.settlements.len() == 2u64
+        assert back.settlements[0u64].paid_minor == 2500i64
+        assert back.settlements[0u64].outstanding_minor == 7500i64
+        assert back.settlements[1u64].number == "INV-B"
+        assert back.unapplied_minor == 0i64
+    } catch {
+        _ => assert false
+    }
+    }
+}
