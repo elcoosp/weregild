@@ -1,5 +1,5 @@
 Workspace {
-    toolchain: "0.0.28"
+    toolchain: "0.0.29"
     members: ["weregild", "weregild.model", "weregild.bench", "weregild.gates", "weregild.pdf", "weregild.cli", "weregild.billing", "weregild.store", "weregild.fuzz", "examples"]
     grants: [
         Grant { via: ["aorte", "config"], source: .Git { url: "https://github.com/anomalyco/blood.git", path: "pkg/config" }, caps: [.Env, .Fs] }
