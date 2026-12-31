@@ -614,7 +614,7 @@ pub fn encode_aging_report(report: weregild.AgingReport) -> str
 /// `outstanding_minor` or `total_minor`, a bucket sum that differs from `total_minor`, a
 /// missing `buckets` entry or any missing/extra field. Missing or wrongly typed fields and
 /// an impossible count fail `std.json.Bad`.
-pub fn decode_aging_report(json: str) -> weregild.AgingReport fails { std.json.Bad, WireError, std.Malformed, std.Overflow } {
+pub fn decode_aging_report(json: str) -> weregild.AgingReport fails { std.json.Bad, std.Malformed } {
     if !decode_size_ok(json) {
         fail std.Malformed { at: 0u64 }
     }

@@ -30,9 +30,6 @@ priv fn aw_refused(json: str) -> bool {
     } catch {
         std.json.Bad { .. } => true,
         std.Malformed { .. } => true,
-        std.Overflow { .. } => true,
-        weregild.wire.WireError.CurrencyMismatch { .. } => true,
-        weregild.wire.WireError.InvalidStatus { .. } => true,
     }
 }
 

@@ -945,7 +945,7 @@ document larger than the cap must be split at the application boundary.
 | `pub fn encode_audit_entry(entry: weregild.AuditEntry) -> str` | Encodes `{"seq":0,"prev":"<64 hex>","hash":"<64 hex>","payload_hash":"<64 hex>"}`. |
 | `pub fn decode_audit_entry(json: str) -> weregild.AuditEntry fails { std.json.Bad, std.Malformed, merkle.Error }` | Decodes an audit entry; digest fields must be 64 valid hex digits; input over 4 MiB fails `std.Malformed`. |
 | `pub fn encode_aging_report(report: weregild.AgingReport) -> str` | Encodes `{"as_of":"2026-06-01","buckets":[{"label":"current","count":0,"outstanding_minor":0},...],"total_minor":0}` with the five buckets in fixed order. |
-| `pub fn decode_aging_report(json: str) -> weregild.AgingReport fails { std.json.Bad, WireError, std.Malformed, std.Overflow }` | Decodes an ageing report, refusing any document that contradicts WER-40: a malformed `as_of`, an unknown/duplicate/reordered bucket label, a negative outstanding or total, a bucket sum different from `total_minor`, a wrong bucket count, or a missing/extra field. Round trip is exact. |
+| `pub fn decode_aging_report(json: str) -> weregild.AgingReport fails { std.json.Bad, std.Malformed }` | Decodes an ageing report, refusing any document that contradicts WER-40: a malformed `as_of`, an unknown/duplicate/reordered bucket label, a negative outstanding or total, a bucket sum different from `total_minor`, a wrong bucket count, or a missing/extra field. Round trip is exact. |
 
 ---
 
