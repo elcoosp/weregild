@@ -78,14 +78,21 @@ caveats stated in `docs/SMT_PROOFS.md`:
   the Blood implementation. The registry row is still T2/`stated`; its hashed artifact
   `proof/wer28_anchor.json` and T3 promotion have not landed yet.
 
-## 4. Store durability: no `fsync`
+## 4. Store durability: synced file and directory, no multi-file transaction
 
-`weregild.store` writes through `std.sys.Fs.write_atomic` (temp + rename). That gives
-**rename atomicity**: a reader sees either the old file or the new file, never a torn one,
-and no temp file survives a successful save (WER-26). It does **not** provide power-loss
-durability — there is no `fsync` — and it is not a multi-file transaction. A crash or power
-cut can lose a recently renamed file on some filesystems. There is also no lock between
-concurrent writers (last rename wins).
+`weregild.store` writes through a private `durable_write` that delegates to
+`std.sys.Fs.write_durable` with `std.os.SyncMode.Stable`: it creates an exclusive sibling
+temp file, writes every byte, syncs the file (`fsync` on Linux, `F_FULLFSYNC` on macOS),
+closes it, renames it over the target, and syncs the containing directory
+(`std.sys.Fs.sync_dir_os`). That gives **rename atomicity** and **file durability**: a
+reader sees either the old file or the new file, never a torn one, and no temp file
+survives a successful save (WER-26). What a crash can still lose: a crash before the file
+sync loses the new bytes but leaves the old file intact; a crash after the rename and
+before the directory sync can lose the new directory entry on some filesystems (the file
+sync has completed, so the old file is still there); a directory-sync failure after the
+rename reports `std.sys.IoError` and leaves the new file in place. It is still not a
+multi-file transaction, there is no lock between concurrent plain writers (last rename
+wins), and `save_*` does not retry a failed directory sync.
 
 ## 5. In-memory only: no database or server
 
@@ -176,9 +183,20 @@ creation timestamp (plain `acquire_lock`) is never stolen and stays the caller's
 The TTL steal is a read/remove/exclusive-create sequence, not an atomic compare-and-swap, so
 two writers that both decide a lock is stale at the same moment can both end up holding it:
 `acquire_lock_ttl` is a crash-recovery path, and the plain `acquire_lock` is the strict one.
-Mutual exclusion covers cooperating writers: readers are lock-free and see complete
-old-or-new files, and two callers using only plain `save_*` can still interleave a number
-series and last rename wins.
+
+The strict path is the kernel-held OS advisory lock: `store.lock_exclusive(path)` opens or
+creates `<path>.oslock` and takes a non-blocking exclusive `flock`
+(`FlockMode.ExclusiveNonBlocking`), failing `std.Malformed` while another holder holds it;
+`store.unlock_exclusive(guard)` releases it. The kernel releases the lock when the
+descriptor closes, including on process death, so there is no stale-lock problem to steal
+and no TTL. `<path>.oslock` is a separate sidecar from the `<path>.lock` existence lock:
+the two are independent (a held existence lock does not block `lock_exclusive`, and the
+OS lock does not make `lock_is_held` true), and the OS lock file is left on disk. The
+existing `acquire_lock`/`release_lock`/`acquire_lock_ttl` file lock remains the advisory
+portable path (it also works over filesystems where `flock` is unavailable, and its
+holder token is visible on disk). Mutual exclusion covers cooperating writers: readers
+are lock-free and see complete old-or-new files, and two callers using only plain
+`save_*` can still interleave a number series and last rename wins.
 
 ## 11. Locale data: limited locales
 

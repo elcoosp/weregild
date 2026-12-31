@@ -63,12 +63,15 @@ namespace weregild.store
 // be loaded back. Counts are range-checked before any arithmetic, so a hostile `LINES` /
 // `COUNT` value cannot overflow.
 //
-// Atomicity: every write goes through `std.sys.Fs.write_atomic`, which creates a
-// sibling temporary file (`O_EXCL`, seeded by `std.sys.Fs.temp_seed`), writes all
-// bytes, closes it and renames it over the target; a failure before the rename
-// unlinks the temp file and leaves the previous file intact, and no `.tmp` file is
-// left behind on success. `write_atomic` does not call `fsync`: it gives rename
-// atomicity, not power-loss durability (callers needing durability should fsync).
+// Durability: every write goes through `std.sys.Fs.write_durable` with
+// `std.os.SyncMode.Stable`: it creates a sibling temporary file (`O_EXCL`, seeded by
+// `std.sys.Fs.temp_seed`), writes all bytes, flushes the file (`fsync` / macOS
+// `F_FULLFSYNC`), closes it, renames it over the target and flushes the containing
+// directory (`std.sys.Fs.sync_dir_os`). A failure before the rename unlinks the temp
+// file and leaves the previous file intact, and no `.tmp` file is left behind on
+// success. The rename is atomic and the bytes plus the directory entry are synced;
+// a failure of the directory flush after the rename leaves the new file in place
+// and reports `std.sys.IoError`.
 
 /// Version of the persistence adapter.
 pub const weregild.store.VERSION: str = "0.1.0"
@@ -532,6 +535,14 @@ priv fn validate_doc(text: str) -> () fails { std.Malformed } {
     }
 }
 
+/// Replaces `path` with `bytes` durably: exclusive sibling temp file, sync the file
+/// (`std.os.SyncMode.Stable`), close, atomic rename, then sync the containing directory.
+/// Delegates to `std.sys.Fs.write_durable`, so a wrapping `Fs` layer sees the
+/// path-based `*_os` calls (`open_mode_os`, `rename_os`, `remove_os`, `sync_dir_os`).
+priv fn durable_write(path: str, bytes: [u8]) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write_durable(path, bytes, std.os.SyncMode.Stable)?
+}
+
 /// Saves an invoice atomically. Writes the header and the `@invoice` section.
 pub fn save_invoice<C: weregild.currency.Currency + std.Copy>(
     path: str,
@@ -541,7 +552,7 @@ pub fn save_invoice<C: weregild.currency.Currency + std.Copy>(
     let text: str = header()
     text.push(body)
     validate_doc(text)?
-    std.sys.Fs.write_atomic(path, std.bytes.of_str(text))?
+    durable_write(path, std.bytes.of_str(text))?
 }
 
 /// Loads an invoice from a stored document. The stored currency code must match `cur`.
@@ -755,7 +766,7 @@ pub fn save_book<C: weregild.currency.Currency + std.Copy>(
     let text: str = header()
     text.push(body)
     validate_doc(text)?
-    std.sys.Fs.write_atomic(path, std.bytes.of_str(text))?
+    durable_write(path, std.bytes.of_str(text))?
 }
 
 /// Loads an invoice book from a stored document (`@book` section). The stored currency
@@ -1000,7 +1011,7 @@ pub fn save_credit_ledger<C: weregild.currency.Currency + std.Copy>(
     let text: str = header()
     text.push(body)
     validate_doc(text)?
-    std.sys.Fs.write_atomic(path, std.bytes.of_str(text))?
+    durable_write(path, std.bytes.of_str(text))?
 }
 
 /// Loads a credit ledger from a stored document (`@credit` section). The stored currency
@@ -1139,7 +1150,7 @@ pub fn save_events(
     let text: str = header()
     text.push(body)
     validate_doc(text)?
-    std.sys.Fs.write_atomic(path, std.bytes.of_str(text))?
+    durable_write(path, std.bytes.of_str(text))?
 }
 
 /// Loads usage events from a stored document (`@events` section).
@@ -1318,7 +1329,7 @@ pub fn save_audit(
     let text: str = header()
     text.push(section)
     validate_doc(text)?
-    std.sys.Fs.write_atomic(path, std.bytes.of_str(text))?
+    durable_write(path, std.bytes.of_str(text))?
 }
 
 /// Appends the entries of `log` beyond those already stored at `path` and rewrites the
@@ -1379,7 +1390,7 @@ pub fn append_audit(
     let text: str = header()
     text.push(section)
     validate_doc(text)?
-    std.sys.Fs.write_atomic(path, std.bytes.of_str(text))?
+    durable_write(path, std.bytes.of_str(text))?
 }
 
 /// Loads the audit entries of a stored document, verifying the stored chain against its
@@ -1425,7 +1436,7 @@ pub fn save_invoice_with_audit<C: weregild.currency.Currency + std.Copy>(
     text.push(inv_section)
     text.push(audit_section)
     validate_doc(text)?
-    std.sys.Fs.write_atomic(path, std.bytes.of_str(text))?
+    durable_write(path, std.bytes.of_str(text))?
 }
 
 priv const ANCHOR_MAGIC: str = "WEREGILD-ANCHOR"
@@ -1472,7 +1483,7 @@ pub fn save_anchor(
     if text.len() > MAX_ANCHOR_BYTES {
         fail std.Malformed { at: 0u64 }
     }
-    std.sys.Fs.write_atomic(path, std.bytes.of_str(text))?
+    durable_write(path, std.bytes.of_str(text))?
 }
 
 /// Loads an external audit anchor, rejecting malformed files (wrong magic, line count,
@@ -1562,7 +1573,7 @@ pub fn save_reconciliation<C: weregild.currency.Currency + std.Copy>(
         out.push("\n")
     }
     validate_doc(out)?
-    std.sys.Fs.write_atomic(path, std.bytes.of_str(out))?
+    durable_write(path, std.bytes.of_str(out))?
 }
 
 /// Loads a reconciliation journal from a stored document (`@recon` section). The stored
@@ -1716,6 +1727,49 @@ pub fn lock_is_held(path: str) -> bool needs { std.sys.Fs } {
     } catch {
         std.sys.IoError { .. } => false
     }
+}
+
+// --- Kernel-held OS advisory lock ------------------------------------------
+//
+// `lock_exclusive` opens or creates `<path>.oslock` and takes a non-blocking exclusive
+// OS advisory lock (`flock`) on it. A competing holder fails `std.Malformed`. The kernel
+// releases the lock when the last descriptor closes, including on process death, so there
+// is no stale lock file to steal. The lock file is a separate sidecar from the
+// `acquire_lock` existence lock (`<path>.lock`): the two are independent and the OS lock
+// file is left in place on disk.
+
+/// A held exclusive OS advisory lock on `<path>.oslock`. Released by `unlock_exclusive`,
+/// or by the kernel when the process exits.
+pub struct StoreGuard {
+    fd: std.os.Fd
+}
+
+/// Opens or creates `<path>.oslock` and takes a non-blocking exclusive OS advisory lock.
+/// Fails `std.Malformed` when another holder holds the lock, `std.sys.IoError` otherwise.
+pub fn lock_exclusive(path: str) -> StoreGuard needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let lock: str = "${path}.oslock"
+    let fd: std.os.Fd = std.sys.Fs.open(lock, std.sys.OpenHow.ReadWriteCreate)?
+    let locked: bool = try {
+        std.sys.Fs.lock(fd, std.os.FlockMode.ExclusiveNonBlocking)?
+        true
+    } catch {
+        std.sys.IoError { kind: std.sys.IoKind.WouldBlock, .. } => false
+        std.sys.IoError { kind: k, path: p } => {
+            std.sys.Fs.close_quiet(move fd)
+            fail std.sys.io(k, p)
+        }
+    }
+    if !locked {
+        std.sys.Fs.close_quiet(move fd)
+        fail std.Malformed { at: 0u64 }
+    }
+    StoreGuard { fd: fd }
+}
+
+/// Releases the OS advisory lock and closes its descriptor.
+pub fn unlock_exclusive(move guard: StoreGuard) needs { std.sys.Fs } fails { std.sys.IoError } {
+    defer std.sys.Fs.close_quiet(move guard.fd)
+    std.sys.Fs.lock(guard.fd, std.os.FlockMode.Unlock)?
 }
 
 // --- Locked writers and stale-lock policy ----------------------------------

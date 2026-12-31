@@ -1048,6 +1048,8 @@ issued <Money.format(total)>`.
 
 | Signature | Description |
 |---|---|
+| `pub fn lock_exclusive(path: str) -> StoreGuard needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | Opens or creates `<path>.oslock` and takes a non-blocking exclusive OS advisory lock (`FlockMode.ExclusiveNonBlocking`); a competing holder fails `std.Malformed` (`IoKind.WouldBlock`). The kernel releases it on process death. Independent from `<path>.lock`. |
+| `pub fn unlock_exclusive(move guard: StoreGuard) -> () needs { std.sys.Fs } fails { std.sys.IoError }` | Releases the OS advisory lock (`FlockMode.Unlock`) and closes its descriptor. |
 | `pub fn acquire_lock(path: str) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | Creates `<path>.lock` with an exclusive create and writes a holder token (`pid=… nonce=…`); a live lock fails `std.Malformed`. The nine `*_locked` writers listed below take it; the plain `save_*` writers do not (`WER-39`). |
 | `pub fn release_lock(path: str) -> () needs { std.sys.Fs } fails { std.sys.IoError }` | Removes the lock file; releasing when none exists succeeds. |
 | `pub fn lock_is_held(path: str) -> bool needs { std.sys.Fs }` | True when `<path>.lock` exists. |
@@ -1107,8 +1109,9 @@ pub struct AuditFile {
 | `pub fn save_anchor(path: str, anchor: weregild.Anchor) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | Writes an external audit anchor atomically in the four-line format `WEREGILD-ANCHOR<TAB>1` / `HEAD<TAB><64 hex>` / `SIZE<TAB><u64>` / `MAC<TAB><64 hex>` (file <= 512 bytes, line <= 128 bytes). |
 | `pub fn load_anchor(path: str) -> weregild.Anchor needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | Loads an anchor, rejecting wrong magic/version, line count, line/file size, non-hex or non-canonical digest hex and bad size text with `std.Malformed`. The mac is **not** re-verified on load: callers confirm with `weregild.Anchor.verify(anchor, log, key)`. |
 
-Every write uses `std.sys.Fs.write_atomic` (sibling temp + rename); WER-26 covers crash
-prefixes and temp-file cleanup. Anchor files use the same atomic write path.
+Every write uses `std.sys.Fs.write_durable` with `std.os.SyncMode.Stable` (sibling temp +
+file sync + rename + directory sync); WER-26 covers crash prefixes and temp-file cleanup.
+Anchor files use the same durable write path.
 
 ---
 
