@@ -1,0 +1,19 @@
+{
+  "inv": "WER-39",
+  "tier": "T2",
+  "method": "single-writer lock for a stored document: acquire_lock(path) creates the sibling lock file <path>.lock with std.sys.OpenHow.ReadWriteCreateNew (O_RDWR|O_CREAT|O_EXCL on POSIX), so a lock file that already exists cannot be created again and the losing caller fails std.Malformed; the lock file records the holder token written by std.sys.Fs.temp_seed (pid=<pid> nonce=<nonce>, zero on virtual filesystems); release_lock(path) removes <path>.lock and is idempotent when absent; lock_is_held(path) reports whether the lock file exists; the lock is advisory and none of the save_* writers take it",
+  "domain": "3 test groups in weregild.store/store_lock_tests.blood: exclusive acquisition and a rejected second holder, idempotent release, and the advisory saves (save_invoice and save_reconciliation) succeeding under a held lock",
+  "checks": 17,
+  "failures": 0,
+  "test_files": [
+    "weregild.store/store_lock_tests.blood"
+  ],
+  "generated": "2026-12-31",
+  "assertions": [
+    "acquire_lock creates <path>.lock exclusively, lock_is_held reports true, and the lock file carries the holder token line 'weregild.store lock pid='",
+    "a second acquire_lock on the same document fails std.Malformed while the first lock is held",
+    "release_lock removes the lock, lock_is_held reports false, and a subsequent acquire_lock succeeds again",
+    "release_lock is idempotent: releasing an absent lock or releasing twice succeeds and leaves no lock",
+    "the lock is advisory: save_invoice and save_reconciliation still save and load under a held lock and the lock file remains held until released"
+  ]
+}

@@ -458,3 +458,15 @@ artifact_hash = "sha256:fcd6a1d30c0ed9873b99d2064b988c7c0690e0bca2a27ad682f34ab1
 gate = "G6"
 status = "proven"
 extra_artifacts = ["proof/smt/wer38_settle_bound.smt2"]
+
+[[inv]]
+id = "WER-39"
+statement = "Single-writer mutual exclusion for the durable store: acquire_lock(path) creates the sibling lock file <path>.lock with an exclusive create (O_CREAT|O_EXCL) and fails std.Malformed when the lock already exists, release_lock(path) removes it idempotently, and lock_is_held(path) reports its presence; the lock is advisory and the existing save_* writers never take it."
+tier = "T3"
+target = "T2"
+mechanism = "exclusive lock-file creation in weregild.store/store.blood through std.sys.OpenHow.ReadWriteCreateNew with a holder token from std.sys.Fs.temp_seed and idempotent removal; 17 assertions in weregild.store/store_lock_tests.blood covering acquisition, second-holder refusal, release and reacquisition, state reporting, idempotent release, and save_invoice/save_reconciliation under a held lock"
+artifact = "proof/wer39_store_lock.json"
+artifact_hash = "sha256:40d6c9125b0fadedcd86c8687820f103bdada601f70f8af93cacf83133485414"
+gate = "G6"
+status = "proven"
+extra_artifacts = []

@@ -1,0 +1,104 @@
+namespace weregild.store
+
+// Single-writer lock (WER-39): an advisory lock file beside a stored document is created
+// exclusively, refuses a second holder with std.Malformed, records its holder token,
+// releases idempotently and never blocks the existing saves.
+
+priv fn sl_eur(minor: i64) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn sl_invoice(number: str, net_minor: i64) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    let line = weregild.invoice.LineItem.new("services", decimal.Decimal.parse("1") ?? decimal.Decimal.ZERO, sl_eur(net_minor), 0u32)
+    weregild.invoice.Invoice.new(number, move weregild.currency.EUR {}).add_line(line) ?? weregild.invoice.Invoice.new("BROKEN", move weregild.currency.EUR {})
+}
+
+priv fn sl_second_acquire_rejected(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        weregild.store.acquire_lock(path)?
+        false
+    } catch {
+        std.Malformed { .. } => true
+        std.sys.IoError { .. } => false
+    }
+}
+
+test "store lock acquires once, refuses a second holder, and reflects state" {
+    // INV-id: WER-39
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-lock-basic")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/doc.wg"
+        assert !weregild.store.lock_is_held(path)
+        weregild.store.acquire_lock(path)?
+        assert weregild.store.lock_is_held(path)
+        let holder: str = std.sys.Fs.read_text("${path}.lock")?
+        assert holder.contains("weregild.store lock pid=")
+        assert sl_second_acquire_rejected(path)
+        weregild.store.release_lock(path)?
+        assert !weregild.store.lock_is_held(path)
+        weregild.store.acquire_lock(path)?
+        assert weregild.store.lock_is_held(path)
+        weregild.store.release_lock(path)?
+        assert !weregild.store.lock_is_held(path)
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store lock release is idempotent" {
+    // INV-id: WER-39
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-lock-idem")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/doc.wg"
+        weregild.store.release_lock(path)?
+        assert !weregild.store.lock_is_held(path)
+        weregild.store.acquire_lock(path)?
+        weregild.store.release_lock(path)?
+        weregild.store.release_lock(path)?
+        assert !weregild.store.lock_is_held(path)
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store lock is advisory and saves proceed under a held lock" {
+    // INV-id: WER-39
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-lock-advisory")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let inv_path = "${dir}/invoice.wg"
+        weregild.store.acquire_lock(inv_path)?
+        assert weregild.store.lock_is_held(inv_path)
+        weregild.store.save_invoice(inv_path, sl_invoice("INV-LOCK-1", 10000i64))?
+        let loaded: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.store.load_invoice(inv_path, move weregild.currency.EUR {})?
+        assert loaded.number == "INV-LOCK-1"
+        assert weregild.store.lock_is_held(inv_path)
+        let recon_path = "${dir}/recon.wg"
+        weregild.store.acquire_lock(recon_path)?
+        let settlements: Vec<weregild.Settlement> = Vec.new<weregild.Settlement>()
+        settlements.push(weregild.Settlement { number: "INV-LOCK-1", gross_minor: 10000i64, paid_minor: 4000i64, outstanding_minor: 6000i64 })
+        let recon: weregild.Reconciliation = weregild.Reconciliation { settlements: settlements, unapplied_minor: 0i64 }
+        weregild.store.save_reconciliation(recon_path, recon, move weregild.currency.EUR {})?
+        let back: weregild.Reconciliation = weregild.store.load_reconciliation(recon_path, move weregild.currency.EUR {})?
+        assert back.settlements.len() == 1u64
+        assert back.settlements[0u64].paid_minor == 4000i64
+        assert weregild.store.lock_is_held(recon_path)
+        weregild.store.release_lock(inv_path)?
+        weregild.store.release_lock(recon_path)?
+        assert !weregild.store.lock_is_held(inv_path)
+        assert !weregild.store.lock_is_held(recon_path)
+    } catch {
+        _ => assert false
+    }
+    }
+}

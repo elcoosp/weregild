@@ -1665,3 +1665,55 @@ priv fn parse_minor_opt(text: str) -> Option<i64> {
     }
     .Some(n.to_i64())
 }
+
+// --- Single-writer lock ----------------------------------------------------
+//
+// Advisory single-writer mutual exclusion for a stored document. The lock file lives
+// beside the document at `<path>.lock` and is created with `OpenHow.ReadWriteCreateNew`
+// (`O_CREAT | O_EXCL` on POSIX), so two concurrent callers cannot both create it: the
+// loser fails with `std.Malformed`. The lock file records the holder token written by
+// `temp_seed`: `pid=<pid> nonce=<nonce>` (both zero on virtual filesystems). The lock is
+// advisory: `save_*` never takes it, so a caller brackets a read-modify-write sequence
+// (for example a number-series append) with `acquire_lock` and `release_lock`. A crash
+// leaves the lock file behind; deleting a stale `<path>.lock` is the caller's decision.
+
+/// Creates `<path>.lock` exclusively. Fails `std.Malformed` when the lock already exists.
+pub fn acquire_lock(path: str) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let lock: str = "${path}.lock"
+    let opened: Option<std.os.Fd> = try {
+        .Some(std.sys.Fs.open(lock, std.sys.OpenHow.ReadWriteCreateNew)?)
+    } catch {
+        std.sys.IoError { kind: std.sys.IoKind.Exists, .. } => .None
+        std.sys.IoError { kind: k, path: p } => fail std.sys.io(k, p)
+    }
+    let fd: std.os.Fd = match opened {
+        .Some(f) => f,
+        .None => fail std.Malformed { at: 0u64 }
+    }
+    defer std.sys.Fs.close_quiet(move fd)
+    let seed: (i32, u64) = std.sys.Fs.temp_seed(lock)
+    let holder: str = "weregild.store lock pid=${seed.0} nonce=${seed.1}\n"
+    std.sys.Fs.write_all(fd, std.bytes.of_str(holder))?
+}
+
+/// Removes `<path>.lock`; idempotent when it is already absent.
+pub fn release_lock(path: str) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    let lock: str = "${path}.lock"
+    let removed: bool = try {
+        std.sys.Fs.remove(lock)?
+        true
+    } catch {
+        std.sys.IoError { kind: std.sys.IoKind.NotFound, .. } => false
+        std.sys.IoError { kind: k, path: p } => fail std.sys.io(k, p)
+    }
+    let _ = removed
+}
+
+/// Whether `<path>.lock` currently exists.
+pub fn lock_is_held(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.exists("${path}.lock")?
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}
