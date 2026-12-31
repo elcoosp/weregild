@@ -7,7 +7,7 @@ after printing one error line.
 
 ## Build and run
 
-From the repository root with Blood `0.0.28` on `PATH`:
+From the repository root with Blood `0.0.29` on `PATH`:
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"

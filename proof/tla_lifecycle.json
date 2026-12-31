@@ -2,7 +2,7 @@
   "gate": "TLA-LIFECYCLE",
   "content": "TLA+ model of weregild invoice lifecycle (WER-04) and sequential numbering (WER-22) over four invoices across two books (prefixes INV and CR), at most six operations and counters bounded at 4: Draft/Issued/Paid/Void legal transitions, Paid/Void terminality, and gap-free zero-padded PREFIX-00000k numbering per book",
   "date": "2026-12-31",
-  "toolchain": "0.0.28",
+  "toolchain": "0.0.29",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
   "status": "green",
   "inv_ids": ["WER-04", "WER-22"],

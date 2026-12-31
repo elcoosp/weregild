@@ -2,7 +2,7 @@
   "gate": "TLA-REFUND",
   "content": "TLA+ model of weregild settlement refunds and their record list (WER-36) over two fully paid invoices (gross 4 and 3 minor units), a carried unapplied total, refund amounts 1..4 and at most three refund records: conservation (gross = paid + outstanding), the refund bound (0 <= paid <= gross), non-increasing paid, append-only record consistency (sum of recorded refunds per invoice equals gross - paid) and unchanged state on a refused refund",
   "date": "2026-12-31",
-  "toolchain": "0.0.28",
+  "toolchain": "0.0.29",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
   "status": "green",
   "inv_ids": ["WER-36"],

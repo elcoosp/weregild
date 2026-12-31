@@ -16,6 +16,6 @@ or from the toolchain's pre-alpha status.
 | H-07 | `decimal.InvalidScale` unreachable arm | `Money.zero` fallback | a `Currency` marker has `minor_units ≤ 28` | all 27 markers checked at T2 (exhaustive over markers); a custom marker is a compile-time trait impl and can be audited by the same test |
 | H-08 | pdf built-in Helvetica glyph set | `weregild.pdf` | Latin-1 text renders; non-ASCII passes through structurally | documented limitation; no invariant depends on glyph rendering |
 | H-09 | `std.sys.Fs` atomicity | `weregild.store` | rename over target is atomic on the host FS | edge package with `caps: [.Fs]`; pure library has no I/O; documented in `store.blood` |
-| H-10 | toolchain version | workspace `toolchain: "0.0.28"` | the pinned compiler and its std behave as the checked artifacts | version pinned in `workspace.blood` and `package.lock` |
+| H-10 | toolchain version | workspace `toolchain: "0.0.29"` | the pinned compiler and its std behave as the checked artifacts | version pinned in `workspace.blood` and `package.lock` |
 
 No FFI, no `unsafe`, no `@ptr` casts, no explicit comptime escapes exist in weregild source.

@@ -7,9 +7,9 @@
 #   --with-cli    also run the adversarial CLI invocation table (tools/cli_adversarial.sh)
 #   --db DIR      isolated Blood store directory (default /tmp/wg-ci-db, or $WG_DB)
 #
-# Requires Blood 0.0.28 on PATH (or in $HOME/.blood/bin), z3 for proof/smt/run.sh and
+# Requires Blood 0.0.29 on PATH (or in $HOME/.blood/bin), z3 for proof/smt/run.sh and
 # tools/tla_idempotency.sh, tools/tla_credit_ledger.sh, tools/tla_settlement.sh,
-# tools/tla_billing_run.sh, tools/tla_refund.sh, tools/tla_lifecycle.sh, tools/tla_usage_idempotency.sh, tools/tla_audit_chain.sh (sTLA+ TLC pinned by the Captain).
+# tools/tla_billing_run.sh, tools/tla_refund.sh, tools/tla_lifecycle.sh, tools/tla_usage_idempotency.sh, tools/tla_audit_chain.sh, tools/tla_allocation.sh (sTLA+ TLC pinned by the Captain).
 
 set -euo pipefail
 
@@ -114,6 +114,7 @@ run_step "TLA+ refund model" bash tools/tla_refund.sh
 run_step "TLA+ lifecycle model" bash tools/tla_lifecycle.sh
 run_step "TLA+ usage idempotency model" bash tools/tla_usage_idempotency.sh
 run_step "TLA+ audit chain model" bash tools/tla_audit_chain.sh
+run_step "TLA+ allocation model" bash tools/tla_allocation.sh
 
 if [ "$WITH_BENCH" -eq 1 ]; then
     run_step "benchmark compare" "${BLOOD[@]}" bench weregild.bench \
