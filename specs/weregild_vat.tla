@@ -26,17 +26,23 @@
                         super-reduced <= reduced
     GrossConsistent   : gross = net + tax
     ZeroTaxTagged     : reverse charge / export / exempt yield tax 0, bps 0
-                        and carry their treatment tag
+                        and carry their treatment tag (explicit per-treatment)
+    AvailabilityOk    : a result is available exactly when the row exists and
+                        the category has a rate (or the treatment is zero-rated)
     TagOk             : every result carries its treatment tag
     OracleAgreement   : result rate, tax, gross and tag equal an independent
                         oracle (distance-minimising tie-to-even tax over
-                        candidate quotients, separate rate and tag maps)
+                        candidate quotients, separate zero-rate, availability,
+                        rate and tag maps)
 
   Mutants flip one flag at a time and must fail:
     DuplicateCode       : row 2 reuses row 1's code
     OutOfRangeBps       : row 1 standard rate is 5001 bps
     GrossOffByOne       : gross = net + tax + 1
     ReverseChargeTaxable: reverse charge uses the country rate instead of 0
+    ExportTaxable       : export uses the country rate instead of 0
+    ExemptTaxable       : exemption uses the country rate instead of 0
+    MissingRateZero     : an absent optional rate becomes available at 0 bps
     MissingTag          : zero-rated treatments lose their tag
     WrongRounding       : tax truncates instead of rounding half-even
     WrongOracle         : the oracle itself is off by one (non-identity oracle)
@@ -48,6 +54,9 @@ CONSTANTS
   OutOfRangeBps,
   GrossOffByOne,
   ReverseChargeTaxable,
+  ExportTaxable,
+  ExemptTaxable,
+  MissingRateZero,
   MissingTag,
   WrongRounding,
   WrongOracle
@@ -109,32 +118,49 @@ HasRow(c) == \E i \in 1..27 : Rows[i].code = c
 
 RowOf(c) == Rows[CHOOSE i \in 1..27 : Rows[i].code = c]
 
+MissingOptionalRate ==
+  IF MissingRateZero THEN [ok |-> TRUE, bps |-> 0]
+  ELSE [ok |-> FALSE, bps |-> 0]
+
 RateInfo(row, cat) ==
   IF cat = "Standard" THEN [ok |-> TRUE, bps |-> row.std]
   ELSE IF cat = "Reduced" THEN
-    IF row.red = 0 THEN [ok |-> FALSE, bps |-> 0]
+    IF row.red = 0 THEN MissingOptionalRate
     ELSE [ok |-> TRUE, bps |-> row.red]
   ELSE IF cat = "SuperReduced" THEN
-    IF row.sup = 0 THEN [ok |-> FALSE, bps |-> 0]
+    IF row.sup = 0 THEN MissingOptionalRate
     ELSE [ok |-> TRUE, bps |-> row.sup]
   ELSE IF cat = "Parking" THEN
-    IF row.park = 0 THEN [ok |-> FALSE, bps |-> 0]
+    IF row.park = 0 THEN MissingOptionalRate
     ELSE [ok |-> TRUE, bps |-> row.park]
   ELSE [ok |-> TRUE, bps |-> 0]
 
-ZeroRatedTreatment(tr) ==
+OracleZeroRated(tr) ==
   tr \in {"IntraEuB2BReverseCharge", "ExportZeroRated", "Exempt"}
+
+OracleCategoryAvailable(row, cat) ==
+  IF cat = "Standard" THEN TRUE
+  ELSE IF cat = "Reduced" THEN row.red > 0
+  ELSE IF cat = "SuperReduced" THEN row.sup > 0
+  ELSE IF cat = "Parking" THEN row.park > 0
+  ELSE TRUE
+
+OracleOk(c, cat, tr) ==
+  HasRow(c)
+  /\ (OracleZeroRated(tr) \/ OracleCategoryAvailable(RowOf(c), cat))
+
+ImplZeroRated(tr) ==
+  \/ (tr = "IntraEuB2BReverseCharge" /\ ~ReverseChargeTaxable)
+  \/ (tr = "ExportZeroRated" /\ ~ExportTaxable)
+  \/ (tr = "Exempt" /\ ~ExemptTaxable)
 
 RawRate(c, cat) ==
   IF HasRow(c) THEN RateInfo(RowOf(c), cat)
   ELSE [ok |-> FALSE, bps |-> 0]
 
 ImplRate(c, cat, tr) ==
-  IF ZeroRatedTreatment(tr)
-  THEN
-    IF ReverseChargeTaxable /\ tr = "IntraEuB2BReverseCharge"
-    THEN RawRate(c, cat)
-    ELSE [ok |-> TRUE, bps |-> 0]
+  IF ImplZeroRated(tr)
+  THEN [ok |-> TRUE, bps |-> 0]
   ELSE RawRate(c, cat)
 
 ImplTax(net, bps) ==
@@ -172,12 +198,12 @@ OracleRawRate(c, cat) ==
      ELSE 0
 
 OracleRateBps(c, cat, tr) ==
-  IF ZeroRatedTreatment(tr) THEN 0 ELSE OracleRawRate(c, cat)
+  IF OracleZeroRated(tr) THEN 0 ELSE OracleRawRate(c, cat)
 
 OracleTag(tr) == tr
 
 ImplTag(tr) ==
-  IF MissingTag /\ ZeroRatedTreatment(tr) THEN ""
+  IF MissingTag /\ ImplZeroRated(tr) THEN ""
   ELSE tr
 
 NNet == Len(Nets)
@@ -284,10 +310,16 @@ RangeOk ==
 GrossConsistent == ok => gross = net + tax
 
 ZeroTaxTagged ==
-  ok /\ ZeroRatedTreatment(treatment) =>
-    /\ tax = 0
-    /\ bps = 0
-    /\ tag = treatment
+  ok =>
+    /\ (treatment = "IntraEuB2BReverseCharge" =>
+          (tax = 0 /\ bps = 0 /\ tag = "IntraEuB2BReverseCharge"))
+    /\ (treatment = "ExportZeroRated" =>
+          (tax = 0 /\ bps = 0 /\ tag = "ExportZeroRated"))
+    /\ (treatment = "Exempt" =>
+          (tax = 0 /\ bps = 0 /\ tag = "Exempt"))
+
+AvailabilityOk ==
+  ok = OracleOk(country, category, treatment)
 
 TagOk == ok => tag = treatment
 
@@ -304,6 +336,7 @@ Inv ==
   /\ RangeOk
   /\ GrossConsistent
   /\ ZeroTaxTagged
+  /\ AvailabilityOk
   /\ TagOk
   /\ OracleAgreement
 =============================================================================

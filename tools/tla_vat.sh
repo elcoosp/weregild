@@ -8,6 +8,9 @@
 #   mutant-out-of-range-bps  row 1 standard rate is 5001 bps: must fail;
 #   mutant-gross-off-by-one  gross = net + tax + 1: must fail;
 #   mutant-reverse-charge-taxable reverse charge uses the country rate: must fail;
+#   mutant-export-taxable    export uses the country rate: must fail;
+#   mutant-exempt-taxable    exemption uses the country rate: must fail;
+#   mutant-missing-rate-zero an absent optional rate becomes 0% available: must fail;
 #   mutant-missing-tag       zero-rated treatments lose their tag: must fail;
 #   mutant-wrong-rounding    tax truncates instead of rounding half-even: must fail;
 #   mutant-wrong-oracle      the oracle itself is off by one: must fail.
@@ -147,8 +150,8 @@ selftest_guards
 
 shopt -s nullglob
 CONFIGS=("$CFG_DIR"/weregild_vat*.cfg)
-if [[ "${#CONFIGS[@]}" -lt 8 ]]; then
-  fail "expected at least 8 VAT configs, found ${#CONFIGS[@]} (zero work is a failure)"
+if [[ "${#CONFIGS[@]}" -lt 11 ]]; then
+  fail "expected at least 11 VAT configs, found ${#CONFIGS[@]} (zero work is a failure)"
 fi
 
 require_invariant "weregild_vat.cfg"
@@ -176,8 +179,11 @@ check_mutant "weregild_vat-mutant-duplicate-code.cfg" mutant_duplicate_code "mut
 check_mutant "weregild_vat-mutant-out-of-range-bps.cfg" mutant_out_of_range_bps "mutant-out-of-range-bps"
 check_mutant "weregild_vat-mutant-gross-off-by-one.cfg" mutant_gross_off_by_one "mutant-gross-off-by-one"
 check_mutant "weregild_vat-mutant-reverse-charge-taxable.cfg" mutant_reverse_charge_taxable "mutant-reverse-charge-taxable"
+check_mutant "weregild_vat-mutant-export-taxable.cfg" mutant_export_taxable "mutant-export-taxable"
+check_mutant "weregild_vat-mutant-exempt-taxable.cfg" mutant_exempt_taxable "mutant-exempt-taxable"
+check_mutant "weregild_vat-mutant-missing-rate-zero.cfg" mutant_missing_rate_zero "mutant-missing-rate-zero"
 check_mutant "weregild_vat-mutant-missing-tag.cfg" mutant_missing_tag "mutant-missing-tag"
 check_mutant "weregild_vat-mutant-wrong-rounding.cfg" mutant_wrong_rounding "mutant-wrong-rounding"
 check_mutant "weregild_vat-mutant-wrong-oracle.cfg" mutant_wrong_oracle "mutant-wrong-oracle"
 
-echo "tla gate: OK (8 configs, model $MODEL)"
+echo "tla gate: OK (11 configs, model $MODEL)"

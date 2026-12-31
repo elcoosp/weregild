@@ -7,7 +7,7 @@
   "status": "green",
   "inv_ids": ["WER-11"],
   "evidence": {
-    "gate": "tools/tla_vat.sh (exit 0; 8 configs)",
+    "gate": "tools/tla_vat.sh (exit 0; 11 configs)",
     "model": "specs/weregild_vat.tla",
     "configs": [
       "specs/weregild_vat.cfg",
@@ -15,13 +15,16 @@
       "specs/weregild_vat-mutant-out-of-range-bps.cfg",
       "specs/weregild_vat-mutant-gross-off-by-one.cfg",
       "specs/weregild_vat-mutant-reverse-charge-taxable.cfg",
+      "specs/weregild_vat-mutant-export-taxable.cfg",
+      "specs/weregild_vat-mutant-exempt-taxable.cfg",
+      "specs/weregild_vat-mutant-missing-rate-zero.cfg",
       "specs/weregild_vat-mutant-missing-tag.cfg",
       "specs/weregild_vat-mutant-wrong-rounding.cfg",
       "specs/weregild_vat-mutant-wrong-oracle.cfg"
     ],
     "main": "No error has been found; 12151 states generated, 12150 distinct states found",
-    "mutants": "duplicate-code (1/1 initial state), out-of-range-bps (1/1 initial state), gross-off-by-one (1/1 initial state), reverse-charge-taxable (16/16), missing-tag (16/16), wrong-rounding (4/4), wrong-oracle (1/1 initial state) all violate Inv (TLC exit 12)",
-    "oracle": "independent distance-minimising tie-to-even tax oracle plus separate rate and tag maps; mutant-wrong-oracle proves the oracle is not an identity copy",
+    "mutants": "duplicate-code (1/1 initial state), out-of-range-bps (1/1 initial state), gross-off-by-one (1/1 initial state), reverse-charge-taxable (16/16), export-taxable (46/46), exempt-taxable (61/61), missing-rate-zero (151/151), missing-tag (16/16), wrong-rounding (4/4), wrong-oracle (1/1 initial state) all violate Inv (TLC exit 12)",
+    "oracle": "independent distance-minimising tie-to-even tax oracle, independent zero-rate and availability predicates, and separate rate and tag maps; mutant-wrong-oracle proves the oracle is not an identity copy",
     "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
     "docs": "docs/TLA_VAT.md",
     "artifacts": [
@@ -31,6 +34,9 @@
       "specs/weregild_vat-mutant-out-of-range-bps.cfg",
       "specs/weregild_vat-mutant-gross-off-by-one.cfg",
       "specs/weregild_vat-mutant-reverse-charge-taxable.cfg",
+      "specs/weregild_vat-mutant-export-taxable.cfg",
+      "specs/weregild_vat-mutant-exempt-taxable.cfg",
+      "specs/weregild_vat-mutant-missing-rate-zero.cfg",
       "specs/weregild_vat-mutant-missing-tag.cfg",
       "specs/weregild_vat-mutant-wrong-rounding.cfg",
       "specs/weregild_vat-mutant-wrong-oracle.cfg",

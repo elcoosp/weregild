@@ -17,6 +17,8 @@ the tax application against an independent oracle.
   `Exempt`); a zero optional rate means that category has no rate, and such transactions
   are marked unavailable rather than silently zero-rated;
 - reverse charge, export and exemption force a zero rate and carry their treatment tag;
+- a missing optional rate is unavailable (not a silent 0%) and availability agrees with an
+  independent oracle predicate;
 - `tax = round_half_even(net * bps / 10000)` and `gross = net + tax`.
 
 The finite abstraction covers all 27 member states x 6 categories x 5 treatments x 15 net
@@ -34,10 +36,13 @@ maps rather than reusing the implementation predicate.
 | `specs/weregild_vat-mutant-out-of-range-bps.cfg` | mutant: row 1 standard rate is 5001 bps — must fail |
 | `specs/weregild_vat-mutant-gross-off-by-one.cfg` | mutant: `gross = net + tax + 1` — must fail |
 | `specs/weregild_vat-mutant-reverse-charge-taxable.cfg` | mutant: reverse charge uses the country rate — must fail |
+| `specs/weregild_vat-mutant-export-taxable.cfg` | mutant: export uses the country rate — must fail |
+| `specs/weregild_vat-mutant-exempt-taxable.cfg` | mutant: exemption uses the country rate — must fail |
+| `specs/weregild_vat-mutant-missing-rate-zero.cfg` | mutant: an absent optional rate becomes available at 0% — must fail |
 | `specs/weregild_vat-mutant-missing-tag.cfg` | mutant: zero-rated treatments lose their tag — must fail |
 | `specs/weregild_vat-mutant-wrong-rounding.cfg` | mutant: tax truncates instead of rounding half-even — must fail |
 | `specs/weregild_vat-mutant-wrong-oracle.cfg` | mutant: the oracle itself is off by one (non-identity oracle) — must fail |
-| `tools/tla_vat.sh` | gate: runs all eight configs, checks expected verdicts, docs, proof JSON and the WER-11 mechanism note |
+| `tools/tla_vat.sh` | gate: runs all eleven configs, checks expected verdicts, docs, proof JSON and the WER-11 mechanism note |
 | `proof/tla_vat.json` | gate record |
 
 ## Run
@@ -58,8 +63,11 @@ that the zero-work and missing-INVARIANT guards fail.
 - `RangeOk`: standard in `1..5000` bps, optional rates at most the standard rate,
   super-reduced at most the reduced rate.
 - `GrossConsistent`: `gross = net + tax`.
-- `ZeroTaxTagged`: reverse charge, export and exemption yield `tax = 0`, `bps = 0` and
-  the treatment tag.
+- `ZeroTaxTagged`: reverse charge, export and exemption each yield `tax = 0`, `bps = 0`
+  and their own treatment tag, checked per treatment independently of the oracle predicate.
+- `AvailabilityOk`: a result exists exactly when the member-state row exists and the
+  category has a rate (or the treatment is zero-rated), checked against an independent
+  availability oracle; a missing optional rate is never silently 0%.
 - `TagOk`: every result carries its treatment tag.
 - `OracleAgreement`: rate, tax, gross and tag equal the independent oracle.
 - `TypeOk`: state domains and bounds.
@@ -73,6 +81,9 @@ that the zero-work and missing-INVARIANT guards fail.
 | mutant-out-of-range-bps | Inv violated (initial state) | 1 / 1 |
 | mutant-gross-off-by-one | Inv violated (initial state) | 1 / 1 |
 | mutant-reverse-charge-taxable | Inv violated | 16 / 16 |
+| mutant-export-taxable | Inv violated | 46 / 46 |
+| mutant-exempt-taxable | Inv violated | 61 / 61 |
+| mutant-missing-rate-zero | Inv violated | 151 / 151 |
 | mutant-missing-tag | Inv violated | 16 / 16 |
 | mutant-wrong-rounding | Inv violated | 4 / 4 |
 | mutant-wrong-oracle | Inv violated (initial state) | 1 / 1 |
