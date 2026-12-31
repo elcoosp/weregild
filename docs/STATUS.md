@@ -38,6 +38,7 @@ cancelled).
 | G-TLA-BILLING | TLA+ billing run model: conservation, replay identity, failed-run no-record and distinct invoice keys (6 configs, main + 5 mutants; `docs/TLA_BILLING_RUN.md`) | pass |
 | G-TLA-REFUND | TLA+ refund ledger model: conservation, paid monotonicity, refund bound, record append-only and failed-refund no-mutation (5 configs; `docs/TLA_REFUND.md`) | pass |
 | G-TLA-LIFECYCLE | TLA+ invoice lifecycle and numbering model (6 configs; `docs/TLA_LIFECYCLE.md`) | pass |
+| G-TLA-USAGE | TLA+ usage idempotency model: duplicate and conflicting events, window totals (6 configs; `docs/TLA_USAGE_IDEMPOTENCY.md`) | pass |
 
 ## Test totals
 
@@ -131,7 +132,8 @@ bash tools/ci.sh --db /tmp/wg-ci-db --with-bench --with-cli
 ```
 
 Last full run (2026-12-31, wave 77, Blood 0.0.28, `--with-cli`, bench compare skipped):
-`PASS: weregild release gate (18 steps)` — check, lint, 810 tests, G0 no-float (66 files),
-INV-id, API coverage 206/206, trap audit 174/174, doc counts, SMT 35/246, the six TLA+
-gates (idempotency, credit ledger, settlement, billing run, refund, lifecycle) and 67
+`PASS: weregild release gate (19 steps)` — check, lint, 810 tests, G0 no-float (66 files),
+INV-id, API coverage 206/206, trap audit 174/174, doc counts, SMT 35/246, the seven TLA+
+gates (idempotency, credit ledger, settlement, billing run, refund, lifecycle, usage
+idempotency) and 67
 adversarial CLI cases all green in one uninterrupted run.

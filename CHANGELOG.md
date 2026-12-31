@@ -1012,3 +1012,7 @@ Two parallel lanes, integrated:
   `docs/SMT_PROOFS.md` §13, `docs/LIMITS.md` and the `inv.toml` WER-36 extra artifact updated.
 - Totals after the merge: 810 tests, 39 invariants (31 T3, 31 proven, 29 hashed artifacts),
   API coverage 206/206, trap audit 174/174, SMT 36 files / 246 checks.
+- **TLA+ usage idempotency model** (`WER-13`, from `tla/weregild-usage-idempotency`):
+  `specs/weregild_usage_idempotency.tla` with 6 configs (main plus five mutants that violate
+  `Inv`), `tools/tla_usage_idempotency.sh`, `docs/TLA_USAGE_IDEMPOTENCY.md`,
+  `proof/tla_usage_idempotency.json`; the release gate is now 19 steps.
