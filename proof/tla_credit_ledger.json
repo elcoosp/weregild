@@ -1,0 +1,33 @@
+{
+  "gate": "TLA-CREDIT-LEDGER",
+  "content": "TLA+ model of weregild credit ledger bookkeeping (WER-29/30) over two invoices, two keys and a three-entry journal: cumulative gross bound, journal sum conservation, idempotent replay and key uniqueness",
+  "date": "2026-12-31",
+  "toolchain": "0.0.28",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-29", "WER-30"],
+  "evidence": {
+    "gate": "tools/tla_credit_ledger.sh (exit 0; 4 configs)",
+    "model": "specs/weregild_credit_ledger.tla",
+    "configs": [
+      "specs/weregild_credit_ledger.cfg",
+      "specs/weregild_credit_ledger-mutant-over-credit.cfg",
+      "specs/weregild_credit_ledger-mutant-duplicate-key.cfg",
+      "specs/weregild_credit_ledger-mutant-wrong-sum.cfg"
+    ],
+    "main": "No error has been found; 1297 states generated, 81 distinct states found",
+    "mutants": "over-credit (16/16), duplicate-key (18/16), wrong-sum (19/16) all violate Inv",
+    "docs": "docs/TLA_CREDIT_LEDGER.md",
+    "artifacts": [
+      "specs/weregild_credit_ledger.tla",
+      "specs/weregild_credit_ledger.cfg",
+      "specs/weregild_credit_ledger-mutant-over-credit.cfg",
+      "specs/weregild_credit_ledger-mutant-duplicate-key.cfg",
+      "specs/weregild_credit_ledger-mutant-wrong-sum.cfg",
+      "tools/tla_credit_ledger.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_CREDIT_LEDGER.md"
+    ],
+    "fixed_defects": []
+  }
+}
