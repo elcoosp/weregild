@@ -1,7 +1,7 @@
 # weregild — release readiness checklist
 
 Release: **0.1.0** (2026-12-28). Toolchain: Blood `0.0.28`. This checklist is verified
-against the current tree (787 tests); every ticked line names the file or command that proves it. Unticked items are not present in the tree and are not claimed.
+against the current tree (788 tests); every ticked line names the file or command that proves it. Unticked items are not present in the tree and are not claimed.
 
 ## Licensing and top-level files
 
@@ -45,7 +45,7 @@ against the current tree (787 tests); every ticked line names the file or comman
 - [x] `docs/TRAP_AUDIT.md` summary: 159 sites, 186 classified, 0 open caveats, 0 `assert`,
       0 native `/` in library source.
 - [x] `proof/TIER_AUDIT.md` and `proof/API_COVERAGE.md` present.
-- [x] `proof/INV_MAP.md` present (787 tests mapped, 0 missing INV-id).
+- [x] `proof/INV_MAP.md` present (788 tests mapped, 0 missing INV-id).
 - [x] `proof/z3_proofs.json` and `proof/smt/run.sh` present; 30 `.smt2` files (222
       checks) in `proof/smt/`.
 - [x] `proof/coag_campaign.json` present (9 targets; two-seed soak 294,912 executions at
@@ -57,12 +57,12 @@ against the current tree (787 tests); every ticked line names the file or comman
 
 - [x] `check` — 9 workspace members ok.
 - [x] `lint` — 0 findings.
-- [x] `test` — 787 tests passed, 0 failed; full `tools/ci.sh --with-bench --with-cli` dry
+- [x] `test` — 788 tests passed, 0 failed; full `tools/ci.sh --with-bench --with-cli` dry
       run exits 0 (`docs/RELEASE_EVIDENCE.md`, Wave 19 dry run).
 - [x] Trap-audit gate (`--trap-audit`) — 159 sites, 159 allowlisted, 0 unreviewed, 0 stale.
 - [x] G0 no-float gate — `blood run weregild.gates.main -- weregild` green (66 files
       scanned).
-- [x] INV-id gate (`--inv-map` over all 9 members) — 787 tests scanned, 0 missing.
+- [x] INV-id gate (`--inv-map` over all 9 members) — 788 tests scanned, 0 missing.
 - [x] API-coverage gate (`--api-coverage weregild`) — 204/204 mapped, 0 uncovered,
       0 stale.
 - [x] TLA+ idempotency model — `bash tools/tla_idempotency.sh`, 4 configs (main + 3

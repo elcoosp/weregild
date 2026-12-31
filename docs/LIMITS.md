@@ -173,6 +173,9 @@ releases the lock on success and failure so a failed save never leaves it held. 
 `store.acquire_lock_ttl(path, ttl_ms)`, which records the creation wall time in the lock
 file and steals a lock whose recorded age exceeds `ttl_ms`; a lock without a readable
 creation timestamp (plain `acquire_lock`) is never stolen and stays the caller's to clear.
+The TTL steal is a read/remove/exclusive-create sequence, not an atomic compare-and-swap, so
+two writers that both decide a lock is stale at the same moment can both end up holding it:
+`acquire_lock_ttl` is a crash-recovery path, and the plain `acquire_lock` is the strict one.
 Mutual exclusion covers cooperating writers: readers are lock-free and see complete
 old-or-new files, and two callers using only plain `save_*` can still interleave a number
 series and last rename wins.

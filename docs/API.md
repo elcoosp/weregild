@@ -1044,10 +1044,10 @@ issued <Money.format(total)>`.
 
 | Signature | Description |
 |---|---|
-| `pub fn acquire_lock(path: str) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | Creates `<path>.lock` with an exclusive create and writes a holder token (`pid=… nonce=…`); a live lock fails `std.Malformed`. Advisory only — no `save_*` takes it (`WER-39`). |
+| `pub fn acquire_lock(path: str) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | Creates `<path>.lock` with an exclusive create and writes a holder token (`pid=… nonce=…`); a live lock fails `std.Malformed`. The nine `*_locked` writers listed below take it; the plain `save_*` writers do not (`WER-39`). |
 | `pub fn release_lock(path: str) -> () needs { std.sys.Fs } fails { std.sys.IoError }` | Removes the lock file; releasing when none exists succeeds. |
 | `pub fn lock_is_held(path: str) -> bool needs { std.sys.Fs }` | True when `<path>.lock` exists. |
-| `pub fn acquire_lock_ttl(path: str, ttl_ms: u64) -> () needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, std.Malformed }` | Like `acquire_lock` but records the creation wall time (`std.time.wall_ns`) in the lock file and steals a lock whose recorded age exceeds `ttl_ms`; a lock without a readable `created_ns` record or younger than `ttl_ms` fails `std.Malformed`. |
+| `pub fn acquire_lock_ttl(path: str, ttl_ms: u64) -> () needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, std.Malformed }` | Like `acquire_lock` but records the creation wall time (`std.time.wall_ns`) in the lock file and steals a lock whose recorded age exceeds `ttl_ms`; a lock without a readable `created_ns` record or younger than `ttl_ms` fails `std.Malformed`. The steal is not atomic (see `docs/LIMITS.md` §10). |
 | `pub fn save_invoice_locked<C>(path: str, invoice: weregild.invoice.Invoice<C>) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | `save_invoice` under `<path>.lock`; a held lock fails `std.Malformed` without touching the document and the lock is released on success and failure. |
 | `pub fn save_book_locked<C>(path: str, book: weregild.invoice.InvoiceBook<C>) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | `save_book` under `<path>.lock`. |
 | `pub fn save_credit_ledger_locked<C>(path: str, ledger: weregild.credit.CreditLedger<C>, move cur: C) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | `save_credit_ledger` under `<path>.lock`. |

@@ -904,6 +904,6 @@ Two parallel lanes, integrated:
   retry); a younger lock, or one written by plain `acquire_lock` with no timestamp, still
   fails `std.Malformed`. `weregild.store`, `weregild.bench` and `examples` gain the
   `std.sys.Clock` capability.
-- 6 new lock tests (787 total); `docs/STORE.md`, `docs/LIMITS.md` §10 now describe writes as
+- 6 new lock tests (788 total); `docs/STORE.md`, `docs/LIMITS.md` §10 now describe writes as
   serialised under the lock; totals 39 invariants (31 T3, 31 proven, 29 hashed artifacts),
   API coverage 204/204, trap audit 159/159.

@@ -1874,7 +1874,9 @@ priv fn lock_created_ns(path: str) -> Option<i64> needs { std.sys.Fs } {
 /// Creates `<path>.lock` exclusively and records the creation wall-clock time
 /// (`std.time.wall_ns`) in the lock file. When the lock exists and its recorded creation
 /// age exceeds `ttl_ms`, the lock is removed and creation is retried once; a lock without a
-/// readable `created_ns` record or younger than `ttl_ms` fails `std.Malformed`.
+/// readable `created_ns` record or younger than `ttl_ms` fails `std.Malformed`. The steal is a
+/// read/remove/create sequence, not an atomic compare-and-swap: two racing stealers can both
+/// proceed, so this is a crash-recovery path and `acquire_lock` is the strict one.
 pub fn acquire_lock_ttl(path: str, ttl_ms: u64) -> () needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, std.Malformed } {
     let now: i64 = std.time.wall_ns()
     let opened: Option<std.os.Fd> = create_lock_file(path)?
@@ -1885,7 +1887,7 @@ pub fn acquire_lock_ttl(path: str, ttl_ms: u64) -> () needs { std.sys.Fs, std.sy
         }
         .None => {
             let created: Option<i64> = lock_created_ns(path)
-            let ttl_ns: i64 = if ttl_ms > 9223372036854775u64 {
+            let ttl_ns: i64 = if ttl_ms > 9223372036854u64 {
                 9223372036854775807i64
             } else {
                 (ttl_ms * 1000000u64).to_i64()

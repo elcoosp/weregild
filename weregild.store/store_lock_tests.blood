@@ -324,6 +324,44 @@ test "store ttl lock refuses a fresh lock and steals an expired one" {
     }
 }
 
+test "store ttl lock never steals a fresh lock for a huge ttl" {
+    // INV-id: WER-39
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Test } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-lock-ttl-wide")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/doc.wg"
+        weregild.store.acquire_lock_ttl(path, 1u64)?
+        std.sys.Clock.Test.advance(std.time.nanos(1000000000u64))
+        let wide: Vec<u64> = [
+            9223372036855u64,
+            10000000000000u64,
+            9223372036854775807u64,
+            18446744073709551615u64
+        ]
+        let i: u64 = 0u64
+        while i < wide.len() {
+            let refused: bool = try {
+                weregild.store.acquire_lock_ttl(path, wide[i])?
+                false
+            } catch {
+                std.Malformed { .. } => true
+                _ => assert false
+            }
+            assert refused
+            i += 1u64
+        }
+        assert weregild.store.lock_is_held(path)
+        assert sl_read("${path}.lock")?.contains("created_ns=0")
+        weregild.store.release_lock(path)?
+        assert !weregild.store.lock_is_held(path)
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
 test "store ttl lock never steals a lock without a creation timestamp" {
     // INV-id: WER-39
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Test } {
