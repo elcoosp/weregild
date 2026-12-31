@@ -174,7 +174,7 @@ extra_artifacts = ["proof/smt/wer14_fx_identity_bounds.smt2"]
 
 [[inv]]
 id = "WER-15"
-statement = "Wire round-trip: decode(encode(x)) = x exactly for money, line items, totals, invoices, usage events and audit entries; mismatched currency and sub-minor digits fail."
+statement = "Wire round-trip: decode(encode(x)) = x exactly for money, line items, totals, invoices, invoice books, credit notes, credit ledgers, usage events and audit entries; mismatched currency and sub-minor digits fail."
 tier = "T3"
 target = "T1"
 mechanism = "canonical JSON codecs + T1 ensures + bounded exhaustive round-trip over the value domain; z3 SMT-LIB2 structural round-trip model for money/list(n=0..3)/invoice records (proof/smt/wer15_wire_roundtrip.smt2)"

@@ -51,3 +51,4 @@ weregild/anchor.blood:anchor_mac:index
 # Credit ledger linear scans (guarded by i < len).
 weregild/credit.blood:CreditLedger.credited_for:index
 weregild/credit.blood:CreditLedger.apply:index
+weregild/credit.blood:CreditLedger.from_parts:index

@@ -244,6 +244,7 @@ and its accessors are infallible. Illegal transitions are compile errors, not ru
 | `CreditNote.void` | `{ CreditError }` | `InvalidTransition` from `Void`. |
 | `CreditNote.totals` | `{ decimal.InvalidScale, std.Overflow }` | Recomputes the note totals from its lines with the invoice line arithmetic (WER-01). |
 | `CreditLedger.next_number` | `{ std.Overflow }` | Counter at `u64::MAX` cannot advance; the ledger is left unchanged. |
+| `CreditLedger.from_parts` | `{ std.Malformed }` | Rebuilds a persisted ledger: duplicate journal keys, duplicate credited invoice numbers, credited above gross, or a counter at `u64::MAX` all fail. |
 | `CreditLedger.apply` | `{ CreditError, decimal.InvalidScale, std.Overflow }` | `EmptyCreditNote` / `MissingNumber` / `MissingInvoiceRef` for a malformed note, `NotIssued` for a Draft note, `InvalidTransition` for a Void note, `NonPositiveCredit` when the note total is not strictly positive, `GrossMismatch` when a later credit names a different gross for the same invoice, `OverCredit` when the cumulative credit would pass the invoice gross. A replay never fails, and a refusal records nothing (no journal entry, no credited change, no counter move). |
 
 #### `weregild.credit.CreditError`

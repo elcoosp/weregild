@@ -476,6 +476,13 @@ pub struct CreditLedger<C: weregild.currency.Currency + std.Copy> // opaque: cou
 | `pub fn CreditLedger.credited_for<C>(ledger: CreditLedger<C>, invoice_number: str, move cur: C) -> weregild.money.Money<C>` | Gross already credited against `invoice_number`; zero when none. |
 | `pub fn CreditLedger.next_number<C>(mut ledger: CreditLedger<C>, series_prefix: str) -> str fails { std.Overflow }` | Next sequential number `PREFIX-000001`, ...; fails `std.Overflow` at `u64::MAX`. |
 | `pub fn CreditLedger.apply<C>(mut ledger: CreditLedger<C>, key: IdempotencyKey, invoice_gross: Money<C>, note: CreditNote<C>) -> CreditOutcome<C> fails { CreditError, decimal.InvalidScale, std.Overflow }` | Credits `invoice_gross` by a well-formed Issued note under `key`: replay for a recorded key, otherwise a positive total and a cumulative credit within the stored gross, else `OverCredit`; the gross cap is fixed by the first credit (`GrossMismatch` on a later different value); a refusal records nothing. |
+| `pub fn CreditLine.new<C>(invoice_number: str, move gross: Money<C>, move credited: Money<C>) -> CreditLine<C>` | Builds a credited-invoice view: number, gross cap, cumulative credited. |
+| `pub fn CreditJournalRecord.new<C>(key_text: str, move note: CreditNote<C>) -> CreditJournalRecord<C>` | Builds a journal record from key text and note. |
+| `pub fn CreditJournalRecord.key_text<C>(rec: CreditJournalRecord<C>) -> str` | The recorded key text. |
+| `pub fn CreditJournalRecord.note<C>(rec: CreditJournalRecord<C>) -> CreditNote<C>` | The recorded note. |
+| `pub fn CreditLedger.credited_lines<C>(ledger: CreditLedger<C>) -> Vec<CreditLine<C>>` | Every credited invoice in first-credit order. |
+| `pub fn CreditLedger.journal<C>(ledger: CreditLedger<C>) -> Vec<CreditJournalRecord<C>>` | Applied journal entries in application order. |
+| `pub fn CreditLedger.from_parts<C>(seq: u64, credited: Vec<CreditLine<C>>, journal: Vec<CreditJournalRecord<C>>) -> CreditLedger<C> fails { std.Malformed }` | Rebuilds a ledger from persisted parts; distinct keys and invoice numbers, credited <= gross, counter below `u64::MAX`. |
 
 ---
 
@@ -793,8 +800,8 @@ only `verify` catches it (the store rejects non-hex or structurally malformed an
 
 ## weregild.wire
 
-Canonical compact JSON codecs for money, line items, totals, invoices, usage events and
-audit entries (WER-15). Every amount is a string at the currency's exact minor-unit scale;
+Canonical compact JSON codecs for money, line items, totals, invoices, invoice books,
+credit notes, credit ledgers, usage events and audit entries (WER-15). Every amount is a string at the currency's exact minor-unit scale;
 `std.json` performs all encoding/parsing and its typed structs use `deny_unknown_fields`
 (unknown or duplicate object keys are refused as `std.json.Bad`).
 
@@ -826,6 +833,10 @@ document larger than the cap must be split at the application boundary.
 | `pub fn decode_totals<C>(json: str, move cur: C) -> weregild.invoice.Totals<C> fails { std.json.Bad, WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact }` | Decodes totals into `C`; currency must match. |
 | `pub fn encode_invoice<C>(inv: weregild.invoice.Invoice<C>) -> str` | Encodes `{"number":"INV-000001","status":"Issued","currency":"EUR","lines":[...]}`. |
 | `pub fn decode_invoice<C>(json: str, move cur: C) -> weregild.invoice.Invoice<C> fails { std.json.Bad, WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact }` | Decodes an invoice; top-level and every line currency must match `cur.code()`; unknown status fails `WireError.InvalidStatus`. |
+| `pub fn encode_credit_note<C>(note: weregild.credit.CreditNote<C>) -> str` | Encodes `{"number":"CN-000001","invoice_number":"INV-000001","status":"Issued","currency":"EUR","lines":[...]}`. |
+| `pub fn decode_credit_note<C>(json: str, move cur: C) -> weregild.credit.CreditNote<C> fails { std.json.Bad, WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact }` | Decodes a credit note; currencies must match `cur.code()`; unknown status fails `WireError.InvalidStatus`. |
+| `pub fn encode_credit_ledger<C>(ledger: weregild.credit.CreditLedger<C>) -> str` | Encodes `{"seq":0,"credited":[{"invoice_number":"...","gross":<money>,"credited":<money>}],"journal":[{"key":"...","note":<credit note>}]}`. |
+| `pub fn decode_credit_ledger<C>(json: str, move cur: C) -> weregild.credit.CreditLedger<C> fails { std.json.Bad, WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact }` | Rebuilds the counter, credited views and journal; duplicate keys, duplicate invoice numbers or credited above gross fail `std.Malformed`. |
 | `pub fn encode_usage_event(event: weregild.usage.UsageEvent) -> str` | Encodes `{"id":"...","metric":"...","quantity":"3.50","at":1700000000}`. |
 | `pub fn decode_usage_event(json: str) -> weregild.usage.UsageEvent fails { std.json.Bad, std.Malformed, std.Overflow, decimal.Inexact, weregild.usage.UsageError }` | Decodes and validates through `UsageEvent.new`. |
 | `pub fn encode_audit_entry(entry: weregild.AuditEntry) -> str` | Encodes `{"seq":0,"prev":"<64 hex>","hash":"<64 hex>","payload_hash":"<64 hex>"}`. |
@@ -1140,9 +1151,9 @@ blood run weregild.gates.main -- --inv-map --map \
   weregild weregild.model weregild.pdf weregild.cli weregild.billing \
   weregild.store weregild.fuzz weregild.bench weregild.gates
 blood run weregild.gates.main -- --api-coverage weregild
-# API coverage gate: OK (163/163 public functions mapped, 163 entries, 0 uncovered, 0 stale)
+# API coverage gate: OK (190/190 public functions mapped, 190 entries, 0 uncovered, 0 stale)
 blood run weregild.gates.main -- --trap-audit
-# trap audit gate: OK (56 sites, 56 allowlisted, 0 unreviewed, 0 stale)
+# trap audit gate: OK (79 sites, 79 allowlisted, 0 unreviewed, 0 stale)
 ```
 
 ---

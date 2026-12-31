@@ -12,14 +12,14 @@ classified as guarded, unreachable, checked (declared failure), or open.
 
 | Category | Sites | Guarded / unreachable / checked | Open caveats |
 |---|---:|---:|---:|
-| Indexing (`x[i]`, `[0]`) | 30 | 30 | 0 |
+| Indexing (`x[i]`, `[0]`) | 43 | 43 | 0 |
 | Division / checked decimal operations | 20 | 20 | 0 |
 | Integer conversions + wrapping arithmetic (private contract helper) | 2 | 2 | 0 |
 | Integer conversions | 7 | 7 | 0 |
 | `??` fallbacks | 5 | 5 | 0 |
 | Arithmetic that could trap | 16 | 16 | 0 |
 | T1 `ensures` contract checks | 13 | 13 | 0 |
-| **Total** | **93** | **93** | **0** |
+| **Total** | **106** | **106** | **0** |
 
 - `assert` sites in library source: **0** (grep-verified).
 - Native `/` operator sites in library source: **0**; every division is a `decimal.Decimal`
@@ -80,6 +80,19 @@ part of the declared `fails` set.
 | 28 | `weregild/credit.blood:268` | CreditLedger.apply: `credited[j]` gross | guarded: j < m = credited.len() | — |
 | 29 | `weregild/credit.blood:272` | CreditLedger.apply: `credited[j]` amount | guarded: same loop, j < credited.len() | — |
 | 30 | `weregild/credit.blood:288` | CreditLedger.apply: `credited[i]` amount write | guarded: i < k = credited.len() | — |
+| 31 | `weregild/credit.blood:273` | CreditLedger.from_parts: `journal[i]` | guarded: i < n = journal.len() | — |
+| 32 | `weregild/credit.blood:276` | CreditLedger.from_parts: `journal[j]` | guarded: j < n = journal.len() | — |
+| 33 | `weregild/credit.blood:292` | CreditLedger.from_parts: `credited[a]` | guarded: a < m = credited.len() | — |
+| 34 | `weregild/credit.blood:293` | CreditLedger.from_parts: `credited[a]` gross/credited | guarded: same loop, a < credited.len() | — |
+| 35 | `weregild/credit.blood:298` | CreditLedger.from_parts: `credited[b]` | guarded: b < m = credited.len() | — |
+| 36 | `weregild/credit.blood:300` | CreditLedger.from_parts: duplicate scan advance | guarded: b < m | — |
+| 37 | `weregild/credit.blood:309` | CreditLedger.from_parts: `credited[a2]` zero seed | guarded: a2 < m | — |
+| 38 | `weregild/credit.blood:317` | CreditLedger.from_parts: `journal[b2]` sum scan | guarded: b2 < n = journal.len() | — |
+| 39 | `weregild/credit.blood:319` | CreditLedger.from_parts: `credited[a2]` invoice number | guarded: a2 < m | — |
+| 40 | `weregild/credit.blood:337` | CreditLedger.from_parts: `credited[a2]` credited sum check | guarded: a2 < m | — |
+| 41 | `weregild/credit.blood:342` | CreditLedger.from_parts: `journal[b3]` note check | guarded: b3 < n = journal.len() | — |
+| 42 | `weregild/credit.blood:351` | CreditLedger.from_parts: `credited[c]` membership scan | guarded: c < m | — |
+| 43 | `weregild/credit.blood:337` | CreditLedger.from_parts: sum equality against view | guarded: same loop, a2 < m | — |
 
 ## Division / checked decimal operations
 
@@ -216,8 +229,8 @@ Allowlist format (`proof/trap_allowlist.txt`): one entry per line as
 authorizes every site of that kind in that function; a function with several
 sites of one kind needs only one row. Blank lines and `#` comments are ignored.
 
-Current snapshot (2026-12-30, Blood 0.0.26 on the wave-41 tree): **56 sites found,
-56 allowlisted, 0 unreviewed, 0 stale** (live output of `--trap-audit`). Every site
+Current snapshot (2026-12-31, Blood 0.0.28 on the wave-56 tree): **79 sites found,
+79 allowlisted, 0 unreviewed, 0 stale** (live output of `--trap-audit`). Every site
 is the guarded / unreachable / checked site described above: indexing is bounded
 by a dominating check or early return (including the five `vat.table_valid` sites
 bounded by `0..table.len()` loops), narrowing casts are widening (`u32 -> u64`,

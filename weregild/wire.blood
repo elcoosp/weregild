@@ -10,6 +10,8 @@ namespace weregild.wire
 //   totals:      {"currency":"EUR","subtotal":"12.34","tax":"2.47","total":"14.81"}
 //   invoice:     {"number":"INV-000001","status":"Draft","currency":"EUR","lines":[...]}
 //   book:        {"current":<invoice>,"seq":0,"journal":[{"key":"...","invoice":<invoice>}]}
+//   credit note: {"number":"CN-000001","invoice_number":"INV-000001","status":"Draft","currency":"EUR","lines":[...]}
+//   credit ledger: {"seq":0,"credited":[{"invoice_number":"INV-000001","gross":<money>,"credited":<money>}],"journal":[{"key":"...","note":<credit note>}]}
 //   usage event: {"id":"...","metric":"...","quantity":"3.50","at":1700000000}
 //   audit entry: {"seq":0,"prev":"<64 hex>","hash":"<64 hex>","payload_hash":"<64 hex>"}
 //
@@ -88,6 +90,39 @@ priv struct BookJson {
 
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
+priv struct CreditNoteJson {
+    number: str
+    invoice_number: str
+    status: str
+    currency: str
+    lines: Vec<LineItemJson>
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct CreditLineJson {
+    invoice_number: str
+    gross: MoneyJson
+    credited: MoneyJson
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct CreditJournalJson {
+    key: str
+    note: CreditNoteJson
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct CreditLedgerJson {
+    seq: u64
+    credited: Vec<CreditLineJson>
+    journal: Vec<CreditJournalJson>
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
 priv struct UsageEventJson {
     id: str
     metric: str
@@ -128,6 +163,12 @@ priv fn status_valid(status: weregild.invoice.InvoiceStatus) -> bool {
         || status == weregild.invoice.InvoiceStatus.Issued
         || status == weregild.invoice.InvoiceStatus.Paid
         || status == weregild.invoice.InvoiceStatus.Void
+}
+
+priv fn credit_status_valid(status: weregild.credit.CreditStatus) -> bool {
+    status == weregild.credit.CreditStatus.Draft
+        || status == weregild.credit.CreditStatus.Issued
+        || status == weregild.credit.CreditStatus.Void
 }
 
 priv fn event_valid(event: weregild.usage.UsageEvent) -> bool {
@@ -341,6 +382,133 @@ pub fn decode_book<C: weregild.currency.Currency + std.Copy>(json: str, move cur
         journal.push(weregild.invoice.JournalRecord.new(owned.key, move inv))
     }
     weregild.invoice.InvoiceBook.from_parts(move current, parsed.seq, journal)?
+}
+
+priv fn credit_status_text(status: weregild.credit.CreditStatus) -> str {
+    match status {
+        weregild.credit.CreditStatus.Draft => "Draft",
+        weregild.credit.CreditStatus.Issued => "Issued",
+        weregild.credit.CreditStatus.Void => "Void",
+    }
+}
+
+priv fn credit_status_from_text(text: str) -> weregild.credit.CreditStatus fails { WireError } {
+    if text == "Draft" {
+        return weregild.credit.CreditStatus.Draft
+    }
+    if text == "Issued" {
+        return weregild.credit.CreditStatus.Issued
+    }
+    if text == "Void" {
+        return weregild.credit.CreditStatus.Void
+    }
+    fail WireError.InvalidStatus
+}
+
+priv fn credit_note_json<C: weregild.currency.Currency + std.Copy>(note: weregild.credit.CreditNote<C>) -> CreditNoteJson {
+    let lines: Vec<LineItemJson> = Vec.with_capacity<LineItemJson>(note.lines.len())
+    for item in note.lines {
+        lines.push(line_item_json(item))
+    }
+    CreditNoteJson {
+        number: note.number.clone(),
+        invoice_number: note.invoice_number.clone(),
+        status: credit_status_text(note.status),
+        currency: note.cur.code(),
+        lines,
+    }
+}
+
+priv fn credit_note_from_json<C: weregild.currency.Currency + std.Copy>(move parsed: CreditNoteJson, move cur: C) -> weregild.credit.CreditNote<C> fails { WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact } {
+    if !(parsed.currency == cur.code()) {
+        fail WireError.CurrencyMismatch
+    }
+    let status: weregild.credit.CreditStatus = credit_status_from_text(parsed.status)?
+    let lines: Vec<weregild.invoice.LineItem<C>> = Vec.with_capacity<weregild.invoice.LineItem<C>>(parsed.lines.len())
+    for jl in parsed.lines {
+        let c: C = cur
+        lines.push(line_item_from_json(jl, move c)?)
+    }
+    weregild.credit.CreditNote {
+        number: parsed.number,
+        invoice_number: parsed.invoice_number,
+        status,
+        lines,
+        cur
+    }
+}
+
+/// Encodes a credit note as
+/// `{"number":"CN-000001","invoice_number":"INV-000001","status":"Issued","currency":"EUR","lines":[...]}`.
+pub fn encode_credit_note<C: weregild.currency.Currency + std.Copy>(note: weregild.credit.CreditNote<C>) -> str
+    ensures { r => r.starts_with("{") && r.ends_with("}") } {
+    let body: CreditNoteJson = credit_note_json(note)
+    std.json.encode(body)
+}
+
+/// Decodes a credit note into `C`. The top-level `currency` and every line's unit-price
+/// currency must equal `cur.code()`; an unknown status fails `WireError.InvalidStatus`.
+pub fn decode_credit_note<C: weregild.currency.Currency + std.Copy>(json: str, move cur: C) -> weregild.credit.CreditNote<C> fails { std.json.Bad, WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact }
+    ensures { r => credit_status_valid(r.status) && lines_scale_ok(r.lines, cur) } {
+    if !decode_size_ok(json) {
+        fail std.Malformed { at: 0u64 }
+    }
+    let parsed: CreditNoteJson = std.json.decode<CreditNoteJson>(json)?
+    credit_note_from_json(move parsed, move cur)?
+}
+
+/// Encodes a credit ledger as
+/// `{"seq":0,"credited":[{"invoice_number":"...","gross":<money>,"credited":<money>}],
+///   "journal":[{"key":"...","note":<credit note>}]}`; credited views are in first-credit
+/// order and journal entries in application order.
+pub fn encode_credit_ledger<C: weregild.currency.Currency + std.Copy>(ledger: weregild.credit.CreditLedger<C>) -> str
+    ensures { r => r.starts_with("{") && r.ends_with("}") } {
+    let views: Vec<weregild.credit.CreditLine<C>> = ledger.credited_lines()
+    let credited: Vec<CreditLineJson> = Vec.with_capacity<CreditLineJson>(views.len())
+    for view in views {
+        credited.push(CreditLineJson {
+            invoice_number: view.invoice_number.clone(),
+            gross: money_json(view.gross),
+            credited: money_json(view.credited),
+        })
+    }
+    let records: Vec<weregild.credit.CreditJournalRecord<C>> = ledger.journal()
+    let journal: Vec<CreditJournalJson> = Vec.with_capacity<CreditJournalJson>(records.len())
+    for rec in records {
+        let key_text: str = rec.clone().key_text()
+        let recorded: weregild.credit.CreditNote<C> = rec.note()
+        journal.push(CreditJournalJson { key: key_text, note: credit_note_json(recorded) })
+    }
+    let body = CreditLedgerJson { seq: ledger.sequence(), credited, journal }
+    std.json.encode(body)
+}
+
+/// Decodes a credit ledger into `C`, rebuilding the number counter, the credited-invoice
+/// views and the idempotency journal. Every note and every credited money value must be in
+/// `cur.code()`; an unknown status fails `WireError.InvalidStatus`; duplicate journal keys,
+/// duplicate credited invoice numbers or a credited value above its gross cap fail
+/// `std.Malformed`.
+pub fn decode_credit_ledger<C: weregild.currency.Currency + std.Copy>(json: str, move cur: C) -> weregild.credit.CreditLedger<C> fails { std.json.Bad, WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact } {
+    if !decode_size_ok(json) {
+        fail std.Malformed { at: 0u64 }
+    }
+    let parsed: CreditLedgerJson = std.json.decode<CreditLedgerJson>(json)?
+    let views: Vec<weregild.credit.CreditLine<C>> = Vec.with_capacity<weregild.credit.CreditLine<C>>(parsed.credited.len())
+    for cl in parsed.credited {
+        let c1: C = cur
+        let c2: C = cur
+        let gross: weregild.money.Money<C> = money_from_json(cl.gross, move c1)?
+        let credit: weregild.money.Money<C> = money_from_json(cl.credited, move c2)?
+        views.push(weregild.credit.CreditLine.new(cl.invoice_number, move gross, move credit))
+    }
+    let records: Vec<weregild.credit.CreditJournalRecord<C>> = Vec.with_capacity<weregild.credit.CreditJournalRecord<C>>(parsed.journal.len())
+    for j in parsed.journal {
+        let owned: CreditJournalJson = j.clone()
+        let c3: C = cur
+        let note: weregild.credit.CreditNote<C> = credit_note_from_json(move owned.note, move c3)?
+        records.push(weregild.credit.CreditJournalRecord.new(owned.key, move note))
+    }
+    weregild.credit.CreditLedger.from_parts(parsed.seq, views, records)?
 }
 
 /// Encodes a usage event as

@@ -1,0 +1,180 @@
+namespace weregild
+
+// Credit note / credit ledger JSON wire codec tests (WER-15, WER-29, WER-30).
+
+priv fn cw_eur(text: str) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn cw_line(unit_price: str, vat_bps: u32) -> weregild.invoice.LineItem<weregild.currency.EUR> {
+    let q: decimal.Decimal = decimal.Decimal.parse("1") ?? decimal.Decimal.ZERO
+    weregild.invoice.LineItem.new("Refund", q, cw_eur(unit_price), vat_bps)
+}
+
+priv fn cw_key(text: str) -> weregild.invoice.IdempotencyKey {
+    weregild.invoice.IdempotencyKey.from(text)
+}
+
+priv fn cw_note(number: str, invoice_number: str, amount: str) -> weregild.credit.CreditNote<weregild.currency.EUR> {
+    let draft: weregild.credit.CreditNote<weregild.currency.EUR> = weregild.credit.CreditNote.new(number, invoice_number, move weregild.currency.EUR {})
+    let with_line: weregild.credit.CreditNote<weregild.currency.EUR> = draft.add_line(cw_line(amount, 0u32)) ?? draft
+    with_line.issue() ?? with_line
+}
+
+test "wire credit note encode decode round trip" {
+    // INV-id: WER-15, WER-29
+    let note: weregild.credit.CreditNote<weregild.currency.EUR> = cw_note("CN-000001", "INV-000001", "10.00")
+    let text: str = weregild.wire.encode_credit_note(note)
+    assert text.starts_with("{\"number\":\"CN-000001\",\"invoice_number\":\"INV-000001\",\"status\":\"Issued\",\"currency\":\"EUR\",\"lines\":[")
+    assert text.ends_with("]}")
+    let back: weregild.credit.CreditNote<weregild.currency.EUR> = weregild.wire.decode_credit_note(text, move weregild.currency.EUR {}) ?? note
+    assert back.number == "CN-000001"
+    assert back.invoice_number == "INV-000001"
+    assert back.status == weregild.credit.CreditStatus.Issued
+    assert back.line_count() == 1u64
+    let t: weregild.invoice.Totals<weregild.currency.EUR> = back.totals() ?? weregild.invoice.Totals { subtotal: cw_eur("0.00"), tax: cw_eur("0.00"), total: cw_eur("0.00") }
+    assert weregild.money.Money.format(t.total) == "EUR 10.00"
+    assert weregild.wire.encode_credit_note(back) == text
+}
+
+test "wire credit note rejects mismatched currency and unknown status" {
+    // INV-id: WER-15
+    let note: weregild.credit.CreditNote<weregild.currency.EUR> = cw_note("CN-000001", "INV-000001", "10.00")
+    let text: str = weregild.wire.encode_credit_note(note)
+    let wrong_cur: bool = try {
+        let _ = weregild.wire.decode_credit_note(text, move weregild.currency.JPY {})?
+        false
+    } catch {
+        weregild.wire.WireError.CurrencyMismatch => true
+        weregild.wire.WireError.InvalidStatus => false
+        std.json.Bad { .. } => false
+        std.Malformed { .. } => false
+        std.Overflow { .. } => false
+        decimal.InvalidScale { .. } => false
+        decimal.Inexact { .. } => false
+    }
+    assert wrong_cur
+    let bad: str = "{\"number\":\"CN-000001\",\"invoice_number\":\"INV-000001\",\"status\":\"Paid\",\"currency\":\"EUR\",\"lines\":[]}"
+    let wrong_status: bool = try {
+        let _ = weregild.wire.decode_credit_note(bad, move weregild.currency.EUR {})?
+        false
+    } catch {
+        weregild.wire.WireError.InvalidStatus => true
+        weregild.wire.WireError.CurrencyMismatch => false
+        std.json.Bad { .. } => false
+        std.Malformed { .. } => false
+        std.Overflow { .. } => false
+        decimal.InvalidScale { .. } => false
+        decimal.Inexact { .. } => false
+    }
+    assert wrong_status
+}
+
+test "wire credit ledger encode decode round trip" {
+    // INV-id: WER-15, WER-29, WER-30
+    let ledger: weregild.credit.CreditLedger<weregild.currency.EUR> = weregild.credit.CreditLedger.new<weregild.currency.EUR>()
+    let first: weregild.credit.CreditNote<weregild.currency.EUR> = cw_note("CN-000001", "INV-000001", "25.00")
+    let applied: weregild.credit.CreditOutcome<weregild.currency.EUR> = ledger.apply(cw_key("k-1"), cw_eur("50.00"), first) ?? weregild.credit.CreditOutcome.Replayed { note: first, key: cw_key("k-1") }
+    assert applied.is_applied()
+    let second: weregild.credit.CreditNote<weregild.currency.EUR> = cw_note("CN-000002", "INV-000001", "10.00")
+    let applied2: weregild.credit.CreditOutcome<weregild.currency.EUR> = ledger.apply(cw_key("k-2"), cw_eur("50.00"), second) ?? weregild.credit.CreditOutcome.Replayed { note: second, key: cw_key("k-2") }
+    assert applied2.is_applied()
+    let text: str = weregild.wire.encode_credit_ledger(ledger)
+    assert text.starts_with("{\"seq\":0,\"credited\":[")
+    let back: weregild.credit.CreditLedger<weregild.currency.EUR> = weregild.wire.decode_credit_ledger(text, move weregild.currency.EUR {}) ?? ledger
+    assert back.note_count() == 2u64
+    assert back.sequence() == 0u64
+    assert weregild.money.Money.format(back.credited_for("INV-000001", move weregild.currency.EUR {})) == "EUR 35.00"
+    let probe: weregild.credit.CreditNote<weregild.currency.EUR> = cw_note("CN-000003", "INV-000001", "1.00")
+    let replay: weregild.credit.CreditOutcome<weregild.currency.EUR> = back.apply(cw_key("k-1"), cw_eur("50.00"), probe.clone()) ?? weregild.credit.CreditOutcome.Applied { note: probe.clone(), key: cw_key("k-1") }
+    assert replay.is_replayed()
+    assert replay.note().number == "CN-000001"
+    let widened: bool = try {
+        let _ = back.apply(cw_key("k-3"), cw_eur("500.00"), cw_note("CN-000004", "INV-000001", "1.00"))?
+        false
+    } catch {
+        weregild.credit.CreditError.GrossMismatch => true
+        weregild.credit.CreditError.InvalidTransition { .. } => false
+        weregild.credit.CreditError.NotIssued => false
+        weregild.credit.CreditError.EmptyCreditNote => false
+        weregild.credit.CreditError.MissingNumber => false
+        weregild.credit.CreditError.MissingInvoiceRef => false
+        weregild.credit.CreditError.NonPositiveCredit => false
+        weregild.credit.CreditError.OverCredit => false
+        decimal.InvalidScale { .. } => false
+        std.Overflow { .. } => false
+    }
+    assert widened
+}
+
+test "credit ledger from parts refuses duplicate keys and over-credited views" {
+    // INV-id: WER-29, WER-30
+    let note: weregild.credit.CreditNote<weregild.currency.EUR> = cw_note("CN-000001", "INV-000001", "10.00")
+    let dup_keys: Vec<weregild.credit.CreditJournalRecord<weregild.currency.EUR>> = Vec.new<weregild.credit.CreditJournalRecord<weregild.currency.EUR>>()
+    dup_keys.push(weregild.credit.CreditJournalRecord.new("same", note.clone()))
+    dup_keys.push(weregild.credit.CreditJournalRecord.new("same", note.clone()))
+    let empty_views: Vec<weregild.credit.CreditLine<weregild.currency.EUR>> = Vec.new<weregild.credit.CreditLine<weregild.currency.EUR>>()
+    let dup_refused: bool = try {
+        let _ = weregild.credit.CreditLedger.from_parts(0u64, empty_views, dup_keys)?
+        false
+    } catch {
+        std.Malformed { .. } => true
+    }
+    assert dup_refused
+    let over_views: Vec<weregild.credit.CreditLine<weregild.currency.EUR>> = Vec.new<weregild.credit.CreditLine<weregild.currency.EUR>>()
+    over_views.push(weregild.credit.CreditLine.new("INV-000001", cw_eur("10.00"), cw_eur("10.01")))
+    let empty_journal: Vec<weregild.credit.CreditJournalRecord<weregild.currency.EUR>> = Vec.new<weregild.credit.CreditJournalRecord<weregild.currency.EUR>>()
+    let over_refused: bool = try {
+        let _ = weregild.credit.CreditLedger.from_parts(0u64, over_views, empty_journal)?
+        false
+    } catch {
+        std.Malformed { .. } => true
+    }
+    assert over_refused
+    let max_seq: Vec<weregild.credit.CreditLine<weregild.currency.EUR>> = Vec.new<weregild.credit.CreditLine<weregild.currency.EUR>>()
+    let max_journal: Vec<weregild.credit.CreditJournalRecord<weregild.currency.EUR>> = Vec.new<weregild.credit.CreditJournalRecord<weregild.currency.EUR>>()
+    let max_refused: bool = try {
+        let _ = weregild.credit.CreditLedger.from_parts(std.u64.MAX, max_seq, max_journal)?
+        false
+    } catch {
+        std.Malformed { .. } => true
+    }
+    assert max_refused
+}
+
+test "credit ledger from parts refuses a view that disagrees with its notes" {
+    // INV-id: WER-29, WER-30
+    let note: weregild.credit.CreditNote<weregild.currency.EUR> = cw_note("CN-000001", "INV-000001", "10.00")
+    let journal: Vec<weregild.credit.CreditJournalRecord<weregild.currency.EUR>> = Vec.new<weregild.credit.CreditJournalRecord<weregild.currency.EUR>>()
+    journal.push(weregild.credit.CreditJournalRecord.new("k-1", note.clone()))
+    let views: Vec<weregild.credit.CreditLine<weregild.currency.EUR>> = Vec.new<weregild.credit.CreditLine<weregild.currency.EUR>>()
+    views.push(weregild.credit.CreditLine.new("INV-000001", cw_eur("50.00"), cw_eur("25.00")))
+    let drift_refused: bool = try {
+        let _ = weregild.credit.CreditLedger.from_parts(0u64, views, journal)?
+        false
+    } catch {
+        std.Malformed { .. } => true
+    }
+    assert drift_refused
+    let draft: weregild.credit.CreditNote<weregild.currency.EUR> = weregild.credit.CreditNote.new("CN-000002", "INV-000001", move weregild.currency.EUR {})
+    let draft_journal: Vec<weregild.credit.CreditJournalRecord<weregild.currency.EUR>> = Vec.new<weregild.credit.CreditJournalRecord<weregild.currency.EUR>>()
+    draft_journal.push(weregild.credit.CreditJournalRecord.new("k-2", draft))
+    let empty_views: Vec<weregild.credit.CreditLine<weregild.currency.EUR>> = Vec.new<weregild.credit.CreditLine<weregild.currency.EUR>>()
+    let draft_refused: bool = try {
+        let _ = weregild.credit.CreditLedger.from_parts(0u64, empty_views, draft_journal)?
+        false
+    } catch {
+        std.Malformed { .. } => true
+    }
+    assert draft_refused
+    let negative_views: Vec<weregild.credit.CreditLine<weregild.currency.EUR>> = Vec.new<weregild.credit.CreditLine<weregild.currency.EUR>>()
+    negative_views.push(weregild.credit.CreditLine.new("INV-000001", cw_eur("50.00"), cw_eur("-1.00")))
+    let empty_journal: Vec<weregild.credit.CreditJournalRecord<weregild.currency.EUR>> = Vec.new<weregild.credit.CreditJournalRecord<weregild.currency.EUR>>()
+    let negative_refused: bool = try {
+        let _ = weregild.credit.CreditLedger.from_parts(0u64, negative_views, empty_journal)?
+        false
+    } catch {
+        std.Malformed { .. } => true
+    }
+    assert negative_refused
+}

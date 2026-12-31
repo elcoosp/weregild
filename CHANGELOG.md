@@ -567,3 +567,24 @@ The first release of weregild, the billing and invoicing library for the Blood l
   did not read (`28 invariants`, `163 entries`, `25 files / 188 checks`, `63 sites`) were
   found stale and fixed, and `--doc-counts` now checks those phrases too. 707 tests, 66
   allowlisted trap sites.
+
+### Wave 56 (credit notes over the wire, TLA+ idempotency model merged)
+
+- Merged the TLA+ branch: `specs/weregild_invoice_idempotency.tla` with four TLC configs
+  (main + replay/failed/rebind mutants), gate `tools/tla_idempotency.sh` (now wired into
+  `tools/ci.sh`, `docs/RELEASE.md` and the checklist; `proof/tla_invoice_idempotency.json`
+  records toolchain 0.0.28). WER-02's mechanism names the model; `docs/STATUS.md` gains a
+  G-TLA gate row.
+- Credit ledger plumbing: `CreditLine` / `CreditJournalRecord` views, `CreditLedger.credited_lines`,
+  `.journal` and `.from_parts` (distinct keys and invoice numbers, credited <= gross,
+  counter below `u64::MAX`).
+- Wire codecs for credit notes and credit ledgers: `encode_credit_note`,
+  `decode_credit_note`, `encode_credit_ledger`, `decode_credit_ledger` (WER-15 statement
+  extended to both).
+- Blind review blocked on two gaps, both closed: `CreditLedger.from_parts` accepted
+  ledgers the in-memory API could never produce (a view disagreeing with its journal
+  notes, a Draft or empty note in the journal, a negative credited total) — it now
+  re-validates every note (well formed, Issued, positive total) and requires each view's
+  credited total to equal the sum of its notes' totals; and several doc counts the wave
+  touched were stale (54 files, T3 20, 56 sites, 66/72 traps). 5 new tests (712 total),
+  79 allowlisted trap sites.

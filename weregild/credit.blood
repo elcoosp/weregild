@@ -152,6 +152,41 @@ pub fn CreditOutcome.is_replayed<C: weregild.currency.Currency + std.Copy>(o: Cr
     o is .Replayed { .. }
 }
 
+/// A read-only view of one credited invoice: its number, the gross cap fixed by the
+/// first credit and the cumulative gross credited so far (WER-29).
+pub struct CreditLine<C: weregild.currency.Currency + std.Copy> {
+    pub invoice_number: str
+    pub gross: weregild.money.Money<C>
+    pub credited: weregild.money.Money<C>
+}
+
+/// Builds a credited-invoice view, owning a copy of `invoice_number`.
+pub fn CreditLine.new<C: weregild.currency.Currency + std.Copy>(invoice_number: str, move gross: weregild.money.Money<C>, move credited: weregild.money.Money<C>) -> CreditLine<C> {
+    CreditLine { invoice_number: invoice_number.clone(), gross, credited }
+}
+
+/// A read-only view of one credit journal entry: the applied key and the recorded note
+/// (WER-30).
+pub struct CreditJournalRecord<C: weregild.currency.Currency + std.Copy> {
+    key: weregild.invoice.IdempotencyKey
+    note: CreditNote<C>
+}
+
+/// Builds a credit journal record from the key text and the recorded note.
+pub fn CreditJournalRecord.new<C: weregild.currency.Currency + std.Copy>(key_text: str, move note: CreditNote<C>) -> CreditJournalRecord<C> {
+    CreditJournalRecord { key: weregild.invoice.IdempotencyKey.from(key_text), note }
+}
+
+/// The recorded key text (a copy).
+pub fn CreditJournalRecord.key_text<C: weregild.currency.Currency + std.Copy>(rec: CreditJournalRecord<C>) -> str {
+    rec.key.value()
+}
+
+/// The recorded credit note (a copy).
+pub fn CreditJournalRecord.note<C: weregild.currency.Currency + std.Copy>(rec: CreditJournalRecord<C>) -> CreditNote<C> {
+    rec.note.clone()
+}
+
 priv struct CreditedInvoice<C: weregild.currency.Currency + std.Copy> {
     invoice_number: str
     gross: weregild.money.Money<C>
@@ -201,6 +236,129 @@ pub fn CreditLedger.credited_for<C: weregild.currency.Currency + std.Copy>(ledge
         i += 1u64
     }
     weregild.money.Money.zero(move cur)
+}
+
+/// Every credited invoice of the ledger in first-credit order, each as its number, gross
+/// cap and cumulative credited gross (WER-29).
+pub fn CreditLedger.credited_lines<C: weregild.currency.Currency + std.Copy>(ledger: CreditLedger<C>) -> Vec<CreditLine<C>> {
+    let out: Vec<CreditLine<C>> = Vec.with_capacity(ledger.credited.len())
+    for ent in ledger.credited {
+        out.push(CreditLine { invoice_number: ent.invoice_number.clone(), gross: ent.gross.clone(), credited: ent.amount.clone() })
+    }
+    out
+}
+
+/// The applied journal entries in application order, each as key text plus the recorded
+/// note (WER-30). Used to persist and rebuild a ledger.
+pub fn CreditLedger.journal<C: weregild.currency.Currency + std.Copy>(ledger: CreditLedger<C>) -> Vec<CreditJournalRecord<C>> {
+    let out: Vec<CreditJournalRecord<C>> = Vec.with_capacity(ledger.journal.len())
+    for entry in ledger.journal {
+        out.push(CreditJournalRecord { key: entry.key.clone(), note: entry.note.clone() })
+    }
+    out
+}
+
+/// Rebuilds a ledger from persisted parts: the number counter, the credited-invoice views
+/// and the journal entries. Journal keys must be distinct, invoice numbers in the credited
+/// views distinct, no view may report a negative credited total or more credited than its
+/// gross cap, every journal note must be a well-formed Issued note with a positive total,
+/// and each view's credited total must equal the sum of its notes' totals; any violation
+/// fails `std.Malformed`. A counter at `u64::MAX` cannot advance and is refused too, so
+/// every accepted counter has room for one more number (WER-29, WER-30).
+pub fn CreditLedger.from_parts<C: weregild.currency.Currency + std.Copy>(seq: u64, credited: Vec<CreditLine<C>>, journal: Vec<CreditJournalRecord<C>>) -> CreditLedger<C> fails { std.Malformed } {
+    if seq == std.u64.MAX {
+        fail std.Malformed { at: 0u64 }
+    }
+    let n: u64 = journal.len()
+    let i: u64 = 0u64
+    while i < n {
+        let ki: str = journal[i].clone().key_text()
+        let j: u64 = i + 1u64
+        while j < n {
+            let kj: str = journal[j].clone().key_text()
+            if ki == kj {
+                fail std.Malformed { at: 0u64 }
+            }
+            j += 1u64
+        }
+        i += 1u64
+    }
+    let entries: Vec<CreditJournalEntry<C>> = Vec.with_capacity(n)
+    for rec in journal {
+        let owned: CreditJournalRecord<C> = rec.clone()
+        entries.push(CreditJournalEntry { key: owned.clone().key, note: owned.note() })
+    }
+    let m: u64 = credited.len()
+    let a: u64 = 0u64
+    while a < m {
+        let nam: str = credited[a].invoice_number.clone()
+        if weregild.money.Money.gt(credited[a].credited, credited[a].gross) {
+            fail std.Malformed { at: 0u64 }
+        }
+        let b: u64 = a + 1u64
+        while b < m {
+            if credited[b].invoice_number == nam {
+                fail std.Malformed { at: 0u64 }
+            }
+            b += 1u64
+        }
+        a += 1u64
+    }
+    let a2: u64 = 0u64
+    while a2 < m {
+        let zero: weregild.money.Money<C> = weregild.money.Money.sub(credited[a2].credited, credited[a2].credited) catch {
+            decimal.InvalidScale { .. } => fail std.Malformed { at: 0u64 },
+            std.Overflow { .. } => fail std.Malformed { at: 0u64 }
+        }
+        let sum: weregild.money.Money<C> = zero
+        let seen: u64 = 0u64
+        let b2: u64 = 0u64
+        while b2 < n {
+            let rec: CreditJournalRecord<C> = journal[b2].clone()
+            let note: CreditNote<C> = rec.note()
+            if note.invoice_number == credited[a2].invoice_number {
+                if note.lines.len() == 0u64 { fail std.Malformed { at: 0u64 } }
+                if note.number.is_empty() { fail std.Malformed { at: 0u64 } }
+                if !(note.status == CreditStatus.Issued) { fail std.Malformed { at: 0u64 } }
+                let totals: weregild.invoice.Totals<C> = note.totals() catch {
+                    decimal.InvalidScale { .. } => fail std.Malformed { at: 0u64 },
+                    std.Overflow { .. } => fail std.Malformed { at: 0u64 }
+                }
+                if !weregild.money.Money.is_positive(totals.total) { fail std.Malformed { at: 0u64 } }
+                sum = weregild.money.Money.add(sum, totals.total) catch {
+                    decimal.InvalidScale { .. } => fail std.Malformed { at: 0u64 },
+                    std.Overflow { .. } => fail std.Malformed { at: 0u64 }
+                }
+                seen += 1u64
+            }
+            b2 += 1u64
+        }
+        if seen == 0u64 { fail std.Malformed { at: 0u64 } }
+        if !weregild.money.Money.exact_eq(sum, credited[a2].credited) { fail std.Malformed { at: 0u64 } }
+        a2 += 1u64
+    }
+    let b3: u64 = 0u64
+    while b3 < n {
+        let rec2: CreditJournalRecord<C> = journal[b3].clone()
+        let note2: CreditNote<C> = rec2.note()
+        if note2.lines.len() == 0u64 { fail std.Malformed { at: 0u64 } }
+        if note2.number.is_empty() { fail std.Malformed { at: 0u64 } }
+        if note2.invoice_number.is_empty() { fail std.Malformed { at: 0u64 } }
+        if !(note2.status == CreditStatus.Issued) { fail std.Malformed { at: 0u64 } }
+        let found: bool = false
+        let c: u64 = 0u64
+        while c < m {
+            if credited[c].invoice_number == note2.invoice_number { found = true }
+            c += 1u64
+        }
+        if !found { fail std.Malformed { at: 0u64 } }
+        b3 += 1u64
+    }
+    let lines: Vec<CreditedInvoice<C>> = Vec.with_capacity(m)
+    for view in credited {
+        lines.push(CreditedInvoice { invoice_number: view.invoice_number.clone(), gross: view.gross.clone(), amount: view.credited.clone() })
+    }
+    CreditLedger { seq, credited: lines, journal: entries }
 }
 
 /// Next sequential credit-note number in the form `PREFIX-000001`, `PREFIX-000002`, ...;

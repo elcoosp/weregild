@@ -10,19 +10,19 @@ Toolchain: `export PATH="$HOME/.blood/bin:$PATH"` (Blood 0.0.28); z3 at `/opt/ho
   pushed; tag `v0.1.0` (release 0.1.0, predates waves 26–55). Ten workspace members: `weregild`, `weregild.model`, `weregild.bench`,
   `weregild.gates`, `weregild.pdf`, `weregild.cli`, `weregild.billing`, `weregild.store`,
   `weregild.fuzz`, `examples`.
-- Registry: `inv.toml` 30 invariants (WER-01..WER-30). 707 tests, 179/179 API coverage,
-  66 trap sites allowlisted, z3 SMT 27 files / 204 checks unsat, 48 bench rows.
+- Registry: `inv.toml` 30 invariants (WER-01..WER-30). 712 tests, 190/190 API coverage,
+  72 trap sites allowlisted, z3 SMT 27 files / 204 checks unsat, 48 bench rows.
 
 ## Gate (wave 55, `tools/ci.sh` runs the same steps)
 
 ```
 blood check            -> ok
 blood lint             -> 0 findings
-blood test             -> 707 passed, 0 failed
-blood run weregild.gates.main -- weregild                     -> G0 no-float OK (56 files)
-blood run weregild.gates.main -- --inv-map <9 members>        -> OK (707 tests scanned)
-blood run weregild.gates.main -- --api-coverage weregild      -> OK (179/179)
-blood run weregild.gates.main -- --trap-audit                 -> OK (66 sites, 66 allowlisted)
+blood test             -> 712 passed, 0 failed
+blood run weregild.gates.main -- weregild                     -> G0 no-float OK (57 files)
+blood run weregild.gates.main -- --inv-map <9 members>        -> OK (712 tests scanned)
+blood run weregild.gates.main -- --api-coverage weregild      -> OK (190/190)
+blood run weregild.gates.main -- --trap-audit                 -> OK (79 sites, 79 allowlisted)
 blood run weregild.gates.main -- --doc-counts                 -> OK (quoted counts match the tree)
 sh proof/smt/run.sh                                           -> files=27 checks=204 failed=0
 bash tools/cli_adversarial.sh <cli-binary>                    -> 35 passed, 0 failed
