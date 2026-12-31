@@ -947,3 +947,28 @@ Two parallel lanes, integrated:
   distinct) and the replay, overwrite, totals, partial and nokey mutants all violate `Inv`
   as expected. Wired into `tools/ci.sh`, documented in `docs/TLA_BILLING_RUN.md`, recorded
   in `proof/tla_billing_run.json` and listed as a WER-19 extra artifact.
+
+## Wave 77 — durable store writes, an OS lock, a CLI refund, and a Billing-run TLA model
+
+- **Durable atomic writes** (`weregild.store`, LIMITS §4): every document writer now goes
+  through one private `durable_write` — temp file (`O_EXCL`) → write → `std.sys.Fs.sync`
+  (`SyncMode.Stable`, `fsync`/`F_FULLFSYNC`) → close → atomic rename → directory sync. A
+  failed directory sync leaves the new file in place; failures stay `std.sys.IoError`.
+- **OS advisory lock** (`WER-39`): `struct StoreGuard`, `lock_exclusive(path)` and
+  `unlock_exclusive(move guard)` take an `FlockMode.ExclusiveNonBlocking` lock on a
+  `<path>.oslock` sidecar — contention fails `std.Malformed`, and the kernel releases the
+  lock on close or process death, so there is no stale lock and no TTL race. The existence
+  lock (`acquire_lock` / `release_lock` / `acquire_lock_ttl`) is unchanged and still the
+  portable path. 3 new tests (`store_durability_tests.blood`).
+- **CLI refund**: `weregild refund --invoice INV-… --paid 100.00 --amount 25.00
+  --reason "returned goods" --date 2026-12-31 [--gross …]` runs `refund_recorded`, prints the
+  journal state and the record, and exits 1 with a `refund error:` line on stderr for an
+  over-refund, a non-positive or unparseable amount, a blank or over-200-byte reason, an
+  invalid date, a paid amount above gross or a blank invoice. 4 new tests
+  (`cli_refund_tests.blood`).
+- **TLA+ billing-run model** (`WER-19`, from the `tla/weregild-billing-run` lane):
+  `specs/weregild_billing_run.tla` with 6 configs (main clean, five mutants violating `Inv`),
+  `tools/tla_billing_run.sh`, `docs/TLA_BILLING_RUN.md`, `proof/tla_billing_run.json`; the
+  release gate is now 16 steps.
+- Totals after the merge: 801 tests, 39 invariants (31 T3, 31 proven, 29 hashed artifacts),
+  API coverage 206/206, trap audit 174/174, SMT 35 files / 242 checks.
