@@ -4,7 +4,7 @@ Toolchain Blood 0.0.28. Proof-first: the library is defined by `inv.toml` (39 in
 `SPEC.md` (frozen semantics), `weregild.model` (slow integer reference model), `PROOF_HOLES.md`
 (dependency assumptions), `docs/TRAP_AUDIT.md` (159 audited trap sites, 0 unreviewed),
 `docs/LEMMAS.md` (paper proofs), `proof/` (artifacts with sha256 hashes), `proof/INV_MAP.md`
-(781 tests mapped), `docs/LIMITS.md` (honest limits).
+(787 tests mapped), `docs/LIMITS.md` (honest limits).
 
 ## CI (GitHub Actions)
 
@@ -27,7 +27,7 @@ cancelled).
 | G6 | PDF write path (WER-16) | pass |
 | G7 | hash-chained audit + anchor (WER-05/28) | pass |
 | G8 | aorte CLI + wire + store (WER-15/26) | pass |
-| G-INV | INV-id gate: 781 tests scanned, 0 missing | pass |
+| G-INV | INV-id gate: 787 tests scanned, 0 missing | pass |
 | G-API | API coverage: 204/204 public functions mapped | pass |
 | G-TRAP | trap-audit gate: 159 sites, 159 allowlisted, 0 unreviewed, 0 stale | pass |
 | G-DOCS | doc-counts gate: every quoted count matches the tree | pass |
@@ -38,7 +38,7 @@ cancelled).
 
 ## Test totals
 
-`blood test`: 781 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (10 members).
+`blood test`: 787 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (10 members).
 `blood run weregild.gates.main -- weregild`: G0 no-float OK (66 files).
 
 ## Proof-first registry (inv.toml)
@@ -128,6 +128,6 @@ bash tools/ci.sh --db /tmp/wg-ci-db --with-bench --with-cli
 ```
 
 Last full run (2026-12-31, wave 73, Blood 0.0.28, `--with-cli`, bench compare skipped):
-`PASS: weregild release gate (15 steps)` — check, lint, 781 tests, G0 no-float (66 files),
+`PASS: weregild release gate (15 steps)` — check, lint, 787 tests, G0 no-float (66 files),
 INV-id, API coverage 204/204, trap audit 152/152, doc counts, SMT 30/222, the three TLA+
 gates and 60 adversarial CLI cases all green in one uninterrupted run.

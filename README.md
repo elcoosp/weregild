@@ -12,7 +12,7 @@
     <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.1.0-blue?style=flat-square" alt="Version 0.1.0"/></a>
     <a href="LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square" alt="License: MIT OR Apache-2.0"/></a>
     <a href="workspace.blood"><img src="https://img.shields.io/badge/blood-0.0.28-B3122E?style=flat-square" alt="Blood toolchain 0.0.28"/></a>
-    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-781%20passing-brightgreen?style=flat-square" alt="Tests passing"/></a>
+    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-787%20passing-brightgreen?style=flat-square" alt="Tests passing"/></a>
     <a href="CLAIMS.md"><img src="https://img.shields.io/badge/unsafe-0-brightgreen?style=flat-square" alt="Zero unsafe"/></a>
     <a href="inv.toml"><img src="https://img.shields.io/badge/proof-39%20invariants-B3122E?style=flat-square" alt="31 proven invariants"/></a>
   </p>
@@ -176,7 +176,7 @@ sh proof/smt/run.sh                                             # 30 files / 222
 > change before a tagged release.
 
 - Toolchain: Blood 0.0.28 (`workspace.blood`), macOS arm64 in CI.
-- Tests: 781 passing, 0 failing; API coverage 204/204; trap audit 159/159 allowlisted; G0 no-float 66 files; SMT
+- Tests: 787 passing, 0 failing; API coverage 204/204; trap audit 159/159 allowlisted; G0 no-float 66 files; SMT
   30 files / 222 checks unsat; benchmarks 48 rows with `slo.toml` budgets.
 - Honest limits are listed in [docs/LIMITS.md](docs/LIMITS.md) (no `fsync`, keyed digest not
   HMAC for the anchor, allocation proof for n = 2..4 only, locale decimal parsing for ASCII digits

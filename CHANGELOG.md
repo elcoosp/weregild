@@ -888,3 +888,22 @@ Two parallel lanes, integrated:
   `he-IL`; `proof/wer32_locale_parse.json` rehashed.
 - Totals after the merge: 781 tests, 39 invariants (31 T3, 31 proven, 29 hashed artifacts),
   API coverage 204/204, trap audit 159/159.
+
+## Wave 75 — the lock protects the writers
+
+- **Locked writers** (`WER-39`): every public document writer in `weregild.store` now has a
+  lock-holding twin — `save_invoice_locked`, `save_book_locked`, `save_credit_ledger_locked`,
+  `save_events_locked`, `save_audit_locked`, `save_invoice_with_audit_locked`,
+  `save_anchor_locked`, `save_reconciliation_locked`, `append_audit_locked`. Each acquires
+  `<path>.lock` first, runs the unchanged plain writer, and releases the lock on success and
+  on failure, so a held lock fails `std.Malformed` without touching the document and a failed
+  save never leaves the lock behind. `needs { std.sys.Fs }` (plus `StoreError` on
+  `append_audit_locked`); the plain writers are unchanged and remain advisory.
+- **Stale-lock policy**: `acquire_lock_ttl(path, ttl_ms)` records `created_ns=<wall_ns>` in
+  the lock file and steals a lock whose recorded age exceeds `ttl_ms` (one exclusive-create
+  retry); a younger lock, or one written by plain `acquire_lock` with no timestamp, still
+  fails `std.Malformed`. `weregild.store`, `weregild.bench` and `examples` gain the
+  `std.sys.Clock` capability.
+- 6 new lock tests (787 total); `docs/STORE.md`, `docs/LIMITS.md` §10 now describe writes as
+  serialised under the lock; totals 39 invariants (31 T3, 31 proven, 29 hashed artifacts),
+  API coverage 204/204, trap audit 159/159.
