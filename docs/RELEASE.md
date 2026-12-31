@@ -32,7 +32,7 @@ blood --db "$DB" check
 # 2. Lint (expect: ok: 0 lint findings)
 blood --db "$DB" lint
 
-# 3. Full deterministic test suite (expect: 806 passed, 0 failed)
+# 3. Full deterministic test suite (expect: 810 passed, 0 failed)
 blood --db "$DB" test
 
 # 4. G0 no-float gate over the library source
@@ -50,7 +50,7 @@ blood --db "$DB" run weregild.gates.main -- --trap-audit
 # 7. API-coverage gate: every public function is mapped to an INV-id (206/206)
 blood --db "$DB" run weregild.gates.main -- --api-coverage weregild
 
-# 8. Machine-checked SMT proofs (expect: files=35 checks=242 failed=0)
+# 8. Machine-checked SMT proofs (expect: files=36 checks=246 failed=0)
 sh proof/smt/run.sh
 bash tools/tla_idempotency.sh   # TLA+ InvoiceBook idempotency model, 4 configs
 bash tools/tla_credit_ledger.sh # TLA+ credit-ledger model, 4 configs

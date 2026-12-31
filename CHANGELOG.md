@@ -996,3 +996,19 @@ Two parallel lanes, integrated:
   `tools/ci.sh`, which is now an 18-step release gate.
 - Totals after the merge: 806 tests, 39 invariants (31 T3, 31 proven, 29 hashed artifacts),
   API coverage 206/206, trap audit 174/174, SMT 35 files / 242 checks.
+
+## Wave 79 — CLI refund journal on disk, and an SMT proof of the refund bounds
+
+- **CLI `refund --out` / `--show`** (`WER-36`): `weregild refund … --out PATH` writes the
+  refund journal through `weregild.store.save_refund_journal` and prints `refund journal:
+  PATH`; `--show` reloads it through `load_refund_journal` and prints the first record's
+  invoice, amount, reason and date. A write or read failure exits 1 with `refund error:` on
+  stderr and leaves no partial file; `--show` without `--out` is refused. The CLI now
+  depends on `weregild.store` and gains the `.Clock` capability the store needs. 4 new tests.
+- **SMT proof of the refund bounds** (`WER-36`): `proof/smt/wer36_refund_bound.smt2`
+  (QF_LIA, symbolic `gross`/`paid`/`amount`) proves four obligations — conservation
+  `gross = paid' + outstanding'`, `0 <= paid' <= gross`, `paid' < paid`, and that an
+  over-refund has no valid post-state. The suite is now `files=36 checks=246 failed=0`;
+  `docs/SMT_PROOFS.md` §13, `docs/LIMITS.md` and the `inv.toml` WER-36 extra artifact updated.
+- Totals after the merge: 810 tests, 39 invariants (31 T3, 31 proven, 29 hashed artifacts),
+  API coverage 206/206, trap audit 174/174, SMT 36 files / 246 checks.
