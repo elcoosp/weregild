@@ -21,6 +21,15 @@ namespace weregild.store
 //   ENTRY<TAB><seq u64><TAB><prev hex><TAB><payload_hash hex><TAB><hash hex>
 //   PAYLOAD<TAB><escaped payload>
 //   ...
+//   @refunds
+//   CUR<TAB><ISO 4217 code>
+//   UNAPPLIED<TAB><minor units, i64>
+//   SETTLES<TAB><count u64>
+//   SETTLE<TAB><escaped invoice number><TAB><gross minor><TAB><paid minor><TAB><outstanding minor>
+//   ...
+//   REFUNDS<TAB><count u64>
+//   REFUND<TAB><escaped invoice number><TAB><amount minor><TAB><escaped reason><TAB><escaped date>
+//   ...
 //   @book
 //   CUR<TAB><ISO 4217 code>
 //   SEQ<TAB><sequence u64>
@@ -42,8 +51,9 @@ namespace weregild.store
 //
 // A file carries only the sections it needs: `save_invoice` writes `@invoice`,
 // `save_events` writes `@events`, `save_audit` writes `@audit`,
-// `save_invoice_with_audit` writes `@invoice` followed by `@audit`, and `save_book`
-// writes `@book`. Sections may appear in any order, at most once each. Decimal amounts and quantities are exact
+// `save_invoice_with_audit` writes `@invoice` followed by `@audit`, `save_book`
+// writes `@book`, `save_reconciliation` writes `@recon` and `save_refund_journal`
+// writes `@refunds`. Sections may appear in any order, at most once each. Decimal amounts and quantities are exact
 // decimal text (`Decimal.to_str`), never floats. Currency codes are validated as
 // three uppercase ASCII letters and, on load, must match the caller's `cur`.
 // Text fields (descriptions, numbers, event ids, event metrics, audit payloads)
@@ -100,7 +110,8 @@ priv struct Doc {
     audit: Option<Vec<str>>,
     book: Option<Vec<str>>,
     credit: Option<Vec<str>>,
-    recon: Option<Vec<str>>
+    recon: Option<Vec<str>>,
+    refunds: Option<Vec<str>>
 }
 
 priv struct RawAudit {
@@ -275,6 +286,8 @@ priv fn split_doc(text: str) -> Option<Doc> {
     let has_cr: bool = false
     let rc: Vec<str> = Vec.new<str>()
     let has_rc: bool = false
+    let rf: Vec<str> = Vec.new<str>()
+    let has_rf: bool = false
     let has_inv: bool = false
     let has_evs: bool = false
     let has_aud: bool = false
@@ -325,6 +338,12 @@ priv fn split_doc(text: str) -> Option<Doc> {
             }
             has_rc = true
             section = 6u64
+        } else if line == "@refunds" {
+            if has_rf {
+                return .None
+            }
+            has_rf = true
+            section = 7u64
         } else if line.starts_with("@") {
             return .None
         } else if section == 1u64 {
@@ -339,6 +358,8 @@ priv fn split_doc(text: str) -> Option<Doc> {
             cr.push(line)
         } else if section == 6u64 {
             rc.push(line)
+        } else if section == 7u64 {
+            rf.push(line)
         } else {
             return .None
         }
@@ -350,7 +371,8 @@ priv fn split_doc(text: str) -> Option<Doc> {
         audit: if has_aud { .Some(aud) } else { .None },
         book: if has_bk { .Some(bk) } else { .None },
         credit: if has_cr { .Some(cr) } else { .None },
-        recon: if has_rc { .Some(rc) } else { .None }
+        recon: if has_rc { .Some(rc) } else { .None },
+        refunds: if has_rf { .Some(rf) } else { .None }
     })
 }
 
@@ -1665,6 +1687,313 @@ pub fn load_reconciliation<C: weregild.currency.Currency + std.Copy>(
     weregild.Reconciliation { settlements: settlements, unapplied_minor: unapplied }
 }
 
+// --- Refund journal --------------------------------------------------------
+
+priv fn rj_space(c: u8) -> bool {
+    c == 32u8 || c == 9u8
+}
+
+/// Trims ASCII spaces and tabs at both ends.
+priv fn rj_trim(text: str) -> str {
+    let n: u64 = text.len()
+    let a: u64 = 0u64
+    while a < n && rj_space(text.byte(a)) {
+        a += 1u64
+    }
+    let b: u64 = n
+    while b > a && rj_space(text.byte(b - 1u64)) {
+        b -= 1u64
+    }
+    text[a..b].clone()
+}
+
+/// A non-empty reason of at most 200 bytes with no C0 or DEL control byte once trimmed.
+priv fn rj_reason_ok(text: str) -> bool {
+    let t: str = rj_trim(text)
+    let n: u64 = t.len()
+    if n == 0u64 || n > 200u64 {
+        return false
+    }
+    let i: u64 = 0u64
+    while i < n {
+        let c: u8 = t.byte(i)
+        if c < 32u8 || c == 127u8 {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+priv fn rj_digits(text: str, a: u64, b: u64) -> bool {
+    let i: u64 = a
+    while i < b {
+        let c: u8 = text.byte(i)
+        if c < 48u8 || c > 57u8 {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+priv fn rj_two(text: str, a: u64) -> u64 {
+    (text.byte(a) - 48u8).to_u64() * 10u64 + (text.byte(a + 1u64) - 48u8).to_u64()
+}
+
+priv fn rj_leap(year: u64) -> bool {
+    if year % 400u64 == 0u64 {
+        return true
+    }
+    if year % 100u64 == 0u64 {
+        return false
+    }
+    year % 4u64 == 0u64
+}
+
+priv fn rj_month_days(month: u64, leap: bool) -> u64 {
+    if month == 2u64 {
+        if leap { 29u64 } else { 28u64 }
+    } else if month == 4u64 || month == 6u64 || month == 9u64 || month == 11u64 {
+        30u64
+    } else {
+        31u64
+    }
+}
+
+/// `YYYY-MM-DD` naming a real Gregorian calendar date: a year in 1..9999, a month in 1..12
+/// and a day inside that month, February taking 29 only in a leap year.
+priv fn rj_date_ok(text: str) -> bool {
+    if text.len() != 10u64 {
+        return false
+    }
+    if text.byte(4u64) != 45u8 || text.byte(7u64) != 45u8 {
+        return false
+    }
+    if !rj_digits(text, 0u64, 4u64) || !rj_digits(text, 5u64, 7u64) || !rj_digits(text, 8u64, 10u64) {
+        return false
+    }
+    let year: u64 = rj_two(text, 0u64) * 100u64 + rj_two(text, 2u64)
+    if year < 1u64 {
+        return false
+    }
+    let month: u64 = rj_two(text, 5u64)
+    let day: u64 = rj_two(text, 8u64)
+    if month < 1u64 || month > 12u64 {
+        return false
+    }
+    if day < 1u64 || day > rj_month_days(month, rj_leap(year)) {
+        return false
+    }
+    true
+}
+
+/// Saves a refund journal atomically (`@refunds` section): the currency, the unapplied total,
+/// one `SETTLE` row per settlement and one `REFUND` row per refund record in input order. A
+/// settlement with a negative gross, a paid amount outside `0..=gross`, an outstanding amount
+/// other than `gross - paid`, an empty or duplicate invoice number, a refund record with an
+/// empty invoice number, a non-positive amount, an invalid reason or a non-calendar date, and
+/// a negative unapplied total are refused on save.
+pub fn save_refund_journal<C: weregild.currency.Currency + std.Copy>(
+    path: str,
+    journal: weregild.RefundJournal,
+    move cur: C
+) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let code: str = cur.code()
+    if !valid_currency_code(code) {
+        fail std.Malformed { at: 0u64 }
+    }
+    let weregild.RefundJournal { reconciliation, refunds } = journal
+    if reconciliation.unapplied_minor < 0i64 {
+        fail std.Malformed { at: 0u64 }
+    }
+    let out: str = header()
+    push_line(mut out, "@refunds")
+    push_line(mut out, "CUR\t${code}")
+    push_line(mut out, "UNAPPLIED\t${reconciliation.unapplied_minor}")
+    push_line(mut out, "SETTLES\t${reconciliation.settlements.len()}")
+    let k: u64 = 0u64
+    while k < reconciliation.settlements.len() {
+        let st: weregild.Settlement = reconciliation.settlements[k]
+        if st.number.len() == 0u64 || st.gross_minor < 0i64 || st.paid_minor < 0i64 || st.paid_minor > st.gross_minor || st.outstanding_minor != st.gross_minor - st.paid_minor {
+            fail std.Malformed { at: 0u64 }
+        }
+        let s: u64 = 0u64
+        while s < k {
+            if reconciliation.settlements[s].number == st.number {
+                fail std.Malformed { at: 0u64 }
+            }
+            s += 1u64
+        }
+        let name_field: str = fit_field(st.number)?
+        out.push("SETTLE\t")
+        out.push(name_field)
+        out.push("\t")
+        std.text.push_u64(mut out, st.gross_minor.to_u64())
+        out.push("\t")
+        std.text.push_u64(mut out, st.paid_minor.to_u64())
+        out.push("\t")
+        std.text.push_u64(mut out, st.outstanding_minor.to_u64())
+        out.push("\n")
+        k += 1u64
+    }
+    push_line(mut out, "REFUNDS\t${refunds.len()}")
+    for rec in refunds {
+        if rec.invoice_number.len() == 0u64 || rec.amount_minor <= 0i64 || !rj_reason_ok(rec.reason) || !rj_date_ok(rec.date) {
+            fail std.Malformed { at: 0u64 }
+        }
+        let inv_field: str = fit_field(rec.invoice_number)?
+        let reason_field: str = fit_field(rec.reason)?
+        let date_field: str = fit_field(rec.date)?
+        out.push("REFUND\t")
+        out.push(inv_field)
+        out.push("\t")
+        std.text.push_u64(mut out, rec.amount_minor.to_u64())
+        out.push("\t")
+        out.push(reason_field)
+        out.push("\t")
+        out.push(date_field)
+        out.push("\n")
+    }
+    validate_doc(out)?
+    durable_write(path, std.bytes.of_str(out))?
+}
+
+/// Loads a refund journal from a stored document (`@refunds` section). The stored currency
+/// code must match `cur`; a structurally tampered file, a missing section, a negative or
+/// unparseable amount, a settlement count or refund count that disagrees with the rows, two
+/// `SETTLE` rows for the same invoice, a settlement whose outstanding is not `gross - paid`, a
+/// refund record with an empty invoice number, a non-positive amount, an invalid reason or a
+/// non-calendar date, or a truncated file fails `std.Malformed`.
+pub fn load_refund_journal<C: weregild.currency.Currency + std.Copy>(
+    path: str,
+    move cur: C
+) -> weregild.RefundJournal needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let text: str = std.sys.Fs.read_text(path)?
+    let doc: Doc = match split_doc(text) {
+        .Some(d) => d,
+        .None => fail std.Malformed { at: 0u64 }
+    }
+    let rows: Vec<str> = match doc.refunds {
+        .Some(v) => v,
+        .None => fail std.Malformed { at: 0u64 }
+    }
+    if rows.len() < 4u64 {
+        fail std.Malformed { at: 0u64 }
+    }
+    let r0: Vec<str> = rows[0].clone().split("\t")
+    if r0.len() != 2u64 || r0[0] != "CUR" {
+        fail std.Malformed { at: 0u64 }
+    }
+    let stored_code: str = r0[1].clone()
+    if !valid_currency_code(stored_code) || stored_code != cur.code() {
+        fail std.Malformed { at: 0u64 }
+    }
+    let r1: Vec<str> = rows[1].clone().split("\t")
+    if r1.len() != 2u64 || r1[0] != "UNAPPLIED" {
+        fail std.Malformed { at: 0u64 }
+    }
+    let unapplied: i64 = match parse_minor_opt(r1[1].clone()) {
+        .Some(v) => v,
+        .None => fail std.Malformed { at: 0u64 }
+    }
+    let r2: Vec<str> = rows[2].clone().split("\t")
+    if r2.len() != 2u64 || r2[0] != "SETTLES" {
+        fail std.Malformed { at: 0u64 }
+    }
+    let settle_count: u64 = match parse_u64_opt(r2[1].clone()) {
+        .Some(v) => v,
+        .None => fail std.Malformed { at: 0u64 }
+    }
+    if settle_count > rows.len() - 3u64 {
+        fail std.Malformed { at: 0u64 }
+    }
+    let settlements: Vec<weregild.Settlement> = Vec.with_capacity(settle_count)
+    let pos: u64 = 3u64
+    let i: u64 = 0u64
+    while i < settle_count {
+        let srow: Vec<str> = rows[pos].clone().split("\t")
+        if srow.len() != 5u64 || srow[0] != "SETTLE" {
+            fail std.Malformed { at: 0u64 }
+        }
+        let number: str = match unesc(srow[1].clone()) {
+            .Some(v) => v,
+            .None => fail std.Malformed { at: 0u64 }
+        }
+        let gross: i64 = match parse_minor_opt(srow[2].clone()) {
+            .Some(v) => v,
+            .None => fail std.Malformed { at: 0u64 }
+        }
+        let paid: i64 = match parse_minor_opt(srow[3].clone()) {
+            .Some(v) => v,
+            .None => fail std.Malformed { at: 0u64 }
+        }
+        let outstanding: i64 = match parse_minor_opt(srow[4].clone()) {
+            .Some(v) => v,
+            .None => fail std.Malformed { at: 0u64 }
+        }
+        if number.len() == 0u64 || gross < 0i64 || paid < 0i64 || paid > gross || outstanding != gross - paid {
+            fail std.Malformed { at: 0u64 }
+        }
+        let prior_row: u64 = 0u64
+        while prior_row < settlements.len() {
+            if settlements[prior_row].number == number {
+                fail std.Malformed { at: 0u64 }
+            }
+            prior_row += 1u64
+        }
+        settlements.push(weregild.Settlement { number: number.clone(), gross_minor: gross, paid_minor: paid, outstanding_minor: outstanding })
+        pos += 1u64
+        i += 1u64
+    }
+    let rn: Vec<str> = rows[pos].clone().split("\t")
+    if rn.len() != 2u64 || rn[0] != "REFUNDS" {
+        fail std.Malformed { at: 0u64 }
+    }
+    let refund_count: u64 = match parse_u64_opt(rn[1].clone()) {
+        .Some(v) => v,
+        .None => fail std.Malformed { at: 0u64 }
+    }
+    pos += 1u64
+    if refund_count != rows.len() - pos {
+        fail std.Malformed { at: 0u64 }
+    }
+    let refunds: Vec<weregild.RefundRecord> = Vec.with_capacity(refund_count)
+    let j: u64 = 0u64
+    while j < refund_count {
+        let frow: Vec<str> = rows[pos].clone().split("\t")
+        if frow.len() != 5u64 || frow[0] != "REFUND" {
+            fail std.Malformed { at: 0u64 }
+        }
+        let invoice: str = match unesc(frow[1].clone()) {
+            .Some(v) => v,
+            .None => fail std.Malformed { at: 0u64 }
+        }
+        let amount: i64 = match parse_minor_opt(frow[2].clone()) {
+            .Some(v) => v,
+            .None => fail std.Malformed { at: 0u64 }
+        }
+        let reason: str = match unesc(frow[3].clone()) {
+            .Some(v) => v,
+            .None => fail std.Malformed { at: 0u64 }
+        }
+        let date: str = match unesc(frow[4].clone()) {
+            .Some(v) => v,
+            .None => fail std.Malformed { at: 0u64 }
+        }
+        if invoice.len() == 0u64 || amount <= 0i64 || !rj_reason_ok(reason) || !rj_date_ok(date) {
+            fail std.Malformed { at: 0u64 }
+        }
+        refunds.push(weregild.RefundRecord { invoice_number: invoice, amount_minor: amount, reason: reason, date: date })
+        pos += 1u64
+        j += 1u64
+    }
+    weregild.RefundJournal {
+        reconciliation: weregild.Reconciliation { settlements: settlements, unapplied_minor: unapplied },
+        refunds: refunds
+    }
+}
+
 /// Parses a non-negative minor-unit amount: digits only, at most `i64::MAX`.
 priv fn parse_minor_opt(text: str) -> Option<i64> {
     let n: u64 = match parse_u64_opt(text) {
@@ -1872,6 +2201,17 @@ pub fn save_reconciliation_locked<C: weregild.currency.Currency + std.Copy>(
     acquire_lock(path)?
     defer release_lock(path)?
     save_reconciliation(path, recon, move cur)?
+}
+
+/// `save_refund_journal` under the single-writer lock.
+pub fn save_refund_journal_locked<C: weregild.currency.Currency + std.Copy>(
+    path: str,
+    journal: weregild.RefundJournal,
+    move cur: C
+) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    acquire_lock(path)?
+    defer release_lock(path)?
+    save_refund_journal(path, journal, move cur)?
 }
 
 /// Tries to create `<path>.lock` exclusively; `.None` when the lock already exists.

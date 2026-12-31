@@ -173,7 +173,7 @@ Store writes are serialised by the single-writer lock: each document writer has 
 `save_<thing>_locked` variant (`save_invoice_locked`, `save_book_locked`,
 `save_credit_ledger_locked`, `save_events_locked`, `save_audit_locked`,
 `append_audit_locked`, `save_invoice_with_audit_locked`, `save_anchor_locked`,
-`save_reconciliation_locked`) that acquires `<path>.lock` with an exclusive create (a held
+`save_reconciliation_locked`, `save_refund_journal_locked`) that acquires `<path>.lock` with an exclusive create (a held
 lock fails `std.Malformed` without touching the document), runs the plain writer, and
 releases the lock on success and failure so a failed save never leaves it held. The plain
 `save_*` writers remain advisory. A stale lock left by a crashed writer is handled by
@@ -284,10 +284,14 @@ retention and secret handling are out of scope (`docs/SECURITY.md`).
   no distinct historical rate curve is provided, a payment date with no table is refused and
   duplicate table dates are refused). `refund_recorded` reverses a settled amount and appends a
   `RefundRecord` with a validated reason (non-empty trimmed, at most 200 bytes, no control
-  bytes) and a real ISO date, re-validating the whole journal; refund records live only in the
-  in-memory `RefundJournal` and are not persisted by `store.save_reconciliation`; payment fees are deducted at settlement by
-  `settle_with_fee`, but no fee is recorded per payment and no fee schedule is bundled; the journal
-  itself persists
+  bytes) and a real ISO date, re-validating the whole journal; the journal (settlements plus
+  refund records) persists through `store.save_refund_journal` / `load_refund_journal`
+  (`@refunds` section), whose loader re-validates every settlement and refund record (valid
+  ISO date, positive amount, non-empty invoice, valid reason, outstanding = gross - paid,
+  no duplicate settlement invoice number, integer unapplied >= 0) and refuses a corrupt or
+  truncated file; payment fees are deducted at settlement by
+  `settle_with_fee`, but no fee is recorded per payment and no fee schedule is bundled; the
+  settlement journal alone persists
   through `store.save_reconciliation` / `load_reconciliation` (`@recon` section) and
   `reconcile.resume` carries it into the next run. Budget envelopes, lock dates and SQL over
   postings are not provided.

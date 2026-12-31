@@ -54,6 +54,16 @@ COUNT<TAB><count u64>
 SETTLE<TAB><escaped invoice number><TAB><gross minor><TAB><paid minor><TAB><outstanding minor>
 ```
 
+```
+@refunds
+CUR<TAB><ISO 4217 code>
+UNAPPLIED<TAB><minor units, i64>
+SETTLES<TAB><count u64>
+SETTLE<TAB><escaped invoice number><TAB><gross minor><TAB><paid minor><TAB><outstanding minor>
+REFUNDS<TAB><count u64>
+REFUND<TAB><escaped invoice number><TAB><amount minor><TAB><escaped reason><TAB><escaped date>
+```
+
 Which writer emits which section:
 
 | Function | Sections written |
@@ -63,8 +73,10 @@ Which writer emits which section:
 | `save_audit`, `append_audit` | `@audit` |
 | `save_invoice_with_audit` | `@invoice`, then `@audit` |
 | `save_reconciliation` | `@recon` |
+| `save_refund_journal` | `@refunds` |
 
-`NUMBER`, line descriptions, event ids/metrics and audit payloads escape backslash, tab,
+`NUMBER`, line descriptions, event ids/metrics, audit payloads and the `@refunds` invoice
+numbers, reasons and dates escape backslash, tab,
 newline and carriage return as `\\`, `\t`, `\n` and `\r`; all other bytes (including UTF-8)
 pass through unchanged. Decimal quantities and amounts are exact `Decimal.to_str` text,
 never binary floats. Currency codes are validated on write and must match the caller's `cur`
@@ -151,8 +163,8 @@ entry (a diverging log fails `std.Malformed` and the file is not rewritten).
   idempotently and `lock_is_held(path)` reports whether it exists. Every document writer
   has a locked variant — `save_invoice_locked`, `save_book_locked`,
   `save_credit_ledger_locked`, `save_events_locked`, `save_audit_locked`,
-  `append_audit_locked`, `save_invoice_with_audit_locked`, `save_anchor_locked` and
-  `save_reconciliation_locked`: it acquires `<path>.lock` first (a held lock fails
+  `append_audit_locked`, `save_invoice_with_audit_locked`, `save_anchor_locked`,
+  `save_reconciliation_locked` and `save_refund_journal_locked`: it acquires `<path>.lock` first (a held lock fails
   `std.Malformed` without touching the document), runs the plain writer, and releases the
   lock on success and on failure (a release error during unwinding never masks the writer's
   failure), so a failed save never leaves the lock held. The plain `save_*` writers stay

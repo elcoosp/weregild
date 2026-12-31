@@ -1,0 +1,239 @@
+namespace weregild.store
+
+// Refund journal persistence (`@refunds` section): a RefundJournal survives a save/load round
+// trip, the locked writer leaves no lock, the loader refuses every tampered or truncated
+// document, and a journal built by refund_recorded round trips (WER-36, WER-35).
+
+priv fn rjt_eur(minor: i64) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn rjt_settles() -> Vec<weregild.Settlement> {
+    let rows: Vec<weregild.Settlement> = Vec.new<weregild.Settlement>()
+    rows.push(weregild.Settlement { number: "INV-A", gross_minor: 10000i64, paid_minor: 2500i64, outstanding_minor: 7500i64 })
+    rows.push(weregild.Settlement { number: "INV-B", gross_minor: 5000i64, paid_minor: 5000i64, outstanding_minor: 0i64 })
+    rows
+}
+
+priv fn rjt_journal() -> weregild.RefundJournal {
+    let recs: Vec<weregild.RefundRecord> = Vec.new<weregild.RefundRecord>()
+    recs.push(weregild.RefundRecord { invoice_number: "INV-A", amount_minor: 1500i64, reason: "duplicate charge", date: "2026-03-01" })
+    recs.push(weregild.RefundRecord { invoice_number: "INV-B", amount_minor: 500i64, reason: "goodwill", date: "2026-02-28" })
+    weregild.RefundJournal {
+        reconciliation: weregild.Reconciliation { settlements: rjt_settles(), unapplied_minor: 0i64 },
+        refunds: recs
+    }
+}
+
+priv fn rjt_rejected(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        let _ = weregild.store.load_refund_journal(path, move weregild.currency.EUR {})?
+        false
+    } catch {
+        std.Malformed { .. } => true
+        std.sys.IoError { .. } => false
+    }
+}
+
+test "store refund journal round trips byte-exact" {
+    // INV-id: WER-36, WER-35
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-rj-rt")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/journal.wg"
+        weregild.store.save_refund_journal(path, rjt_journal(), move weregild.currency.EUR {})?
+        let first_bytes: str = std.sys.Fs.read_text(path)?
+        assert first_bytes.contains("@refunds")
+        let back: weregild.RefundJournal = weregild.store.load_refund_journal(path, move weregild.currency.EUR {})?
+        assert back.reconciliation.settlements.len() == 2u64
+        assert back.reconciliation.settlements[0u64].number == "INV-A"
+        assert back.reconciliation.settlements[0u64].gross_minor == 10000i64
+        assert back.reconciliation.settlements[0u64].paid_minor == 2500i64
+        assert back.reconciliation.settlements[0u64].outstanding_minor == 7500i64
+        assert back.reconciliation.unapplied_minor == 0i64
+        assert back.refunds.len() == 2u64
+        assert back.refunds[0u64].invoice_number == "INV-A"
+        assert back.refunds[0u64].amount_minor == 1500i64
+        assert back.refunds[0u64].reason == "duplicate charge"
+        assert back.refunds[0u64].date == "2026-03-01"
+        assert back.refunds[1u64].invoice_number == "INV-B"
+        assert back.refunds[1u64].amount_minor == 500i64
+        assert back.refunds[1u64].reason == "goodwill"
+        assert back.refunds[1u64].date == "2026-02-28"
+        let again = "${dir}/journal-again.wg"
+        weregild.store.save_refund_journal(again, back, move weregild.currency.EUR {})?
+        assert std.sys.Fs.read_text(again)? == first_bytes
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store refund journal locked writer matches plain bytes and leaves no lock" {
+    // INV-id: WER-39, WER-36
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-rj-locked")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let plain = "${dir}/plain.wg"
+        let locked = "${dir}/locked.wg"
+        weregild.store.save_refund_journal(plain, rjt_journal(), move weregild.currency.EUR {})?
+        weregild.store.save_refund_journal_locked(locked, rjt_journal(), move weregild.currency.EUR {})?
+        assert std.sys.Fs.read_text(plain)? == std.sys.Fs.read_text(locked)?
+        assert !weregild.store.lock_is_held(locked)
+        let back: weregild.RefundJournal = weregild.store.load_refund_journal(locked, move weregild.currency.EUR {})?
+        assert back.refunds.len() == 2u64
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store refund journal loader refuses corrupt and truncated documents" {
+    // INV-id: WER-36, WER-35
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-rj-tamper")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let good = "${dir}/good.wg"
+        weregild.store.save_refund_journal(good, rjt_journal(), move weregild.currency.EUR {})?
+        let good_text: str = std.sys.Fs.read_text(good)?
+        std.sys.Fs.write_atomic("${dir}/date.wg", std.bytes.of_str(std.text.replace(good_text, "2026-03-01", "2026-02-30")))?
+        assert rjt_rejected("${dir}/date.wg")
+        std.sys.Fs.write_atomic("${dir}/date-shape.wg", std.bytes.of_str(std.text.replace(good_text, "2026-03-01", "2026-3-01")))?
+        assert rjt_rejected("${dir}/date-shape.wg")
+        std.sys.Fs.write_atomic("${dir}/neg-amount.wg", std.bytes.of_str(std.text.replace(good_text, "REFUND\tINV-A\t1500\t", "REFUND\tINV-A\t-1\t")))?
+        assert rjt_rejected("${dir}/neg-amount.wg")
+        std.sys.Fs.write_atomic("${dir}/zero-amount.wg", std.bytes.of_str(std.text.replace(good_text, "REFUND\tINV-A\t1500\t", "REFUND\tINV-A\t0\t")))?
+        assert rjt_rejected("${dir}/zero-amount.wg")
+        std.sys.Fs.write_atomic("${dir}/extra-field.wg", std.bytes.of_str(std.text.replace(good_text, "duplicate charge\t2026-03-01", "duplicate charge\t2026-03-01\textra")))?
+        assert rjt_rejected("${dir}/extra-field.wg")
+        std.sys.Fs.write_atomic("${dir}/truncated.wg", std.bytes.of_str(good_text[0u64..good_text.len() - 4u64].clone()))?
+        assert rjt_rejected("${dir}/truncated.wg")
+        std.sys.Fs.write_atomic("${dir}/empty-reason.wg", std.bytes.of_str(std.text.replace(good_text, "duplicate charge", "   ")))?
+        assert rjt_rejected("${dir}/empty-reason.wg")
+        std.sys.Fs.write_atomic("${dir}/empty-inv.wg", std.bytes.of_str(std.text.replace(good_text, "REFUND\tINV-A\t1500", "REFUND\t\t1500")))?
+        assert rjt_rejected("${dir}/empty-inv.wg")
+        std.sys.Fs.write_atomic("${dir}/dup.wg", std.bytes.of_str(std.text.replace(good_text, "SETTLE\tINV-B", "SETTLE\tINV-A")))?
+        assert rjt_rejected("${dir}/dup.wg")
+        std.sys.Fs.write_atomic("${dir}/out.wg", std.bytes.of_str(std.text.replace(good_text, "SETTLE\tINV-A\t10000\t2500\t7500", "SETTLE\tINV-A\t10000\t2500\t5")))?
+        assert rjt_rejected("${dir}/out.wg")
+        std.sys.Fs.write_atomic("${dir}/count.wg", std.bytes.of_str(std.text.replace(good_text, "REFUNDS\t2", "REFUNDS\t3")))?
+        assert rjt_rejected("${dir}/count.wg")
+        std.sys.Fs.write_atomic("${dir}/settle-count.wg", std.bytes.of_str(std.text.replace(good_text, "SETTLES\t2", "SETTLES\t9")))?
+        assert rjt_rejected("${dir}/settle-count.wg")
+        std.sys.Fs.write_atomic("${dir}/usd.wg", std.bytes.of_str(std.text.replace(good_text, "CUR\tEUR", "CUR\tUSD")))?
+        assert rjt_rejected("${dir}/usd.wg")
+        std.sys.Fs.write_atomic("${dir}/unapplied.wg", std.bytes.of_str(std.text.replace(good_text, "UNAPPLIED\t0", "UNAPPLIED\t-1")))?
+        assert rjt_rejected("${dir}/unapplied.wg")
+        std.sys.Fs.write_atomic("${dir}/no-sec.wg", std.bytes.of_str("WEREGILD-STORE\t1\n@recon\nCUR\tEUR\nUNAPPLIED\t0\nCOUNT\t0\n"))?
+        assert rjt_rejected("${dir}/no-sec.wg")
+        std.sys.Fs.write_atomic("${dir}/empty.wg", std.bytes.of_str(""))?
+        assert rjt_rejected("${dir}/empty.wg")
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store refund journal from refund_recorded round trips" {
+    // INV-id: WER-36, WER-35
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-rj-recorded")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/recorded.wg"
+        let rows: Vec<weregild.Settlement> = Vec.new<weregild.Settlement>()
+        rows.push(weregild.Settlement { number: "INV-A", gross_minor: 10000i64, paid_minor: 4000i64, outstanding_minor: 6000i64 })
+        let start = weregild.RefundJournal {
+            reconciliation: weregild.Reconciliation { settlements: rows, unapplied_minor: 0i64 },
+            refunds: Vec.new<weregild.RefundRecord>()
+        }
+        let after = weregild.refund_recorded(start, "INV-A", rjt_eur(1500i64), "  duplicate charge  ", "2026-03-01")?
+        assert after.refunds.len() == 1u64
+        assert after.refunds[0u64].reason == "duplicate charge"
+        weregild.store.save_refund_journal(path, after, move weregild.currency.EUR {})?
+        let back: weregild.RefundJournal = weregild.store.load_refund_journal(path, move weregild.currency.EUR {})?
+        assert back.reconciliation.settlements[0u64].paid_minor == 2500i64
+        assert back.reconciliation.settlements[0u64].outstanding_minor == 7500i64
+        assert back.refunds.len() == 1u64
+        assert back.refunds[0u64].invoice_number == "INV-A"
+        assert back.refunds[0u64].amount_minor == 1500i64
+        assert back.refunds[0u64].reason == "duplicate charge"
+        assert back.refunds[0u64].date == "2026-03-01"
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store refund journal save refuses invalid journals and oversized documents" {
+    // INV-id: WER-36, WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-rj-refuse")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let bad_date: Vec<weregild.RefundRecord> = Vec.new<weregild.RefundRecord>()
+        bad_date.push(weregild.RefundRecord { invoice_number: "INV-A", amount_minor: 100i64, reason: "x", date: "2026-13-01" })
+        let j1 = weregild.RefundJournal { reconciliation: weregild.Reconciliation { settlements: rjt_settles(), unapplied_minor: 0i64 }, refunds: bad_date }
+        assert rjt_save_refused("${dir}/bad-date.wg", j1)
+        let bad_amt: Vec<weregild.RefundRecord> = Vec.new<weregild.RefundRecord>()
+        bad_amt.push(weregild.RefundRecord { invoice_number: "INV-A", amount_minor: 0i64, reason: "x", date: "2026-01-01" })
+        let j2 = weregild.RefundJournal { reconciliation: weregild.Reconciliation { settlements: rjt_settles(), unapplied_minor: 0i64 }, refunds: bad_amt }
+        assert rjt_save_refused("${dir}/bad-amt.wg", j2)
+        let bad_reason: Vec<weregild.RefundRecord> = Vec.new<weregild.RefundRecord>()
+        bad_reason.push(weregild.RefundRecord { invoice_number: "INV-A", amount_minor: 100i64, reason: " ", date: "2026-01-01" })
+        let j3 = weregild.RefundJournal { reconciliation: weregild.Reconciliation { settlements: rjt_settles(), unapplied_minor: 0i64 }, refunds: bad_reason }
+        assert rjt_save_refused("${dir}/bad-reason.wg", j3)
+        let dup: Vec<weregild.Settlement> = Vec.new<weregild.Settlement>()
+        dup.push(weregild.Settlement { number: "INV-A", gross_minor: 10000i64, paid_minor: 0i64, outstanding_minor: 10000i64 })
+        dup.push(weregild.Settlement { number: "INV-A", gross_minor: 5000i64, paid_minor: 0i64, outstanding_minor: 5000i64 })
+        let j4 = weregild.RefundJournal { reconciliation: weregild.Reconciliation { settlements: dup, unapplied_minor: 0i64 }, refunds: Vec.new<weregild.RefundRecord>() }
+        assert rjt_save_refused("${dir}/dup.wg", j4)
+        let neg_unapplied = weregild.RefundJournal { reconciliation: weregild.Reconciliation { settlements: rjt_settles(), unapplied_minor: -1i64 }, refunds: Vec.new<weregild.RefundRecord>() }
+        assert rjt_save_refused("${dir}/unapplied.wg", neg_unapplied)
+        // An invoice number over the 64 KiB field cap is refused on save (fit_field).
+        let big_inv: Vec<weregild.RefundRecord> = Vec.new<weregild.RefundRecord>()
+        big_inv.push(weregild.RefundRecord { invoice_number: rjt_repeat("A", 65537u64), amount_minor: 100i64, reason: "x", date: "2026-01-01" })
+        let j6 = weregild.RefundJournal { reconciliation: weregild.Reconciliation { settlements: rjt_settles(), unapplied_minor: 0i64 }, refunds: big_inv }
+        assert rjt_save_refused("${dir}/big-field.wg", j6)
+        // 257 near-cap settlement rows exceed the 16 MiB document cap (validate_doc).
+        let many: Vec<weregild.Settlement> = Vec.new<weregild.Settlement>()
+        let k: u64 = 0u64
+        while k < 257u64 {
+            many.push(weregild.Settlement { number: "${rjt_repeat("A", 65530u64)}-${k}", gross_minor: 1i64, paid_minor: 0i64, outstanding_minor: 1i64 })
+            k += 1u64
+        }
+        let j7 = weregild.RefundJournal { reconciliation: weregild.Reconciliation { settlements: many, unapplied_minor: 0i64 }, refunds: Vec.new<weregild.RefundRecord>() }
+        assert rjt_save_refused("${dir}/big-doc.wg", j7)
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+priv fn rjt_repeat(ch: str, count: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    while i < count {
+        out.push_str(ch)
+        i += 1u64
+    }
+    out.to_str() ?? ""
+}
+
+priv fn rjt_save_refused(path: str, journal: weregild.RefundJournal) -> bool needs { std.sys.Fs } {
+    try {
+        weregild.store.save_refund_journal(path, journal, move weregild.currency.EUR {})?
+        false
+    } catch {
+        std.Malformed { .. } => true
+        std.sys.IoError { .. } => false
+    }
+}
