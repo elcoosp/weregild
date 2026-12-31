@@ -907,3 +907,28 @@ Two parallel lanes, integrated:
 - 6 new lock tests (788 total); `docs/STORE.md`, `docs/LIMITS.md` §10 now describe writes as
   serialised under the lock; totals 39 invariants (31 T3, 31 proven, 29 hashed artifacts),
   API coverage 204/204, trap audit 159/159.
+
+## Wave 76 — refund metadata, per-payment rate date, allocation proof to n=9
+
+Two parallel lanes, integrated:
+
+- **Refund metadata** (`WER-36`): `RefundRecord { invoice_number, amount_minor, reason, date }`
+  and `RefundJournal { reconciliation, refunds }`, plus
+  `reconcile.refund_recorded(prior, invoice_number, amount, reason, date)`. The reason is
+  trimmed, non-empty, at most 200 bytes and free of C0/DEL control bytes; the date must be a
+  real `YYYY-MM-DD` calendar date; every existing record is re-validated and the existing
+  `refund` rules still apply. `refund` itself is unchanged. 3 new tests.
+- **Per-payment FX rate date** (`WER-37`): `reconcile.settle_converted_dated(payments,
+  invoices, tables, rounding, cur)` converts each payment through the table whose
+  `FxTable.date` equals that payment's own date — duplicate table dates, an empty table list,
+  a payment date with no table and a bad currency code all fail `std.Malformed`. The bundled
+  `FxTable.from_date` row carries the same rates for every date, so the date selects the
+  table but cannot yet change the rate (documented in `docs/LIMITS.md`). 3 new tests.
+- **WER-07 allocation proof extended to n = 2..9** (`proof/smt/wer07_allocate_n5..n9.smt2`,
+  32 new check-sat obligations): the n=4 encoding timed out at n=5, so the new files use a
+  linear rank key `K_i = n·r_i + (n−1−i)` and assert `W·L = Σ r_i`, which the division
+  constraints already entail. `sh proof/smt/run.sh` reports `files=35 checks=242 failed=0`;
+  `docs/SMT_PROOFS.md`, `docs/LIMITS.md` §16, `inv.toml` WER-07 extra artifacts and
+  `proof/wer07_allocate.json` updated. No arbitrary-n proof; n ≥ 10 is unencoded.
+- Totals after the merge: 794 tests, 39 invariants (31 T3, 31 proven, 29 hashed artifacts),
+  API coverage 206/206, trap audit 174/174, SMT 35 files / 242 checks.

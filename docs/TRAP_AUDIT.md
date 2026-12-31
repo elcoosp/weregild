@@ -237,8 +237,10 @@ Allowlist format (`proof/trap_allowlist.txt`): one entry per line as
 authorizes every site of that kind in that function; a function with several
 sites of one kind needs only one row. Blank lines and `#` comments are ignored.
 
-Current snapshot (2026-12-31, Blood 0.0.28 on the wave-65 tree): **159 sites found,
-159 allowlisted, 0 unreviewed, 0 stale** (live output of `--trap-audit`). Every site
+Current snapshot (2026-12-31, Blood 0.0.28 on the wave-76 tree): **174 sites found,
+174 allowlisted, 0 unreviewed, 0 stale** (live output of `--trap-audit`; the 15 sites added by
+wave 76 are the loop-bounded index sites of `reconcile.refund_recorded` and
+`reconcile.settle_converted_dated`). Every site
 is the guarded / unreachable / checked site described above: indexing is bounded
 by a dominating check or early return (including the five `vat.table_valid` sites
 bounded by `0..table.len()` loops), narrowing casts are widening (`u32 -> u64`,
