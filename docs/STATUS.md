@@ -4,7 +4,7 @@ Toolchain Blood 0.0.28. Proof-first: the library is defined by `inv.toml` (39 in
 `SPEC.md` (frozen semantics), `weregild.model` (slow integer reference model), `PROOF_HOLES.md`
 (dependency assumptions), `docs/TRAP_AUDIT.md` (174 audited trap sites, 0 unreviewed),
 `docs/LEMMAS.md` (paper proofs), `proof/` (artifacts with sha256 hashes), `proof/INV_MAP.md`
-(801 tests mapped), `docs/LIMITS.md` (honest limits).
+(806 tests mapped), `docs/LIMITS.md` (honest limits).
 
 ## CI (GitHub Actions)
 
@@ -27,7 +27,7 @@ cancelled).
 | G6 | PDF write path (WER-16) | pass |
 | G7 | hash-chained audit + anchor (WER-05/28) | pass |
 | G8 | aorte CLI + wire + store (WER-15/26) | pass |
-| G-INV | INV-id gate: 801 tests scanned, 0 missing | pass |
+| G-INV | INV-id gate: 806 tests scanned, 0 missing | pass |
 | G-API | API coverage: 206/206 public functions mapped | pass |
 | G-TRAP | trap-audit gate: 174 sites, 174 allowlisted, 0 unreviewed, 0 stale | pass |
 | G-DOCS | doc-counts gate: every quoted count matches the tree | pass |
@@ -36,10 +36,12 @@ cancelled).
 | G-TLA-CREDIT | TLA+ credit-ledger model: gross bound, journal conservation, replay, key uniqueness (4 configs) | pass |
 | G-TLA-SETTLE | TLA+ settlement model: balance bounds over a reference-first cascade and refunds (3 configs, main + 2 mutants; `docs/TLA_SETTLEMENT.md`) | pass |
 | G-TLA-BILLING | TLA+ billing run model: conservation, replay identity, failed-run no-record and distinct invoice keys (6 configs, main + 5 mutants; `docs/TLA_BILLING_RUN.md`) | pass |
+| G-TLA-REFUND | TLA+ refund ledger model: conservation, paid monotonicity, refund bound, record append-only and failed-refund no-mutation (5 configs; `docs/TLA_REFUND.md`) | pass |
+| G-TLA-LIFECYCLE | TLA+ invoice lifecycle and numbering model (6 configs; `docs/TLA_LIFECYCLE.md`) | pass |
 
 ## Test totals
 
-`blood test`: 801 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (10 members).
+`blood test`: 806 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (10 members).
 `blood run weregild.gates.main -- weregild`: G0 no-float OK (66 files).
 
 ## Proof-first registry (inv.toml)
@@ -129,7 +131,7 @@ bash tools/ci.sh --db /tmp/wg-ci-db --with-bench --with-cli
 ```
 
 Last full run (2026-12-31, wave 77, Blood 0.0.28, `--with-cli`, bench compare skipped):
-`PASS: weregild release gate (16 steps)` — check, lint, 801 tests, G0 no-float (66 files),
-INV-id, API coverage 206/206, trap audit 174/174, doc counts, SMT 35/242, the four TLA+
-gates (idempotency, credit ledger, settlement, billing run) and 67 adversarial CLI cases all
-green in one uninterrupted run.
+`PASS: weregild release gate (18 steps)` — check, lint, 806 tests, G0 no-float (66 files),
+INV-id, API coverage 206/206, trap audit 174/174, doc counts, SMT 35/242, the six TLA+
+gates (idempotency, credit ledger, settlement, billing run, refund, lifecycle) and 67
+adversarial CLI cases all green in one uninterrupted run.

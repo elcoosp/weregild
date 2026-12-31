@@ -972,3 +972,27 @@ Two parallel lanes, integrated:
   release gate is now 16 steps.
 - Totals after the merge: 801 tests, 39 invariants (31 T3, 31 proven, 29 hashed artifacts),
   API coverage 206/206, trap audit 174/174, SMT 35 files / 242 checks.
+
+## Wave 78 — the refund journal persists, and two more TLA+ models
+
+- **Refund journal in the store** (`WER-36`, `WER-35`, `WER-39`, `WER-26`):
+  `store.save_refund_journal(path, journal, cur)`, `store.load_refund_journal(path, cur)` and
+  `store.save_refund_journal_locked` write and read a `@refunds` section —
+  `WEREGILD-STORE\t1`, `@refunds`, `CUR`/`UNAPPLIED`, `SETTLE` rows and `REFUND` rows
+  (invoice, amount, reason, date, escaped like every other field). Save and load both
+  enforce the same rules: currency match, `unapplied >= 0`, matching counts, unique
+  non-empty invoice numbers, `0 <= paid <= gross`, `outstanding == gross - paid`, positive
+  refund amounts, a valid reason (trimmed, non-empty, ≤200 bytes, no control bytes) and a
+  real Gregorian date; a truncated, over-long (>64 KiB field, >16 MiB document) or malformed
+  file fails `std.Malformed`. 5 new tests.
+- **TLA+ refund ledger model** (`WER-36`): `specs/weregild_refund.tla` with 5 configs
+  (main 43 537 states / 1 814 distinct plus four mutants) asserting conservation, paid
+  monotonicity, the refund bound, record append-only, per-invoice record consistency,
+  failed-refund no-mutation and carried unapplied money. `tools/tla_refund.sh`,
+  `docs/TLA_REFUND.md`, `proof/tla_refund.json`.
+- **TLA+ lifecycle and numbering model** (`WER-04` / `WER-22`, from
+  `tla/weregild-lifecycle`): `specs/weregild_lifecycle.tla`, 6 configs,
+  `tools/tla_lifecycle.sh`, `docs/TLA_LIFECYCLE.md`, `proof/tla_lifecycle.json`; wired into
+  `tools/ci.sh`, which is now an 18-step release gate.
+- Totals after the merge: 806 tests, 39 invariants (31 T3, 31 proven, 29 hashed artifacts),
+  API coverage 206/206, trap audit 174/174, SMT 35 files / 242 checks.
