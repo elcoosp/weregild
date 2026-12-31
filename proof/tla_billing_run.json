@@ -1,0 +1,37 @@
+{
+  "gate": "TLA-BILLING-RUN",
+  "content": "TLA+ model of weregild billing run conservation and replay (WER-19) over two keys, three non-empty requests and one empty request: run totals equal the sum of line nets/taxes, replay returns the recorded invoice with its totals and mutates nothing, an empty request records nothing, a fresh key appends one journal entry and advances the number sequence, and distinct keys map to distinct invoice numbers",
+  "date": "2026-12-31",
+  "toolchain": "0.0.28",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-19"],
+  "evidence": {
+    "gate": "tools/tla_billing_run.sh (exit 0; 6 configs)",
+    "model": "specs/weregild_billing_run.tla",
+    "configs": [
+      "specs/weregild_billing_run.cfg",
+      "specs/weregild_billing_run-mutant-replay.cfg",
+      "specs/weregild_billing_run-mutant-overwrite.cfg",
+      "specs/weregild_billing_run-mutant-totals.cfg",
+      "specs/weregild_billing_run-mutant-partial.cfg",
+      "specs/weregild_billing_run-mutant-nokey.cfg"
+    ],
+    "main": "No error has been found; 601 states generated, 75 distinct states found",
+    "mutants": "replay (10/10), overwrite (10/10), totals (2/2), partial (8/8), nokey (2/2) all violate Inv",
+    "docs": "docs/TLA_BILLING_RUN.md",
+    "artifacts": [
+      "specs/weregild_billing_run.tla",
+      "specs/weregild_billing_run.cfg",
+      "specs/weregild_billing_run-mutant-replay.cfg",
+      "specs/weregild_billing_run-mutant-overwrite.cfg",
+      "specs/weregild_billing_run-mutant-totals.cfg",
+      "specs/weregild_billing_run-mutant-partial.cfg",
+      "specs/weregild_billing_run-mutant-nokey.cfg",
+      "tools/tla_billing_run.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_BILLING_RUN.md"
+    ],
+    "fixed_defects": []
+  }
+}

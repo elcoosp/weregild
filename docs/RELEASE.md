@@ -55,6 +55,7 @@ sh proof/smt/run.sh
 bash tools/tla_idempotency.sh   # TLA+ InvoiceBook idempotency model, 4 configs
 bash tools/tla_credit_ledger.sh # TLA+ credit-ledger model, 4 configs
 bash tools/tla_settlement.sh    # TLA+ settlement model, 3 configs
+bash tools/tla_billing_run.sh    # TLA+ billing run model, 6 configs
 
 # 9. Benchmark baseline save + compare (same flags on both runs)
 blood --db "$DB" bench weregild.bench \
