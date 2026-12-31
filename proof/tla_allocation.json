@@ -7,7 +7,7 @@
   "status": "green",
   "inv_ids": ["WER-07"],
   "evidence": {
-    "gate": "tools/tla_allocation.sh (exit 0; 7 configs)",
+    "gate": "tools/tla_allocation.sh (exit 0; 8 configs)",
     "model": "specs/weregild_allocation.tla",
     "configs": [
       "specs/weregild_allocation.cfg",
@@ -16,10 +16,11 @@
       "specs/weregild_allocation-mutant-lost-remainder.cfg",
       "specs/weregild_allocation-mutant-tiebreak-reverse.cfg",
       "specs/weregild_allocation-mutant-extra-first.cfg",
-      "specs/weregild_allocation-mutant-negative.cfg"
+      "specs/weregild_allocation-mutant-negative.cfg",
+      "specs/weregild_allocation-mutant-complement-remainder.cfg"
     ],
     "main": "No error has been found; 194482 states generated, 441 distinct states found",
-    "mutants": "round-down (31/31), ceil (31/31), lost-remainder (31/31), tiebreak-reverse (31/31), extra-first (31/31), negative (1/1 initial state) all violate Inv",
+    "mutants": "round-down (31/31), ceil (31/31), lost-remainder (31/31), tiebreak-reverse (31/31), extra-first (31/31), negative (1/1 initial state), complement-remainder (38/38) all violate Inv",
     "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
     "docs": "docs/TLA_ALLOCATION.md",
     "artifacts": [
@@ -31,6 +32,7 @@
       "specs/weregild_allocation-mutant-tiebreak-reverse.cfg",
       "specs/weregild_allocation-mutant-extra-first.cfg",
       "specs/weregild_allocation-mutant-negative.cfg",
+      "specs/weregild_allocation-mutant-complement-remainder.cfg",
       "tools/tla_allocation.sh",
       "tools/tla/tlc.sh",
       "docs/TLA_ALLOCATION.md"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tools/tla_allocation.sh — TLC gate for specs/weregild_allocation.tla.
 #
-# Runs seven configs with the pinned sTLA+ TLC (no JVM):
+# Runs eight configs with the pinned sTLA+ TLC (no JVM):
 #   main                  largest-remainder conservation, floor/ceil bounds,
 #                         non-negativity and tie-breaking determinism: no error;
 #   mutant-round-down     allocate every floor and drop the leftover: must fail;
@@ -9,7 +9,8 @@
 #   mutant-lost-remainder distribute leftover-1 units: must fail;
 #   mutant-tiebreak-reverse break remainder ties toward the later index: must fail;
 #   mutant-extra-first    give the whole leftover to index 1: must fail;
-#   mutant-negative       subtract one unit from index 1: must fail.
+#   mutant-negative       subtract one unit from index 1: must fail;
+#   mutant-complement-remainder rank shares by the complement remainder: must fail.
 #
 # TLC binary: $TLC_SH, or tlc.sh on PATH, or the vendored tools/tla/tlc.sh, or
 #   ~/.capy/artifacts/captain-bloody/scripts/tlc.sh (pinned sTLA+ v1.14.0).
@@ -165,5 +166,6 @@ check_mutant "weregild_allocation-mutant-lost-remainder.cfg" mutant_lost_remaind
 check_mutant "weregild_allocation-mutant-tiebreak-reverse.cfg" mutant_tiebreak_reverse "mutant-tiebreak-reverse"
 check_mutant "weregild_allocation-mutant-extra-first.cfg" mutant_extra_first "mutant-extra-first"
 check_mutant "weregild_allocation-mutant-negative.cfg" mutant_negative "mutant-negative"
+check_mutant "weregild_allocation-mutant-complement-remainder.cfg" mutant_complement_remainder "mutant-complement-remainder"
 
-echo "tla gate: OK (7 configs, model $MODEL)"
+echo "tla gate: OK (8 configs, model $MODEL)"

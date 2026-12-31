@@ -27,7 +27,8 @@ input pair with its allocation, so the model exhaustively checks all 441 input s
 | `specs/weregild_allocation-mutant-tiebreak-reverse.cfg` | mutant: break remainder ties toward the later index — must fail |
 | `specs/weregild_allocation-mutant-extra-first.cfg` | mutant: give the whole leftover to index 1 — must fail |
 | `specs/weregild_allocation-mutant-negative.cfg` | mutant: subtract one unit from index 1 — must fail |
-| `tools/tla_allocation.sh` | gate: runs all seven configs, checks expected verdicts, docs, proof JSON and the WER-07 mechanism note |
+| `specs/weregild_allocation-mutant-complement-remainder.cfg` | mutant: rank shares by the complement of their remainder — must fail |
+| `tools/tla_allocation.sh` | gate: runs all eight configs, checks expected verdicts, docs, proof JSON and the WER-07 mechanism note |
 | `proof/tla_allocation.json` | gate record |
 
 ## Run
@@ -48,7 +49,8 @@ guards fail.
 - `FloorOrCeil`: every `alloc[i]` equals `floor[i]` or `ceil[i]` of the exact share
   `budget * weight[i] / total_weight`.
 - `NoNegative`: every `alloc[i] >= 0`.
-- `TieBreakDeterministic`: `alloc` equals the canonical largest-remainder result with
+- `TieBreakDeterministic`: `alloc` equals an independent canonical largest-remainder
+  oracle (its own inline floor/remainder/leftover arithmetic and ranking predicate) with
   remainder ties broken to the earlier index.
 - `TypeOk`: state domains and bounds.
 
@@ -63,14 +65,16 @@ guards fail.
 | `weregild_allocation-mutant-tiebreak-reverse.cfg` | `Inv` violated (expected) | 31 / 31 |
 | `weregild_allocation-mutant-extra-first.cfg` | `Inv` violated (expected) | 31 / 31 |
 | `weregild_allocation-mutant-negative.cfg` | `Inv` violated in the initial state (expected) | 1 / 1 |
+| `weregild_allocation-mutant-complement-remainder.cfg` | `Inv` violated (expected) | 38 / 38 |
 
 Each mutant trips its intended property: round-down, ceil and lost-remainder trip
 `Conservation`; tie-break-reverse trips `TieBreakDeterministic`; extra-first trips
 `FloorOrCeil` (giving one index more than its ceil when the leftover exceeds one);
-negative trips `NoNegative`.
+negative trips `NoNegative`; complement-remainder trips `TieBreakDeterministic` against the
+independent canonical oracle.
 
 No new implementation defect was found; the model confirms WER-07 on this finite domain and
-pins six plausible regressions of the largest-remainder distribution.
+pins seven plausible regressions of the largest-remainder distribution.
 
 ## What the model does not prove
 

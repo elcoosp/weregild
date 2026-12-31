@@ -28,6 +28,7 @@
     ReverseTieBreak     : break remainder ties toward the later index
     ExtraFirst          : give the whole leftover to index 1
     NegativeAlloc       : subtract one unit from index 1 (move it to index 2)
+    ComplementRemainder : rank shares by the complement of their remainder
 *)
 EXTENDS Naturals, Integers, FiniteSets, TLC
 
@@ -38,7 +39,8 @@ CONSTANTS
   LostRemainder,
   ReverseTieBreak,
   ExtraFirst,
-  NegativeAlloc
+  NegativeAlloc,
+  ComplementRemainder
 
 Budgets == 0..6
 WeightVecs == { w \in [1..N -> 0..3] : \E i \in 1..N : w[i] > 0 }
@@ -53,7 +55,11 @@ FloorOf(b, w) ==
   [i \in 1..N |-> (b * w[i]) \div TotalWeight(w)]
 
 RemainderOf(b, w) ==
-  [i \in 1..N |-> (b * w[i]) % TotalWeight(w)]
+  [i \in 1..N |->
+    LET r == (b * w[i]) % TotalWeight(w)
+    IN IF ComplementRemainder
+       THEN (TotalWeight(w) - r) % TotalWeight(w)
+       ELSE r]
 
 SumFloor(b, w) == SumRange(FloorOf(b, w), N)
 
@@ -64,20 +70,10 @@ Outranks(b, w, i, j) ==
   \/ /\ RemainderOf(b, w)[i] = RemainderOf(b, w)[j]
      /\ IF ReverseTieBreak THEN i > j ELSE i < j
 
-CanonicalOutranks(b, w, i, j) ==
-  \/ RemainderOf(b, w)[i] > RemainderOf(b, w)[j]
-  \/ /\ RemainderOf(b, w)[i] = RemainderOf(b, w)[j]
-     /\ i < j
-
 SelectSet(b, w, k) ==
   CHOOSE S \in SUBSET (1..N) :
     /\ Cardinality(S) = k
     /\ \A i \in S : \A j \in (1..N) \ S : Outranks(b, w, i, j)
-
-CanonicalSelectSet(b, w) ==
-  CHOOSE S \in SUBSET (1..N) :
-    /\ Cardinality(S) = Leftover(b, w)
-    /\ \A i \in S : \A j \in (1..N) \ S : CanonicalOutranks(b, w, i, j)
 
 SelectedCount(b, w) ==
   IF RoundDownAll THEN 0
@@ -110,9 +106,15 @@ ComputeAlloc(b, w) ==
   ELSE LargestRemainderAlloc(b, w)
 
 CanonicalAlloc(b, w) ==
-  LET f == FloorOf(b, w)
-      S == CanonicalSelectSet(b, w)
-  IN [i \in 1..N |-> (f[i] + (IF i \in S THEN 1 ELSE 0))]
+  LET tw == SumRange(w, N)
+      f == [i \in 1..N |-> (b * w[i]) \div tw]
+      r == [i \in 1..N |-> (b * w[i]) % tw]
+      lft == b - SumRange(f, N)
+      S == CHOOSE S \in SUBSET (1..N) :
+             /\ Cardinality(S) = lft
+             /\ \A i \in S : \A j \in (1..N) \ S :
+                  r[i] > r[j] \/ (r[i] = r[j] /\ i < j)
+  IN [i \in 1..N |-> f[i] + (IF i \in S THEN 1 ELSE 0)]
 
 VARIABLES
   budget,
