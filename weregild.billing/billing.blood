@@ -161,6 +161,45 @@ priv fn invoice_doc_with<C: weregild.currency.Currency + std.Copy>(
     }
 }
 
+/// Builds the PDF document for a credit note: one text line per credited line
+/// (`description quantity x unit = net`) plus the exact formatted note totals, under the
+/// `CREDIT NOTE` banner that names the credited invoice (WER-16, WER-29).
+pub fn credit_note_doc<C: weregild.currency.Currency + std.Copy>(
+    note: weregild.credit.CreditNote<C>,
+    seller: str,
+    buyer: str
+) -> weregild.pdf.CreditNoteDoc fails { decimal.InvalidScale, std.Overflow } {
+    let totals: weregild.invoice.Totals<C> = note.totals()?
+    let lines: Vec<str> = Vec.new<str>()
+    let n: u64 = note.lines.len()
+    let i: u64 = 0u64
+    while i < n {
+        let line: weregild.invoice.LineItem<C> = note.lines[i]
+        let net: weregild.money.Money<C> = weregild.invoice.LineItem.net(line)?
+        let row = std.bytes.Bytes.new()
+        row.push_str(line.description)
+        row.push_byte(' ')
+        row.push_str(decimal.Decimal.to_str(line.quantity))
+        row.push_str(" x ")
+        weregild.money.Money.write(line.unit_price, mut row)
+        row.push_str(" = ")
+        weregild.money.Money.write(net, mut row)
+        lines.push(row.to_str() ?? "")
+        i += 1u64
+    }
+    weregild.pdf.CreditNoteDoc {
+        number: note.number.clone(),
+        invoice_number: note.invoice_number.clone(),
+        seller: seller.clone(),
+        buyer: buyer.clone(),
+        currency: weregild.money.Money.currency_code(totals.total),
+        lines: lines,
+        subtotal: weregild.money.Money.format(totals.subtotal),
+        tax: weregild.money.Money.format(totals.tax),
+        total: weregild.money.Money.format(totals.total)
+    }
+}
+
 /// Stable PDF buyer label derived from the recorded invoice alone. The booking journal
 /// carries only the recorded invoice (number, status, lines, currency), not the original
 /// request's customer name, so the invoice number is the deterministic buyer identity.

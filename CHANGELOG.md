@@ -673,3 +673,13 @@ The first release of weregild, the billing and invoicing library for the Blood l
   `weregild.pdf/credit_pdf_tests.blood` (730 total) validate the output through `pkg/pdf`
   (version 1.7, page count, extracted text) and cover the multi-page boundary, the
   continued-page label, the reference clipping and byte determinism.
+
+### Wave 61 (credit note document mapping and CLI PDF)
+
+- `weregild.billing.credit_note_doc` mirrors `invoice_doc`: one text line per credited line
+  (`description qty x unit = net`) plus the exact formatted note totals and the credited
+  invoice number, ready for `weregild.pdf.render_credit_note`.
+- `weregild credit --pdf <path>` now also writes the credit note PDF from the applied note;
+  two new adversarial CLI cases (51 passed, 0 failed).
+- 1 new test (`weregild.billing/credit_note_doc_tests.blood`, 731 total) checks the mapped
+  lines, totals and the rendered PDF text through `pkg/pdf`.

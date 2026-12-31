@@ -1,0 +1,57 @@
+namespace weregild.billing
+
+// WER-16 / WER-29 — credit note document mapping: the PDF document carries one text line
+// per credited line with the exact line net and the exact formatted note totals, names
+// the credited invoice and renders through the invoice layout.
+
+priv fn cnd_eur(text: str) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn cnd_line(description: str, quantity: str, unit_price: str, vat_bps: u32) -> weregild.invoice.LineItem<weregild.currency.EUR> {
+    let q: decimal.Decimal = decimal.Decimal.parse(quantity) ?? decimal.Decimal.ZERO
+    weregild.invoice.LineItem.new(description, q, cnd_eur(unit_price), vat_bps)
+}
+
+priv fn cnd_note() -> weregild.credit.CreditNote<weregild.currency.EUR> {
+    let draft: weregild.credit.CreditNote<weregild.currency.EUR> = weregild.credit.CreditNote.new("CN-2026-001", "INV-2026-001", move weregild.currency.EUR {})
+    let a: weregild.credit.CreditNote<weregild.currency.EUR> = draft.add_line(cnd_line("Hosting refund", "3.5", "19.99", 2000u32)) ?? draft
+    let b: weregild.credit.CreditNote<weregild.currency.EUR> = a.add_line(cnd_line("Support", "1", "10.00", 1000u32)) ?? a
+    b.issue() ?? b
+}
+
+test "billing credit note doc maps lines and exact totals" {
+    // INV-id: WER-16, WER-29
+    let note: weregild.credit.CreditNote<weregild.currency.EUR> = cnd_note()
+    let doc: weregild.pdf.CreditNoteDoc = weregild.billing.credit_note_doc(note, "Weregild SARL", "Client GmbH") ?? weregild.pdf.CreditNoteDoc {
+        number: "x", invoice_number: "x", seller: "x", buyer: "x", currency: "EUR",
+        lines: Vec.new<str>(), subtotal: "0", tax: "0", total: "0",
+    }
+    assert doc.number == "CN-2026-001"
+    assert doc.invoice_number == "INV-2026-001"
+    assert doc.seller == "Weregild SARL"
+    assert doc.buyer == "Client GmbH"
+    assert doc.currency == "EUR"
+    assert doc.lines.len() == 2u64
+    assert doc.lines[0u64].starts_with("Hosting refund 3.5 x ")
+    assert doc.lines[0u64].ends_with(" = EUR 69.96")
+    assert doc.subtotal == "EUR 79.96"
+    assert doc.tax == "EUR 14.99"
+    assert doc.total == "EUR 94.95"
+    let bytes: Vec<u8> = weregild.pdf.render_credit_note(doc)
+    let parsed = pdf.parse_doc(bytes.view_of())?
+    let summary = pdf.check_doc(bytes.view_of(), mut parsed)?
+    assert summary.version.major == 1u8
+    assert summary.version.minor == 7u8
+    assert summary.pages == 1u64
+    let pages = pdf.collect_pages(bytes.view_of(), mut parsed)?
+    let out = std.bytes.Bytes.new()
+    pdf.extract_all_text(bytes.view_of(), mut parsed, pages.view_of(), mut out)?
+    let text: str = out.to_str() ?? ""
+    assert text.contains("CREDIT NOTE")
+    assert text.contains("Credits invoice: INV-2026-001")
+    assert text.contains("Hosting refund 3.5 x ")
+    assert text.contains("Subtotal: EUR 79.96")
+    assert text.contains("Tax: EUR 14.99")
+    assert text.contains("Total: EUR 94.95")
+}
