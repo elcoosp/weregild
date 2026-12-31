@@ -6,26 +6,27 @@ Toolchain: `export PATH="$HOME/.blood/bin:$PATH"` (Blood 0.0.28); z3 at `/opt/ho
 
 ## Where we are
 
-- HEAD: `753ac6f` on `main` (wave 55 adds `weregild.credit` on top), working tree clean,
-  pushed; tag `v0.1.0` (release 0.1.0, predates waves 26–55). Ten workspace members: `weregild`, `weregild.model`, `weregild.bench`,
+- HEAD: `main` at wave 70 (statement/reconciliation chain, CLI `weregild reconcile`, SMT
+  settlement bounds); working tree clean, pushed; tag `v0.1.0` (release 0.1.0, predates
+  waves 26–70). Ten workspace members: `weregild`, `weregild.model`, `weregild.bench`,
   `weregild.gates`, `weregild.pdf`, `weregild.cli`, `weregild.billing`, `weregild.store`,
   `weregild.fuzz`, `examples`.
-- Registry: `inv.toml` 31 invariants (WER-01..WER-31). 731 tests, 195/195 API coverage,
-  103 trap sites allowlisted, z3 SMT 28 files / 211 checks unsat, 48 bench rows.
+- Registry: `inv.toml` 38 invariants (WER-01..WER-38). 774 tests, 204/204 API coverage,
+  152 trap sites allowlisted, z3 SMT 29 files / 216 checks unsat, 48 bench rows.
 
-## Gate (wave 58, `tools/ci.sh` runs the same steps)
+## Gate (wave 70, `tools/ci.sh` runs the same steps)
 
 ```
 blood check            -> ok
 blood lint             -> 0 findings
-blood test             -> 731 passed, 0 failed
+blood test             -> 774 passed, 0 failed
 blood run weregild.gates.main -- weregild                     -> G0 no-float OK (59 files)
-blood run weregild.gates.main -- --inv-map <9 members>        -> OK (731 tests scanned)
-blood run weregild.gates.main -- --api-coverage weregild      -> OK (195/195)
-blood run weregild.gates.main -- --trap-audit                 -> OK (103 sites, 103 allowlisted)
+blood run weregild.gates.main -- --inv-map <9 members>        -> OK (774 tests scanned)
+blood run weregild.gates.main -- --api-coverage weregild      -> OK (204/204)
+blood run weregild.gates.main -- --trap-audit                 -> OK (152 sites, 152 allowlisted)
 blood run weregild.gates.main -- --doc-counts                 -> OK (quoted counts match the tree)
-sh proof/smt/run.sh                                           -> files=28 checks=211 failed=0
-bash tools/cli_adversarial.sh <cli-binary>                    -> 35 passed, 0 failed
+sh proof/smt/run.sh                                           -> files=29 checks=216 failed=0
+bash tools/cli_adversarial.sh <cli-binary>                    -> 60 passed, 0 failed
 ```
 
 Use an isolated db dir per lane: `blood --db /tmp/wg-<lane>-db ...`.

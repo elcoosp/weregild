@@ -93,7 +93,7 @@ done
 - **PDF invoices and credit notes** — a from-scratch PDF 1.7 writer with byte-accurate
   xref, escaping and deterministic output; `render_credit_note` prints the credited
   invoice number on the document.
-- **Proof, not just tests** — 38 registered invariants, 28 z3 SMT files (211 checks), an
+- **Proof, not just tests** — 38 registered invariants, 29 z3 SMT files (216 checks), an
   integer reference model as differential oracle, 9 coag fuzz targets and four gate
   binaries.
 
@@ -154,7 +154,7 @@ cites its invariant id. The tiers:
 |---|---|---|
 | T0 | construction / compiler theorem | `Money<C>` scale invariant, currency separation |
 | T2 | bounded exhaustive / FSM model-check | trap audit, lifecycle FSM |
-| T3 | algebraic / kernel lemma | 30 invariants, 28 of them with z3 SMT proofs in `proof/smt/` |
+| T3 | algebraic / kernel lemma | 30 invariants; `proof/smt/` carries 29 z3 files (216 checks) |
 | T4 | justified residue | glotte locale data (external table) |
 
 ```bash
@@ -166,7 +166,7 @@ blood run weregild.gates.main -- --trap-audit                   # trap allowlist
 blood run weregild.gates.main -- --doc-counts                   # quoted counts vs the tree
 blood run weregild.gates.main -- --inv-map weregild weregild.model weregild.pdf \
   weregild.cli weregild.billing weregild.store weregild.fuzz weregild.bench weregild.gates
-sh proof/smt/run.sh                                             # 28 files / 211 checks unsat
+sh proof/smt/run.sh                                             # 29 files / 216 checks unsat
 ```
 
 ## Status
@@ -177,7 +177,7 @@ sh proof/smt/run.sh                                             # 28 files / 211
 
 - Toolchain: Blood 0.0.28 (`workspace.blood`), macOS arm64 in CI.
 - Tests: 774 passing, 0 failing; API coverage 204/204; trap audit 152/152 allowlisted; SMT
-  28 files / 211 checks unsat; benchmarks 48 rows with `slo.toml` budgets.
+  29 files / 216 checks unsat; benchmarks 48 rows with `slo.toml` budgets.
 - Honest limits are listed in [docs/LIMITS.md](docs/LIMITS.md) (no `fsync`, keyed digest not
   HMAC for the anchor, allocation proof for n = 2..4 only, locale decimal parsing for ASCII digits
   without a currency symbol, no database or multi-tenant service).

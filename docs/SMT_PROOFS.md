@@ -282,3 +282,16 @@ dependency assumptions in `PROOF_HOLES.md`. This is a model proof of the
 verification rule, not a proof of SHA-256 itself; no collisions between
 different `(key, root, size)` triples are assumed possible. Same
 unbounded-Z/no-overflow caveat as §5 (`size` is a `u64` in the implementation).
+
+## 10. Lane F1 addition: WER-38 fee settlement and refund bounds
+
+| INV | file | checks | statement |
+|---|---|---:|---|
+| WER-38 | `proof/smt/wer38_settle_bound.smt2` | 5 | Unbounded-integer model of the settlement core in `weregild/reconcile.blood`: a payment `p > 0` carries a rounded fee `f` with `0 ≤ f < p`, the net `n = p − f` is applied to an invoice of gross `g ≥ 0` as `paid' = min(g, n)`, and a refund `r` with `0 < r ≤ paid'` lowers `paid'' = paid' − r`. Proved: a settled balance stays inside `[0, gross]` with `paid' + outstanding' = gross`; the applied amount never exceeds the gross nor the net; a second payment on the same invoice keeps `paid` inside `[0, gross]` (the same-invoice bound of WER-34, which models one invoice; the multi-invoice cascade loop is covered by the WER-34 tests); a refund of at most the paid amount never goes negative and re-opens `outstanding` by exactly `r`; and refunding more than was paid leaves the accepted domain (so the `r ≤ paid` guard of WER-36 is load-bearing). |
+
+`sh proof/smt/run.sh` now reports `files=29 checks=216 failed=0` under Z3
+`5.5.0 - 64 bit`. The model abstracts the decimal fee computation of
+`settle_with_fee` into an integer `f` with `0 ≤ f < p` — the rounding mode is
+covered by the WER-38 unit tests, not by this file — and assumes unbounded
+integers (`i64` minor units are bounded in the implementation, same caveat as
+§5).

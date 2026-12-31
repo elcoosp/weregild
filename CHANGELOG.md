@@ -815,3 +815,15 @@ The first release of weregild, the billing and invoicing library for the Blood l
   saved with a BOM parses; a zero-gross invoice is refused by the command.
 - 3 new CLI tests (`weregild.cli/cli_reconcile_tests.blood`, 774 total) and 9 new
   `tools/cli_adversarial.sh` cases (60 passed, 0 failed).
+
+### Wave 70 (SMT proof of the fee settlement and refund bounds)
+
+- New z3 SMT-LIB2 proof `proof/smt/wer38_settle_bound.smt2` (5 obligations, all `unsat`)
+  for the WER-38 settlement core and the WER-36 refund: a settled balance stays inside
+  `[0, gross]` with `paid + outstanding = gross`, the applied amount never exceeds the gross
+  nor the net, a second payment on the same invoice keeps `paid` inside the gross (the cascade loop itself is covered by the WER-34 tests), a
+  refund of at most the paid amount keeps `paid` non-negative and raises `outstanding` by
+  exactly the refunded amount, and a refund above what was paid leaves the accepted domain.
+- WER-38 `extra_artifacts` now names the SMT file; the SMT suite is 29 files / 216 checks,
+  `docs/SMT_PROOFS.md` gains §10 and the quoted counts in README, CLAIMS, STATUS, RELEASE
+  and RELEASE_CHECKLIST follow.

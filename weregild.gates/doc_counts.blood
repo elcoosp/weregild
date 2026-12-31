@@ -116,7 +116,7 @@ pub fn run_doc_counts() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sy
     readme_phrases.push("trap audit $traps/$traps allowlisted")
     readme_phrases.push("${smt.0} files / ${smt.1} checks unsat")
     readme_phrases.push("benchmarks $rows rows")
-    readme_phrases.push("$t3 invariants, ${smt.0} of them with z3 SMT proofs in `proof/smt/`")
+    readme_phrases.push("$t3 invariants; `proof/smt/` carries ${smt.0} z3 files (${smt.1} checks)")
     readme_phrases.push("$targets coag fuzz targets")
     readme_phrases.push("Toolchain: Blood $toolchain")
     readme_phrases.push("blood-$toolchain-")

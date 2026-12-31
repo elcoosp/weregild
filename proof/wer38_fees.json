@@ -14,6 +14,8 @@
     "a 2.90 percent fee on 100.00 EUR is 2.90 and the 97.10 net settles the 100.00 invoice leaving 2.90 outstanding",
     "the fee rounds once with the caller's mode: a 2.50 fee tie rounds to 2 (net 248) under half-even and to 3 (net 247) under half-away-from-zero, and a 1.50 tie rounds to 2 (net 148) under half-even",
     "a rate above 10000 basis points and a payment whose net rounds to zero fail std.Malformed, and a 10000 bps rate also fails",
-    "two net payments cascade across two invoices (15536 net cents settle 10000 and 5536 of 10000 and 6000)"
-  ]
+    "two net payments cascade across two invoices (15536 net cents settle 10000 and 5536 of 10000 and 6000)",
+    "z3 SMT-LIB2 proof (proof/smt/wer38_settle_bound.smt2, 5 checks) that a settled balance stays in [0, gross] with paid + outstanding = gross, a second payment keeps paid inside the gross, and a refund of at most the paid amount keeps paid non-negative and raises outstanding by exactly the refunded amount"
+  ],
+  "smt": "proof/smt/wer38_settle_bound.smt2"
 }
