@@ -361,7 +361,14 @@ Infallible: `encode_money`, `encode_line_item`, `encode_totals`, `encode_invoice
 
 Infallible: `derive_key`.
 
-### `weregild.store`
+### `weregild.store` (credit ledger)
+
+| Function | `fails` | Triggers and notes |
+|---|---|---|
+| `save_credit_ledger` | `{ std.sys.IoError, std.Malformed }` | Writes the `@credit` section; refuses a field over 64 KiB, a line over 128 KiB, a document over 16 MiB, a note without lines or a counter at `u64::MAX`. |
+| `load_credit_ledger` | `{ std.sys.IoError, std.Malformed }` | Wrong stored currency code, missing/duplicated section, tampered view or note, duplicate journal key, view credited total disagreeing with its notes or a `u64::MAX` counter all fail `std.Malformed`. |
+
+### `weregild.store` — other sections
 
 | Function | `fails` | Triggers and notes |
 |---|---|---|

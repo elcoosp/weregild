@@ -623,3 +623,21 @@ The first release of weregild, the billing and invoicing library for the Blood l
 - Merged `tla/t2-and-runner`: vendored multi-platform pinned `tools/tla/tlc.sh` (macOS
   arm64, Linux x86_64, Linux arm64), preferred by `tools/tla_idempotency.sh`; WER-02 stays T3.
 - Both TLA gates are wired into `tools/ci.sh`, `docs/RELEASE.md` and the release checklist.
+
+### Wave 58 (credit ledger persistence in the store)
+
+- New store adapters: `save_credit_ledger` / `load_credit_ledger` write and read a
+  `@credit` section (currency code, number counter, credited-invoice views with their
+  fixed gross cap, and journal entries with the recorded notes and their lines), through
+  the same atomic write, size caps and re-validation as every other section. Loading
+  rebuilds through `CreditLedger.from_parts`, so a tampered view, a note the ledger API
+  could not have recorded, a duplicate key or a `u64::MAX` counter all fail `std.Malformed`.
+- Blind review caught a trap on a hostile document: `parse_credit_section` passed the
+  `JOURNAL` row count straight to `Vec.with_capacity`, so a tampered count of
+  `18446744073709551615` aborted with an arena OOM instead of failing `std.Malformed`.
+  The count is now bounded by the section's row count (as the book parser does), with a
+  regression test for the oversized count.
+- 5 new tests in `weregild.store/store_credit_tests.blood` (724 total): round trip of a
+  three-credit ledger across two invoices with replay and numbering after load, empty
+  ledger round trip, wrong currency and tampered credited amount rejection, unicode
+  keys/descriptions with tabs and newlines, and the oversized-count refusal.

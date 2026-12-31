@@ -1,0 +1,189 @@
+namespace weregild.store
+
+// Credit ledger persistence through the store adapter (`@credit` section): round trips,
+// replay semantics after load, wrong-currency rejection and tampered files (WER-29,
+// WER-30, WER-26).
+
+priv fn sc_eur(text: str) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn sc_line(description: str, unit_price: str, vat_bps: u32) -> weregild.invoice.LineItem<weregild.currency.EUR> {
+    let q: decimal.Decimal = decimal.Decimal.parse("1") ?? decimal.Decimal.ZERO
+    weregild.invoice.LineItem.new(description, q, sc_eur(unit_price), vat_bps)
+}
+
+priv fn sc_note(number: str, invoice_number: str, amount: str) -> weregild.credit.CreditNote<weregild.currency.EUR> {
+    let draft: weregild.credit.CreditNote<weregild.currency.EUR> = weregild.credit.CreditNote.new(number, invoice_number, move weregild.currency.EUR {})
+    let with_line: weregild.credit.CreditNote<weregild.currency.EUR> = draft.add_line(sc_line("Refund line", amount, 0u32)) ?? draft
+    with_line.issue() ?? with_line
+}
+
+priv fn sc_key(text: str) -> weregild.invoice.IdempotencyKey {
+    weregild.invoice.IdempotencyKey.from(text)
+}
+
+priv fn sc_reject(note: weregild.credit.CreditNote<weregild.currency.EUR>) -> weregild.credit.CreditOutcome<weregild.currency.EUR> {
+    weregild.credit.CreditOutcome.Replayed { note: note.clone(), key: sc_key("reject") }
+}
+
+priv fn sc_ledger() -> weregild.credit.CreditLedger<weregild.currency.EUR> {
+    let ledger: weregild.credit.CreditLedger<weregild.currency.EUR> = weregild.credit.CreditLedger.new<weregild.currency.EUR>()
+    let first: weregild.credit.CreditNote<weregild.currency.EUR> = sc_note("CN-000001", "INV-000001", "25.00")
+    let a: weregild.credit.CreditOutcome<weregild.currency.EUR> = ledger.apply(sc_key("k-1"), sc_eur("50.00"), first) ?? sc_reject(first)
+    assert a.is_applied()
+    let second: weregild.credit.CreditNote<weregild.currency.EUR> = sc_note("CN-000002", "INV-000001", "10.00")
+    let b: weregild.credit.CreditOutcome<weregild.currency.EUR> = ledger.apply(sc_key("k-2"), sc_eur("50.00"), second) ?? sc_reject(second)
+    assert b.is_applied()
+    let third: weregild.credit.CreditNote<weregild.currency.EUR> = sc_note("CN-000003", "INV-000002", "5.00")
+    let c: weregild.credit.CreditOutcome<weregild.currency.EUR> = ledger.apply(sc_key("k-3"), sc_eur("20.00"), third) ?? sc_reject(third)
+    assert c.is_applied()
+    let _ = ledger.next_number("CN") ?? ""
+    ledger
+}
+
+test "store credit ledger round trip keeps views journal and counter" {
+    // INV-id: WER-29, WER-30, WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-credit-rt")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/credit.wg"
+        let ledger: weregild.credit.CreditLedger<weregild.currency.EUR> = sc_ledger()
+        weregild.store.save_credit_ledger(path, ledger, move weregild.currency.EUR {})?
+        let back: weregild.credit.CreditLedger<weregild.currency.EUR> = weregild.store.load_credit_ledger(path, move weregild.currency.EUR {})?
+        assert back.sequence() == 1u64
+        assert back.note_count() == 3u64
+        assert weregild.money.Money.format(back.credited_for("INV-000001", move weregild.currency.EUR {})) == "EUR 35.00"
+        assert weregild.money.Money.format(back.credited_for("INV-000002", move weregild.currency.EUR {})) == "EUR 5.00"
+        let replay: weregild.credit.CreditNote<weregild.currency.EUR> = sc_note("CN-000009", "INV-000001", "1.00")
+        let out: weregild.credit.CreditOutcome<weregild.currency.EUR> = back.apply(sc_key("k-1"), sc_eur("50.00"), replay.clone()) ?? weregild.credit.CreditOutcome.Applied { note: replay, key: sc_key("k-1") }
+        assert out.is_replayed()
+        assert out.note().number == "CN-000001"
+        assert weregild.money.Money.format(back.credited_for("INV-000001", move weregild.currency.EUR {})) == "EUR 35.00"
+        let after: str = (back.next_number("CN") ?? "")
+        assert after == "CN-000002"
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store credit ledger empty ledger round trips" {
+    // INV-id: WER-29, WER-30, WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-credit-empty")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/credit-empty.wg"
+        let ledger: weregild.credit.CreditLedger<weregild.currency.EUR> = weregild.credit.CreditLedger.new<weregild.currency.EUR>()
+        weregild.store.save_credit_ledger(path, ledger, move weregild.currency.EUR {})?
+        let back: weregild.credit.CreditLedger<weregild.currency.EUR> = weregild.store.load_credit_ledger(path, move weregild.currency.EUR {})?
+        assert back.sequence() == 0u64
+        assert back.note_count() == 0u64
+        assert back.credited_for("INV-000001", move weregild.currency.EUR {}).is_zero()
+        let first: str = (back.next_number("CN") ?? "")
+        assert first == "CN-000001"
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store credit ledger rejects a wrong currency and a tampered credited amount" {
+    // INV-id: WER-29, WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-credit-tamper")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/credit.wg"
+        let ledger: weregild.credit.CreditLedger<weregild.currency.EUR> = sc_ledger()
+        weregild.store.save_credit_ledger(path, ledger, move weregild.currency.EUR {})?
+        let wrong_currency: bool = try {
+            let _ = weregild.store.load_credit_ledger(path, move weregild.currency.JPY {})?
+            false
+        } catch {
+            std.sys.IoError { .. } => false,
+            std.Malformed { .. } => true,
+        }
+        assert wrong_currency
+        let text: str = std.sys.Fs.read_text(path) ?? ""
+        assert text.contains("VIEW\tINV-000001\t50.00\t35.00")
+        let tampered: str = text.replace("VIEW\tINV-000001\t50.00\t35.00", "VIEW\tINV-000001\t50.00\t36.00")
+        let _ = std.sys.Fs.write_atomic(path, std.bytes.of_str(tampered)) catch {
+            _ => assert false
+        }
+        let drift_rejected: bool = try {
+            let _ = weregild.store.load_credit_ledger(path, move weregild.currency.EUR {})?
+            false
+        } catch {
+            std.sys.IoError { .. } => false,
+            std.Malformed { .. } => true,
+        }
+        assert drift_rejected
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store credit ledger round trips a key with tabs and unicode" {
+    // INV-id: WER-30, WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-credit-unicode")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/credit-unicode.wg"
+        let ledger: weregild.credit.CreditLedger<weregild.currency.EUR> = weregild.credit.CreditLedger.new<weregild.currency.EUR>()
+        let note: weregild.credit.CreditNote<weregild.currency.EUR> = weregild.credit.CreditNote.new("CN-é-001", "INV-€-001", move weregild.currency.EUR {})
+        let with_line: weregild.credit.CreditNote<weregild.currency.EUR> = note.add_line(sc_line("Remboursement\té", "5.00", 0u32)) ?? note
+        let issued: weregild.credit.CreditNote<weregild.currency.EUR> = with_line.issue() ?? with_line
+        let out: weregild.credit.CreditOutcome<weregild.currency.EUR> = ledger.apply(sc_key("k\té\n1"), sc_eur("10.00"), issued) ?? sc_reject(issued)
+        assert out.is_applied()
+        weregild.store.save_credit_ledger(path, ledger, move weregild.currency.EUR {})?
+        let back: weregild.credit.CreditLedger<weregild.currency.EUR> = weregild.store.load_credit_ledger(path, move weregild.currency.EUR {})?
+        assert back.note_count() == 1u64
+        assert weregild.money.Money.format(back.credited_for("INV-€-001", move weregild.currency.EUR {})) == "EUR 5.00"
+        let journal: Vec<weregild.credit.CreditJournalRecord<weregild.currency.EUR>> = back.journal()
+        assert journal.len() == 1u64
+        assert journal[0u64].clone().key_text() == "k\té\n1"
+        assert journal[0u64].clone().note().number == "CN-é-001"
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store credit ledger refuses an oversized journal count without trapping" {
+    // INV-id: WER-26, WER-29
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-credit-count")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/credit-count.wg"
+        let ledger: weregild.credit.CreditLedger<weregild.currency.EUR> = sc_ledger()
+        weregild.store.save_credit_ledger(path, ledger, move weregild.currency.EUR {})?
+        let text: str = std.sys.Fs.read_text(path) ?? ""
+        let huge: str = text.replace("JOURNAL\t3", "JOURNAL\t18446744073709551615")
+        assert huge != text
+        let _ = std.sys.Fs.write_atomic(path, std.bytes.of_str(huge)) catch {
+            _ => assert false
+        }
+        let refused: bool = try {
+            let _ = weregild.store.load_credit_ledger(path, move weregild.currency.EUR {})?
+            false
+        } catch {
+            std.sys.IoError { .. } => false,
+            std.Malformed { .. } => true,
+        }
+        assert refused
+    } catch {
+        _ => assert false
+    }
+    }
+}
