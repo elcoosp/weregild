@@ -4,7 +4,7 @@ Toolchain Blood 0.0.29. Proof-first: the library is defined by `inv.toml` (40 in
 `SPEC.md` (frozen semantics), `weregild.model` (slow integer reference model), `PROOF_HOLES.md`
 (dependency assumptions), `docs/TRAP_AUDIT.md` (188 audited trap sites, 0 unreviewed),
 `docs/LEMMAS.md` (paper proofs), `proof/` (artifacts with sha256 hashes), `proof/INV_MAP.md`
-(817 tests mapped), `docs/LIMITS.md` (honest limits).
+(828 tests mapped), `docs/LIMITS.md` (honest limits).
 
 ## CI (GitHub Actions)
 
@@ -27,11 +27,11 @@ cancelled).
 | G6 | PDF write path (WER-16) | pass |
 | G7 | hash-chained audit + anchor (WER-05/28) | pass |
 | G8 | aorte CLI + wire + store (WER-15/26) | pass |
-| G-INV | INV-id gate: 817 tests scanned, 0 missing | pass |
-| G-API | API coverage: 208/208 public functions mapped | pass |
+| G-INV | INV-id gate: 828 tests scanned, 0 missing | pass |
+| G-API | API coverage: 210/210 public functions mapped | pass |
 | G-TRAP | trap-audit gate: 188 sites, 188 allowlisted, 0 unreviewed, 0 stale | pass |
 | G-DOCS | doc-counts gate: every quoted count matches the tree | pass |
-| G-SMT | z3 SMT suite: 36 files, 246 checks, all unsat | pass |
+| G-SMT | z3 SMT suite: 37 files, 252 checks, all unsat | pass |
 | G-TLA | TLA+ InvoiceBook idempotency model (4 configs, main + 3 mutants) | pass |
 | G-TLA-CREDIT | TLA+ credit-ledger model: gross bound, journal conservation, replay, key uniqueness (4 configs) | pass |
 | G-TLA-SETTLE | TLA+ settlement model: balance bounds over a reference-first cascade and refunds (3 configs, main + 2 mutants; `docs/TLA_SETTLEMENT.md`) | pass |
@@ -41,12 +41,13 @@ cancelled).
 | G-TLA-USAGE | TLA+ usage idempotency model: duplicate and conflicting events, window totals (6 configs; `docs/TLA_USAGE_IDEMPOTENCY.md`) | pass |
 | G-TLA-AUDIT | TLA+ audit chain model: append-only hash chain, tamper detection (7 configs; `docs/TLA_AUDIT_CHAIN.md`) | pass |
 | G-TLA-ALLOC | TLA+ allocation model: largest-remainder allocation conservation and tie rules (configs and mutants; `docs/TLA_ALLOCATION.md`) | pass |
+| G-TLA-VAT | TLA+ VAT table model: table validity and rate/rounding rules (11 configs; `docs/TLA_VAT.md`) | pass |
 | G-TLA-VAT | TLA+ VAT table model: EU-27 codes and basis-point ranges, net/tax/gross and treatment tags against an independent oracle (8 configs; `docs/TLA_VAT.md`) | pass |
 
 ## Test totals
 
-`blood test`: 817 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (10 members).
-`blood run weregild.gates.main -- weregild`: G0 no-float OK (68 files).
+`blood test`: 828 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (10 members).
+`blood run weregild.gates.main -- weregild`: G0 no-float OK (69 files).
 
 ## Proof-first registry (inv.toml)
 
@@ -136,8 +137,8 @@ bash tools/ci.sh --db /tmp/wg-ci-db --with-bench --with-cli
 ```
 
 Last full run (2026-12-31, wave 80, Blood 0.0.29, `--with-cli`, bench compare skipped):
-`PASS: weregild release gate (21 steps)` — check, lint, 817 tests, G0 no-float (68 files),
-INV-id, API coverage 208/208, trap audit 188/188, doc counts, SMT 36/246, the nine TLA+
+`PASS: weregild release gate (22 steps)` — check, lint, 828 tests, G0 no-float (69 files),
+INV-id, API coverage 210/210, trap audit 188/188, doc counts, SMT 36/252, the ten TLA+
 gates (idempotency, credit ledger, settlement, billing run, refund, lifecycle, usage
-idempotency, audit chain, allocation) and 67
+idempotency, audit chain, allocation, VAT table) and 67
 adversarial CLI cases all green in one uninterrupted run.

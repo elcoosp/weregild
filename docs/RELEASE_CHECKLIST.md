@@ -1,7 +1,7 @@
 # weregild — release readiness checklist
 
 Release: **0.1.0** (2026-12-28). Toolchain: Blood `0.0.29`. This checklist is verified
-against the current tree (817 tests); every ticked line names the file or command that proves it. Unticked items are not present in the tree and are not claimed.
+against the current tree (828 tests); every ticked line names the file or command that proves it. Unticked items are not present in the tree and are not claimed.
 
 ## Licensing and top-level files
 
@@ -16,7 +16,7 @@ against the current tree (817 tests); every ticked line names the file or comman
 
 ## Required documentation
 
-- [x] `docs/API.md` — public API reference (208 public functions).
+- [x] `docs/API.md` — public API reference (210 public functions).
 - [x] `docs/SECURITY.md` — threat model and security review.
 - [x] `docs/ERRORS.md` — typed error model.
 - [x] `docs/GOLDENS.md` — golden expectations catalogue.
@@ -45,8 +45,8 @@ against the current tree (817 tests); every ticked line names the file or comman
 - [x] `docs/TRAP_AUDIT.md` summary: 188 sites, 186 classified, 0 open caveats, 0 `assert`,
       0 native `/` in library source.
 - [x] `proof/TIER_AUDIT.md` and `proof/API_COVERAGE.md` present.
-- [x] `proof/INV_MAP.md` present (817 tests mapped, 0 missing INV-id).
-- [x] `proof/z3_proofs.json` and `proof/smt/run.sh` present; 36 `.smt2` files (246
+- [x] `proof/INV_MAP.md` present (828 tests mapped, 0 missing INV-id).
+- [x] `proof/z3_proofs.json` and `proof/smt/run.sh` present; 37 `.smt2` files (252
       checks) in `proof/smt/`.
 - [x] `proof/coag_campaign.json` present (9 targets; two-seed soak 294,912 executions at
       16,384 per target, 0 failures).
@@ -57,13 +57,13 @@ against the current tree (817 tests); every ticked line names the file or comman
 
 - [x] `check` — 9 workspace members ok.
 - [x] `lint` — 0 findings.
-- [x] `test` — 817 tests passed, 0 failed; full `tools/ci.sh --with-bench --with-cli` dry
+- [x] `test` — 828 tests passed, 0 failed; full `tools/ci.sh --with-bench --with-cli` dry
       run exits 0 (`docs/RELEASE_EVIDENCE.md`, Wave 19 dry run).
 - [x] Trap-audit gate (`--trap-audit`) — 188 sites, 188 allowlisted, 0 unreviewed, 0 stale.
-- [x] G0 no-float gate — `blood run weregild.gates.main -- weregild` green (68 files
+- [x] G0 no-float gate — `blood run weregild.gates.main -- weregild` green (69 files
       scanned).
-- [x] INV-id gate (`--inv-map` over all 9 members) — 817 tests scanned, 0 missing.
-- [x] API-coverage gate (`--api-coverage weregild`) — 208/208 mapped, 0 uncovered,
+- [x] INV-id gate (`--inv-map` over all 9 members) — 828 tests scanned, 0 missing.
+- [x] API-coverage gate (`--api-coverage weregild`) — 210/210 mapped, 0 uncovered,
       0 stale.
 - [x] TLA+ idempotency model — `bash tools/tla_idempotency.sh`, 4 configs (main + 3
       mutants), all expected verdicts (`docs/TLA_MODEL.md`).
@@ -73,7 +73,7 @@ against the current tree (817 tests); every ticked line names the file or comman
       mutants, `WER-34/36/38`); `docs/TLA_SETTLEMENT.md`, `proof/tla_settlement.json`.
 - [x] TLA+ billing-run model — `bash tools/tla_billing_run.sh`, 6 configs (main + 5
       mutants, `WER-19`); `docs/TLA_BILLING_RUN.md`, `proof/tla_billing_run.json`.
-- [x] SMT proofs — `sh proof/smt/run.sh`, 36 files / 246 checks, 0 failures, all
+- [x] SMT proofs — `sh proof/smt/run.sh`, 37 files / 252 checks, 0 failures, all
       obligations `unsat`.
 - [x] Bench baseline `bench/baseline.json` refreshed (48 rows, wave 37) and `bench/ledger.jsonl`
       carries the W19 line; `--compare` passes 3/3 runs, 0 `CHECKSUM_MISMATCH`,

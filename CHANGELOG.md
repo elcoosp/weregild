@@ -1055,3 +1055,27 @@ Two parallel lanes, integrated:
   twice and that bucket accumulation traps on overflow past `i64::MAX`, and
   `tools/tla_audit_chain.sh` prefers the vendored `tools/tla/tlc.sh` over `PATH` like the
   other gate scripts.
+
+## Wave 81 — ageing on the wire and on the CLI, bucket-conservation SMT, VAT-table TLA
+
+- **Ageing wire JSON** (`WER-40`): `wire.encode_aging_report` / `wire.decode_aging_report` with
+  the shape `{"as_of":"YYYY-MM-DD","buckets":[{"label":"current","count":1,
+  "outstanding_minor":10000},…],"total_minor":20000}` (five buckets, fixed order). The
+  decoder refuses a bucket sum that differs from `total_minor`, an unknown, duplicate or
+  reordered label, a wrong bucket count, a negative count or outstanding, a bad date and
+  missing or extra fields. 4 new tests.
+- **CLI `aging`** (`WER-40`): `weregild aging --csv PATH --as-of YYYY-MM-DD [--json]` reads
+  `invoice,due_date,gross,paid` rows (optional exact header, blank lines skipped) and prints
+  one line per bucket plus a total, or the JSON report with `--json`; a malformed row, date or
+  amount exits 1 with `aging error:` on stderr. 5 new tests, 8 more adversarial CLI cases
+  (88 total).
+- **SMT ageing bound** (`WER-40`): `proof/smt/wer40_aging_bound.smt2` proves six obligations
+  (bucket totals sum to `total_minor`, each bucket equals its assigned items, item
+  outstanding is non-negative, the bucket thresholds are total and partition the integers,
+  `90+` iff days ≥ 91, contributions sum to the item outstanding). Suite `files=37
+  checks=252 failed=0`.
+- **TLA+ VAT table model** (`WER-11`, from `tla/weregild-vat-table`): 11 configs,
+  `tools/tla_vat.sh`, `docs/TLA_VAT.md`, `proof/tla_vat.json`; the release gate is now 22
+  steps with ten TLA+ models.
+- Totals after the merge: 828 tests, 40 invariants (32 T3, 32 proven, 30 hashed artifacts),
+  API coverage 210/210, trap audit 188/188, SMT 37 files / 252 checks, G0 69 files.
