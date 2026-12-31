@@ -8,7 +8,7 @@ This lane adds machine-checked SMT proofs for the arithmetic core of WER-06,
 WER-07, WER-11 and WER-12. They are **unbounded integer** proofs (`QF_NIA` over
 `Z`), not bitvector proofs and not bounded enumerations; every quantified
 statement is proved over all integers in the stated domain (see §4 for the
-overflow caveat). All 246 `(check-sat)` obligations across the 36-file suite answer `unsat`.
+overflow caveat). All 252 `(check-sat)` obligations across the 37-file suite answer `unsat`.
 
 ## 1. What is proved
 
@@ -27,9 +27,9 @@ overflow caveat). All 246 `(check-sat)` obligations across the 36-file suite ans
 | WER-11 | `proof/smt/wer11_tax_monotone.smt2` | 2 | `gross = net + round(net·bps/10000)`: `gross ≥ net` for `net ≥ 0, bps ≥ 0`; `gross` is non-decreasing in `net`; every rounding mode. |
 | WER-12 | `proof/smt/wer12_proration_bounds.smt2` | 2 | For `amount A ≥ 0`, `total T > 0`, `0 ≤ kept K ≤ T`: `0 ≤ round(A·K/T) ≤ A`; full-period identity `round(A·T/T) = A` (`K = T`); every rounding mode. |
 
-Total for the whole current suite: 36 files, 246 obligations, 0 `sat`, 0 `unknown`.
+Total for the whole current suite: 37 files, 252 obligations, 0 `sat`, 0 `unknown`.
 The table above lists the arithmetic-core files (WER-06/07/11/12); later lanes add WER-01,
-02, 04, 05, 08, 13-16, 19, 22, 23, 24, 26-31, 34 and 38 files with the same `unsat` outcome.
+02, 04, 05, 08, 13-16, 19, 22, 23, 24, 26-31, 34, 38 and 40 files with the same `unsat` outcome.
 
 ## 2. Encoding and assumptions
 
@@ -121,7 +121,7 @@ unsat wer07_allocate_n2.smt2 (4 checks)
 unsat wer07_allocate_n8.smt2 (4 checks)
 unsat wer07_allocate_n9.smt2 (4 checks)
 ...
-files=36 checks=246 failed=0
+files=37 checks=252 failed=0
 ```
 
 An individual file can also be checked with
@@ -343,4 +343,16 @@ left unchanged; n = 5..9 use the rank key. n = 9 still decides under the default
 per-file timeout; n ≥ 10 is not encoded, so an arbitrary-n (parametric) proof remains
 open (see `docs/LIMITS.md` §16). Wall times were measured on a shared host and are not a
 performance claim: n = 5 ≈ 4–10 s, n = 6 ≈ 4 s, n = 8 ≈ 41 s, n = 9 ≈ 118 s on Z3 5.5.0.
-`sh proof/smt/run.sh` reports `files=36 checks=246 failed=0`.
+`sh proof/smt/run.sh` reports `files=37 checks=252 failed=0`.
+
+## 13. Wave 81 lane B addition: WER-40 ageing bucket conservation
+
+| INV | file | checks | statement |
+|---|---|---:|---|
+| WER-40 | `proof/smt/wer40_aging_bound.smt2` | 6 | Unbounded-integer model of `aging` in `weregild/aging.blood`: three symbolic items with `g_i >= 0`, `0 <= p_i <= g_i` and outstanding `o_i = g_i - p_i`; per-item bucket indicators `b_i0..b_i4` in `{0,1}` summing to 1 and contributions `c_ij` equal to `o_i` when `b_ij = 1` and 0 otherwise; bucket totals `t_j = sum_i c_ij` and `total_minor = sum_i o_i`. Proved: the five bucket totals sum to `total_minor`; for a symbolic bucket index `k` in `0..4`, `t_k` equals the sum of the outstandings of the items assigned to `k`; each item's outstanding is non-negative; the threshold function `bucket(d)` (0 for `d <= 0`, 1 for 1..30, 2 for 31..60, 3 for 61..90, 4 for `d >= 91`) is total on the integers and its five ranges are disjoint and cover `Z`; an item in the 90+ bucket has `d >= 91` and conversely `d >= 91` lands in 90+; and each item's five contributions are non-negative and sum to its outstanding (no loss or duplication). |
+
+`sh proof/smt/run.sh` reports `files=37 checks=252 failed=0` under Z3
+`5.5.0 - 64 bit`. The model fixes the item count at three and abstracts the date
+parsing into an integer day count `d`; the calendar-date validation and
+`days_past_due` civil-day arithmetic are covered by the WER-40 tests, and the
+proof assumes unbounded integers (same `i64` caveat as §5).
