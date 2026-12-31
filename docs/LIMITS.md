@@ -54,7 +54,7 @@ Everything below rests on a dependency or toolchain assumption (see `PROOF_HOLES
 
 ## 3. SMT model-to-kernel refinement
 
-The SMT-LIB2 files (`proof/smt/*.smt2`, 36 files / 246 checks, all `unsat` under Z3
+The SMT-LIB2 files (`proof/smt/*.smt2`, 37 files / 252 checks, all `unsat` under Z3
 `5.5.0 - 64 bit`) prove statements about **manual integer encodings** of the kernel logic
 (transition tables, journal rules, hash structure, rounding/allocation, wire shape), not
 about the Blood code itself. The model-to-kernel link is the T2 differential/FSM/exhaustive
@@ -76,6 +76,11 @@ caveats stated in `docs/SMT_PROOFS.md`:
   (`paid' = paid - amount`, `outstanding' = gross - paid'`) under the refund preconditions:
   conservation, `0 <= paid' <= gross`, strict decrease of paid, and no valid post-state for
   an over-refund. It abstracts the rest of the prior journal and the `i64` bound.
+- WER-40 (`proof/smt/wer40_aging_bound.smt2`, 6 obligations) models three symbolic items
+  and the five fixed buckets: bucket sums equal `total_minor`, each bucket holds exactly
+  its assigned items' outstandings, an item's outstanding is non-negative, the bucket
+  thresholds partition the integers, and `90+` means at least 91 days past due. It fixes
+  the item count at three and abstracts the ISO date parsing into an integer day count.
 - WER-28 (`proof/smt/wer28_anchor.smt2`, 10 obligations) models the mac as an injective
   datatype constructor `(mac key root size)`; SHA-256 collision resistance and key secrecy
   remain the H-02 external assumption, and the model proves the verification rule, not
