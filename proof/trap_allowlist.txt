@@ -52,3 +52,11 @@ weregild/anchor.blood:anchor_mac:index
 weregild/credit.blood:CreditLedger.credited_for:index
 weregild/credit.blood:CreditLedger.apply:index
 weregild/credit.blood:CreditLedger.from_parts:index
+#
+# E-invoice UBL writer: byte scan on a checked 10-byte date buffer, widening casts,
+# percent split by 100 (constant divisor), UTF-8 buffer fallback on a Bytes built from str.
+weregild/einvoice.blood:escape_xml:fallback
+weregild/einvoice.blood:valid_issue_date:index
+weregild/einvoice.blood:valid_issue_date:cast
+weregild/einvoice.blood:vat_percent_text:cast
+weregild/einvoice.blood:vat_percent_text:div

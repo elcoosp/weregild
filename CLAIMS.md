@@ -11,7 +11,7 @@ the reference model), T4 justified residue. Every claim carries a gate (`G0`..`G
 registry; `G0` is the standing gate (no binary float + totals + API invariants) and the
 phase gates map as noted in `inv.toml`.
 
-## Invariants (28, `inv.toml`)
+## Invariants (31, `inv.toml`)
 
 | ID | Statement | Tier | Status | Artifact |
 |---|---|---|---|---|
@@ -43,12 +43,15 @@ phase gates map as noted in `inv.toml`.
 | WER-26 | Store atomic replacement: a save leaves either the old or the new file, never a torn file, and no temp file survives a successful save. | T3 | proven | `proof/wer26_store_atomic.json` |
 | WER-27 | Money addition is commutative and associative on the bounded domain (`a+b = b+a`, `(a+b)+c = a+(b+c)`). | T3 | proven | `proof/wer27_add_algebra.json` |
 | WER-28 | Audit anchor soundness: an `Anchor` (head, size, keyed mac) verifies a log only if the log's Merkle root and length equal the anchored ones and the keyed digest matches, so rollback, extension and rewrite of the log fail verification. | T3 | proven | `proof/wer28_anchor.json` |
+| WER-29 | Credit conservation and over-credit bound: credit-note totals equal the invoice line arithmetic, and the cumulative gross credited against one invoice never exceeds its gross; an over-credit fails `OverCredit` and records nothing. | T3 | proven | — (SMT proof `proof/smt/wer29_credit_bound.smt2`) |
+| WER-30 | Credit numbering and idempotency: `CreditLedger.next_number` issues sequential gap-free zero-padded numbers; a recorded key replays the recorded note, and a refused credit records nothing. | T3 | proven | — (SMT proof `proof/smt/wer30_credit_numbering.smt2`) |
+| WER-31 | E-invoice XML: `to_ubl` emits a deterministic UBL 2.1 / EN 16931 invoice with exact amounts, every text field XML-escaped, and refuses empty invoices, empty fields and malformed dates. | T3 | proven | `proof/wer31_einvoice.json` |
 
-Registry-wide totals (checked against `inv.toml`): 30 invariants — tiers T0 6, T2 1, T3 22,
-T4 1; statuses enforced 6, modeled 1, proven 22, stated 1 (WER-21, the T4 justified
-residue). 20 invariants carry a present SHA-256-stamped JSON artifact under `proof/`; the
+Registry-wide totals (checked against `inv.toml`): 31 invariants — tiers T0 6, T2 1, T3 23,
+T4 1; statuses enforced 6, modeled 1, proven 23, stated 1 (WER-21, the T4 justified
+residue). 21 invariants carry a present SHA-256-stamped JSON artifact under `proof/`; the
 rows without an artifact hash are the six T0 enforced invariants, the SMT-only WER-22
-(`artifact = ""`) and the T4 residue WER-21. WER-01..WER-28 also
+(`artifact = ""`) and the T4 residue WER-21. WER-01..WER-31 also
 carry the
 SMT files, contracts and phase-gate assignments listed in `inv.toml` under
 `extra_artifacts`, `mechanism` and `gate`; read those from the registry.
@@ -60,11 +63,11 @@ on the wave-51 tree (2026-12-30, Blood 0.0.28):
 
 | Gate | Command | Meaning | State |
 |---|---|---|---|
-| G0 | `blood run weregild.gates.main -- weregild` | No binary float in library source (token-level scan; 57 files) + spec/API invariants. | pass |
-| INV-id | `blood run weregild.gates.main -- --inv-map <members>` | Every test cites an INV-id (712 tests scanned, 0 missing); map in `proof/INV_MAP.md`. | pass |
-| API-coverage | `blood run weregild.gates.main -- --api-coverage weregild` | Every public function of package `weregild` maps to an INV-id (190/190 mapped, 190 entries, 0 uncovered, 0 stale; `proof/API_COVERAGE.md`). | pass |
-| trap-audit | `blood run weregild.gates.main -- --trap-audit` | Every trap site in the library is allowlisted/reviewed (79 sites, 79 allowlisted, 0 unreviewed, 0 stale; `docs/TRAP_AUDIT.md`). | pass |
-| SMT | `sh proof/smt/run.sh` | Every `(check-sat)` in `proof/smt/*.smt2` answers `unsat` under Z3 5.5.0 (27 files, 204 checks, 0 failed; `docs/SMT_PROOFS.md`, `proof/z3_proofs.json`). | pass |
+| G0 | `blood run weregild.gates.main -- weregild` | No binary float in library source (token-level scan; 59 files) + spec/API invariants. | pass |
+| INV-id | `blood run weregild.gates.main -- --inv-map <members>` | Every test cites an INV-id (719 tests scanned, 0 missing); map in `proof/INV_MAP.md`. | pass |
+| API-coverage | `blood run weregild.gates.main -- --api-coverage weregild` | Every public function of package `weregild` maps to an INV-id (195/195 mapped, 195 entries, 0 uncovered, 0 stale; `proof/API_COVERAGE.md`). | pass |
+| trap-audit | `blood run weregild.gates.main -- --trap-audit` | Every trap site in the library is allowlisted/reviewed (103 sites, 103 allowlisted, 0 unreviewed, 0 stale; `docs/TRAP_AUDIT.md`). | pass |
+| SMT | `sh proof/smt/run.sh` | Every `(check-sat)` in `proof/smt/*.smt2` answers `unsat` under Z3 5.5.0 (28 files, 211 checks, 0 failed; `docs/SMT_PROOFS.md`, `proof/z3_proofs.json`). | pass |
 
 The registry also assigns phase gates `G0`..`G8` to each invariant (e.g. G1 VAT, G2 invoice
 lifecycle, G3 subscription, G4 usage, G5 FX/format, G6 PDF, G7 audit, G8 wire/store); those
@@ -74,15 +77,15 @@ are recorded per invariant in `inv.toml` and summarised in `docs/STATUS.md`.
 
 | Evidence | Count | Where |
 |---|---:|---|
-| Invariants in the registry | 28 | `inv.toml` |
-| Primary proof artifacts (SHA-256 stamped) | 20 present (the T0 enforced rows, WER-22 and WER-21 carry no artifact hash) | `proof/wer*.json` |
+| Invariants in the registry | 31 | `inv.toml` |
+| Primary proof artifacts (SHA-256 stamped) | 21 present (the T0 enforced rows, WER-22 and WER-21 carry no artifact hash) | `proof/wer*.json` |
 | Contract artifacts (additional, referenced by `extra_artifacts`) | 6 | `proof/wer*_contracts.json` |
-| SMT-LIB2 proof files / obligations | 27 files / 204 checks, 0 failed | `proof/smt/*.smt2`, `docs/SMT_PROOFS.md` |
+| SMT-LIB2 proof files / obligations | 28 files / 211 checks, 0 failed | `proof/smt/*.smt2`, `docs/SMT_PROOFS.md` |
 | External Python-decimal oracle entries | 52,116 entries, 0 failures | `fixtures/goldens.json`, `docs/ORACLE.md`, `proof/oracle_diff.json` |
 | Coag campaign targets | 9 targets; latest run 147,456 executions (16,384 each, seed 20261229); two-seed soak 294,912 executions, 0 failures | `proof/coag_campaign.json`, `docs/FUZZING.md` |
-| Trap sites audited | 79 sites in the library, 79 allowlisted, 0 unreviewed, 0 stale (gate); 106 sites classified in the audit, 0 open | `docs/TRAP_AUDIT.md`, `proof/trap_allowlist.txt` |
-| Test declarations mapped to INV-ids | 712 tests, 0 missing | `proof/INV_MAP.md` |
-| Public functions mapped to INV-ids | 190/190 | `proof/API_COVERAGE.md` |
+| Trap sites audited | 103 sites in the library, 103 allowlisted, 0 unreviewed, 0 stale (gate); 130 sites classified in the audit, 0 open | `docs/TRAP_AUDIT.md`, `proof/trap_allowlist.txt` |
+| Test declarations mapped to INV-ids | 719 tests, 0 missing | `proof/INV_MAP.md` |
+| Public functions mapped to INV-ids | 195/195 | `proof/API_COVERAGE.md` |
 
 Every claim above is backed by the named file or gate; a claim without a live artifact or
 gate is not part of this index. Known gaps and assumptions are stated explicitly in

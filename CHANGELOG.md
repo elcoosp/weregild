@@ -588,3 +588,28 @@ The first release of weregild, the billing and invoicing library for the Blood l
   credited total to equal the sum of its notes' totals; and several doc counts the wave
   touched were stale (54 files, T3 20, 56 sites, 66/72 traps). 5 new tests (712 total),
   79 allowlisted trap sites.
+
+### Wave 57 (EN 16931 / UBL 2.1 invoice XML export)
+
+- New library module `weregild.einvoice`: `Party` (name, VAT id, ISO alpha-2 country),
+  `escape_xml`, `valid_issue_date` and `to_ubl`, which renders a deterministic UBL 2.1
+  invoice XML (document id, issue date, currency, supplier/customer parties with VAT
+  scheme, `TaxTotal`, `LegalMonetaryTotal` and one `cac:InvoiceLine` per line with net,
+  unit price and VAT percent) straight from `Invoice.totals()` and `LineItem.net`.
+- Invariant **WER-31** (T3/proven): golden and injection tests in
+  `weregild/einvoice_tests.blood` (exact amount strings, line counts, byte determinism,
+  5-character escape probe, 6 typed refusals, 11 date probes) plus z3 string proof
+  `proof/smt/wer31_einvoice_escape.smt2` (7 checks) that escaped text never carries a raw
+  `<` or `>` and that entities are well formed. Artifact `proof/wer31_einvoice.json`
+  (67 checks, hashed).
+- Blind review blocked on two live defects, both fixed with regression tests:
+  `valid_issue_date` accepted impossible dates (`2026-02-31`, non-leap `2023-02-29`,
+  `0000-01-01`) — it now uses month lengths and the leap-year rule with year 0001..9999;
+  and `escape_xml` passed C0 control bytes through, so a U+0001 in any text field made the
+  document not well-formed XML — `to_ubl` now refuses a field with a character XML 1.0
+  forbids (`EinvoiceError.InvalidCharacter`, predicate `xml_text_ok`), and blank number or
+  party fields count as missing. Stale doc numbers (badge alt, CLAIMS total, trap count,
+  hashed artifact count, invariant rows for WER-29/30/31, API_COVERAGE snapshot) were
+  refreshed.
+- 7 new tests (719 total), 5 new public functions mapped (195/195), 24 new guarded trap
+  sites allowlisted (103/103), docs (`API.md` section, `ERRORS.md`, `SPEC.md` §3c, README).

@@ -37,6 +37,7 @@ Conventions used below:
 | `weregild.tax` (`weregild/tax.blood`) | `weregild` | `weregild.tax` |
 | `weregild.invoice` (`weregild/invoice.blood`) | `weregild` | `weregild.invoice` |
 | `weregild.credit` (`weregild/credit.blood`) | `weregild` | `weregild.credit` |
+| `weregild.einvoice` (`weregild/einvoice.blood`) | `weregild` | `weregild.einvoice` |
 | `weregild.typed_invoice` (`weregild/typed_invoice.blood`) | `weregild` | `weregild.typed_invoice` |
 | `weregild.subscription` (`weregild/subscription.blood`) | `weregild` | `weregild.subscription` |
 | `weregild.proration` (`weregild/proration.blood`) | `weregild` | `weregild.proration` |
@@ -483,6 +484,40 @@ pub struct CreditLedger<C: weregild.currency.Currency + std.Copy> // opaque: cou
 | `pub fn CreditLedger.credited_lines<C>(ledger: CreditLedger<C>) -> Vec<CreditLine<C>>` | Every credited invoice in first-credit order. |
 | `pub fn CreditLedger.journal<C>(ledger: CreditLedger<C>) -> Vec<CreditJournalRecord<C>>` | Applied journal entries in application order. |
 | `pub fn CreditLedger.from_parts<C>(seq: u64, credited: Vec<CreditLine<C>>, journal: Vec<CreditJournalRecord<C>>) -> CreditLedger<C> fails { std.Malformed }` | Rebuilds a ledger from persisted parts; distinct keys and invoice numbers, credited <= gross, counter below `u64::MAX`. |
+
+---
+
+## weregild.einvoice
+
+UBL 2.1 / EN 16931 invoice XML export (WER-31): a deterministic document over the invoice
+arithmetic with every text field XML-escaped.
+
+```blood
+pub struct Party {
+    pub name: str
+    pub vat_id: str
+    pub country: str
+}
+
+@derive(Copy, Eq, Show)
+pub enum EinvoiceError {
+    EmptyInvoice
+    MissingNumber
+    MissingPartyName
+    MissingPartyVat
+    MissingPartyCountry
+    BadIssueDate
+    InvalidCharacter
+}
+```
+
+| Function | Contract |
+|---|---|
+| `pub fn Party.new(name: str, vat_id: str, country: str) -> Party` | Builds a trade party with a VAT id and ISO alpha-2 country. |
+| `pub fn escape_xml(text: str) -> str` | Escapes `&`, `<`, `>`, `"`, `'` to their predefined entities; other bytes pass through. |
+| `pub fn valid_issue_date(text: str) -> bool` | True for a `YYYY-MM-DD` date: year 0001..9999, month 01..12, day valid for that month and year (leap years included). |
+| `pub fn xml_text_ok(text: str) -> bool` | True when `text` contains no character XML 1.0 forbids (no C0 control except tab/LF/CR, no U+FFFE/U+FFFF). |
+| `pub fn to_ubl<C>(inv: Invoice<C>, seller: Party, buyer: Party, issue_date: str) -> str fails { EinvoiceError, decimal.InvalidScale, std.Overflow }` | Renders the UBL 2.1 invoice: id, issue date, currency, supplier/customer parties, tax total, legal monetary totals and one `cac:InvoiceLine` per line. Refuses an empty or voided invoice, an empty number, an incomplete party and a malformed date. |
 
 ---
 

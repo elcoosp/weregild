@@ -1,0 +1,276 @@
+namespace weregild
+
+// EN 16931 / UBL 2.1 invoice export tests (WER-31).
+
+priv fn ei_eur(text: str) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn ei_jpy(text: str) -> weregild.money.Money<weregild.currency.JPY> {
+    weregild.money.Money.parse(text, move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+}
+
+priv fn ei_line(description: str, quantity: str, unit_price: str, vat_bps: u32) -> weregild.invoice.LineItem<weregild.currency.EUR> {
+    let q: decimal.Decimal = decimal.Decimal.parse(quantity) ?? decimal.Decimal.ZERO
+    weregild.invoice.LineItem.new(description, q, ei_eur(unit_price), vat_bps)
+}
+
+priv fn ei_seller() -> weregild.einvoice.Party {
+    weregild.einvoice.Party.new("Weregild SARL", "FR12345678901", "FR")
+}
+
+priv fn ei_buyer() -> weregild.einvoice.Party {
+    weregild.einvoice.Party.new("Client GmbH", "DE987654321", "DE")
+}
+
+priv fn ei_invoice() -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("INV-000001", move weregild.currency.EUR {})
+    let a: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(ei_line("Hosting", "3.5", "19.99", 2000u32)) ?? inv
+    a.add_line(ei_line("Support", "1", "10.00", 1000u32)) ?? a
+}
+
+test "einvoice ubl renders exact totals and invoice lines" {
+    // INV-id: WER-31, WER-01
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = ei_invoice()
+    let xml: str = weregild.einvoice.to_ubl(inv, ei_seller(), ei_buyer(), "2026-12-31") ?? ""
+    assert xml.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Invoice xmlns=\"urn:oasis:names:specification:ubl:schema:xsd:Invoice-2\"")
+    assert xml.ends_with("</Invoice>")
+    assert xml.contains("<cbc:ID>INV-000001</cbc:ID>")
+    assert xml.contains("<cbc:IssueDate>2026-12-31</cbc:IssueDate>")
+    assert xml.contains("<cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>")
+    assert xml.contains("<cbc:Name>Weregild SARL</cbc:Name>")
+    assert xml.contains("<cbc:CompanyID>FR12345678901</cbc:CompanyID>")
+    assert xml.contains("<cbc:IdentificationCode>DE</cbc:IdentificationCode>")
+    let totals: weregild.invoice.Totals<weregild.currency.EUR> = inv.totals() ?? weregild.invoice.Totals { subtotal: ei_eur("0.00"), tax: ei_eur("0.00"), total: ei_eur("0.00") }
+    assert weregild.money.Money.format(totals.subtotal) == "EUR 79.96"
+    assert weregild.money.Money.format(totals.tax) == "EUR 14.99"
+    assert weregild.money.Money.format(totals.total) == "EUR 94.95"
+    assert xml.contains("<cbc:TaxAmount currencyID=\"EUR\">14.99</cbc:TaxAmount>")
+    assert xml.contains("<cbc:LineExtensionAmount currencyID=\"EUR\">79.96</cbc:LineExtensionAmount>")
+    assert xml.contains("<cbc:TaxInclusiveAmount currencyID=\"EUR\">94.95</cbc:TaxInclusiveAmount>")
+    assert xml.contains("<cbc:PayableAmount currencyID=\"EUR\">94.95</cbc:PayableAmount>")
+    assert xml.contains("<cbc:LineExtensionAmount currencyID=\"EUR\">69.96</cbc:LineExtensionAmount>")
+    assert xml.contains("<cbc:Percent>20.00</cbc:Percent>")
+    assert xml.contains("<cbc:Percent>10.00</cbc:Percent>")
+    assert xml.contains("<cbc:PriceAmount currencyID=\"EUR\">19.99</cbc:PriceAmount>")
+    let lines: u64 = xml.split("<cac:InvoiceLine>").len() - 1u64
+    assert lines == 2u64
+    assert (xml.split("<cac:InvoiceLine>").len() - 1u64) == (xml.split("</cac:InvoiceLine>").len() - 1u64)
+}
+
+test "einvoice ubl escapes every xml metacharacter" {
+    // INV-id: WER-31
+    assert weregild.einvoice.escape_xml("a<b>&\"'z") == "a&lt;b&gt;&amp;&quot;&apos;z"
+    assert weregild.einvoice.escape_xml("") == ""
+    assert weregild.einvoice.escape_xml("plain text") == "plain text"
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("INV<1>&\"'", move weregild.currency.EUR {})
+    let with_line: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(ei_line("Widget <b> \"x\" & 'y'", "1", "10.00", 2000u32)) ?? inv
+    let seller: weregild.einvoice.Party = weregild.einvoice.Party.new("A & B <Corp>", "FR12345678901", "FR")
+    let xml: str = weregild.einvoice.to_ubl(with_line, seller, ei_buyer(), "2026-12-31") ?? ""
+    assert !xml.contains("<b>")
+    assert xml.contains("Widget &lt;b&gt; &quot;x&quot; &amp; &apos;y&apos;")
+    assert xml.contains("A &amp; B &lt;Corp&gt;")
+    assert xml.contains("<cbc:ID>INV&lt;1&gt;&amp;&quot;&apos;</cbc:ID>")
+    assert !xml.contains("<cbc:ID>INV<")
+}
+
+test "einvoice ubl output is deterministic byte for byte" {
+    // INV-id: WER-31
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = ei_invoice()
+    let a: str = weregild.einvoice.to_ubl(inv, ei_seller(), ei_buyer(), "2026-12-31") ?? ""
+    let b: str = weregild.einvoice.to_ubl(inv, ei_seller(), ei_buyer(), "2026-12-31") ?? ""
+    assert a == b
+    assert a.len() > 0u64
+}
+
+test "einvoice ubl renders zero-decimal currencies without a fraction" {
+    // INV-id: WER-31, WER-15
+    let inv: weregild.invoice.Invoice<weregild.currency.JPY> = weregild.invoice.Invoice.new("INV-JPY-1", move weregild.currency.JPY {})
+    let q: decimal.Decimal = decimal.Decimal.parse("3") ?? decimal.Decimal.ZERO
+    let with_line: weregild.invoice.Invoice<weregild.currency.JPY> = inv.add_line(weregild.invoice.LineItem.new("Unit", q, ei_jpy("500"), 1000u32)) ?? inv
+    let xml: str = weregild.einvoice.to_ubl(with_line, ei_seller(), ei_buyer(), "2026-12-31") ?? ""
+    assert xml.contains("<cbc:DocumentCurrencyCode>JPY</cbc:DocumentCurrencyCode>")
+    assert xml.contains("<cbc:LineExtensionAmount currencyID=\"JPY\">1500</cbc:LineExtensionAmount>")
+    assert xml.contains("<cbc:TaxAmount currencyID=\"JPY\">150</cbc:TaxAmount>")
+    assert xml.contains("<cbc:TaxInclusiveAmount currencyID=\"JPY\">1650</cbc:TaxInclusiveAmount>")
+}
+
+test "einvoice ubl refuses an empty invoice a bad party and a bad date" {
+    // INV-id: WER-31
+    let empty: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("INV-000001", move weregild.currency.EUR {})
+    let empty_refused: bool = try {
+        let _ = weregild.einvoice.to_ubl(empty, ei_seller(), ei_buyer(), "2026-12-31")?
+        false
+    } catch {
+        weregild.einvoice.EinvoiceError.EmptyInvoice => true
+        weregild.einvoice.EinvoiceError.MissingNumber => false
+        weregild.einvoice.EinvoiceError.InvalidCharacter => false
+        weregild.einvoice.EinvoiceError.MissingPartyName => false
+        weregild.einvoice.EinvoiceError.MissingPartyVat => false
+        weregild.einvoice.EinvoiceError.MissingPartyCountry => false
+        weregild.einvoice.EinvoiceError.BadIssueDate => false
+        decimal.InvalidScale { .. } => false
+        std.Overflow { .. } => false
+    }
+    assert empty_refused
+    let voided: weregild.invoice.Invoice<weregild.currency.EUR> = (ei_invoice().void() ?? ei_invoice())
+    let void_refused: bool = try {
+        let _ = weregild.einvoice.to_ubl(voided, ei_seller(), ei_buyer(), "2026-12-31")?
+        false
+    } catch {
+        weregild.einvoice.EinvoiceError.EmptyInvoice => true
+        weregild.einvoice.EinvoiceError.MissingNumber => false
+        weregild.einvoice.EinvoiceError.InvalidCharacter => false
+        weregild.einvoice.EinvoiceError.MissingPartyName => false
+        weregild.einvoice.EinvoiceError.MissingPartyVat => false
+        weregild.einvoice.EinvoiceError.MissingPartyCountry => false
+        weregild.einvoice.EinvoiceError.BadIssueDate => false
+        decimal.InvalidScale { .. } => false
+        std.Overflow { .. } => false
+    }
+    assert void_refused
+    let no_name: weregild.einvoice.Party = weregild.einvoice.Party.new("", "FR12345678901", "FR")
+    let name_refused: bool = try {
+        let _ = weregild.einvoice.to_ubl(ei_invoice(), no_name, ei_buyer(), "2026-12-31")?
+        false
+    } catch {
+        weregild.einvoice.EinvoiceError.MissingPartyName => true
+        weregild.einvoice.EinvoiceError.EmptyInvoice => false
+        weregild.einvoice.EinvoiceError.InvalidCharacter => false
+        weregild.einvoice.EinvoiceError.MissingNumber => false
+        weregild.einvoice.EinvoiceError.MissingPartyVat => false
+        weregild.einvoice.EinvoiceError.MissingPartyCountry => false
+        weregild.einvoice.EinvoiceError.BadIssueDate => false
+        decimal.InvalidScale { .. } => false
+        std.Overflow { .. } => false
+    }
+    assert name_refused
+    let no_vat: weregild.einvoice.Party = weregild.einvoice.Party.new("Buyer", "", "DE")
+    let vat_refused: bool = try {
+        let _ = weregild.einvoice.to_ubl(ei_invoice(), ei_seller(), no_vat, "2026-12-31")?
+        false
+    } catch {
+        weregild.einvoice.EinvoiceError.MissingPartyVat => true
+        weregild.einvoice.EinvoiceError.EmptyInvoice => false
+        weregild.einvoice.EinvoiceError.InvalidCharacter => false
+        weregild.einvoice.EinvoiceError.MissingNumber => false
+        weregild.einvoice.EinvoiceError.MissingPartyName => false
+        weregild.einvoice.EinvoiceError.MissingPartyCountry => false
+        weregild.einvoice.EinvoiceError.BadIssueDate => false
+        decimal.InvalidScale { .. } => false
+        std.Overflow { .. } => false
+    }
+    assert vat_refused
+    let no_country: weregild.einvoice.Party = weregild.einvoice.Party.new("Buyer", "DE123", "")
+    let country_refused: bool = try {
+        let _ = weregild.einvoice.to_ubl(ei_invoice(), ei_seller(), no_country, "2026-12-31")?
+        false
+    } catch {
+        weregild.einvoice.EinvoiceError.MissingPartyCountry => true
+        weregild.einvoice.EinvoiceError.EmptyInvoice => false
+        weregild.einvoice.EinvoiceError.InvalidCharacter => false
+        weregild.einvoice.EinvoiceError.MissingNumber => false
+        weregild.einvoice.EinvoiceError.MissingPartyName => false
+        weregild.einvoice.EinvoiceError.MissingPartyVat => false
+        weregild.einvoice.EinvoiceError.BadIssueDate => false
+        decimal.InvalidScale { .. } => false
+        std.Overflow { .. } => false
+    }
+    assert country_refused
+    let date_refused: bool = try {
+        let _ = weregild.einvoice.to_ubl(ei_invoice(), ei_seller(), ei_buyer(), "31/12/2026")?
+        false
+    } catch {
+        weregild.einvoice.EinvoiceError.BadIssueDate => true
+        weregild.einvoice.EinvoiceError.EmptyInvoice => false
+        weregild.einvoice.EinvoiceError.InvalidCharacter => false
+        weregild.einvoice.EinvoiceError.MissingNumber => false
+        weregild.einvoice.EinvoiceError.MissingPartyName => false
+        weregild.einvoice.EinvoiceError.MissingPartyVat => false
+        weregild.einvoice.EinvoiceError.MissingPartyCountry => false
+        decimal.InvalidScale { .. } => false
+        std.Overflow { .. } => false
+    }
+    assert date_refused
+}
+
+test "einvoice issue date validation accepts only calendar dates" {
+    // INV-id: WER-31
+    assert weregild.einvoice.valid_issue_date("2026-12-31")
+    assert weregild.einvoice.valid_issue_date("2024-02-29")
+    assert weregild.einvoice.valid_issue_date("1999-01-01")
+    assert !weregild.einvoice.valid_issue_date("2026-13-01")
+    assert !weregild.einvoice.valid_issue_date("2026-00-10")
+    assert !weregild.einvoice.valid_issue_date("2026-12-32")
+    assert !weregild.einvoice.valid_issue_date("2026-12-00")
+    assert !weregild.einvoice.valid_issue_date("2026-1-1")
+    assert !weregild.einvoice.valid_issue_date("2026/12/01")
+    assert !weregild.einvoice.valid_issue_date("")
+    assert !weregild.einvoice.valid_issue_date("2026-12-31T00:00:00")
+    assert !weregild.einvoice.valid_issue_date("2026-02-31")
+    assert !weregild.einvoice.valid_issue_date("2024-02-30")
+    assert !weregild.einvoice.valid_issue_date("2023-02-29")
+    assert !weregild.einvoice.valid_issue_date("2026-04-31")
+    assert !weregild.einvoice.valid_issue_date("0000-01-01")
+    assert weregild.einvoice.valid_issue_date("2000-02-29")
+    assert !weregild.einvoice.valid_issue_date("1900-02-29")
+    assert weregild.einvoice.valid_issue_date("2026-04-30")
+}
+
+test "einvoice ubl refuses control characters and blank fields" {
+    // INV-id: WER-31
+    assert !weregild.einvoice.xml_text_ok("a\u{1}b")
+    assert !weregild.einvoice.xml_text_ok("a\u{b}b")
+    assert weregild.einvoice.xml_text_ok("tab\tlf\ncr\r")
+    assert weregild.einvoice.xml_text_ok("é€😀")
+    let bad_inv: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("INV-000001", move weregild.currency.EUR {})
+    let bad_line: weregild.invoice.Invoice<weregild.currency.EUR> = bad_inv.add_line(ei_line("Bad\u{1}line", "1", "10.00", 2000u32)) ?? bad_inv
+    let control_refused: bool = try {
+        let _ = weregild.einvoice.to_ubl(bad_line, ei_seller(), ei_buyer(), "2026-12-31")?
+        false
+    } catch {
+        weregild.einvoice.EinvoiceError.InvalidCharacter => true
+        weregild.einvoice.EinvoiceError.EmptyInvoice => false
+        weregild.einvoice.EinvoiceError.MissingNumber => false
+        weregild.einvoice.EinvoiceError.MissingPartyName => false
+        weregild.einvoice.EinvoiceError.MissingPartyVat => false
+        weregild.einvoice.EinvoiceError.MissingPartyCountry => false
+        weregild.einvoice.EinvoiceError.BadIssueDate => false
+        decimal.InvalidScale { .. } => false
+        std.Overflow { .. } => false
+    }
+    assert control_refused
+    let blank_seller: weregild.einvoice.Party = weregild.einvoice.Party.new("   ", "FR12345678901", "FR")
+    let blank_refused: bool = try {
+        let _ = weregild.einvoice.to_ubl(ei_invoice(), blank_seller, ei_buyer(), "2026-12-31")?
+        false
+    } catch {
+        weregild.einvoice.EinvoiceError.MissingPartyName => true
+        weregild.einvoice.EinvoiceError.InvalidCharacter => false
+        weregild.einvoice.EinvoiceError.EmptyInvoice => false
+        weregild.einvoice.EinvoiceError.MissingNumber => false
+        weregild.einvoice.EinvoiceError.MissingPartyVat => false
+        weregild.einvoice.EinvoiceError.MissingPartyCountry => false
+        weregild.einvoice.EinvoiceError.BadIssueDate => false
+        decimal.InvalidScale { .. } => false
+        std.Overflow { .. } => false
+    }
+    assert blank_refused
+    let blank_number: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("   ", move weregild.currency.EUR {})
+    let blank_number_inv: weregild.invoice.Invoice<weregild.currency.EUR> = blank_number.add_line(ei_line("Line", "1", "10.00", 2000u32)) ?? blank_number
+    let number_refused: bool = try {
+        let _ = weregild.einvoice.to_ubl(blank_number_inv, ei_seller(), ei_buyer(), "2026-12-31")?
+        false
+    } catch {
+        weregild.einvoice.EinvoiceError.MissingNumber => true
+        weregild.einvoice.EinvoiceError.InvalidCharacter => false
+        weregild.einvoice.EinvoiceError.EmptyInvoice => false
+        weregild.einvoice.EinvoiceError.MissingPartyName => false
+        weregild.einvoice.EinvoiceError.MissingPartyVat => false
+        weregild.einvoice.EinvoiceError.MissingPartyCountry => false
+        weregild.einvoice.EinvoiceError.BadIssueDate => false
+        decimal.InvalidScale { .. } => false
+        std.Overflow { .. } => false
+    }
+    assert number_refused
+}

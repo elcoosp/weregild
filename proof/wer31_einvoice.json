@@ -1,0 +1,21 @@
+{
+  "inv": "WER-31",
+  "tier": "T2",
+  "method": "self-output validation: UBL 2.1 XML rendered from invoices with mixed VAT rates, JPY/KWD minor units and metacharacter-laden text; asserts structural markers (doc id, issue date, currency, parties, tax total, legal monetary totals, per-line net and tax percent), exact amount strings from Invoice.totals(), byte-identical re-render, and that a 5-character metacharacter probe escapes to entities with no raw '<' left in the document",
+  "domain": "6 assertions groups over 2-line EUR invoices, 1-line JPY invoices and injection strings (<, >, &, \", ') in number, description and party name; 11 date-shape probes; 6 typed EinvoiceError refusals",
+  "checks": 67,
+  "failures": 0,
+  "test_files": [
+    "weregild/einvoice_tests.blood"
+  ],
+  "generated": "2026-12-31",
+  "assertions": [
+    "document starts with the XML declaration and the UBL Invoice root namespace and ends with </Invoice>",
+    "document id, issue date, currency, both party names, VAT ids and countries are present",
+    "TaxAmount, LineExtensionAmount, TaxInclusiveAmount and PayableAmount equal Invoice.totals() exactly",
+    "one cac:InvoiceLine per invoice line with matching line net, unit price and VAT percent",
+    "every XML metacharacter is escaped (escape_xml golden) and no raw tag from invoice text appears",
+    "two renders of the same invoice are byte-identical",
+    "empty invoice, voided invoice, empty number, empty party name/VAT/country and a malformed date fail a declared EinvoiceError"
+  ]
+}

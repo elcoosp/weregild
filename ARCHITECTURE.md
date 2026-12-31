@@ -35,6 +35,7 @@ weregild/
   tax/           # comptime VAT rules
   invoice/       # typed invoice lifecycle
   credit/        # credit notes + credit ledger (over-credit bound)
+  einvoice/      # UBL 2.1 / EN 16931 invoice XML export
   subscription/  # proration
   usage/         # event ingestion
   fx/            # ECB rates

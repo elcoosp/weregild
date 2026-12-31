@@ -12,14 +12,14 @@ classified as guarded, unreachable, checked (declared failure), or open.
 
 | Category | Sites | Guarded / unreachable / checked | Open caveats |
 |---|---:|---:|---:|
-| Indexing (`x[i]`, `[0]`) | 43 | 43 | 0 |
-| Division / checked decimal operations | 20 | 20 | 0 |
+| Indexing (`x[i]`, `[0]`) | 55 | 55 | 0 |
+| Division / checked decimal operations | 21 | 21 | 0 |
 | Integer conversions + wrapping arithmetic (private contract helper) | 2 | 2 | 0 |
-| Integer conversions | 7 | 7 | 0 |
-| `??` fallbacks | 5 | 5 | 0 |
+| Integer conversions | 17 | 17 | 0 |
+| `??` fallbacks | 6 | 6 | 0 |
 | Arithmetic that could trap | 16 | 16 | 0 |
 | T1 `ensures` contract checks | 13 | 13 | 0 |
-| **Total** | **106** | **106** | **0** |
+| **Total** | **130** | **130** | **0** |
 
 - `assert` sites in library source: **0** (grep-verified).
 - Native `/` operator sites in library source: **0**; every division is a `decimal.Decimal`
@@ -93,6 +93,14 @@ part of the declared `fails` set.
 | 41 | `weregild/credit.blood:342` | CreditLedger.from_parts: `journal[b3]` note check | guarded: b3 < n = journal.len() | — |
 | 42 | `weregild/credit.blood:351` | CreditLedger.from_parts: `credited[c]` membership scan | guarded: c < m | — |
 | 43 | `weregild/credit.blood:337` | CreditLedger.from_parts: sum equality against view | guarded: same loop, a2 < m | — |
+| 44 | `weregild/einvoice.blood:60` | valid_issue_date: length probe `buf[4]` | guarded: length == 10 checked first | — |
+| 45 | `weregild/einvoice.blood:60` | valid_issue_date: `buf[7]` | guarded: length == 10 checked first | — |
+| 46 | `weregild/einvoice.blood:64` | valid_issue_date: digit scan `buf[i]` | guarded: i < 10 = buffer length | — |
+| 47 | `weregild/einvoice.blood:64` | valid_issue_date: digit scan `buf[i]` (second read) | guarded: i < 10 | — |
+| 48 | `weregild/einvoice.blood:68` | valid_issue_date: month tens `buf[5]` | guarded: length 10, digit range checked | — |
+| 49 | `weregild/einvoice.blood:68` | valid_issue_date: month units `buf[6]` | guarded: same | — |
+| 50 | `weregild/einvoice.blood:69` | valid_issue_date: day tens `buf[8]` | guarded: same | — |
+| 51 | `weregild/einvoice.blood:69` | valid_issue_date: day units `buf[9]` | guarded: same | — |
 
 ## Division / checked decimal operations
 
@@ -229,8 +237,8 @@ Allowlist format (`proof/trap_allowlist.txt`): one entry per line as
 authorizes every site of that kind in that function; a function with several
 sites of one kind needs only one row. Blank lines and `#` comments are ignored.
 
-Current snapshot (2026-12-31, Blood 0.0.28 on the wave-56 tree): **79 sites found,
-79 allowlisted, 0 unreviewed, 0 stale** (live output of `--trap-audit`). Every site
+Current snapshot (2026-12-31, Blood 0.0.28 on the wave-57 tree): **103 sites found,
+103 allowlisted, 0 unreviewed, 0 stale** (live output of `--trap-audit`). Every site
 is the guarded / unreachable / checked site described above: indexing is bounded
 by a dominating check or early return (including the five `vat.table_valid` sites
 bounded by `0..table.len()` loops), narrowing casts are widening (`u32 -> u64`,

@@ -60,6 +60,16 @@ obligations.
   - a repeated key returns the recorded note as `Replayed` without changing the credited
     total, the journal or the counter; a refusal records nothing (WER-30).
 
+## 3c. E-invoice export
+
+- `weregild.einvoice.to_ubl` renders a UBL 2.1 / EN 16931 invoice: document id, issue date
+  (`YYYY-MM-DD`), currency code, supplier and customer parties (name, VAT id, country),
+  `TaxTotal`, `LegalMonetaryTotal` (line extension, tax exclusive, tax inclusive, payable)
+  and one `cac:InvoiceLine` per line with its net, unit price and VAT percent.
+- Amounts are the invoice arithmetic of §3 (single rounding, exact minor units); the text
+  of every field is escaped (`&`, `<`, `>`, `"`, `'`) so invoice text cannot inject markup.
+- The output is byte-identical for identical inputs (WER-31).
+
 ## 4. Subscription proration
 
 - `Cycle` is a half-open day range `[start_day, end_day)`; length must fit in `i64`.

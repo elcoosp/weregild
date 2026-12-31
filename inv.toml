@@ -362,3 +362,15 @@ artifact_hash = ""
 gate = "G2"
 status = "proven"
 extra_artifacts = ["proof/smt/wer30_credit_numbering.smt2"]
+
+[[inv]]
+id = "WER-31"
+statement = "E-invoice XML: to_ubl emits a deterministic UBL 2.1 / EN 16931 invoice document whose tax total, legal monetary totals and per-line nets equal the invoice arithmetic exactly, whose every text field is XML-escaped (no raw '<', '>' or '&' from invoice text), and which refuses an empty or voided invoice, an empty number, an incomplete party or a malformed issue date with a declared EinvoiceError."
+tier = "T3"
+target = "T2"
+mechanism = "self-output golden and injection tests in weregild/einvoice_tests.blood (exact amount strings, line count, byte determinism, 5-char escape probe, 6 typed refusals, 11 date probes); z3 SMT-LIB2 string proof that the escape map never emits a raw '<' or '>', leaves ordinary characters unchanged and produces well-formed entities (proof/smt/wer31_einvoice_escape.smt2)"
+artifact = "proof/wer31_einvoice.json"
+artifact_hash = "sha256:940456d04268e17a3c5b783a18900bc471fcf797c2ec91577f87c806719ddcba"
+gate = "G6"
+status = "proven"
+extra_artifacts = ["proof/smt/wer31_einvoice_escape.smt2"]

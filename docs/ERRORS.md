@@ -277,6 +277,14 @@ pub enum CreditError {
 Infallible: `CreditNote.new`, `line_count`, `CreditOutcome.note`, `key`, `is_applied`,
 `is_replayed`, `CreditLedger.new`, `sequence`, `note_count`, `credited_for`.
 
+### `weregild.einvoice`
+
+| Function | `fails` | Triggers and notes |
+|---|---|---|
+| `to_ubl` | `{ EinvoiceError, decimal.InvalidScale, std.Overflow }` | `EmptyInvoice` for an empty or Void invoice, `MissingNumber` for a blank number, `MissingPartyName`/`MissingPartyVat`/`MissingPartyCountry` for a blank party field, `BadIssueDate` for a date that is not a real calendar day `YYYY-MM-DD`, `InvalidCharacter` when a text field contains a character XML 1.0 forbids. |
+
+Infallible: `Party.new`, `escape_xml`, `valid_issue_date`, `xml_text_ok`.
+
 ### `weregild.subscription`
 
 | Function | `fails` | Triggers and notes |
