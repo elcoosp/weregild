@@ -12,7 +12,7 @@
     <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.1.0-blue?style=flat-square" alt="Version 0.1.0"/></a>
     <a href="LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square" alt="License: MIT OR Apache-2.0"/></a>
     <a href="workspace.blood"><img src="https://img.shields.io/badge/blood-0.0.28-B3122E?style=flat-square" alt="Blood toolchain 0.0.28"/></a>
-    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-726%20passing-brightgreen?style=flat-square" alt="Tests passing"/></a>
+    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-730%20passing-brightgreen?style=flat-square" alt="Tests passing"/></a>
     <a href="CLAIMS.md"><img src="https://img.shields.io/badge/unsafe-0-brightgreen?style=flat-square" alt="Zero unsafe"/></a>
     <a href="inv.toml"><img src="https://img.shields.io/badge/proof-31%20invariants-B3122E?style=flat-square" alt="23 proven invariants"/></a>
   </p>
@@ -90,8 +90,9 @@ done
 - **Audit chain, wire codecs and durable store** — SHA-256 hash chain with Merkle roots and
   an external anchor, validated JSON codecs, atomic file persistence (invoices, invoice
   books, credit ledgers, usage events, audit and anchor).
-- **PDF invoices** — a from-scratch PDF 1.7 writer with byte-accurate xref, escaping and
-  deterministic output.
+- **PDF invoices and credit notes** — a from-scratch PDF 1.7 writer with byte-accurate
+  xref, escaping and deterministic output; `render_credit_note` prints the credited
+  invoice number on the document.
 - **Proof, not just tests** — 31 registered invariants, 28 z3 SMT files (211 checks), an
   integer reference model as differential oracle, 9 coag fuzz targets and four gate
   binaries.
@@ -175,7 +176,7 @@ sh proof/smt/run.sh                                             # 28 files / 211
 > change before a tagged release.
 
 - Toolchain: Blood 0.0.28 (`workspace.blood`), macOS arm64 in CI.
-- Tests: 726 passing, 0 failing; API coverage 195/195; trap audit 103/103 allowlisted; SMT
+- Tests: 730 passing, 0 failing; API coverage 195/195; trap audit 103/103 allowlisted; SMT
   28 files / 211 checks unsat; benchmarks 48 rows with `slo.toml` budgets.
 - Honest limits are listed in [docs/LIMITS.md](docs/LIMITS.md) (no `fsync`, keyed digest not
   HMAC for the anchor, allocation proof for n = 2..4 only, no locale decimal parsing, no

@@ -21,7 +21,48 @@ pub struct InvoiceDoc {
     pub total: str,
     pub date: str = "",
     pub footer: str = "",
+    pub items: Vec<InvoiceLine> = [],
+    pub title: str = "",
+    pub reference: str = ""
+}
+
+/// A credit note rendered as a laid-out PDF: the same table and totals as an invoice
+/// under a `CREDIT NOTE` banner that names the credited invoice (WER-16).
+pub struct CreditNoteDoc {
+    pub number: str,
+    pub invoice_number: str,
+    pub seller: str,
+    pub buyer: str,
+    pub currency: str,
+    pub lines: Vec<str>,
+    pub subtotal: str,
+    pub tax: str,
+    pub total: str,
+    pub date: str = "",
+    pub footer: str = "",
     pub items: Vec<InvoiceLine> = []
+}
+
+/// Renders a `CreditNoteDoc` as a laid-out PDF 1.7 credit note: the invoice layout with
+/// the `CREDIT NOTE` title and a `Credits invoice: <number>` reference on the date line,
+/// paginated at `weregild.pdf.ROWS_PER_PAGE` rows per A4 page.
+pub fn render_credit_note(note: CreditNoteDoc) -> Vec<u8> {
+    let doc = InvoiceDoc {
+        number: note.number.clone(),
+        seller: note.seller.clone(),
+        buyer: note.buyer.clone(),
+        currency: note.currency.clone(),
+        lines: note.lines.clone(),
+        subtotal: note.subtotal.clone(),
+        tax: note.tax.clone(),
+        total: note.total.clone(),
+        date: note.date.clone(),
+        footer: note.footer.clone(),
+        items: note.items.clone(),
+        title: "CREDIT NOTE",
+        reference: note.invoice_number.clone(),
+    }
+    render_invoice(doc)
 }
 
 /// Escapes a PDF literal string: backslash, both parentheses and the control bytes

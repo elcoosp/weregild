@@ -158,28 +158,63 @@ priv fn push_row(mut out: std.bytes.Bytes, invoice: InvoiceDoc, index: u64, y: u
 
 priv fn render_page(invoice: InvoiceDoc, page_index: u64, total_pages: u64, total_rows: u64) -> str {
     let out = std.bytes.Bytes.new()
-    let rows_start: u64 = if page_index == 0u64 { 654u64 } else { 744u64 }
+    let has_reference: bool = !invoice.reference.is_empty()
+    let rows_start: u64 = if page_index == 0u64 {
+        if !has_reference {
+            654u64
+        } else if invoice.date.is_empty() {
+            670u64
+        } else {
+            654u64
+        }
+    } else {
+        744u64
+    }
+    let label: str = if invoice.title.is_empty() { "Invoice" } else { invoice.title }
+    let number_budget: u64 = if invoice.title.is_empty() { 50u64 } else { 28u64 }
     if page_index == 0u64 {
         out.push_str("0.9 g 50 770 495 40 re f 0 g\n")
-        push_text(mut out, 60u64, 782u64, 18u64, "INVOICE")
-        let number_text = "Invoice: ${clip_text(invoice.number, 50u64)}"
+        let heading: str = if invoice.title.is_empty() { "INVOICE" } else { invoice.title }
+        push_text(mut out, 60u64, 782u64, 18u64, clip_text(heading, 40u64))
+        let number_text = "${label}: ${clip_text(invoice.number, number_budget)}"
         push_right(mut out, 535u64, 784u64, 11u64, number_text)
-        if !invoice.date.is_empty() {
-            push_text(mut out, 50u64, 750u64, 10u64, "Date: ${clip_text(invoice.date, FIELD_MAX_CHARS)}")
+        if !has_reference {
+            if !invoice.date.is_empty() {
+                push_text(mut out, 50u64, 750u64, 10u64, "Date: ${clip_text(invoice.date, FIELD_MAX_CHARS)}")
+            }
+            push_text(mut out, 50u64, 732u64, 10u64, "Seller: ${clip_text(invoice.seller, FIELD_MAX_CHARS)}")
+            push_text(mut out, 50u64, 716u64, 10u64, "Buyer: ${clip_text(invoice.buyer, FIELD_MAX_CHARS)}")
+            push_text(
+                mut out,
+                50u64,
+                700u64,
+                10u64,
+                "Currency: ${clip_text(invoice.currency, FIELD_MAX_CHARS)}",
+            )
+            push_table_header(mut out, 678u64)
+            push_rule(mut out, 670u64)
+        } else {
+            let y: u64 = 750u64
+            let y1: u64 = if invoice.date.is_empty() {
+                y
+            } else {
+                push_text(mut out, 50u64, y, 10u64, "Date: ${clip_text(invoice.date, FIELD_MAX_CHARS)}")
+                y - 16u64
+            }
+            push_text(mut out, 50u64, y1, 10u64, "Credits invoice: ${clip_text(invoice.reference, 50u64)}")
+            let y2: u64 = y1 - 16u64
+            push_text(mut out, 50u64, y2, 10u64, "Seller: ${clip_text(invoice.seller, FIELD_MAX_CHARS)}")
+            let y3: u64 = y2 - 16u64
+            push_text(mut out, 50u64, y3, 10u64, "Buyer: ${clip_text(invoice.buyer, FIELD_MAX_CHARS)}")
+            let y4: u64 = y3 - 16u64
+            push_text(mut out, 50u64, y4, 10u64, "Currency: ${clip_text(invoice.currency, FIELD_MAX_CHARS)}")
+            let y5: u64 = y4 - 8u64
+            push_table_header(mut out, y5)
+            push_rule(mut out, y5 - 8u64)
         }
-        push_text(mut out, 50u64, 732u64, 10u64, "Seller: ${clip_text(invoice.seller, FIELD_MAX_CHARS)}")
-        push_text(mut out, 50u64, 716u64, 10u64, "Buyer: ${clip_text(invoice.buyer, FIELD_MAX_CHARS)}")
-        push_text(
-            mut out,
-            50u64,
-            700u64,
-            10u64,
-            "Currency: ${clip_text(invoice.currency, FIELD_MAX_CHARS)}",
-        )
-        push_table_header(mut out, 678u64)
-        push_rule(mut out, 670u64)
     } else {
-        let compact = "Invoice ${clip_text(invoice.number, 60u64)} (continued)"
+        let compact_budget: u64 = if invoice.title.is_empty() { 60u64 } else { 40u64 }
+        let compact = "${label} ${clip_text(invoice.number, compact_budget)} (continued)"
         push_text(mut out, 50u64, 800u64, 12u64, compact)
         push_rule(mut out, 788u64)
         push_table_header(mut out, 768u64)

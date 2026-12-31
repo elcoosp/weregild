@@ -186,7 +186,7 @@ extra_artifacts = ["proof/wer15_wire_contracts.json", "proof/smt/wer15_wire_roun
 
 [[inv]]
 id = "WER-16"
-statement = "PDF well-formedness: every emitted document starts with %PDF-1.7, ends with %%EOF, carries a byte-accurate xref, validates through pkg/pdf with the expected page count, and is deterministic for identical inputs."
+statement = "PDF well-formedness: every emitted invoice or credit note starts with %PDF-1.7, ends with %%EOF, carries a byte-accurate xref, validates through pkg/pdf with the expected page count, shows its exact subtotal, tax and total, and is deterministic for identical inputs."
 tier = "T3"
 target = "T2"
 mechanism = "self-output translation validation through pkg/pdf (parse + page count) over exhaustive small layouts + determinism check; external oracle residue T4 (pkg/pdf validator is the T4 oracle, proof/wer16_pdf.json); z3 SMT-LIB2 prefix-sum proof that accumulated object offsets are strictly increasing and the xref reader walks k objects in order (byte-level pkg/pdf validation stays the oracle)"

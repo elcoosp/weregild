@@ -654,3 +654,22 @@ The first release of weregild, the billing and invoicing library for the Blood l
   bad decimals fail with `credit error:` and exit 1.
 - 2 new CLI tests (`weregild.cli/cli_credit_tests.blood`, 726 total) and 14 new cases in
   `tools/cli_adversarial.sh` (49 passed, 0 failed).
+
+### Wave 60 (credit note PDFs)
+
+- `weregild.pdf` gains `CreditNoteDoc` and `render_credit_note`: a credit note prints
+  through the invoice layout under a `CREDIT NOTE` banner, with `CREDIT NOTE: <number>`
+  in the header and `Credits invoice: <invoice_number>` on the date line. `InvoiceDoc`
+  gains optional `title` and `reference` fields (defaults keep every existing constructor
+  valid).
+- Blind review blocked on two live defects, both fixed: a credit note longer than one
+  page printed `Invoice <number> (continued)` on page 2+ instead of the credit-note label,
+  and the date and `Credits invoice:` reference shared one line that overflowed the page
+  when either was long (the reference could fall off-page entirely). The continued header
+  now uses the document title, the reference has its own line in a compact header block,
+  and the header number/reference budgets are clipped for credit notes; invoice bytes are
+  unchanged.
+- WER-16 statement extended to credit notes; 4 new tests in
+  `weregild.pdf/credit_pdf_tests.blood` (730 total) validate the output through `pkg/pdf`
+  (version 1.7, page count, extracted text) and cover the multi-page boundary, the
+  continued-page label, the reference clipping and byte determinism.

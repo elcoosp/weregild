@@ -908,12 +908,31 @@ pub struct InvoiceDoc {
     pub total: str,
     pub date: str = "",
     pub footer: str = "",
+    pub items: Vec<InvoiceLine> = [],
+    pub title: str = "",
+    pub reference: str = ""
+}
+
+pub struct CreditNoteDoc {
+    pub number: str,
+    pub invoice_number: str,
+    pub seller: str,
+    pub buyer: str,
+    pub currency: str,
+    pub lines: Vec<str>,
+    pub subtotal: str,
+    pub tax: str,
+    pub total: str,
+    pub date: str = "",
+    pub footer: str = "",
     pub items: Vec<InvoiceLine> = []
 }
 ```
 
 `lines` render in the description column; non-empty `items` populate the four-column table
-(description, qty, unit price, amount). `date`, `footer` and `items` default to empty.
+(description, qty, unit price, amount). `date`, `footer`, `items`, `title` and `reference`
+default to empty; an empty `title` renders the `INVOICE` banner, a `reference` adds
+`Credits invoice: <number>` to the date line.
 
 | Signature | Description |
 |---|---|
@@ -921,6 +940,7 @@ pub struct InvoiceDoc {
 | `pub fn bytes_to_str(bytes: [u8]) -> str fails { std.Malformed }` | Decodes PDF bytes back to text when they are valid UTF-8. |
 | `pub fn text_page(lines: [str]) -> Vec<u8>` | Produces a valid one-page PDF 1.7 with one text line per entry of `lines`. |
 | `pub fn render_invoice(invoice: InvoiceDoc) -> Vec<u8>` | Renders an `InvoiceDoc` as a laid-out PDF 1.7 invoice, paginating at `ROWS_PER_PAGE` rows per page. |
+| `pub fn render_credit_note(note: CreditNoteDoc) -> Vec<u8>` | Renders a `CreditNoteDoc` through the invoice layout with a `CREDIT NOTE` banner, a `CREDIT NOTE: <number>` header and a `Credits invoice: <invoice_number>` reference on the date line. |
 | `pub fn text_width(text: str, size: u64) -> u64` | Deterministic conservative text width in points (7/10 em per byte, integer only). |
 | `pub fn clip_text(text: str, max_chars: u64) -> str` | Clips to `max_chars` Unicode code points; when clipping, keeps `max_chars - 3` code points plus `"..."`. |
 | `pub fn page_count_for_rows(row_count: u64) -> u64` | Number of pages for `row_count` invoice rows (`1` for zero rows). |

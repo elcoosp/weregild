@@ -1,0 +1,121 @@
+namespace weregild.pdf
+
+// WER-16 — credit note PDF rendering: structural validation through pkg/pdf, exact
+// totals in the extracted text, the credit-note banner and reference, page count and
+// byte determinism.
+
+priv fn cn_doc(rows: u64) -> weregild.pdf.CreditNoteDoc {
+    let lines: Vec<str> = Vec.with_capacity(rows)
+    let i: u64 = 0u64
+    while i < rows {
+        let out = std.bytes.Bytes.new()
+        out.push_str("Credited row ")
+        out.push_u64(i)
+        lines.push(out.to_str() ?? "")
+        i += 1u64
+    }
+    weregild.pdf.CreditNoteDoc {
+        number: "CN-2026-001",
+        invoice_number: "INV-2026-001",
+        seller: "Weregild SARL",
+        buyer: "Client GmbH",
+        currency: "EUR",
+        lines,
+        subtotal: "24.00",
+        tax: "0.00",
+        total: "24.00",
+        date: "2026-12-31",
+    }
+}
+
+priv fn cn_extract(bytes: [u8]) -> str fails { pdf.Error } {
+    let doc = pdf.parse_doc(bytes)?
+    let pages = pdf.collect_pages(bytes, mut doc)?
+    let out = std.bytes.Bytes.new()
+    pdf.extract_all_text(bytes, mut doc, pages.view_of(), mut out)?
+    out.to_str() ?? ""
+}
+
+test "pdf credit note validates and names the credited invoice" {
+    // INV-id: WER-16
+    let first: Vec<u8> = weregild.pdf.render_credit_note(cn_doc(2u64))
+    let second: Vec<u8> = weregild.pdf.render_credit_note(cn_doc(2u64))
+    let raw: str = weregild.pdf.bytes_to_str(first.view_of()) ?? ""
+    assert raw.starts_with("%PDF-1.7")
+    assert raw.ends_with("%%EOF")
+    assert first == second
+    let parsed = pdf.parse_doc(first.view_of())?
+    let summary = pdf.check_doc(first.view_of(), mut parsed)?
+    assert summary.version.major == 1u8
+    assert summary.version.minor == 7u8
+    assert summary.pages == 1u64
+    let text: str = cn_extract(first.view_of())?
+    assert text.contains("CREDIT NOTE")
+    assert text.contains("CREDIT NOTE: CN-2026-001")
+    assert text.contains("Credits invoice: INV-2026-001")
+    assert text.contains("Date: 2026-12-31")
+    assert text.contains("Subtotal: 24.00")
+    assert text.contains("Tax: 0.00")
+    assert text.contains("Total: 24.00")
+    assert text.contains("Credited row 0")
+    assert text.contains("Credited row 1")
+    assert !text.contains("INVOICE")
+}
+
+test "pdf credit note paginates at the row budget" {
+    // INV-id: WER-16
+    let rows: u64 = weregild.pdf.ROWS_PER_PAGE + 1u64
+    let bytes: Vec<u8> = weregild.pdf.render_credit_note(cn_doc(rows))
+    let parsed = pdf.parse_doc(bytes.view_of())?
+    let summary = pdf.check_doc(bytes.view_of(), mut parsed)?
+    assert summary.pages == 2u64
+    let text: str = cn_extract(bytes.view_of())?
+    assert text.contains("CREDIT NOTE: CN-2026-001")
+    assert text.contains("Credits invoice: INV-2026-001")
+    let out = std.bytes.Bytes.new()
+    out.push_str("Credited row ")
+    out.push_u64(rows - 1u64)
+    assert text.contains(out.to_str() ?? "")
+}
+
+test "pdf credit note continued page keeps the credit note label" {
+    // INV-id: WER-16
+    let rows: u64 = weregild.pdf.ROWS_PER_PAGE + 1u64
+    let bytes: Vec<u8> = weregild.pdf.render_credit_note(cn_doc(rows))
+    let text: str = cn_extract(bytes.view_of())?
+    assert text.contains("CREDIT NOTE CN-2026-001 (continued)")
+    assert !text.contains("Invoice CN-2026-001")
+}
+
+test "pdf credit note clips a long reference so it stays on the page" {
+    // INV-id: WER-16
+    let long_invoice: str = "INV-2026-000000000000000000000000000000000000000000000000001"
+    let doc: weregild.pdf.CreditNoteDoc = weregild.pdf.CreditNoteDoc {
+        number: "CN-2026-001",
+        invoice_number: long_invoice,
+        seller: "Weregild SARL",
+        buyer: "Client GmbH",
+        currency: "EUR",
+        lines: ["Credited row 0"],
+        subtotal: "24.00",
+        tax: "0.00",
+        total: "24.00",
+        date: "2026-12-31",
+    }
+    let bytes: Vec<u8> = weregild.pdf.render_credit_note(doc)
+    let text: str = cn_extract(bytes.view_of())?
+    assert text.contains("Date: 2026-12-31")
+    let lines: Vec<str> = text.lines()
+    let checked: bool = false
+    for line in lines {
+        if line.contains("Credits invoice:") {
+            assert line.starts_with("Credits invoice: INV-2026-")
+            assert line.len() <= 70u64
+            checked = true
+        }
+    }
+    assert checked
+    let parsed = pdf.parse_doc(bytes.view_of())?
+    let summary = pdf.check_doc(bytes.view_of(), mut parsed)?
+    assert summary.pages == 1u64
+}
