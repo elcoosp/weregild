@@ -20,7 +20,9 @@ CFG_DIR="$ROOT/specs"
 
 TLC_SH="${TLC_SH:-}"
 if [[ -z "$TLC_SH" ]]; then
-  if command -v tlc.sh >/dev/null 2>&1; then
+  if [[ -x "$ROOT/tools/tla/tlc.sh" ]]; then
+    TLC_SH="$ROOT/tools/tla/tlc.sh"
+  elif command -v tlc.sh >/dev/null 2>&1; then
     TLC_SH="$(command -v tlc.sh)"
   elif [[ -x "$HOME/.capy/artifacts/captain-bloody/scripts/tlc.sh" ]]; then
     TLC_SH="$HOME/.capy/artifacts/captain-bloody/scripts/tlc.sh"
