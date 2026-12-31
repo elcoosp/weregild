@@ -36,13 +36,21 @@ pub fn format_money_fallback<C: weregild.currency.Currency + std.Copy>(
 
 /// Parses a locale-formatted amount into `C` (WER-32): the locale's decimal separator
 /// (probed from glotte) splits units from fraction digits, grouping separators (space,
-/// no-break space, narrow no-break space, apostrophe, right single quote, or the
-/// non-decimal separator) are accepted only in well-formed groups of one single separator
-/// kind — a first group of one to three digits and every later group of exactly three —
-/// and the result is exact: text with non-zero digits beyond the currency's minor unit
-/// fails `decimal.Inexact`, never rounding. An unparseable locale
-/// tag, an unknown locale error, an empty or sign-only amount, a second decimal separator
-/// or a malformed group fails `std.Malformed`.
+/// no-break space, narrow no-break space, apostrophe, right single quote, Arabic thousands
+/// separator, or the non-decimal separator) are accepted only in well-formed groups of one
+/// single separator kind — Latin grouping (first group of one to three digits, every later
+/// group of exactly three), or Indian grouping for a locale whose glotte probe formats
+/// seven digits with a two-digit second group (first group of one to two digits, every
+/// middle group of two digits, last group of three) — and the digits of the Arabic-Indic
+/// (U+0660..U+0669), Extended Arabic-Indic (U+06F0..U+06F9), Devanagari (U+0966..U+096F)
+/// and fullwidth (U+FF10..U+FF19) numbering systems normalise to ASCII, as does the Arabic
+/// decimal separator (U+066B). A single leading or trailing ISO code or currency symbol
+/// with optional separating spaces (no-break spaces and bidi marks included) is stripped
+/// before the numeric parse. The result is exact: text with non-zero digits beyond the
+/// currency's minor unit fails `decimal.Inexact`, never rounding. An unparseable locale
+/// tag, an unknown locale error, an empty or sign-only amount, a second decimal separator,
+/// a malformed group, or a currency code or symbol other than the currency's own fails
+/// `std.Malformed`.
 pub fn parse_money<C: weregild.currency.Currency + std.Copy>(
     text: str,
     locale_tag: str,
@@ -54,8 +62,11 @@ pub fn parse_money<C: weregild.currency.Currency + std.Copy>(
         glotte.locale.Error.UnsupportedCalendar => fail std.Malformed { at: 0u64 },
     }
     let sep: u8 = decimal_separator(loc)
+    let indian: bool = uses_indian_grouping(loc)
     let group_other: u8 = if sep == 44u8 { 46u8 } else { 44u8 }
-    let trimmed: str = trim_spaces(text)
+    let outer: str = trim_spaces(text)
+    let stripped: str = strip_currency(outer, cur.code(), cur.symbol())
+    let trimmed: str = norm_digits(trim_spaces(stripped))
     let n: u64 = trimmed.len()
     if n == 0u64 {
         fail std.Malformed { at: 0u64 }
@@ -81,6 +92,8 @@ pub fn parse_money<C: weregild.currency.Currency + std.Copy>(
     let group_len: u64 = 0u64
     let groups: u64 = 0u64
     let sep_kind: u8 = 0u8
+    let west_ok: bool = true
+    let indian_ok: bool = true
     let j: u64 = start
     while j < int_end {
         let c: u8 = trimmed.byte(j)
@@ -105,11 +118,17 @@ pub fn parse_money<C: weregild.currency.Currency + std.Copy>(
             }
             if groups == 0u64 {
                 if group_len > 3u64 {
-                    fail std.Malformed { at: 0u64 }
+                    west_ok = false
+                }
+                if group_len > 2u64 {
+                    indian_ok = false
                 }
             } else {
                 if group_len != 3u64 {
-                    fail std.Malformed { at: 0u64 }
+                    west_ok = false
+                }
+                if group_len != 2u64 {
+                    indian_ok = false
                 }
             }
             groups += 1u64
@@ -120,8 +139,11 @@ pub fn parse_money<C: weregild.currency.Currency + std.Copy>(
     if !seen_digit {
         fail std.Malformed { at: 0u64 }
     }
-    if groups > 0u64 && group_len != 3u64 {
-        fail std.Malformed { at: 0u64 }
+    if groups > 0u64 {
+        let final_ok: bool = group_len == 3u64
+        if !(west_ok && final_ok) && !(indian && indian_ok && final_ok) {
+            fail std.Malformed { at: 0u64 }
+        }
     }
     let frac: str = ""
     if sep_pos < n {
@@ -150,6 +172,90 @@ pub fn parse_money<C: weregild.currency.Currency + std.Copy>(
     weregild.money.Money.parse(normalized, move cur)?
 }
 
+/// Strips at most one leading or trailing ISO code or currency symbol from `text`; a
+/// second occurrence stays and fails the numeric parse.
+priv fn strip_currency(text: str, code: str, symbol: str) -> str {
+    let n: u64 = text.len()
+    let cl: u64 = code.len()
+    let sl: u64 = symbol.len()
+    if cl > 0u64 && n > cl && text.starts_with(code) {
+        return text[cl..n].clone()
+    }
+    if sl > 0u64 && n > sl && text.starts_with(symbol) {
+        return text[sl..n].clone()
+    }
+    if cl > 0u64 && n > cl && text.ends_with(code) {
+        return text[0u64..n - cl].clone()
+    }
+    if sl > 0u64 && n > sl && text.ends_with(symbol) {
+        return text[0u64..n - sl].clone()
+    }
+    text.clone()
+}
+
+/// Normalises the Arabic-Indic, Extended Arabic-Indic, Devanagari and fullwidth decimal
+/// digits to ASCII, and the Arabic decimal separator U+066B to `.`. Every other byte is
+/// copied verbatim.
+priv fn norm_digits(text: str) -> str {
+    let out: str = ""
+    let n: u64 = text.len()
+    let i: u64 = 0u64
+    let run: u64 = 0u64
+    while i < n {
+        let c: u8 = text.byte(i)
+        let w: u64 = 0u64
+        let d: u8 = 0u8
+        let is_dot: bool = false
+        if c >= 48u8 && c <= 57u8 {
+            w = 1u64
+            d = c
+        } else if c == 217u8 && i + 1u64 < n {
+            let c2: u8 = text.byte(i + 1u64)
+            if c2 >= 160u8 && c2 <= 169u8 {
+                w = 2u64
+                d = 48u8 + (c2 - 160u8)
+            } else if c2 == 171u8 {
+                w = 2u64
+                is_dot = true
+            }
+        } else if c == 219u8 && i + 1u64 < n {
+            let c2: u8 = text.byte(i + 1u64)
+            if c2 >= 176u8 && c2 <= 185u8 {
+                w = 2u64
+                d = 48u8 + (c2 - 176u8)
+            }
+        } else if c == 224u8 && i + 2u64 < n {
+            let c2: u8 = text.byte(i + 1u64)
+            let c3: u8 = text.byte(i + 2u64)
+            if c2 == 165u8 && c3 >= 166u8 && c3 <= 175u8 {
+                w = 3u64
+                d = 48u8 + (c3 - 166u8)
+            }
+        } else if c == 239u8 && i + 2u64 < n {
+            let c2: u8 = text.byte(i + 1u64)
+            let c3: u8 = text.byte(i + 2u64)
+            if c2 == 188u8 && c3 >= 144u8 && c3 <= 153u8 {
+                w = 3u64
+                d = 48u8 + (c3 - 144u8)
+            }
+        }
+        if w > 0u64 {
+            out.push(text[run..i].clone())
+            if is_dot {
+                out.push(".")
+            } else {
+                out.push(ascii_digit(d))
+            }
+            i += w
+            run = i
+        } else {
+            i += 1u64
+        }
+    }
+    out.push(text[run..n].clone())
+    out
+}
+
 priv fn ascii_digit(c: u8) -> str {
     let one: str = ""
     if c == 48u8 { one.push("0") }
@@ -165,12 +271,38 @@ priv fn ascii_digit(c: u8) -> str {
     one
 }
 
+/// Trims ASCII spaces, no-break space (U+00A0), narrow no-break space (U+202F) and the
+/// bidi marks LRM (U+200E) and RLM (U+200F) from both ends.
 priv fn trim_spaces(text: str) -> str {
     let n: u64 = text.len()
     let a: u64 = 0u64
-    while a < n && text.byte(a) == 32u8 { a += 1u64 }
+    while a < n {
+        let c: u8 = text.byte(a)
+        if c == 32u8 {
+            a += 1u64
+        } else if c == 194u8 && a + 1u64 < n && text.byte(a + 1u64) == 160u8 {
+            a += 2u64
+        } else if c == 226u8 && a + 2u64 < n && text.byte(a + 1u64) == 128u8
+            && (text.byte(a + 2u64) == 175u8 || text.byte(a + 2u64) == 142u8 || text.byte(a + 2u64) == 143u8) {
+            a += 3u64
+        } else {
+            break
+        }
+    }
     let b: u64 = n
-    while b > a && text.byte(b - 1u64) == 32u8 { b -= 1u64 }
+    while b > a {
+        let c: u8 = text.byte(b - 1u64)
+        if c == 32u8 {
+            b -= 1u64
+        } else if b >= 2u64 && text.byte(b - 2u64) == 194u8 && c == 160u8 {
+            b -= 2u64
+        } else if b >= 3u64 && text.byte(b - 3u64) == 226u8 && text.byte(b - 2u64) == 128u8
+            && (c == 175u8 || c == 142u8 || c == 143u8) {
+            b -= 3u64
+        } else {
+            break
+        }
+    }
     text[a..b].clone()
 }
 
@@ -180,24 +312,27 @@ priv fn group_width(text: str, i: u64, group_other: u8) -> u64 {
     let c: u8 = text.byte(i)
     if c == 32u8 || c == 39u8 || c == group_other { return 1u64 }
     if c == 194u8 && i + 1u64 < n && text.byte(i + 1u64) == 160u8 { return 2u64 }
+    if c == 217u8 && i + 1u64 < n && text.byte(i + 1u64) == 172u8 { return 2u64 }
     if c == 226u8 && i + 2u64 < n && text.byte(i + 1u64) == 128u8 && text.byte(i + 2u64) == 175u8 { return 3u64 }
     if c == 226u8 && i + 2u64 < n && text.byte(i + 1u64) == 128u8 && text.byte(i + 2u64) == 153u8 { return 3u64 }
     0u64
 }
 
 /// The locale's decimal separator byte, probed by formatting `1.5` as a plain number with
-/// exactly one fraction digit; a locale whose probe does not yield `.` or `,` (for example
-/// a non-Latin digit set) falls back to `.`.
+/// exactly one fraction digit; the probe's digits are normalised first so a non-Latin
+/// numbering system still reveals the separator. A probe that does not yield `.` or `,`
+/// falls back to `.`.
 priv fn decimal_separator(loc: glotte.locale.Locale) -> u8 {
     let probe: str = glotte.num.format_str(
         decimal.Decimal.parse("1.5") ?? decimal.Decimal.ZERO,
         loc,
         glotte.num.NumberOptions { style: .Decimal, min_fraction: 1u8, max_fraction: 1u8 },
     )
-    let n: u64 = probe.len()
+    let s: str = norm_digits(probe)
+    let n: u64 = s.len()
     let i: u64 = 0u64
     while i < n {
-        let c: u8 = probe.byte(i)
+        let c: u8 = s.byte(i)
         if !(c >= 48u8 && c <= 57u8) {
             if c == 44u8 || c == 46u8 {
                 return c
@@ -207,4 +342,35 @@ priv fn decimal_separator(loc: glotte.locale.Locale) -> u8 {
         i += 1u64
     }
     46u8
+}
+
+/// Whether glotte formats seven integer digits for this locale with a two-digit second
+/// group (the Indian 3-2-2 grouping, e.g. `12,34,567` for `hi`).
+priv fn uses_indian_grouping(loc: glotte.locale.Locale) -> bool {
+    let probe: str = glotte.num.format_str(
+        decimal.Decimal.parse("1234567") ?? decimal.Decimal.ZERO,
+        loc,
+        glotte.num.NumberOptions { style: .Decimal, min_fraction: 0u8, max_fraction: 0u8 },
+    )
+    let s: str = norm_digits(probe)
+    let n: u64 = s.len()
+    let i: u64 = 0u64
+    let run_len: u64 = 0u64
+    let run_idx: u64 = 0u64
+    while i < n {
+        let c: u8 = s.byte(i)
+        if c >= 48u8 && c <= 57u8 {
+            run_len += 1u64
+        } else {
+            if run_len > 0u64 {
+                if run_idx == 1u64 && run_len == 2u64 {
+                    return true
+                }
+                run_idx += 1u64
+                run_len = 0u64
+            }
+        }
+        i += 1u64
+    }
+    false
 }

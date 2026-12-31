@@ -226,15 +226,16 @@ retention and secret handling are out of scope (`docs/SECURITY.md`).
   `Money.allocate`. An attempt to extend the z3 encoding to n = 8 (same largest-remainder
   model, generated in the `wer07_allocate_n4.smt2` style) was not decided by z3 5.5.0 within
   240 s, so the registry stays at n = 2, 3, 4.
-- **Locale-aware amount parsing is ASCII-only and number-only**: `format.parse_money`
-  inverts the numeric form `format_money` produces — the decimal separator is probed from
-  glotte, grouping separators (space, no-break space, narrow no-break space, apostrophe,
-  right single quote, or the other of `.`/`,`) are validated in groups of three — but it
-  accepts ASCII digits only, so a locale whose numbering system is not Latin (glotte's
-  Arabic-Indic locales) falls back to the `.` decimal separator. It does not accept a
-  currency code or symbol, and the bundled glotte data formats `de-CH` with the `de-DE`
-  separators (`1.234,56`), so Swiss apostrophe grouping is accepted as input but never
-  produced by `format_money`. Each amount may use one grouping separator kind only.
+- **Locale-aware amount parsing normalises a fixed digit and separator set**:
+  `format.parse_money` inverts the numeric form `format_money` produces — the decimal
+  separator and Latin vs Indian grouping style are probed from glotte, the decimal digits
+  of the Arabic-Indic (U+0660..U+0669), Extended Arabic-Indic (U+06F0..U+06F9), Devanagari
+  (U+0966..U+096F) and fullwidth (U+FF10..U+FF19) numbering systems normalise to ASCII, and
+  one leading or trailing ISO code or currency symbol is stripped. glotte's bundled data
+  formats only Latin and Arabic-Indic digits, so Devanagari and fullwidth are accepted but
+  never emitted, and it formats `de-CH` with the `de-DE` separators (`1.234,56`), so
+  Swiss apostrophe grouping is accepted as input but never produced by `format_money`.
+  Each amount may use one grouping separator kind only.
 - **Statement ingest is minimal and there is no general ledger**: `reconcile.parse_payments`
   reads unquoted comma-separated `date,amount,reference` rows only — no quoted fields, so a
   comma-decimal locale's amount cannot be written inline, no header mapping, no bank dialect

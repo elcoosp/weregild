@@ -109,8 +109,6 @@ test "format WER-32 malformed text and malformed locales are declared refusals" 
     assert pm_refused("1 234,5 6", "fr-FR")
     assert pm_refused("1,234.56", "!!")
     assert pm_refused("1,234.56", "")
-    assert pm_refused("EUR1,234.56", "en-US")
-    assert pm_refused("1\u{202f}234,56\u{a0}EUR", "fr-FR")
     assert pm_refused("1,234'567.89", "en-US")
     assert pm_refused("1 234'567,89", "de-DE")
     assert pm_refused("1\u{a0}234 567,89", "fr-FR")
@@ -148,5 +146,66 @@ test "format WER-32 huge and overflow-class amounts stay exact or refused" {
     assert weregild.money.Money.format(big) == "EUR 999999999999999999999.99"
     try { let _ = weregild.money.Money.minor(big)?; assert false } catch {
         std.Overflow { .. } => assert true
+    }
+}
+
+test "format WER-32 non-Latin digits parse and round trip through glotte" {
+    // INV-id: WER-32
+    assert pm_eur("١٬٢٣٤٫٥٦", "ar-EG") == 123456i64
+    assert pm_eur("١٢٣٤٫٥٦", "ar") == 123456i64
+    assert pm_eur("۱٬۲۳۴٫۵۶", "ar-SA") == 123456i64
+    assert pm_eur("۱۲۳۴.۵۶", "fa") == 123456i64
+    assert pm_eur("۱۲۳۴.۵۶", "fa-IR") == 123456i64
+    assert pm_eur("१२,३४,५६७.८९", "hi-IN") == 123456789i64
+    assert pm_eur("१२३४.५६", "hi-IN") == 123456i64
+    assert pm_eur("१२,३४,५६७.८९", "hi") == 123456789i64
+    assert pm_eur("１２３４.５６", "ja-JP") == 123456i64
+    assert pm_eur("１２３４.５６", "en-US") == 123456i64
+    assert pm_eur("１２３４.５６", "ja-JP") == pm_eur("1234.56", "ja-JP")
+}
+
+test "format WER-32 currency code and symbol are accepted around the amount" {
+    // INV-id: WER-32
+    assert pm_eur("EUR1,234.56", "en-US") == 123456i64
+    assert pm_eur("EUR 1,234.56", "en-US") == 123456i64
+    assert pm_eur("1,234.56 EUR", "en-US") == 123456i64
+    assert pm_eur("EUR1234,56", "fr-FR") == 123456i64
+    assert pm_eur("1 234,56 EUR", "fr-FR") == 123456i64
+    assert pm_eur("1\u{a0}234,56\u{a0}EUR", "fr-FR") == 123456i64
+    assert pm_eur("1\u{202f}234,56\u{a0}EUR", "fr-FR") == 123456i64
+    assert pm_eur("€1,234.56", "en-US") == 123456i64
+    assert pm_eur("€ 1,234.56", "en-US") == 123456i64
+    assert pm_eur("1,234.56 €", "en-US") == 123456i64
+    assert pm_eur("€ 1 234,56", "fr-FR") == 123456i64
+    assert pm_eur("€-1,234.56", "en-US") == -123456i64
+    assert pm_eur("EUR-1,234.56", "en-US") == -123456i64
+}
+
+test "format WER-32 foreign, repeated or amount-less currency markers are refused" {
+    // INV-id: WER-32
+    assert pm_refused("USD1,00", "fr-FR")
+    assert pm_refused("USD1.00", "en-US")
+    assert pm_refused("USD 1,234.56", "en-US")
+    assert pm_refused("ERU1,234.56", "en-US")
+    assert pm_refused("EUR 1,234.56 EUR", "en-US")
+    assert pm_refused("€1,234.56 EUR", "en-US")
+    assert pm_refused("EUR 1,234.56 €", "en-US")
+    assert pm_refused("EUR", "en-US")
+    assert pm_refused("EUR   ", "en-US")
+    assert pm_refused("€", "en-US")
+    assert pm_refused("USD", "en-US")
+}
+
+test "format WER-32 parse_money inverts format_money in Arabic, Persian, Hindi and Hebrew locales" {
+    // INV-id: WER-32
+    let tags: [str; 9] = ["en-US", "fr-FR", "ar-EG", "ar", "fa", "fa-IR", "hi", "hi-IN", "he-IL"]
+    let i: u64 = 0u64
+    while i < 9u64 {
+        let tag: str = tags[i].clone()
+        let m = weregild.money.Money.from_minor(123456i64, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+        let text: str = weregild.format.format_money(m, tag)
+        let back = weregild.format.parse_money(text, tag, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+        assert (weregild.money.Money.minor(back) ?? -1i64) == 123456i64
+        i += 1u64
     }
 }
