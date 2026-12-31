@@ -141,12 +141,12 @@ id = "WER-12"
 statement = "Proration bounds: for amount >= 0 and 0 <= kept <= total, 0 <= prorate(amount, kept, total) <= amount; prorate(amount, total, total) = amount exactly; total = 0 fails std.DivByZero."
 tier = "T3"
 target = "T3"
-mechanism = "single-rounding integer scaling + exhaustive small-domain differential against weregild.model + monotonic bound check; z3 SMT-LIB2 unbounded QF_NIA proof of 0 <= prorate <= amount and full-period identity for all 7 modes (proof/smt/) + bounded differential"
+mechanism = "single-rounding integer scaling + exhaustive small-domain differential against weregild.model + monotonic bound check; z3 SMT-LIB2 unbounded QF_NIA proof of 0 <= prorate <= amount and full-period identity for all 7 modes (proof/smt/) + bounded differential; TLA+ model specs/weregild_proration.tla (gate tools/tla_proration.sh, 7 configs) checks 0 <= prorate <= amount, full-period identity, zero kept, DivByZero, monotonicity and agreement with an independent exact oracle across all 7 rounding modes, with ceil-over-bound, negative-result, full-period-off-by-one, wrong-rounding-mode, div-by-zero-accepted and non-identity-oracle mutants"
 artifact = "proof/wer12_proration.json"
 artifact_hash = "sha256:17c264f3d5ab9640948f3ca2f6099c79ab4a29ad294b04208ef847aeea3a0999"
 gate = "G3"
 status = "proven"
-extra_artifacts = ["proof/wer12_contracts.json", "proof/smt/wer12_proration_bounds.smt2"]
+extra_artifacts = ["proof/wer12_contracts.json", "proof/smt/wer12_proration_bounds.smt2", "proof/tla_proration.json"]
 
 [[inv]]
 id = "WER-13"

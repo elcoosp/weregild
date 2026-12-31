@@ -1,0 +1,41 @@
+{
+  "gate": "TLA-PRORATION",
+  "content": "TLA+ model of weregild proration bounds (WER-12) over 12 amounts x 7 rounding modes x (total, kept) pairs: 0 <= prorate <= amount, full-period identity, zero kept, DivByZero, monotonicity and agreement with an independent exact oracle",
+  "date": "2027-01-01",
+  "toolchain": "0.0.29",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-12"],
+  "evidence": {
+    "gate": "tools/tla_proration.sh (exit 0; 7 configs)",
+    "model": "specs/weregild_proration.tla",
+    "configs": [
+      "specs/weregild_proration.cfg",
+      "specs/weregild_proration-mutant-ceil-over-bound.cfg",
+      "specs/weregild_proration-mutant-negative-result.cfg",
+      "specs/weregild_proration-mutant-full-period-off-by-one.cfg",
+      "specs/weregild_proration-mutant-wrong-rounding-mode.cfg",
+      "specs/weregild_proration-mutant-div-by-zero-accepted.cfg",
+      "specs/weregild_proration-mutant-wrong-oracle.cfg"
+    ],
+    "main": "No error has been found; 3193 states generated, 3192 distinct states found",
+    "mutants": "ceil-over-bound (90/90), negative-result (266/266), full-period-off-by-one (169/169), wrong-rounding-mode (345/345), div-by-zero-accepted (1/1 initial state), wrong-oracle (85/85) all violate Inv (TLC exit 12)",
+    "oracle": "independent exact distance-minimising oracle over multiplication comparisons, separate from the implementation quotient/remainder predicate; mutant-wrong-oracle proves the oracle is not an identity copy",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
+    "docs": "docs/TLA_PRORATION.md",
+    "artifacts": [
+      "specs/weregild_proration.tla",
+      "specs/weregild_proration.cfg",
+      "specs/weregild_proration-mutant-ceil-over-bound.cfg",
+      "specs/weregild_proration-mutant-negative-result.cfg",
+      "specs/weregild_proration-mutant-full-period-off-by-one.cfg",
+      "specs/weregild_proration-mutant-wrong-rounding-mode.cfg",
+      "specs/weregild_proration-mutant-div-by-zero-accepted.cfg",
+      "specs/weregild_proration-mutant-wrong-oracle.cfg",
+      "tools/tla_proration.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_PRORATION.md"
+    ],
+    "fixed_defects": []
+  }
+}

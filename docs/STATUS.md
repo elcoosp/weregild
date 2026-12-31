@@ -43,6 +43,7 @@ cancelled).
 | G-TLA-ALLOC | TLA+ allocation model: largest-remainder allocation conservation and tie rules (configs and mutants; `docs/TLA_ALLOCATION.md`) | pass |
 | G-TLA-VAT | TLA+ VAT table model: table validity and rate/rounding rules (11 configs; `docs/TLA_VAT.md`) | pass |
 | G-TLA-VAT | TLA+ VAT table model: EU-27 codes and basis-point ranges, net/tax/gross and treatment tags against an independent oracle (8 configs; `docs/TLA_VAT.md`) | pass |
+| G-TLA-PRORATION | TLA+ proration bounds model: bounds, full-period identity, DivByZero, monotonicity and independent oracle across all 7 rounding modes (7 configs; `docs/TLA_PRORATION.md`) | pass |
 
 ## Test totals
 
