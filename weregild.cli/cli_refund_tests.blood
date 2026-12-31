@@ -32,6 +32,7 @@ priv fn cr_err(
         RefundCliError.BadDate => "bad-date"
         RefundCliError.OverPaid => "over-paid"
         RefundCliError.Refused => "refused"
+        RefundCliError.ShowNeedsOut => "show-needs-out"
         std.Overflow { .. } => "overflow"
     }
 }
@@ -85,4 +86,114 @@ test "cli refund refuses a non-positive or unparseable amount" {
     assert cr_err("INV-2026-001", "100.00", "", "-5.00", "returned goods", "2026-12-31") == "non-positive"
     assert cr_err("INV-2026-001", "abc", "", "25.00", "returned goods", "2026-12-31") == "bad-paid"
     assert cr_err("INV-2026-001", "100.00", "xyz", "25.00", "returned goods", "2026-12-31") == "bad-gross"
+}
+
+priv fn cr_args(reason: str) -> RefundArgs {
+    RefundArgs {
+        invoice: "INV-2026-001",
+        paid: "100.00",
+        gross: "",
+        amount: "25.00",
+        reason: reason.clone(),
+        date: "2026-12-31",
+    }
+}
+
+priv fn cr_run_err(args: RefundArgs, out: str, show: bool) -> str needs { std.sys.Fs } {
+    try {
+        let _ = refund_cli_run(args, out, show)?
+        "ok"
+    } catch {
+        RefundCliError.ShowNeedsOut => "show-needs-out"
+        RefundIoError.WriteFailed => "write-failed"
+        RefundIoError.ReadFailed => "read-failed"
+        RefundCliError.BadAmount => "bad-amount"
+        RefundCliError.BadReason => "bad-reason"
+        RefundCliError.NonPositive => "non-positive"
+        RefundCliError.BadPaid => "bad-paid"
+        RefundCliError.BadGross => "bad-gross"
+        RefundCliError.PaidAboveGross => "paid-above-gross"
+        RefundCliError.BlankInvoice => "blank-invoice"
+        RefundCliError.BadDate => "bad-date"
+        RefundCliError.OverPaid => "over-paid"
+        RefundCliError.Refused => "refused"
+        std.Overflow { .. } => "overflow"
+    }
+}
+
+test "cli refund --out writes a journal with the @refunds header and a REFUND row" {
+    // INV-id: WER-36
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-cli-refund-out")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/journal.wg"
+        let text: str = refund_cli_run(cr_args("returned goods"), path, false)?
+        assert text.contains("refund: invoice=INV-2026-001 gross=100.00 paid=75.00 outstanding=25.00 unapplied=0.00")
+        assert text.contains("refund journal: ${path}")
+        assert std.sys.Fs.exists(path)?
+        let stored: str = std.sys.Fs.read_text(path)?
+        assert stored.contains("@refunds")
+        assert stored.contains("CUR\tEUR")
+        assert stored.contains("REFUND\tINV-2026-001\t2500\treturned goods\t2026-12-31")
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "cli refund --show reloads the written journal and prints the first record" {
+    // INV-id: WER-36
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-cli-refund-show")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/journal.wg"
+        let text: str = refund_cli_run(cr_args("returned goods"), path, true)?
+        assert text.contains("refund journal record: invoice=INV-2026-001")
+        assert text.contains("refund journal record: amount=25.00")
+        assert text.contains("refund journal record: reason=returned goods")
+        assert text.contains("refund journal record: date=2026-12-31")
+        assert cr_run_err(cr_args("returned goods"), "", true) == "show-needs-out"
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "cli refund --out to a missing directory fails with no partial file" {
+    // INV-id: WER-36
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-cli-refund-missing")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/no-such-dir/journal.wg"
+        assert cr_run_err(cr_args("returned goods"), path, false) == "write-failed"
+        assert !std.sys.Fs.exists(path)?
+        assert !std.sys.Fs.exists("${dir}/no-such-dir")?
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "cli refund without --out writes nothing and prints only the record lines" {
+    // INV-id: WER-36
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-cli-refund-noout")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/journal.wg"
+        let text: str = refund_cli_run(cr_args("returned goods"), "", false)?
+        assert text.contains("refund record: reason=returned goods")
+        assert !text.contains("refund journal:")
+        assert !std.sys.Fs.exists(path)?
+    } catch {
+        _ => assert false
+    }
+    }
 }

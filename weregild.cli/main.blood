@@ -95,6 +95,10 @@ pub enum Command {
         reason: str,
         @cli.Command(long: "date", help: "Refund date YYYY-MM-DD", default: "2026-12-31")
         date: str,
+        @cli.Command(long: "out", help: "Write the refund journal to this path", default: "")
+        out: str,
+        @cli.Command(long: "show", help: "Reload the --out journal and print its first record")
+        show: bool = false,
     },
 }
 
@@ -969,16 +973,16 @@ priv fn dispatch(cmd: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails {
             std.sys.Stdio.write_out("reconcile: unapplied=${unapplied}\n")?
             0u8
         },
-        .Refund { invoice, paid, gross, amount, reason, date } => {
+        .Refund { invoice, paid, gross, amount, reason, date, out, show } => {
             let text: str = try {
-                refund_cli_text(RefundArgs {
+                refund_cli_run(RefundArgs {
                     invoice: invoice.clone(),
                     paid: paid.clone(),
                     gross: gross.clone(),
                     amount: amount.clone(),
                     reason: reason.clone(),
                     date: date.clone(),
-                })?
+                }, out, show)?
             } catch {
                 RefundCliError.BadPaid => {
                     std.sys.Stdio.eprintln("refund error: invalid paid amount '${echo_arg(paid)}' (expected a decimal such as 100.00)")
@@ -1020,6 +1024,18 @@ priv fn dispatch(cmd: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails {
                     std.sys.Stdio.eprintln("refund error: the refund was refused")
                     return 1u8
                 },
+                RefundCliError.ShowNeedsOut => {
+                    std.sys.Stdio.eprintln("refund error: --show requires --out")
+                    return 1u8
+                },
+                RefundIoError.WriteFailed => {
+                    std.sys.Stdio.eprintln("refund error: cannot write refund journal '${echo_arg(out)}'")
+                    return 1u8
+                },
+                RefundIoError.ReadFailed => {
+                    std.sys.Stdio.eprintln("refund error: cannot read refund journal '${echo_arg(out)}'")
+                    return 1u8
+                },
                 std.Overflow { .. } => {
                     std.sys.Stdio.eprintln("refund error: amount out of range")
                     return 1u8
@@ -1044,6 +1060,14 @@ priv enum RefundCliError {
     BadDate
     OverPaid
     Refused
+    ShowNeedsOut
+}
+
+/// Why a refund journal write or reload failed; each variant carries its own stderr diagnostic.
+@derive(Copy, Eq, Show)
+priv enum RefundIoError {
+    WriteFailed
+    ReadFailed
 }
 
 priv fn refund_cli_prior(invoice: str, gross_minor: i64, paid_minor: i64) -> weregild.RefundJournal {
@@ -1073,6 +1097,72 @@ priv struct RefundArgs {
 /// applies `refund_recorded` with the trimmed reason and date, and returns the exact stdout
 /// lines: the resulting settlement balance followed by one `refund record:` line per field.
 priv fn refund_cli_text(args: RefundArgs) -> str fails { RefundCliError, std.Overflow } {
+    let outcome: RefundOutcome = refund_cli_outcome(args)?
+    outcome.text
+}
+
+/// Runs a `refund` invocation: builds the text, writes the journal to `out` when it is
+/// non-empty and, when `show` is set, reloads that file and appends its first record fields.
+/// A write failure leaves no file; `--show` without `--out` is refused.
+priv fn refund_cli_run(
+    args: RefundArgs,
+    out: str,
+    show: bool
+) -> str needs { std.sys.Fs } fails { RefundCliError, RefundIoError, std.Overflow } {
+    if show && out.len() == 0u64 {
+        fail RefundCliError.ShowNeedsOut
+    }
+    let outcome: RefundOutcome = refund_cli_outcome(args)?
+    if out.len() == 0u64 {
+        return outcome.text
+    }
+    try {
+        weregild.store.save_refund_journal(out, outcome.journal, move weregild.currency.EUR {})?
+    } catch {
+        std.sys.IoError { .. } => fail RefundIoError.WriteFailed,
+        std.Malformed { .. } => fail RefundIoError.WriteFailed,
+    }
+    let text: str = outcome.text
+    text.push("refund journal: ${path_text(out)}\n")
+    if show {
+        let journal: weregild.RefundJournal = try {
+            weregild.store.load_refund_journal(out, move weregild.currency.EUR {})?
+        } catch {
+            std.sys.IoError { .. } => fail RefundIoError.ReadFailed,
+            std.Malformed { .. } => fail RefundIoError.ReadFailed,
+        }
+        if journal.refunds.len() == 0u64 {
+            text.push("refund journal records: 0\n")
+        } else {
+            let rec: weregild.RefundRecord = journal.refunds[0u64]
+            text.push("refund journal record: invoice=${echo_arg(rec.invoice_number)}\n")
+            text.push("refund journal record: amount=${minor_text(rec.amount_minor)}\n")
+            text.push("refund journal record: reason=${echo_arg(rec.reason)}\n")
+            text.push("refund journal record: date=${rec.date}\n")
+        }
+    }
+    text
+}
+
+/// Sanitises a path for a diagnostic line: control characters become `?`, no truncation.
+priv fn path_text(text: str) -> str {
+    let out: str = ""
+    for c in text.chars() {
+        if c < 32u32 || c == 127u32 {
+            out.push("?")
+        } else {
+            std.text.push_scalar(mut out, c)
+        }
+    }
+    out
+}
+
+priv struct RefundOutcome {
+    text: str,
+    journal: weregild.RefundJournal,
+}
+
+priv fn refund_cli_outcome(args: RefundArgs) -> RefundOutcome fails { RefundCliError, std.Overflow } {
     let RefundArgs { invoice, paid, gross, amount, reason, date } = args
     let paid_text: str = paid
     let gross_text: str = gross
@@ -1134,7 +1224,7 @@ priv fn refund_cli_text(args: RefundArgs) -> str fails { RefundCliError, std.Ove
     out.push("refund record: amount=${minor_text(record.amount_minor)}\n")
     out.push("refund record: reason=${echo_arg(record.reason)}\n")
     out.push("refund record: date=${record.date}\n")
-    out
+    RefundOutcome { text: out, journal: after }
 }
 
 /// Formats a minor-unit amount as a plain decimal string (`9710` -> `"97.10"` for EUR).
