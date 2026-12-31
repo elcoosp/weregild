@@ -153,3 +153,80 @@ test "reconcile WER-36 refund refuses an inconsistent prior journal and leaves t
     assert good.settlements[0u64].paid_minor == 3000i64
     assert good.settlements[0u64].outstanding_minor == 7000i64
 }
+
+priv fn rf_journal() -> weregild.RefundJournal {
+    weregild.RefundJournal { reconciliation: rf_seeded(), refunds: Vec.new<weregild.RefundRecord>() }
+}
+
+priv fn rf_record_refused(prior: weregild.RefundJournal, invoice_number: str, minor: i64, reason: str, date: str) -> bool {
+    try {
+        let _ = weregild.refund_recorded(prior, invoice_number, rf_eur(minor), reason, date)?
+        false
+    } catch {
+        std.Malformed { .. } => true
+        std.Overflow { .. } => true
+    }
+}
+
+test "reconcile WER-36 refund_recorded appends a record with its reason and date" {
+    // INV-id: WER-36
+    let prior = rf_journal()
+    let after = weregild.refund_recorded(prior, "INV-A", rf_eur(1500i64), "  duplicate charge  ", "2026-02-10")?
+    assert after.refunds.len() == 1u64
+    assert after.refunds[0u64].invoice_number == "INV-A"
+    assert after.refunds[0u64].amount_minor == 1500i64
+    assert after.refunds[0u64].reason == "duplicate charge"
+    assert after.refunds[0u64].date == "2026-02-10"
+    assert after.reconciliation.settlements[0u64].paid_minor == 2500i64
+    assert after.reconciliation.settlements[0u64].outstanding_minor == 7500i64
+    let second = weregild.refund_recorded(after, "INV-A", rf_eur(500i64), "fee", "2026-02-11")?
+    assert second.refunds.len() == 2u64
+    assert second.refunds[0u64].reason == "duplicate charge"
+    assert second.refunds[1u64].amount_minor == 500i64
+    assert second.refunds[1u64].date == "2026-02-11"
+    assert second.reconciliation.settlements[0u64].paid_minor == 2000i64
+    assert second.reconciliation.settlements[0u64].outstanding_minor == 8000i64
+}
+
+test "reconcile WER-36 refund_recorded refuses blank reasons and invalid dates" {
+    // INV-id: WER-36
+    assert rf_record_refused(rf_journal(), "INV-A", 100i64, "", "2026-02-10")
+    assert rf_record_refused(rf_journal(), "INV-A", 100i64, "   ", "2026-02-10")
+    assert rf_record_refused(rf_journal(), "INV-A", 100i64, "bad\ttext", "2026-02-10")
+    let long: str = ""
+    let i: u64 = 0u64
+    while i < 201u64 {
+        long.push("a")
+        i += 1u64
+    }
+    assert rf_record_refused(rf_journal(), "INV-A", 100i64, long, "2026-02-10")
+    assert rf_record_refused(rf_journal(), "INV-A", 100i64, "ok", "2026-02-30")
+    assert rf_record_refused(rf_journal(), "INV-A", 100i64, "ok", "05/01/2026")
+    assert rf_record_refused(rf_journal(), "INV-A", 100i64, "ok", "2026-1-05")
+    assert rf_record_refused(rf_journal(), "INV-A", 100i64, "ok", "")
+    let clean = weregild.refund_recorded(rf_journal(), "INV-A", rf_eur(100i64), "ok", "2026-02-10")?
+    assert clean.refunds.len() == 1u64
+}
+
+test "reconcile WER-36 refund_recorded refuses over-refunds and re-validates the journal" {
+    // INV-id: WER-36
+    assert rf_record_refused(rf_journal(), "INV-A", 4001i64, "too much", "2026-02-10")
+    assert rf_record_refused(rf_journal(), "INV-Z", 100i64, "unknown", "2026-02-10")
+    assert rf_record_refused(rf_journal(), "INV-A", 0i64, "zero", "2026-02-10")
+    let bad_rows: Vec<weregild.Settlement> = Vec.new<weregild.Settlement>()
+    bad_rows.push(weregild.Settlement { number: "INV-A", gross_minor: 1000i64, paid_minor: 2000i64, outstanding_minor: -1000i64 })
+    let bad_journal = weregild.RefundJournal { reconciliation: weregild.Reconciliation { settlements: bad_rows, unapplied_minor: 0i64 }, refunds: Vec.new<weregild.RefundRecord>() }
+    assert rf_record_refused(bad_journal, "INV-A", 100i64, "ok", "2026-02-10")
+    let bad_reason: Vec<weregild.RefundRecord> = Vec.new<weregild.RefundRecord>()
+    bad_reason.push(weregild.RefundRecord { invoice_number: "INV-A", amount_minor: 100i64, reason: "  ", date: "2026-02-10" })
+    let j1 = weregild.RefundJournal { reconciliation: rf_seeded(), refunds: bad_reason }
+    assert rf_record_refused(j1, "INV-A", 100i64, "ok", "2026-02-11")
+    let bad_date: Vec<weregild.RefundRecord> = Vec.new<weregild.RefundRecord>()
+    bad_date.push(weregild.RefundRecord { invoice_number: "INV-A", amount_minor: 100i64, reason: "ok", date: "2026-02-30" })
+    let j2 = weregild.RefundJournal { reconciliation: rf_seeded(), refunds: bad_date }
+    assert rf_record_refused(j2, "INV-A", 100i64, "ok", "2026-02-11")
+    let bad_amount: Vec<weregild.RefundRecord> = Vec.new<weregild.RefundRecord>()
+    bad_amount.push(weregild.RefundRecord { invoice_number: "INV-A", amount_minor: 0i64, reason: "ok", date: "2026-02-10" })
+    let j3 = weregild.RefundJournal { reconciliation: rf_seeded(), refunds: bad_amount }
+    assert rf_record_refused(j3, "INV-A", 100i64, "ok", "2026-02-11")
+}

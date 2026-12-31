@@ -509,6 +509,83 @@ pub fn refund<C: weregild.currency.Currency + std.Copy>(
     Reconciliation { settlements: out, unapplied_minor: prior.unapplied_minor }
 }
 
+/// One recorded refund against a settlement: the invoice whose paid amount was lowered, the
+/// refunded amount in minor units, the trimmed reason text and the ISO `YYYY-MM-DD` date.
+pub struct RefundRecord {
+    pub invoice_number: str,
+    pub amount_minor: i64,
+    pub reason: str,
+    pub date: str
+}
+
+/// A settlement journal together with the refunds applied to it, in application order.
+pub struct RefundJournal {
+    pub reconciliation: Reconciliation,
+    pub refunds: Vec<RefundRecord>
+}
+
+/// True when `text` is a non-empty reason of at most 200 bytes with no C0 or DEL control byte.
+priv fn rc_reason_ok(text: str) -> bool {
+    let n: u64 = text.len()
+    if n == 0u64 || n > 200u64 {
+        return false
+    }
+    let i: u64 = 0u64
+    while i < n {
+        let c: u8 = text.byte(i)
+        if c < 32u8 || c == 127u8 {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+/// Refunds `amount` of a settled invoice and records why and when: applies `refund` to
+/// `prior.reconciliation`, then appends a `RefundRecord` carrying the trimmed `reason` and the
+/// `date`. `reason` must be non-empty once trimmed, at most 200 bytes and free of control
+/// characters, `date` must be a real ISO `YYYY-MM-DD` calendar date, and every refund record
+/// already in the journal is re-validated (non-empty invoice number, positive amount, a valid
+/// reason and date) alongside the `refund` validation of the whole prior reconciliation; any
+/// of those, an over-refund, an unknown invoice or a non-positive amount fails `std.Malformed`.
+pub fn refund_recorded<C: weregild.currency.Currency + std.Copy>(
+    prior: RefundJournal,
+    invoice_number: str,
+    amount: weregild.money.Money<C>,
+    reason: str,
+    date: str
+) -> RefundJournal fails { std.Malformed, std.Overflow } {
+    let trimmed: str = rc_trim(reason)
+    if !rc_reason_ok(trimmed) || !rc_date_ok(date) {
+        fail std.Malformed { at: 0u64 }
+    }
+    let minor: i64 = weregild.money.Money.minor(amount)?
+    let RefundJournal { reconciliation, refunds } = prior
+    let rows: Vec<RefundRecord> = Vec.new<RefundRecord>()
+    let i: u64 = 0u64
+    while i < refunds.len() {
+        let old_reason: str = rc_trim(refunds[i].reason)
+        if refunds[i].invoice_number.len() == 0u64 || refunds[i].amount_minor <= 0i64 || !rc_reason_ok(old_reason) || !rc_date_ok(refunds[i].date) {
+            fail std.Malformed { at: 0u64 }
+        }
+        rows.push(RefundRecord {
+            invoice_number: refunds[i].invoice_number.clone(),
+            amount_minor: refunds[i].amount_minor,
+            reason: old_reason,
+            date: refunds[i].date.clone(),
+        })
+        i += 1u64
+    }
+    let after: Reconciliation = refund(reconciliation, invoice_number, amount)?
+    rows.push(RefundRecord {
+        invoice_number: invoice_number.clone(),
+        amount_minor: minor,
+        reason: trimmed,
+        date: date.clone(),
+    })
+    RefundJournal { reconciliation: after, refunds: rows }
+}
+
 /// Settles invoices in `C` from payments made in another currency `P`: each payment is
 /// converted through the EUR cross of `table` with a single rounding into `C`'s minor unit
 /// (WER-14 `to_target`), then applied with the `settle` rules of WER-34. The conversion is
@@ -532,6 +609,62 @@ pub fn settle_converted<C: weregild.currency.Currency + std.Copy, P: weregild.cu
             amount: moved,
             reference: payment.reference.clone(),
         })
+    }
+    settle(converted, invoices)?
+}
+
+/// Settles invoices in `C` from payments made in another currency `P`, choosing the rate table
+/// per payment: each payment is converted through the EUR cross of the table in `tables` whose
+/// `FxTable.date` equals the payment's own date (an exact string match), with the single
+/// rounding of `settle_converted`, and the converted payments then follow the `settle` rules
+/// of WER-34. A payment date with no matching table, a table list carrying the same date
+/// twice, an empty table list, an unknown source or target currency code and a converted
+/// amount of zero or below all fail `std.Malformed`.
+pub fn settle_converted_dated<C: weregild.currency.Currency + std.Copy, P: weregild.currency.Currency + std.Copy>(
+    payments: Vec<Payment<P>>,
+    invoices: Vec<weregild.invoice.Invoice<C>>,
+    tables: Vec<weregild.fx.FxTable>,
+    rounding: decimal.Rounding,
+    move cur: C
+) -> Reconciliation fails { std.Malformed, decimal.InvalidScale, std.Overflow, std.DivByZero } {
+    if tables.len() == 0u64 {
+        fail std.Malformed { at: 0u64 }
+    }
+    let dates: Vec<str> = Vec.new<str>()
+    let t: u64 = 0u64
+    while t < tables.len() {
+        let d: str = weregild.fx.FxTable.date(tables[t])
+        let j: u64 = 0u64
+        while j < dates.len() {
+            if dates[j] == d {
+                fail std.Malformed { at: 0u64 }
+            }
+            j += 1u64
+        }
+        dates.push(d)
+        t += 1u64
+    }
+    let converted: Vec<Payment<C>> = Vec.new<Payment<C>>()
+    let p: u64 = 0u64
+    while p < payments.len() {
+        let chosen: u64 = tables.len()
+        let k: u64 = 0u64
+        while k < tables.len() {
+            if chosen == tables.len() && weregild.fx.FxTable.date(tables[k]) == payments[p].date {
+                chosen = k
+            }
+            k += 1u64
+        }
+        if chosen == tables.len() {
+            fail std.Malformed { at: 0u64 }
+        }
+        let moved: weregild.money.Money<C> = weregild.fx.to_target(payments[p].amount, tables[chosen], move cur, rounding)?
+        converted.push(Payment {
+            date: payments[p].date.clone(),
+            amount: moved,
+            reference: payments[p].reference.clone(),
+        })
+        p += 1u64
     }
     settle(converted, invoices)?
 }

@@ -120,3 +120,89 @@ test "reconcile WER-37 a payment that converts to zero and an unknown currency a
         _ => assert false
     }
 }
+
+test "reconcile WER-37 settle_converted_dated converts each payment with its own date table" {
+    // INV-id: WER-37
+    let tables: Vec<weregild.fx.FxTable> = Vec.new<weregild.fx.FxTable>()
+    tables.push(weregild.fx.FxTable.from_date("2026-01-05"))
+    tables.push(weregild.fx.FxTable.from_date("2026-01-06"))
+    let payments: Vec<weregild.Payment<weregild.currency.USD>> = Vec.new<weregild.Payment<weregild.currency.USD>>()
+    payments.push(cv_usd_pay("2026-01-05", 10823i64, "INV-A"))
+    payments.push(cv_usd_pay("2026-01-06", 10823i64, "INV-B"))
+    let invoices: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    invoices.push(cv_issued("INV-A", 10000i64))
+    invoices.push(cv_issued("INV-B", 10000i64))
+    let r = weregild.settle_converted_dated(payments, invoices, tables, .HalfEven, move weregild.currency.EUR {})?
+    assert r.settlements.len() == 2u64
+    assert r.settlements[0u64].number == "INV-A"
+    assert r.settlements[0u64].paid_minor == 10000i64
+    assert r.settlements[0u64].outstanding_minor == 0i64
+    assert r.settlements[1u64].number == "INV-B"
+    assert r.settlements[1u64].paid_minor == 10000i64
+    assert r.settlements[1u64].outstanding_minor == 0i64
+    assert r.unapplied_minor == 0i64
+}
+
+test "reconcile WER-37 settle_converted_dated refuses missing dates, duplicate dates and an empty table list" {
+    // INV-id: WER-37
+    let missing_tables: Vec<weregild.fx.FxTable> = Vec.new<weregild.fx.FxTable>()
+    missing_tables.push(weregild.fx.FxTable.from_date("2026-01-05"))
+    let missing_pay: Vec<weregild.Payment<weregild.currency.USD>> = Vec.new<weregild.Payment<weregild.currency.USD>>()
+    missing_pay.push(cv_usd_pay("2026-01-07", 10823i64, "INV-A"))
+    let inv1: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    inv1.push(cv_issued("INV-A", 10000i64))
+    try { let _ = weregild.settle_converted_dated(missing_pay, inv1, missing_tables, .HalfEven, move weregild.currency.EUR {})?; assert false } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    let dup_tables: Vec<weregild.fx.FxTable> = Vec.new<weregild.fx.FxTable>()
+    dup_tables.push(weregild.fx.FxTable.from_date("2026-01-05"))
+    dup_tables.push(weregild.fx.FxTable.from_date("2026-01-05"))
+    let dup_pay: Vec<weregild.Payment<weregild.currency.USD>> = Vec.new<weregild.Payment<weregild.currency.USD>>()
+    dup_pay.push(cv_usd_pay("2026-01-05", 10823i64, "INV-A"))
+    let inv2: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    inv2.push(cv_issued("INV-A", 10000i64))
+    try { let _ = weregild.settle_converted_dated(dup_pay, inv2, dup_tables, .HalfEven, move weregild.currency.EUR {})?; assert false } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    let no_tables: Vec<weregild.fx.FxTable> = Vec.new<weregild.fx.FxTable>()
+    let pay3: Vec<weregild.Payment<weregild.currency.USD>> = Vec.new<weregild.Payment<weregild.currency.USD>>()
+    pay3.push(cv_usd_pay("2026-01-05", 10823i64, "INV-A"))
+    let inv3: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    inv3.push(cv_issued("INV-A", 10000i64))
+    try { let _ = weregild.settle_converted_dated(pay3, inv3, no_tables, .HalfEven, move weregild.currency.EUR {})?; assert false } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    let inv4: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    inv4.push(cv_issued("INV-A", 10000i64))
+    let none_pay: Vec<weregild.Payment<weregild.currency.USD>> = Vec.new<weregild.Payment<weregild.currency.USD>>()
+    try { let _ = weregild.settle_converted_dated(none_pay, inv4, Vec.new<weregild.fx.FxTable>(), .HalfEven, move weregild.currency.EUR {})?; assert false } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+}
+
+test "reconcile WER-37 settle_converted_dated equals settle_converted when the date matches one table" {
+    // INV-id: WER-37
+    let table: weregild.fx.FxTable = weregild.fx.FxTable.from_date("2026-01-05")
+    let tables: Vec<weregild.fx.FxTable> = Vec.new<weregild.fx.FxTable>()
+    tables.push(table.clone())
+    let payments: Vec<weregild.Payment<weregild.currency.USD>> = Vec.new<weregild.Payment<weregild.currency.USD>>()
+    payments.push(cv_usd_pay("2026-01-05", 2337i64, ""))
+    let invoices: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    invoices.push(cv_issued("INV-A", 100000i64))
+    let dated = weregild.settle_converted_dated(payments, invoices, tables, .HalfEven, move weregild.currency.EUR {})?
+    let plain_pay: Vec<weregild.Payment<weregild.currency.USD>> = Vec.new<weregild.Payment<weregild.currency.USD>>()
+    plain_pay.push(cv_usd_pay("2026-01-05", 2337i64, ""))
+    let plain_inv: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    plain_inv.push(cv_issued("INV-A", 100000i64))
+    let plain = weregild.settle_converted(plain_pay, plain_inv, table, .HalfEven, move weregild.currency.EUR {})?
+    assert dated.settlements.len() == plain.settlements.len()
+    assert dated.settlements[0u64].number == plain.settlements[0u64].number
+    assert dated.settlements[0u64].gross_minor == plain.settlements[0u64].gross_minor
+    assert dated.settlements[0u64].paid_minor == plain.settlements[0u64].paid_minor
+    assert dated.settlements[0u64].outstanding_minor == plain.settlements[0u64].outstanding_minor
+    assert dated.unapplied_minor == plain.unapplied_minor
+}

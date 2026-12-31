@@ -259,8 +259,13 @@ retention and secret handling are out of scope (`docs/SECURITY.md`).
   skipped and a non-positive payment is refused). `settle_converted` converts payments in
   another currency through the single-rounding EUR cross of the bundled FX table
   (`WER-37`) and requires both currency codes to be in that table, even when the payment is
-  already in the invoice currency; a per-payment rate date and a refund reason or date are out of scope (`refund` reverses a
-  settled amount but records no reason or date); payment fees are deducted at settlement by
+  already in the invoice currency; `settle_converted_dated` picks the table whose `FxTable.date`
+  equals each payment's own date (exact match; the bundled rates are the same for every date, so
+  no distinct historical rate curve is provided, a payment date with no table is refused and
+  duplicate table dates are refused). `refund_recorded` reverses a settled amount and appends a
+  `RefundRecord` with a validated reason (non-empty trimmed, at most 200 bytes, no control
+  bytes) and a real ISO date, re-validating the whole journal; refund records live only in the
+  in-memory `RefundJournal` and are not persisted by `store.save_reconciliation`; payment fees are deducted at settlement by
   `settle_with_fee`, but no fee is recorded per payment and no fee schedule is bundled; the journal
   itself persists
   through `store.save_reconciliation` / `load_reconciliation` (`@recon` section) and
