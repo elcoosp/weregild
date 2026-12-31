@@ -46,6 +46,14 @@ ENTRY<TAB><seq u64><TAB><prev hex><TAB><payload_hash hex><TAB><hash hex>
 PAYLOAD<TAB><escaped payload>
 ```
 
+```
+@recon
+CUR<TAB><ISO 4217 code>
+UNAPPLIED<TAB><minor units, i64>
+COUNT<TAB><count u64>
+SETTLE<TAB><escaped invoice number><TAB><gross minor><TAB><paid minor><TAB><outstanding minor>
+```
+
 Which writer emits which section:
 
 | Function | Sections written |
@@ -54,6 +62,7 @@ Which writer emits which section:
 | `save_events` | `@events` |
 | `save_audit`, `append_audit` | `@audit` |
 | `save_invoice_with_audit` | `@invoice`, then `@audit` |
+| `save_reconciliation` | `@recon` |
 
 `NUMBER`, line descriptions, event ids/metrics and audit payloads escape backslash, tab,
 newline and carriage return as `\\`, `\t`, `\n` and `\r`; all other bytes (including UTF-8)

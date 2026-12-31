@@ -292,6 +292,53 @@ pub fn settle<C: weregild.currency.Currency + std.Copy>(
     payments: Vec<Payment<C>>,
     invoices: Vec<weregild.invoice.Invoice<C>>
 ) -> Reconciliation fails { std.Malformed, decimal.InvalidScale, std.Overflow } {
+    let empty_numbers: Vec<str> = Vec.new<str>()
+    let empty_paid: Vec<i64> = Vec.new<i64>()
+    let empty_gross: Vec<i64> = Vec.new<i64>()
+    settle_core(empty_numbers, empty_paid, empty_gross, payments, invoices)?
+}
+
+/// Continues a previous reconciliation: `prior` settlements seed each matching invoice's
+/// already-paid amount, then `payments` are applied exactly as in `settle`. A prior
+/// settlement naming an invoice that is absent, no longer `Issued`, whose gross differs from
+/// the prior gross, or whose prior paid amount is negative or exceeds the gross, and a prior
+/// that names the same invoice twice, fails `std.Malformed`, so a journal from another
+/// invoice set, a stale gross list or a corrupt duplicate row is refused rather than
+/// silently mis-applied. `unapplied_minor` starts at zero: the prior run's unapplied money
+/// was already reported and is not re-carried as a balance.
+pub fn resume<C: weregild.currency.Currency + std.Copy>(
+    prior: Reconciliation,
+    payments: Vec<Payment<C>>,
+    invoices: Vec<weregild.invoice.Invoice<C>>
+) -> Reconciliation fails { std.Malformed, decimal.InvalidScale, std.Overflow } {
+    let prior_numbers: Vec<str> = Vec.new<str>()
+    let prior_paid: Vec<i64> = Vec.new<i64>()
+    let prior_gross: Vec<i64> = Vec.new<i64>()
+    for st in prior.settlements {
+        if st.paid_minor < 0i64 || st.paid_minor > st.gross_minor || st.number.len() == 0u64 {
+            fail std.Malformed { at: 0u64 }
+        }
+        let dup: u64 = 0u64
+        while dup < prior_numbers.len() {
+            if prior_numbers[dup] == st.number {
+                fail std.Malformed { at: 0u64 }
+            }
+            dup += 1u64
+        }
+        prior_numbers.push(st.number.clone())
+        prior_paid.push(st.paid_minor)
+        prior_gross.push(st.gross_minor)
+    }
+    settle_core(prior_numbers, prior_paid, prior_gross, payments, invoices)?
+}
+
+priv fn settle_core<C: weregild.currency.Currency + std.Copy>(
+    prior_numbers: Vec<str>,
+    prior_paid: Vec<i64>,
+    prior_gross: Vec<i64>,
+    payments: Vec<Payment<C>>,
+    invoices: Vec<weregild.invoice.Invoice<C>>
+) -> Reconciliation fails { std.Malformed, decimal.InvalidScale, std.Overflow } {
     let numbers: Vec<str> = Vec.new<str>()
     let issued: Vec<bool> = Vec.new<bool>()
     let gross: Vec<i64> = Vec.new<i64>()
@@ -314,6 +361,25 @@ pub fn settle<C: weregild.currency.Currency + std.Copy>(
     while seed < numbers.len() {
         paid.push(0i64)
         seed += 1u64
+    }
+    let p: u64 = 0u64
+    while p < prior_numbers.len() {
+        let found: bool = false
+        let q: u64 = 0u64
+        while q < numbers.len() {
+            if !found && numbers[q] == prior_numbers[p] {
+                if !issued[q] || gross[q] != prior_gross[p] {
+                    fail std.Malformed { at: 0u64 }
+                }
+                paid[q] = prior_paid[p]
+                found = true
+            }
+            q += 1u64
+        }
+        if !found {
+            fail std.Malformed { at: 0u64 }
+        }
+        p += 1u64
     }
     let unapplied: i64 = 0i64
     for payment in payments {

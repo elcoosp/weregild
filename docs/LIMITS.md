@@ -243,9 +243,10 @@ retention and secret handling are out of scope (`docs/SECURITY.md`).
   partial-payment path (reference first, then a cascade across the Issued invoices in input
   order, leftover reported as unapplied; an `Issued` invoice with a non-positive gross is
   skipped and a non-positive payment is refused). Multi-currency conversion, payment fees,
-  refunds, a
-  persisted reconciliation journal and a paid-date per settlement are out of scope. Budget
-  envelopes, lock dates and SQL over postings are not provided.
+  refunds and a paid-date per settlement are out of scope; the journal itself persists
+  through `store.save_reconciliation` / `load_reconciliation` (`@recon` section) and
+  `reconcile.resume` carries it into the next run. Budget envelopes, lock dates and SQL over
+  postings are not provided.
 
 ## Not claimed
 

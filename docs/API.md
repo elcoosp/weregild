@@ -778,12 +778,14 @@ namespace `weregild`, so the names are `weregild.Payment`, `weregild.parse_payme
 | `pub struct Settlement` | `pub number: str`, `pub gross_minor: i64`, `pub paid_minor: i64`, `pub outstanding_minor: i64` — how far one `Issued` invoice is settled. |
 | `pub struct Reconciliation` | `pub settlements: Vec<Settlement>`, `pub unapplied_minor: i64` — one settlement per `Issued` invoice in input order plus the payment money that found no balance. |
 | `pub fn settle<C>(payments: Vec<Payment<C>>, invoices: Vec<weregild.invoice.Invoice<C>>) -> Reconciliation fails { std.Malformed, decimal.InvalidScale, std.Overflow }` | Applies payments in order with partial payments and one payment settling several invoices: each payment goes first to the first `Issued` invoice its reference names, up to that invoice's outstanding balance, then any remainder cascades across the remaining `Issued` invoices in input order; a balance never goes negative, non-`Issued` invoices and `Issued` invoices with a non-positive gross are never settled (and their totals are never read), a non-positive payment fails `std.Malformed`, and leftover money is reported as `unapplied_minor` (`WER-34`). |
+| `pub fn resume<C>(prior: Reconciliation, payments: Vec<Payment<C>>, invoices: Vec<weregild.invoice.Invoice<C>>) -> Reconciliation fails { std.Malformed, decimal.InvalidScale, std.Overflow }` | Continues a previous reconciliation: each prior settlement seeds that invoice's already-paid amount, then the new payments are applied with the `settle` rules. A prior settlement naming an absent or non-`Issued` invoice, whose gross differs from the invoice gross, whose paid amount is negative or above the gross, and a prior that names the same invoice twice all fail `std.Malformed`; `unapplied_minor` restarts at zero because the prior run's unapplied money was already reported (`WER-35`). |
 
 Because fields are never quoted, a comma-decimal locale's amount cannot carry a comma in
 this format (the extra comma is refused as a malformed row); write plain decimal cents or
 use a dot-decimal locale tag. `reconcile` is all-or-nothing per payment; `settle` is the
-partial-payment path. Neither persists anything: a reconciliation journal, currency
-conversion and payment-fee handling are out of scope.
+partial-payment path and `resume` carries a previous settlement forward. A reconciliation
+journal persists through `weregild.store.save_reconciliation` / `load_reconciliation`
+(`@recon` section); currency conversion and payment-fee handling are out of scope.
 
 ---
 

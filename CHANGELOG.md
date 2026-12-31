@@ -740,3 +740,23 @@ The first release of weregild, the billing and invoicing library for the Blood l
   audit 138/138 (17 new sites allowlisted); doc counts synced; `docs/LIMITS.md` narrowed to
   the remaining ledger gaps (persisted reconciliation journal, multi-currency conversion,
   payment fees and refunds).
+
+### Wave 65 (reconciliation journal persistence and resume)
+
+- `weregild.store` gains an atomic `@recon` section: `save_reconciliation` writes the
+  currency, the unapplied total and one `SETTLE` row per settlement (invoice number, gross,
+  paid, outstanding) and `load_reconciliation` reads it back, refusing a foreign currency, a
+  count that disagrees with the rows, a negative or above-gross paid amount, an outstanding
+  amount that is not `gross - paid`, an empty invoice number, two rows for the same invoice
+  and a document without `@recon`; the save path runs the same document validation as every
+  other store writer, so a file it writes always loads back.
+- `weregild.reconcile.resume(prior, payments, invoices)` continues a loaded journal: each
+  prior settlement seeds that invoice's already-paid amount and the new payments are applied
+  with the `settle` rules; a prior naming an absent or non-`Issued` invoice, a gross that
+  differs from the invoice gross, a paid amount outside `0..=gross` or the same invoice named
+  twice fails `std.Malformed`; the unapplied total restarts at zero because the prior run's
+  unapplied money was already reported.
+- WER-35 registered (T3, target T2, proven, `proof/wer35_recon_journal.json`); 5 new tests
+  (756 total, 41 assertions) in `weregild.store/store_recon_tests.blood`; API coverage
+  201/201; trap audit 145/145; doc counts synced; `docs/LIMITS.md` narrowed (persisted
+  journal closed, remaining gaps are multi-currency conversion, refunds and payment fees).

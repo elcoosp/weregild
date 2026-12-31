@@ -1,0 +1,19 @@
+{
+  "inv": "WER-35",
+  "tier": "T2",
+  "method": "reconciliation journal persistence and resume: load_reconciliation restores a saved Reconciliation through the atomic store, and reconcile.resume seeds each invoice's already-paid amount from a prior reconciliation before applying new payments, refusing a prior that names an absent or non-Issued invoice, a gross that differs from the prior gross, or a prior paid amount outside 0..=gross",
+  "domain": "5 test groups on the real filesystem under a temp directory: save/load round trip of one partial settlement, a two-step resume across a save/load restart, six tampered or foreign documents (paid above gross, wrong outstanding, count mismatch, foreign currency, negative unapplied, missing section), three refused prior states plus one refused save, and duplicate-row rejection on both the loader and resume with the unapplied total resetting to zero",
+  "checks": 44,
+  "failures": 0,
+  "test_files": [
+    "weregild.store/store_recon_tests.blood"
+  ],
+  "generated": "2026-12-31",
+  "assertions": [
+    "a settled reconciliation survives save_reconciliation/load_reconciliation with its invoice number, gross, paid, outstanding and unapplied total",
+    "a journal loaded from disk resumes a partial payment in a later run, reports the over-payment as unapplied, and round trips again",
+    "the loader refuses a settlement row whose paid amount exceeds the gross, an outstanding amount that is not gross minus paid, a count that disagrees with the rows, a foreign currency code, a negative unapplied total and a document with no @recon section",
+    "save_reconciliation refuses a settlement whose outstanding amount is not gross minus paid, and resume refuses a prior naming an absent invoice, a prior gross that differs from the invoice gross, and a prior paid amount that is negative",
+    "the loader refuses a document with two SETTLE rows for the same invoice, resume refuses a prior naming the same invoice twice, and a resumed reconciliation starts its unapplied total at zero"
+  ]
+}

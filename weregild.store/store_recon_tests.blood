@@ -1,0 +1,220 @@
+namespace weregild.store
+
+// Reconciliation journal persistence (`@recon` section) and resume: a settlement survives a
+// save/load round trip, resume continues from a loaded journal, and both the loader and
+// resume refuse tampered or stale journals (WER-35).
+
+priv fn sr_eur(minor: i64) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn sr_invoice(number: str, net_minor: i64) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    let line = weregild.invoice.LineItem.new("services", decimal.Decimal.parse("1") ?? decimal.Decimal.ZERO, sr_eur(net_minor), 0u32)
+    weregild.invoice.Invoice.new(number, move weregild.currency.EUR {}).add_line(line) ?? weregild.invoice.Invoice.new("BROKEN", move weregild.currency.EUR {})
+}
+
+priv fn sr_issued(number: str, net_minor: i64) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    sr_invoice(number, net_minor).issue() ?? sr_invoice("BROKEN", 0i64)
+}
+
+priv fn sr_pay(date: str, minor: i64, reference: str) -> weregild.Payment<weregild.currency.EUR> {
+    weregild.Payment.new(date, sr_eur(minor), reference)
+}
+
+priv fn sr_load_rejected(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        let _ = weregild.store.load_reconciliation(path, move weregild.currency.EUR {})?
+        false
+    } catch {
+        std.Malformed { .. } => true
+        std.sys.IoError { .. } => false
+    }
+}
+
+test "store reconciliation journal round trips settlements and unapplied" {
+    // INV-id: WER-35
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-recon-rt")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/recon.wg"
+        let payments: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+        payments.push(sr_pay("2026-01-05", 4000i64, "INV-A"))
+        payments.push(sr_pay("2026-01-06", 2000i64, ""))
+        let invoices: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+        invoices.push(sr_issued("INV-A", 10000i64))
+        let recon = weregild.settle(payments, invoices)?
+        assert recon.settlements.len() == 1u64
+        weregild.store.save_reconciliation(path, recon, move weregild.currency.EUR {})?
+        let back: weregild.Reconciliation = weregild.store.load_reconciliation(path, move weregild.currency.EUR {})?
+        assert back.settlements.len() == 1u64
+        assert back.settlements[0u64].number == "INV-A"
+        assert back.settlements[0u64].gross_minor == 10000i64
+        assert back.settlements[0u64].paid_minor == 6000i64
+        assert back.settlements[0u64].outstanding_minor == 4000i64
+        assert back.unapplied_minor == 0i64
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store reconciliation journal resumes a partial payment across a restart" {
+    // INV-id: WER-35
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-recon-resume")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/recon-resume.wg"
+        let first: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+        first.push(sr_pay("2026-01-05", 3000i64, "INV-A"))
+        let inv1: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+        inv1.push(sr_issued("INV-A", 10000i64))
+        let r1 = weregild.settle(first, inv1)?
+        weregild.store.save_reconciliation(path, r1, move weregild.currency.EUR {})?
+        let loaded: weregild.Reconciliation = weregild.store.load_reconciliation(path, move weregild.currency.EUR {})?
+        let second: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+        second.push(sr_pay("2026-02-05", 12000i64, "INV-A"))
+        let inv2: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+        inv2.push(sr_issued("INV-A", 10000i64))
+        let r2 = weregild.resume(loaded, second, inv2)?
+        assert r2.settlements.len() == 1u64
+        assert r2.settlements[0u64].paid_minor == 10000i64
+        assert r2.settlements[0u64].outstanding_minor == 0i64
+        assert r2.unapplied_minor == 5000i64
+        weregild.store.save_reconciliation(path, r2, move weregild.currency.EUR {})?
+        let back: weregild.Reconciliation = weregild.store.load_reconciliation(path, move weregild.currency.EUR {})?
+        assert back.settlements[0u64].paid_minor == 10000i64
+        assert back.unapplied_minor == 5000i64
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store reconciliation journal loader refuses tampered and foreign documents" {
+    // INV-id: WER-35
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-recon-tamper")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let good = "${dir}/good.wg"
+        let payments: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+        payments.push(sr_pay("2026-01-05", 4000i64, "INV-A"))
+        let invoices: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+        invoices.push(sr_issued("INV-A", 10000i64))
+        let recon = weregild.settle(payments, invoices)?
+        weregild.store.save_reconciliation(good, recon, move weregild.currency.EUR {})?
+        let good_text: str = std.sys.Fs.read_text(good)?
+        std.sys.Fs.write_atomic("${dir}/paid-gt.wg", std.bytes.of_str(std.text.replace(good_text, "SETTLE\tINV-A\t10000\t4000\t6000", "SETTLE\tINV-A\t10000\t14000\t0")))?
+        assert sr_load_rejected("${dir}/paid-gt.wg")
+        std.sys.Fs.write_atomic("${dir}/out-bad.wg", std.bytes.of_str(std.text.replace(good_text, "SETTLE\tINV-A\t10000\t4000\t6000", "SETTLE\tINV-A\t10000\t4000\t5")))?
+        assert sr_load_rejected("${dir}/out-bad.wg")
+        std.sys.Fs.write_atomic("${dir}/count-bad.wg", std.bytes.of_str(std.text.replace(good_text, "COUNT\t1", "COUNT\t2")))?
+        assert sr_load_rejected("${dir}/count-bad.wg")
+        std.sys.Fs.write_atomic("${dir}/usd-bad.wg", std.bytes.of_str(std.text.replace(good_text, "CUR\tEUR", "CUR\tUSD")))?
+        assert sr_load_rejected("${dir}/usd-bad.wg")
+        std.sys.Fs.write_atomic("${dir}/neg-bad.wg", std.bytes.of_str(std.text.replace(good_text, "UNAPPLIED\t0", "UNAPPLIED\t-1")))?
+        assert sr_load_rejected("${dir}/neg-bad.wg")
+        std.sys.Fs.write_atomic("${dir}/no-sec.wg", std.bytes.of_str("WEREGILD-STORE\t1\n@events\nCOUNT\t0\n"))?
+        assert sr_load_rejected("${dir}/no-sec.wg")
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store reconciliation journal save and resume refuse inconsistent inputs" {
+    // INV-id: WER-35
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-recon-refuse")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let bad_settle: Vec<weregild.Settlement> = Vec.new<weregild.Settlement>()
+        bad_settle.push(weregild.Settlement { number: "INV-A", gross_minor: 10000i64, paid_minor: 4000i64, outstanding_minor: 5i64 })
+        let bad = weregild.Reconciliation { settlements: bad_settle, unapplied_minor: 0i64 }
+        try { let _ = weregild.store.save_reconciliation("${dir}/bad.wg", bad, move weregild.currency.EUR {})?; assert false } catch {
+            std.Malformed { .. } => assert true
+            _ => assert false
+        }
+        let stale: Vec<weregild.Settlement> = Vec.new<weregild.Settlement>()
+        stale.push(weregild.Settlement { number: "GONE-1", gross_minor: 10000i64, paid_minor: 4000i64, outstanding_minor: 6000i64 })
+        let stale_recon = weregild.Reconciliation { settlements: stale, unapplied_minor: 0i64 }
+        let payments: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+        payments.push(sr_pay("2026-01-05", 1000i64, ""))
+        let invoices: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+        invoices.push(sr_issued("INV-A", 10000i64))
+        try { let _ = weregild.resume(stale_recon, payments, invoices)?; assert false } catch {
+            std.Malformed { .. } => assert true
+            _ => assert false
+        }
+        let wrong_gross: Vec<weregild.Settlement> = Vec.new<weregild.Settlement>()
+        wrong_gross.push(weregild.Settlement { number: "INV-A", gross_minor: 9000i64, paid_minor: 4000i64, outstanding_minor: 5000i64 })
+        let wg = weregild.Reconciliation { settlements: wrong_gross, unapplied_minor: 0i64 }
+        let payments2: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+        payments2.push(sr_pay("2026-01-05", 1000i64, ""))
+        let invoices2: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+        invoices2.push(sr_issued("INV-A", 10000i64))
+        try { let _ = weregild.resume(wg, payments2, invoices2)?; assert false } catch {
+            std.Malformed { .. } => assert true
+            _ => assert false
+        }
+        let negative: Vec<weregild.Settlement> = Vec.new<weregild.Settlement>()
+        negative.push(weregild.Settlement { number: "INV-A", gross_minor: 10000i64, paid_minor: -1i64, outstanding_minor: 10001i64 })
+        let neg = weregild.Reconciliation { settlements: negative, unapplied_minor: 0i64 }
+        let payments3: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+        payments3.push(sr_pay("2026-01-05", 1000i64, ""))
+        let invoices3: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+        invoices3.push(sr_issued("INV-A", 10000i64))
+        try { let _ = weregild.resume(neg, payments3, invoices3)?; assert false } catch {
+            std.Malformed { .. } => assert true
+            _ => assert false
+        }
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store reconciliation journal refuses duplicate rows and resume starts unapplied at zero" {
+    // INV-id: WER-35
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-recon-dup")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let dup_path = "${dir}/dup.wg"
+        std.sys.Fs.write_atomic(dup_path, std.bytes.of_str("WEREGILD-STORE\t1\n@recon\nCUR\tEUR\nUNAPPLIED\t0\nCOUNT\t2\nSETTLE\tINV-A\t10000\t1000\t9000\nSETTLE\tINV-A\t10000\t9000\t1000\n"))?
+        assert sr_load_rejected(dup_path)
+        let dup_prior: Vec<weregild.Settlement> = Vec.new<weregild.Settlement>()
+        dup_prior.push(weregild.Settlement { number: "INV-A", gross_minor: 10000i64, paid_minor: 1000i64, outstanding_minor: 9000i64 })
+        dup_prior.push(weregild.Settlement { number: "INV-A", gross_minor: 10000i64, paid_minor: 9000i64, outstanding_minor: 1000i64 })
+        let dup_recon = weregild.Reconciliation { settlements: dup_prior, unapplied_minor: 0i64 }
+        let payments: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+        payments.push(sr_pay("2026-01-05", 1000i64, ""))
+        let invoices: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+        invoices.push(sr_issued("INV-A", 10000i64))
+        try { let _ = weregild.resume(dup_recon, payments, invoices)?; assert false } catch {
+            std.Malformed { .. } => assert true
+            _ => assert false
+        }
+        let prior_rows: Vec<weregild.Settlement> = Vec.new<weregild.Settlement>()
+        prior_rows.push(weregild.Settlement { number: "INV-A", gross_minor: 10000i64, paid_minor: 4000i64, outstanding_minor: 6000i64 })
+        let prior = weregild.Reconciliation { settlements: prior_rows, unapplied_minor: 777i64 }
+        let none: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+        let invoices2: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+        invoices2.push(sr_issued("INV-A", 10000i64))
+        let r = weregild.resume(prior, none, invoices2)?
+        assert r.settlements.len() == 1u64
+        assert r.settlements[0u64].paid_minor == 4000i64
+        assert r.settlements[0u64].outstanding_minor == 6000i64
+        assert r.unapplied_minor == 0i64
+    } catch {
+        _ => assert false
+    }
+    }
+}
