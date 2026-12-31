@@ -106,6 +106,7 @@ run_step "trap-audit gate" "${BLOOD[@]}" run weregild.gates.main -- --trap-audit
 run_step "doc-counts gate" "${BLOOD[@]}" run weregild.gates.main -- --doc-counts
 run_step "SMT proofs" sh proof/smt/run.sh
 run_step "TLA+ idempotency model" bash tools/tla_idempotency.sh
+run_step "TLA+ credit-ledger model" bash tools/tla_credit_ledger.sh
 
 if [ "$WITH_BENCH" -eq 1 ]; then
     run_step "benchmark compare" "${BLOOD[@]}" bench weregild.bench \

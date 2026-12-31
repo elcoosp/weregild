@@ -613,3 +613,13 @@ The first release of weregild, the billing and invoicing library for the Blood l
   refreshed.
 - 7 new tests (719 total), 5 new public functions mapped (195/195), 24 new guarded trap
   sites allowlisted (103/103), docs (`API.md` section, `ERRORS.md`, `SPEC.md` §3c, README).
+
+### TLA+ models merged (credit ledger + vendored tlc.sh)
+
+- Merged `tla/weregild-credit-ledger`: `specs/weregild_credit_ledger.tla` with four TLC
+  configs (main + over-credit, duplicate-key and wrong-sum mutants), gate
+  `tools/tla_credit_ledger.sh`, `docs/TLA_CREDIT_LEDGER.md` and `proof/tla_credit_ledger.json`.
+  WER-29 and WER-30 mechanisms name the model; `docs/STATUS.md` gains a G-TLA-CREDIT row.
+- Merged `tla/t2-and-runner`: vendored multi-platform pinned `tools/tla/tlc.sh` (macOS
+  arm64, Linux x86_64, Linux arm64), preferred by `tools/tla_idempotency.sh`; WER-02 stays T3.
+- Both TLA gates are wired into `tools/ci.sh`, `docs/RELEASE.md` and the release checklist.

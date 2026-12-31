@@ -67,6 +67,8 @@ against the current tree (719 tests); every ticked line names the file or comman
       0 stale.
 - [x] TLA+ idempotency model — `bash tools/tla_idempotency.sh`, 4 configs (main + 3
       mutants), all expected verdicts (`docs/TLA_MODEL.md`).
+- [x] TLA+ credit-ledger model — `bash tools/tla_credit_ledger.sh`, 4 configs (main + 3
+      mutants), all expected verdicts (`docs/TLA_CREDIT_LEDGER.md`).
 - [x] SMT proofs — `sh proof/smt/run.sh`, 28 files / 211 checks, 0 failures, all
       obligations `unsat`.
 - [x] Bench baseline `bench/baseline.json` refreshed (48 rows, wave 37) and `bench/ledger.jsonl`
