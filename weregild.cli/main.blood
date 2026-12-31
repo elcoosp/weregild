@@ -32,6 +32,42 @@ pub enum Command {
         @cli.Command(long: "total", help: "Invoice total", default: "172.80")
         total: str,
     },
+    @cli.Command(help: "Render a sample invoice as UBL 2.1 XML")
+    Einvoice {
+        @cli.Command(long: "out", help: "Output path; omit to write XML to stdout", default: "")
+        out: str,
+        @cli.Command(long: "number", help: "Invoice number", default: "INV-2026-001")
+        number: str,
+        @cli.Command(long: "net", help: "Line net amount (EUR, VAT 20% added on top)", default: "144.00")
+        net: str,
+        @cli.Command(long: "seller", help: "Seller name", default: "Weregild SARL")
+        seller: str,
+        @cli.Command(long: "seller-vat", help: "Seller VAT id", default: "FR12345678901")
+        seller_vat: str,
+        @cli.Command(long: "seller-country", help: "Seller ISO alpha-2 country", default: "FR")
+        seller_country: str,
+        @cli.Command(long: "buyer", help: "Buyer name", default: "Client GmbH")
+        buyer: str,
+        @cli.Command(long: "buyer-vat", help: "Buyer VAT id", default: "DE987654321")
+        buyer_vat: str,
+        @cli.Command(long: "buyer-country", help: "Buyer ISO alpha-2 country", default: "DE")
+        buyer_country: str,
+        @cli.Command(long: "date", help: "Issue date YYYY-MM-DD", default: "2026-12-31")
+        date: str,
+    },
+    @cli.Command(help: "Credit part of an invoice and print the ledger balance")
+    Credit {
+        @cli.Command(long: "out", help: "Write the credit ledger JSON here; omit to skip", default: "")
+        out: str,
+        @cli.Command(long: "invoice", help: "Credited invoice number", default: "INV-2026-001")
+        invoice: str,
+        @cli.Command(long: "number", help: "Credit note number", default: "CN-2026-001")
+        number: str,
+        @cli.Command(long: "amount", help: "Credit note gross amount (EUR, zero VAT)", default: "24.00")
+        amount: str,
+        @cli.Command(long: "gross", help: "Invoice gross cap (EUR)", default: "172.80")
+        gross: str,
+    },
 }
 
 
@@ -429,6 +465,28 @@ priv fn sample_invoice(number: str, total: str) -> weregild.pdf.InvoiceDoc {
     }
 }
 
+
+priv fn parse_eur(text: str) -> Option<weregild.money.Money<weregild.currency.EUR>> {
+    let m = weregild.money.Money.parse<weregild.currency.EUR>(text, move weregild.currency.EUR {}) catch {
+        std.Malformed { .. } => return .None,
+        decimal.Inexact { .. } => return .None,
+        decimal.InvalidScale { .. } => return .None,
+        std.Overflow { .. } => return .None
+    }
+    .Some(m)
+}
+
+priv fn one_decimal() -> decimal.Decimal {
+    decimal.Decimal.parse("1") ?? decimal.Decimal.ZERO
+}
+
+priv fn weresample_invoice(number: str, net: weregild.money.Money<weregild.currency.EUR>) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    let draft: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new(number, move weregild.currency.EUR {})
+    let line: weregild.invoice.LineItem<weregild.currency.EUR> = weregild.invoice.LineItem.new("Consulting services", one_decimal(), net, 2000u32)
+    let with_line: weregild.invoice.Invoice<weregild.currency.EUR> = draft.add_line(line) ?? draft
+    with_line.issue() ?? with_line
+}
+
 priv fn dispatch(cmd: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
     match cmd {
         .Version => {
@@ -550,6 +608,163 @@ priv fn dispatch(cmd: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails {
                 std.sys.Stdio.write_out("wrote invoice PDF to ${echo_arg(out)}\n")?
             } else {
                 std.sys.Stdio.write_out(bytes.view_of())?
+            }
+            0u8
+        },
+        .Einvoice { out, number, net, seller, seller_vat, seller_country, buyer, buyer_vat, buyer_country, date } => {
+            let amount: weregild.money.Money<weregild.currency.EUR> = match parse_eur(net) {
+                .Some(m) => m,
+                .None => {
+                    std.sys.Stdio.write_out("einvoice error: invalid net amount '${echo_arg(net)}' (expected a decimal such as 144.00)\n")?
+                    return 1u8
+                },
+            }
+            if weregild.money.Money.is_negative(amount) {
+                std.sys.Stdio.write_out("einvoice error: net amount must not be negative '${echo_arg(net)}'\n")?
+                return 1u8
+            }
+            let inv: weregild.invoice.Invoice<weregild.currency.EUR> = weresample_invoice(number, amount)
+            let xml: str = weregild.einvoice.to_ubl(
+                inv,
+                weregild.einvoice.Party.new(seller, seller_vat, seller_country),
+                weregild.einvoice.Party.new(buyer, buyer_vat, buyer_country),
+                date,
+            ) catch {
+                weregild.einvoice.EinvoiceError.EmptyInvoice => {
+                    std.sys.Stdio.write_out("einvoice error: the invoice has no lines\n")?
+                    return 1u8
+                },
+                weregild.einvoice.EinvoiceError.MissingNumber => {
+                    std.sys.Stdio.write_out("einvoice error: the invoice number is blank\n")?
+                    return 1u8
+                },
+                weregild.einvoice.EinvoiceError.MissingPartyName => {
+                    std.sys.Stdio.write_out("einvoice error: a party name is blank\n")?
+                    return 1u8
+                },
+                weregild.einvoice.EinvoiceError.MissingPartyVat => {
+                    std.sys.Stdio.write_out("einvoice error: a party VAT id is blank\n")?
+                    return 1u8
+                },
+                weregild.einvoice.EinvoiceError.MissingPartyCountry => {
+                    std.sys.Stdio.write_out("einvoice error: a party country is blank\n")?
+                    return 1u8
+                },
+                weregild.einvoice.EinvoiceError.BadIssueDate => {
+                    std.sys.Stdio.write_out("einvoice error: invalid issue date '${echo_arg(date)}' (expected YYYY-MM-DD)\n")?
+                    return 1u8
+                },
+                weregild.einvoice.EinvoiceError.InvalidCharacter => {
+                    std.sys.Stdio.write_out("einvoice error: a text field contains a character XML forbids\n")?
+                    return 1u8
+                },
+                decimal.InvalidScale { .. } => {
+                    std.sys.Stdio.write_out("einvoice error: invalid decimal scale\n")?
+                    return 1u8
+                },
+                std.Overflow { .. } => {
+                    std.sys.Stdio.write_out("einvoice error: amount out of range\n")?
+                    return 1u8
+                },
+            }
+            if out.len() > 0u64 {
+                std.sys.Fs.write_atomic(out, std.bytes.of_str(xml))?
+                std.sys.Stdio.write_out("wrote e-invoice XML to ${echo_arg(out)}\n")?
+            } else {
+                std.sys.Stdio.write_out(xml)?
+            }
+            0u8
+        },
+        .Credit { out, invoice, number, amount, gross } => {
+            let credit_amount: weregild.money.Money<weregild.currency.EUR> = match parse_eur(amount) {
+                .Some(m) => m,
+                .None => {
+                    std.sys.Stdio.write_out("credit error: invalid amount '${echo_arg(amount)}' (expected a decimal such as 24.00)\n")?
+                    return 1u8
+                },
+            }
+            let cap: weregild.money.Money<weregild.currency.EUR> = match parse_eur(gross) {
+                .Some(m) => m,
+                .None => {
+                    std.sys.Stdio.write_out("credit error: invalid invoice gross '${echo_arg(gross)}' (expected a decimal such as 172.80)\n")?
+                    return 1u8
+                },
+            }
+            if weregild.money.Money.is_negative(credit_amount) || weregild.money.Money.is_negative(cap) {
+                std.sys.Stdio.write_out("credit error: amounts must not be negative\n")?
+                return 1u8
+            }
+            let draft: weregild.credit.CreditNote<weregild.currency.EUR> = weregild.credit.CreditNote.new(number, invoice, move weregild.currency.EUR {})
+            let line: weregild.invoice.LineItem<weregild.currency.EUR> = weregild.invoice.LineItem.new("Credit", one_decimal(), credit_amount, 0u32)
+            let with_line: weregild.credit.CreditNote<weregild.currency.EUR> = draft.add_line(line) catch {
+                _ => {
+                    std.sys.Stdio.write_out("credit error: the note cannot take a line\n")?
+                    return 1u8
+                },
+            }
+            let issued: weregild.credit.CreditNote<weregild.currency.EUR> = with_line.issue() catch {
+                _ => {
+                    std.sys.Stdio.write_out("credit error: the credit note cannot be issued\n")?
+                    return 1u8
+                },
+            }
+            let ledger: weregild.credit.CreditLedger<weregild.currency.EUR> = weregild.credit.CreditLedger.new<weregild.currency.EUR>()
+            let applied: weregild.credit.CreditOutcome<weregild.currency.EUR> = ledger.apply(weregild.invoice.IdempotencyKey.from("cli-credit-1"), cap, issued) catch {
+                weregild.credit.CreditError.OverCredit => {
+                    std.sys.Stdio.write_out("credit error: the credit passes the invoice gross '${echo_arg(gross)}'\n")?
+                    return 1u8
+                },
+                weregild.credit.CreditError.NonPositiveCredit => {
+                    std.sys.Stdio.write_out("credit error: the credit amount must be positive\n")?
+                    return 1u8
+                },
+                weregild.credit.CreditError.NotIssued => {
+                    std.sys.Stdio.write_out("credit error: the credit note is not issued\n")?
+                    return 1u8
+                },
+                weregild.credit.CreditError.InvalidTransition { .. } => {
+                    std.sys.Stdio.write_out("credit error: the credit note is void\n")?
+                    return 1u8
+                },
+                weregild.credit.CreditError.EmptyCreditNote => {
+                    std.sys.Stdio.write_out("credit error: the credit note has no lines\n")?
+                    return 1u8
+                },
+                weregild.credit.CreditError.MissingNumber => {
+                    std.sys.Stdio.write_out("credit error: the credit note number is blank\n")?
+                    return 1u8
+                },
+                weregild.credit.CreditError.MissingInvoiceRef => {
+                    std.sys.Stdio.write_out("credit error: the credited invoice number is blank\n")?
+                    return 1u8
+                },
+                weregild.credit.CreditError.GrossMismatch => {
+                    std.sys.Stdio.write_out("credit error: invoice gross mismatch\n")?
+                    return 1u8
+                },
+                decimal.InvalidScale { .. } => {
+                    std.sys.Stdio.write_out("credit error: invalid decimal scale\n")?
+                    return 1u8
+                },
+                std.Overflow { .. } => {
+                    std.sys.Stdio.write_out("credit error: amount out of range\n")?
+                    return 1u8
+                },
+            }
+            if !applied.is_applied() {
+                std.sys.Stdio.write_out("credit error: the credit was refused\n")?
+                return 1u8
+            }
+            let credited: weregild.money.Money<weregild.currency.EUR> = ledger.credited_for(invoice, move weregild.currency.EUR {})
+            let outstanding: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.sub(cap, credited) catch {
+                decimal.InvalidScale { .. } => credited,
+                std.Overflow { .. } => credited,
+            }
+            let msg = "credit: invoice=${echo_arg(invoice)} credited=${weregild.money.Money.format(credited)} outstanding=${weregild.money.Money.format(outstanding)}\n"
+            std.sys.Stdio.write_out(msg)?
+            if out.len() > 0u64 {
+                std.sys.Fs.write_atomic(out, std.bytes.of_str(weregild.wire.encode_credit_ledger(ledger)))?
+                std.sys.Stdio.write_out("wrote credit ledger JSON to ${echo_arg(out)}\n")?
             }
             0u8
         },

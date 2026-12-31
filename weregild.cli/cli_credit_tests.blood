@@ -1,0 +1,69 @@
+namespace weregild.cli
+
+// Wave 59 — CLI surface for the e-invoice and credit commands: the pure helpers the
+// dispatch arms call (sample invoice, amount parsing) and the credit ledger path
+// (WER-29, WER-30, WER-31).
+
+priv fn cc_key(text: str) -> weregild.invoice.IdempotencyKey {
+    weregild.invoice.IdempotencyKey.from(text)
+}
+
+test "cli einvoice sample invoice renders a ubl document" {
+    // INV-id: WER-31
+    let net: weregild.money.Money<weregild.currency.EUR> = parse_eur("144.00") ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = weresample_invoice("INV-2026-001", net)
+    assert inv.status == weregild.invoice.InvoiceStatus.Issued
+    let xml: str = weregild.einvoice.to_ubl(
+        inv,
+        weregild.einvoice.Party.new("Weregild SARL", "FR12345678901", "FR"),
+        weregild.einvoice.Party.new("Client GmbH", "DE987654321", "DE"),
+        "2026-12-31",
+    ) ?? ""
+    assert xml.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Invoice ")
+    assert xml.contains("<cbc:ID>INV-2026-001</cbc:ID>")
+    assert xml.contains("<cbc:TaxAmount currencyID=\"EUR\">28.80</cbc:TaxAmount>")
+    assert xml.contains("<cbc:TaxInclusiveAmount currencyID=\"EUR\">172.80</cbc:TaxInclusiveAmount>")
+    assert xml.contains("<cbc:Percent>20.00</cbc:Percent>")
+    assert parse_eur("").is_none()
+    assert parse_eur("abc").is_none()
+    assert parse_eur("144.009").is_none()
+}
+
+test "cli credit note is accepted within the gross and refused above it" {
+    // INV-id: WER-29, WER-30
+    let cap: weregild.money.Money<weregild.currency.EUR> = parse_eur("172.80") ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+    let amount: weregild.money.Money<weregild.currency.EUR> = parse_eur("24.00") ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+    let draft: weregild.credit.CreditNote<weregild.currency.EUR> = weregild.credit.CreditNote.new("CN-2026-001", "INV-2026-001", move weregild.currency.EUR {})
+    let line: weregild.invoice.LineItem<weregild.currency.EUR> = weregild.invoice.LineItem.new("Credit", one_decimal(), amount, 0u32)
+    let with_line: weregild.credit.CreditNote<weregild.currency.EUR> = draft.add_line(line) ?? draft
+    let issued: weregild.credit.CreditNote<weregild.currency.EUR> = with_line.issue() ?? with_line
+    let ledger: weregild.credit.CreditLedger<weregild.currency.EUR> = weregild.credit.CreditLedger.new<weregild.currency.EUR>()
+    let applied: weregild.credit.CreditOutcome<weregild.currency.EUR> = ledger.apply(cc_key("cli-credit-1"), cap, issued.clone()) ?? weregild.credit.CreditOutcome.Replayed { note: issued.clone(), key: cc_key("cli-credit-1") }
+    assert applied.is_applied()
+    let credited: weregild.money.Money<weregild.currency.EUR> = ledger.credited_for("INV-2026-001", move weregild.currency.EUR {})
+    assert weregild.money.Money.format(credited) == "EUR 24.00"
+    let outstanding: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.sub(cap, credited) ?? credited
+    assert weregild.money.Money.format(outstanding) == "EUR 148.80"
+    let big: weregild.money.Money<weregild.currency.EUR> = parse_eur("200.00") ?? amount
+    let draft2: weregild.credit.CreditNote<weregild.currency.EUR> = weregild.credit.CreditNote.new("CN-2026-002", "INV-2026-001", move weregild.currency.EUR {})
+    let line2: weregild.invoice.LineItem<weregild.currency.EUR> = weregild.invoice.LineItem.new("Credit", one_decimal(), big, 0u32)
+    let with_line2: weregild.credit.CreditNote<weregild.currency.EUR> = draft2.add_line(line2) ?? draft2
+    let issued2: weregild.credit.CreditNote<weregild.currency.EUR> = with_line2.issue() ?? with_line2
+    let refused: bool = try {
+        let _ = ledger.apply(cc_key("cli-credit-2"), cap, issued2)?
+        false
+    } catch {
+        weregild.credit.CreditError.OverCredit => true
+        weregild.credit.CreditError.InvalidTransition { .. } => false
+        weregild.credit.CreditError.NotIssued => false
+        weregild.credit.CreditError.EmptyCreditNote => false
+        weregild.credit.CreditError.MissingNumber => false
+        weregild.credit.CreditError.MissingInvoiceRef => false
+        weregild.credit.CreditError.NonPositiveCredit => false
+        weregild.credit.CreditError.GrossMismatch => false
+        decimal.InvalidScale { .. } => false
+        std.Overflow { .. } => false
+    }
+    assert refused
+    assert weregild.money.Money.format(ledger.credited_for("INV-2026-001", move weregild.currency.EUR {})) == "EUR 24.00"
+}

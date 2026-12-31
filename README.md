@@ -12,7 +12,7 @@
     <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.1.0-blue?style=flat-square" alt="Version 0.1.0"/></a>
     <a href="LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square" alt="License: MIT OR Apache-2.0"/></a>
     <a href="workspace.blood"><img src="https://img.shields.io/badge/blood-0.0.28-B3122E?style=flat-square" alt="Blood toolchain 0.0.28"/></a>
-    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-724%20passing-brightgreen?style=flat-square" alt="Tests passing"/></a>
+    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-726%20passing-brightgreen?style=flat-square" alt="Tests passing"/></a>
     <a href="CLAIMS.md"><img src="https://img.shields.io/badge/unsafe-0-brightgreen?style=flat-square" alt="Zero unsafe"/></a>
     <a href="inv.toml"><img src="https://img.shields.io/badge/proof-31%20invariants-B3122E?style=flat-square" alt="23 proven invariants"/></a>
   </p>
@@ -138,6 +138,8 @@ CLI commands (`weregild.cli`):
 | `weregild tax <net> <country> <category>` | Resolve an EU VAT rate and print net, rate, tax, gross |
 | `weregild fx <amount> <from> <to>` | Convert between currencies using the reference table |
 | `weregild invoice --out <path> [--number N] [--total T]` | Render a sample invoice PDF |
+| `weregild einvoice [--out P] [--number N] [--net A] [--seller ...] [--buyer ...] [--date D]` | Render a sample invoice as UBL 2.1 XML |
+| `weregild credit [--out P] [--invoice INV] [--number CN] [--amount A] [--gross G]` | Credit part of an invoice and print the ledger balance |
 
 See [docs/API.md](docs/API.md) for the full public API and [docs/EXAMPLES.md](docs/EXAMPLES.md)
 for walkthroughs.
@@ -173,7 +175,7 @@ sh proof/smt/run.sh                                             # 28 files / 211
 > change before a tagged release.
 
 - Toolchain: Blood 0.0.28 (`workspace.blood`), macOS arm64 in CI.
-- Tests: 724 passing, 0 failing; API coverage 195/195; trap audit 103/103 allowlisted; SMT
+- Tests: 726 passing, 0 failing; API coverage 195/195; trap audit 103/103 allowlisted; SMT
   28 files / 211 checks unsat; benchmarks 48 rows with `slo.toml` budgets.
 - Honest limits are listed in [docs/LIMITS.md](docs/LIMITS.md) (no `fsync`, keyed digest not
   HMAC for the anchor, allocation proof for n = 2..4 only, no locale decimal parsing, no

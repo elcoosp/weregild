@@ -83,6 +83,33 @@ check() {
     echo "PASS $name"
 }
 
+check_text_file() {
+    local name="$1"
+    local needle="$2"
+    local file="$3"
+    if ! grep -q -F "$needle" "$file" 2>/dev/null; then
+        report_fail "$name" "file does not contain: $needle" 0
+        return
+    fi
+    PASS=$((PASS + 1))
+    echo "PASS $name"
+}
+
+check_xml_file() {
+    local name="$1"
+    local file="$2"
+    if ! grep -q "</Invoice>" "$file" 2>/dev/null; then
+        report_fail "$name" "xml document missing the closing Invoice element" 0
+        return
+    fi
+    if ! grep -q "<cbc:ID>INV/2026 &amp; &lt;x&gt;</cbc:ID>" "$file" 2>/dev/null; then
+        report_fail "$name" "xml document did not escape the invoice number" 0
+        return
+    fi
+    PASS=$((PASS + 1))
+    echo "PASS $name"
+}
+
 check_pdf_file() {
     local name="$1"
     local file="$2"
@@ -141,6 +168,20 @@ check "valid tax" 0 "rate=20.00% tax=EUR 20.00 gross=EUR 120.00" tax 100.00 FR s
 check "valid fx" 0 "fx: 100.00 EUR -> USD 108.23" fx 100.00 EUR USD
 check "fx cross currency rounds once" 0 "fx: 0.03 USD -> GBP 0.02" fx 0.03 USD GBP
 check "fx tiny negative amount is refused" 1 "must not be negative" fx -- -0.001 KWD EUR
+check "einvoice renders a ubl document" 0 "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" einvoice
+check "einvoice writes the xml file" 0 "wrote e-invoice XML" einvoice --out "$WORK/einvoice.xml" --number "INV/2026 & <x>" --net 144.00
+check_xml_file "einvoice file tail" "$WORK/einvoice.xml"
+check "einvoice refuses an impossible date" 1 "invalid issue date" einvoice --date 2026-02-31
+check "einvoice refuses a blank seller" 1 "party name is blank" einvoice --seller "   "
+check "einvoice refuses a negative net" 1 "must not be negative" einvoice --net=-1.00
+check "einvoice refuses an invalid net" 1 "invalid net amount" einvoice --net abc
+check "credit prints the outstanding balance" 0 "credit: invoice=INV-2026-001 credited=EUR 24.00 outstanding=EUR 148.80" credit
+check "credit writes the ledger json" 0 "wrote credit ledger JSON" credit --out "$WORK/credit.json"
+check_text_file "credit json carries the view" '"credited":{"currency":"EUR","amount":"24.00"}' "$WORK/credit.json"
+check "credit refuses an over-credit" 1 "passes the invoice gross" credit --amount 200.00 --gross 100.00
+check "credit refuses a negative amount" 1 "must not be negative" credit --amount=-5.00
+check "credit refuses an invalid gross" 1 "invalid invoice gross" credit --gross nope
+check "credit refuses a zero note" 1 "must be positive" credit --amount 0.00
 
 echo "cli adversarial: ${PASS} passed, ${FAIL} failed"
 

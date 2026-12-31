@@ -641,3 +641,16 @@ The first release of weregild, the billing and invoicing library for the Blood l
   three-credit ledger across two invoices with replay and numbering after load, empty
   ledger round trip, wrong currency and tampered credited amount rejection, unicode
   keys/descriptions with tabs and newlines, and the oversized-count refusal.
+
+### Wave 59 (CLI surface for e-invoice export and credit notes)
+
+- `weregild einvoice`: builds a one-line issued EUR invoice (VAT 20%) and renders it as
+  UBL 2.1 XML with `weregild.einvoice.to_ubl` — `--out`, `--number`, `--net`, `--seller`,
+  `--seller-vat`, `--seller-country`, `--buyer`, `--buyer-vat`, `--buyer-country`,
+  `--date`. Refusals print a `einvoice error:` line and exit 1.
+- `weregild credit`: issues a zero-VAT credit note, applies it to a fresh `CreditLedger`
+  against `--gross`, prints `credit: invoice=… credited=… outstanding=…`, and with `--out`
+  writes the ledger JSON (`encode_credit_ledger`). Over-credit, non-positive amount and
+  bad decimals fail with `credit error:` and exit 1.
+- 2 new CLI tests (`weregild.cli/cli_credit_tests.blood`, 726 total) and 14 new cases in
+  `tools/cli_adversarial.sh` (49 passed, 0 failed).
