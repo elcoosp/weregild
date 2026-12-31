@@ -12,14 +12,14 @@ classified as guarded, unreachable, checked (declared failure), or open.
 
 | Category | Sites | Guarded / unreachable / checked | Open caveats |
 |---|---:|---:|---:|
-| Indexing (`x[i]`, `[0]`) | 95 | 95 | 0 |
+| Indexing (`x[i]`, `[0]`) | 98 | 98 | 0 |
 | Division / checked decimal operations | 21 | 21 | 0 |
 | Integer conversions + wrapping arithmetic (private contract helper) | 2 | 2 | 0 |
 | Integer conversions | 19 | 19 | 0 |
-| `??` fallbacks | 7 | 7 | 0 |
+| `??` fallbacks | 8 | 8 | 0 |
 | Arithmetic that could trap | 16 | 16 | 0 |
 | T1 `ensures` contract checks | 13 | 13 | 0 |
-| **Total** | **174** | **174** | **0** |
+| **Total** | **178** | **178** | **0** |
 
 - `assert` sites in library source: **0** (grep-verified).
 - Native `/` operator sites in library source: **0**; every division is a `decimal.Decimal`
@@ -237,8 +237,8 @@ Allowlist format (`proof/trap_allowlist.txt`): one entry per line as
 authorizes every site of that kind in that function; a function with several
 sites of one kind needs only one row. Blank lines and `#` comments are ignored.
 
-Current snapshot (2026-12-31, Blood 0.0.28 on the wave-65 tree): **147 sites found,
-147 allowlisted, 0 unreviewed, 0 stale** (live output of `--trap-audit`). Every site
+Current snapshot (2026-12-31, Blood 0.0.28 on the wave-65 tree): **151 sites found,
+151 allowlisted, 0 unreviewed, 0 stale** (live output of `--trap-audit`). Every site
 is the guarded / unreachable / checked site described above: indexing is bounded
 by a dominating check or early return (including the five `vat.table_valid` sites
 bounded by `0..table.len()` loops), narrowing casts are widening (`u32 -> u64`,

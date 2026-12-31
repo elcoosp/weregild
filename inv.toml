@@ -446,3 +446,15 @@ artifact_hash = "sha256:a70ae55938c757004ccb11535990a2423a53553fe038dd8c2bd23444
 gate = "G6"
 status = "proven"
 extra_artifacts = []
+
+[[inv]]
+id = "WER-38"
+statement = "Payment-processor fees at settlement: reconcile.settle_with_fee deducts fee_bps basis points of each payment, rounded once into the currency's minor unit with the caller's rounding, and applies only the net amount with the WER-34 settlement rules; a rate above 10000 basis points and a payment whose net is not positive fail std.Malformed, and a zero rate settles exactly like settle."
+tier = "T3"
+target = "T2"
+mechanism = "single-rounding decimal fee computation in weregild/reconcile.blood feeding the exact minor-unit settlement core of WER-34; 27 assertions in weregild/fee_tests.blood covering the zero-rate identity, a 2.90 percent fee, a 2.5-cent tie under half-even (2) and half-away-from-zero (3), a 10000 bps fee, an impossible 10001 bps rate, a fully absorbed payment and a two-invoice cascade"
+artifact = "proof/wer38_fees.json"
+artifact_hash = "sha256:89a1541cbec3248af1bc0aa8287b688b31e2bae7516e6244d7313c5e74ab2339"
+gate = "G6"
+status = "proven"
+extra_artifacts = []

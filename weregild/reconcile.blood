@@ -524,3 +524,41 @@ pub fn settle_converted<C: weregild.currency.Currency + std.Copy, P: weregild.cu
     }
     settle(converted, invoices)?
 }
+
+/// Settles invoices when each payment carries a payment-processor fee: the fee is `fee_bps`
+/// basis points of the payment, rounded once into the currency's minor unit with `rounding`,
+/// and only the net amount is applied with the `settle` rules of WER-34. A fee rate above
+/// 10000 basis points, or a payment whose net amount after the fee is zero or below, fails
+/// `std.Malformed`; `fee_bps == 0` therefore settles exactly like `settle`.
+pub fn settle_with_fee<C: weregild.currency.Currency + std.Copy>(
+    payments: Vec<Payment<C>>,
+    invoices: Vec<weregild.invoice.Invoice<C>>,
+    fee_bps: u32,
+    rounding: decimal.Rounding,
+    move cur: C
+) -> Reconciliation fails { std.Malformed, decimal.InvalidScale, std.Overflow, std.DivByZero } {
+    if fee_bps > 10000u32 {
+        fail std.Malformed { at: 0u64 }
+    }
+    let rate: decimal.Decimal = decimal.Decimal.parse("${fee_bps}")?
+    let divisor: decimal.Decimal = decimal.Decimal.parse("10000") ?? decimal.Decimal.ZERO
+    let net_payments: Vec<Payment<C>> = Vec.new<Payment<C>>()
+    let i: u64 = 0u64
+    while i < payments.len() {
+        let date_s: str = payments[i].date.clone()
+        let reference_s: str = payments[i].reference.clone()
+        let gross: weregild.money.Money<C> = payments[i].amount
+        let mu: u8 = weregild.money.Money.minor_units(gross)
+        let numerator: decimal.Decimal = decimal.Decimal.checked_mul(weregild.money.Money.amount(gross), rate)?
+        let fee_dec: decimal.Decimal = decimal.Decimal.div_rounded(numerator, divisor, mu, rounding)?
+        let fee: weregild.money.Money<C> = weregild.money.Money.from_decimal(fee_dec, move cur, rounding)?
+        let net: weregild.money.Money<C> = weregild.money.Money.sub(gross, fee)?
+        let net_minor: i64 = weregild.money.Money.minor(net)?
+        if net_minor <= 0i64 {
+            fail std.Malformed { at: 0u64 }
+        }
+        net_payments.push(Payment { date: date_s, amount: net, reference: reference_s })
+        i += 1u64
+    }
+    settle(net_payments, invoices)?
+}

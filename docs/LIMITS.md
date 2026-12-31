@@ -245,8 +245,9 @@ retention and secret handling are out of scope (`docs/SECURITY.md`).
   skipped and a non-positive payment is refused). `settle_converted` converts payments in
   another currency through the single-rounding EUR cross of the bundled FX table
   (`WER-37`) and requires both currency codes to be in that table, even when the payment is
-  already in the invoice currency; a per-payment rate date, payment fees and a refund reason or date are out of
-  scope (`refund` reverses a settled amount but records no reason or date); the journal
+  already in the invoice currency; a per-payment rate date and a refund reason or date are out of scope (`refund` reverses a
+  settled amount but records no reason or date); payment fees are deducted at settlement by
+  `settle_with_fee`, but no fee is recorded per payment and no fee schedule is bundled; the journal
   itself persists
   through `store.save_reconciliation` / `load_reconciliation` (`@recon` section) and
   `reconcile.resume` carries it into the next run. Budget envelopes, lock dates and SQL over

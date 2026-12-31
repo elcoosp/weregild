@@ -1,0 +1,19 @@
+{
+  "inv": "WER-38",
+  "tier": "T2",
+  "method": "payment-processor fees at settlement (reconcile.settle_with_fee): fee_bps basis points of each payment are computed in exact decimal arithmetic and rounded once into the currency's minor unit with the caller's rounding, and only the net amount is applied with the WER-34 settlement rules; a rate above 10000 basis points and a payment whose net is not positive are refused",
+  "domain": "5 test groups over EUR payments: the zero-rate identity with settle, a 2.90 percent fee on 100.00, half-even ties at 2.5 and 1.5 minor units with a half-away-from-zero run on the same 2.5-cent tie (net 247 against 248), an impossible 10001 bps rate, a fully absorbed 1-cent payment, a 10000 bps rate and a two-invoice cascade of two net payments",
+  "checks": 27,
+  "failures": 0,
+  "test_files": [
+    "weregild/fee_tests.blood"
+  ],
+  "generated": "2026-12-31",
+  "assertions": [
+    "a zero basis-point fee settles exactly like settle: same paid, outstanding and unapplied amounts",
+    "a 2.90 percent fee on 100.00 EUR is 2.90 and the 97.10 net settles the 100.00 invoice leaving 2.90 outstanding",
+    "the fee rounds once with the caller's mode: a 2.50 fee tie rounds to 2 (net 248) under half-even and to 3 (net 247) under half-away-from-zero, and a 1.50 tie rounds to 2 (net 148) under half-even",
+    "a rate above 10000 basis points and a payment whose net rounds to zero fail std.Malformed, and a 10000 bps rate also fails",
+    "two net payments cascade across two invoices (15536 net cents settle 10000 and 5536 of 10000 and 6000)"
+  ]
+}

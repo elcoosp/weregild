@@ -81,3 +81,5 @@ weregild/reconcile.blood:rc_two:cast
 weregild/reconcile.blood:settle_core:index
 weregild/reconcile.blood:resume:index
 weregild/reconcile.blood:refund:index
+weregild/reconcile.blood:settle_with_fee:index
+weregild/reconcile.blood:settle_with_fee:fallback

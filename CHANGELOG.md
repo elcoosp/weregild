@@ -787,3 +787,16 @@ The first release of weregild, the billing and invoicing library for the Blood l
   (766 total, 25 assertions) in `weregild/convert_tests.blood`; API coverage 203/203; doc
   counts synced; `docs/LIMITS.md` narrowed (payment fees and a per-payment rate date remain
   out of scope).
+
+### Wave 68 (payment-processor fees at settlement)
+
+- `weregild.reconcile.settle_with_fee(payments, invoices, fee_bps, rounding, cur)` deducts
+  `fee_bps` basis points of each payment, computed in exact decimal arithmetic and rounded
+  once into the currency's minor unit with the caller's rounding, and applies only the net
+  with the `settle` rules. A rate above 10000 basis points and a payment whose net is zero or
+  negative fail `std.Malformed`; `fee_bps == 0` settles exactly like `settle`.
+- WER-38 registered (T3, target T2, proven, `proof/wer38_fees.json`); 5 new tests
+  (771 total, 27 assertions) in `weregild/fee_tests.blood`, including a rounding-mode
+  differential on a 2.5-cent tie (half-even 2, half-away-from-zero 3); API coverage 204/204; trap audit
+  151/151; doc counts synced; `docs/LIMITS.md` narrowed (no per-payment fee record or bundled
+  fee schedule).
