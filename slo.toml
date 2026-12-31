@@ -2,7 +2,7 @@
 # A gate never lowers these numbers; a phase either meets them or is reported as unmet.
 
 [toolchain]
-blood = "0.0.28"
+blood = "0.0.29"
 
 [gates]
 # G0: no binary floating point in the library source (token-level scan).

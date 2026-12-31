@@ -2,7 +2,7 @@
   "gate": "TLA-BILLING-RUN",
   "content": "TLA+ model of weregild billing run conservation and replay (WER-19) over two keys, three non-empty requests and one empty request: run totals equal the sum of line nets/taxes, replay returns the recorded invoice with its totals and mutates nothing, an empty request records nothing, a fresh key appends one journal entry and advances the number sequence, and distinct keys map to distinct invoice numbers",
   "date": "2026-12-31",
-  "toolchain": "0.0.28",
+  "toolchain": "0.0.29",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
   "status": "green",
   "inv_ids": ["WER-19"],

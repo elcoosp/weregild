@@ -1,6 +1,6 @@
 # weregild — status
 
-Toolchain Blood 0.0.28. Proof-first: the library is defined by `inv.toml` (39 invariants),
+Toolchain Blood 0.0.29. Proof-first: the library is defined by `inv.toml` (39 invariants),
 `SPEC.md` (frozen semantics), `weregild.model` (slow integer reference model), `PROOF_HOLES.md`
 (dependency assumptions), `docs/TRAP_AUDIT.md` (174 audited trap sites, 0 unreviewed),
 `docs/LEMMAS.md` (paper proofs), `proof/` (artifacts with sha256 hashes), `proof/INV_MAP.md`
@@ -131,7 +131,7 @@ export PATH="$HOME/.blood/bin:$PATH"
 bash tools/ci.sh --db /tmp/wg-ci-db --with-bench --with-cli
 ```
 
-Last full run (2026-12-31, wave 77, Blood 0.0.28, `--with-cli`, bench compare skipped):
+Last full run (2026-12-31, wave 77, Blood 0.0.29, `--with-cli`, bench compare skipped):
 `PASS: weregild release gate (19 steps)` — check, lint, 810 tests, G0 no-float (66 files),
 INV-id, API coverage 206/206, trap audit 174/174, doc counts, SMT 35/246, the seven TLA+
 gates (idempotency, credit ledger, settlement, billing run, refund, lifecycle, usage

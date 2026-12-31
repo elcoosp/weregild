@@ -2,7 +2,7 @@
   "gate": "TLA-USAGE-IDEMPOTENCY",
   "content": "TLA+ model of weregild UsageLedger.ingest idempotency (WER-13) over two event ids, two valid payloads and one invalid payload: a fresh id records [id, payload] and increments count/total exactly once, a duplicate event changes nothing, a same-id different-payload event is Conflict and changes nothing, and an invalid event records nothing",
   "date": "2026-12-31",
-  "toolchain": "0.0.28",
+  "toolchain": "0.0.29",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
   "status": "green",
   "inv_ids": ["WER-13"],

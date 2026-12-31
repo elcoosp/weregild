@@ -1,6 +1,6 @@
 # weregild — release readiness checklist
 
-Release: **0.1.0** (2026-12-28). Toolchain: Blood `0.0.28`. This checklist is verified
+Release: **0.1.0** (2026-12-28). Toolchain: Blood `0.0.29`. This checklist is verified
 against the current tree (810 tests); every ticked line names the file or command that proves it. Unticked items are not present in the tree and are not claimed.
 
 ## Licensing and top-level files

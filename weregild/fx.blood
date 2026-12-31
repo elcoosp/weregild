@@ -86,7 +86,7 @@ pub fn FxTable.lookup(table: FxTable, code: str) -> Option<FxRate> {
 /// Reciprocal rate: how many euro one unit of this currency buys.
 pub fn FxRate.eur_per_unit(rate: FxRate) -> decimal.Decimal fails { std.DivByZero, std.Overflow }
     ensures { r => decimal.Decimal.is_negative(rate.per_eur) || !decimal.Decimal.is_negative(r) } {
-    decimal.Decimal.ONE.div_with(rate.per_eur, .HalfEven)?
+    decimal.Decimal.ONE.checked_div(rate.per_eur, .HalfEven)?
 }
 
 /// Converts `amount` from its own currency `C1` into `target` currency `C2` through the
