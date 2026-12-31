@@ -197,6 +197,13 @@ check "reconcile refuses a non-numeric fee rate" 1 "reconcile error:" reconcile 
 check "reconcile refuses a malformed row" 1 "malformed statement row" reconcile --csv "$WORK/statement-bad.csv" --invoices "INV-1:100.00"
 check "reconcile refuses a non-calendar date" 1 "malformed statement row" reconcile --csv "$WORK/statement-date.csv" --invoices "INV-1:100.00"
 check "reconcile refuses a zero-gross invoice" 1 "reconcile error:" reconcile --csv "$WORK/statement.csv" --invoices "INV-1:0.00"
+check "refund records a partial refund with reason and date" 0 "refund: invoice=INV-1 gross=100.00 paid=75.00 outstanding=25.00 unapplied=0.00" refund --invoice INV-1 --paid 100.00 --amount 25.00 --reason "returned goods" --date 2026-12-31
+check "refund prints the record fields" 0 "refund record: reason=returned goods" refund --invoice INV-1 --paid 100.00 --amount 25.00 --reason "returned goods" --date 2026-12-31
+check "refund refuses an amount above what was paid" 1 "refund error:" refund --invoice INV-1 --paid 100.00 --amount 150.00 --reason "returned goods" --date 2026-12-31
+check "refund refuses a zero amount" 1 "refund error:" refund --invoice INV-1 --paid 100.00 --amount 0.00 --reason "returned goods" --date 2026-12-31
+check "refund refuses a non-calendar date" 1 "refund error:" refund --invoice INV-1 --paid 100.00 --amount 25.00 --reason "returned goods" --date 2026-02-30
+check "refund refuses a blank reason" 1 "refund error:" refund --invoice INV-1 --paid 100.00 --amount 25.00 --reason "" --date 2026-12-31
+check "refund refuses an unparseable amount" 1 "refund error:" refund --invoice INV-1 --paid 100.00 --amount "1,2" --reason "returned goods" --date 2026-12-31
 
 echo "cli adversarial: ${PASS} passed, ${FAIL} failed"
 

@@ -26,7 +26,7 @@ blood run weregild.gates.main -- --api-coverage weregild      -> OK (206/206)
 blood run weregild.gates.main -- --trap-audit                 -> OK (174 sites, 174 allowlisted)
 blood run weregild.gates.main -- --doc-counts                 -> OK (quoted counts match the tree)
 sh proof/smt/run.sh                                           -> files=30 checks=242 failed=0
-bash tools/cli_adversarial.sh <cli-binary>                    -> 60 passed, 0 failed
+bash tools/cli_adversarial.sh <cli-binary>                    -> 67 passed, 0 failed
 ```
 
 Use an isolated db dir per lane: `blood --db /tmp/wg-<lane>-db ...`.
