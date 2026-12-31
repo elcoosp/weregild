@@ -95,8 +95,8 @@ test "API coverage built-in table is unique and fully populated" {
     for e in parsed.entries { symbols.push(e.symbol.clone()) }
     let report = check_api_coverage(API_TABLE, symbols.view_of())
     assert parsed.errors.len() == 0u64
-    assert parsed.entries.len() == 208u64
-    assert report.covered == 208u64
+    assert parsed.entries.len() == 210u64
+    assert report.covered == 210u64
     assert report.uncovered.len() == 0u64
     assert report.stale.len() == 0u64
     assert report.duplicates.len() == 0u64

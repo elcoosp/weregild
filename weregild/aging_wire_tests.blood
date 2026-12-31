@@ -1,0 +1,128 @@
+namespace weregild
+
+// WER-40 — JSON wire codec for the ageing report: encode_aging_report emits the fixed
+// bucket order and decode_aging_report refuses any document that contradicts WER-40
+// (sum mismatch, unknown/duplicate/reordered label, negative outstanding or count,
+// bad as_of, missing or extra field). Round trip is exact.
+
+priv fn aw_item(number: str, due: str, gross: i64, paid: i64) -> AgingItem {
+    AgingItem { invoice_number: number.clone(), due_date: due.clone(), gross_minor: gross, paid_minor: paid }
+}
+
+priv fn aw_report() -> AgingReport {
+    let items: Vec<AgingItem> = Vec.new<AgingItem>()
+    items.push(aw_item("INV-A", "2026-06-01", 10000i64, 0i64))
+    items.push(aw_item("INV-B", "2026-05-15", 5000i64, 1000i64))
+    items.push(aw_item("INV-C", "2026-04-20", 3000i64, 0i64))
+    items.push(aw_item("INV-D", "2026-03-20", 2000i64, 0i64))
+    items.push(aw_item("INV-E", "2026-01-01", 1000i64, 0i64))
+    weregild.aging(items, "2026-06-01") ?? AgingReport { as_of: "2026-06-01", buckets: Vec.new<AgingBucket>(), total_minor: 0i64 }
+}
+
+priv fn aw_zero_json() -> str {
+    "{\"as_of\":\"2026-06-01\",\"buckets\":[{\"label\":\"current\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"1-30\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"31-60\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"61-90\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"90+\",\"count\":0,\"outstanding_minor\":0}],\"total_minor\":0}"
+}
+
+priv fn aw_refused(json: str) -> bool {
+    try {
+        let _ = weregild.wire.decode_aging_report(json)?
+        false
+    } catch {
+        std.json.Bad { .. } => true,
+        std.Malformed { .. } => true,
+        std.Overflow { .. } => true,
+        weregild.wire.WireError.CurrencyMismatch { .. } => true,
+        weregild.wire.WireError.InvalidStatus { .. } => true,
+    }
+}
+
+test "aging wire encode golden and exact round-trip" {
+    // INV-id: WER-40
+    let report = aw_report()
+    let json = weregild.wire.encode_aging_report(report)
+    assert json == "{\"as_of\":\"2026-06-01\",\"buckets\":[{\"label\":\"current\",\"count\":1,\"outstanding_minor\":10000},{\"label\":\"1-30\",\"count\":1,\"outstanding_minor\":4000},{\"label\":\"31-60\",\"count\":1,\"outstanding_minor\":3000},{\"label\":\"61-90\",\"count\":1,\"outstanding_minor\":2000},{\"label\":\"90+\",\"count\":1,\"outstanding_minor\":1000}],\"total_minor\":20000}"
+    let back = weregild.wire.decode_aging_report(json) ?? AgingReport { as_of: "", buckets: Vec.new<AgingBucket>(), total_minor: -1i64 }
+    assert back.as_of == "2026-06-01"
+    assert back.buckets.len() == 5u64
+    assert back.buckets[0u64].label == "current"
+    assert back.buckets[0u64].count == 1u64
+    assert back.buckets[0u64].outstanding_minor == 10000i64
+    assert back.buckets[1u64].label == "1-30"
+    assert back.buckets[1u64].outstanding_minor == 4000i64
+    assert back.buckets[2u64].label == "31-60"
+    assert back.buckets[2u64].outstanding_minor == 3000i64
+    assert back.buckets[3u64].label == "61-90"
+    assert back.buckets[3u64].outstanding_minor == 2000i64
+    assert back.buckets[4u64].label == "90+"
+    assert back.buckets[4u64].outstanding_minor == 1000i64
+    assert back.total_minor == 20000i64
+    assert weregild.wire.encode_aging_report(back) == json
+}
+
+test "aging wire decode round-trips an all-zero report" {
+    // INV-id: WER-40
+    let empty: Vec<AgingItem> = Vec.new<AgingItem>()
+    let zero = weregild.aging(empty, "2026-06-01") ?? AgingReport { as_of: "", buckets: Vec.new<AgingBucket>(), total_minor: -1i64 }
+    let json = weregild.wire.encode_aging_report(zero)
+    assert json == aw_zero_json()
+    let back = weregild.wire.decode_aging_report(json) ?? AgingReport { as_of: "", buckets: Vec.new<AgingBucket>(), total_minor: -1i64 }
+    assert back.buckets.len() == 5u64
+    assert back.total_minor == 0i64
+    assert weregild.wire.encode_aging_report(back) == json
+}
+
+test "aging wire decode refuses a bucket sum that contradicts total_minor" {
+    // INV-id: WER-40
+    assert aw_refused("{\"as_of\":\"2026-06-01\",\"buckets\":[{\"label\":\"current\",\"count\":1,\"outstanding_minor\":1},{\"label\":\"1-30\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"31-60\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"61-90\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"90+\",\"count\":0,\"outstanding_minor\":0}],\"total_minor\":0}")
+    assert aw_refused("{\"as_of\":\"2026-06-01\",\"buckets\":[{\"label\":\"current\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"1-30\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"31-60\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"61-90\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"90+\",\"count\":0,\"outstanding_minor\":0}],\"total_minor\":5}")
+    // Four buckets, not five, even though the surviving sum matches the total.
+    assert aw_refused("{\"as_of\":\"2026-06-01\",\"buckets\":[{\"label\":\"current\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"1-30\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"31-60\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"61-90\",\"count\":0,\"outstanding_minor\":0}],\"total_minor\":0}")
+    // Six buckets.
+    assert aw_refused("{\"as_of\":\"2026-06-01\",\"buckets\":[{\"label\":\"current\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"1-30\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"31-60\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"61-90\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"90+\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"90+\",\"count\":0,\"outstanding_minor\":0}],\"total_minor\":0}")
+}
+
+test "aging wire decode refuses unknown duplicate and reordered bucket labels" {
+    // INV-id: WER-40
+    assert aw_refused("{\"as_of\":\"2026-06-01\",\"buckets\":[{\"label\":\"bogus\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"1-30\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"31-60\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"61-90\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"90+\",\"count\":0,\"outstanding_minor\":0}],\"total_minor\":0}")
+    assert aw_refused("{\"as_of\":\"2026-06-01\",\"buckets\":[{\"label\":\"current\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"current\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"31-60\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"61-90\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"90+\",\"count\":0,\"outstanding_minor\":0}],\"total_minor\":0}")
+    assert aw_refused("{\"as_of\":\"2026-06-01\",\"buckets\":[{\"label\":\"1-30\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"current\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"31-60\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"61-90\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"90+\",\"count\":0,\"outstanding_minor\":0}],\"total_minor\":0}")
+}
+
+test "aging wire decode refuses negative outstanding count bad dates and missing fields" {
+    // INV-id: WER-40
+    // Negative outstanding (total also negative so only the sign rule can fire).
+    assert aw_refused("{\"as_of\":\"2026-06-01\",\"buckets\":[{\"label\":\"current\",\"count\":0,\"outstanding_minor\":-1},{\"label\":\"1-30\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"31-60\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"61-90\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"90+\",\"count\":0,\"outstanding_minor\":0}],\"total_minor\":-1}")
+    // Negative count is not a u64 and is refused by the JSON type.
+    let neg_count = "{\"as_of\":\"2026-06-01\",\"buckets\":[{\"label\":\"current\",\"count\":-1,\"outstanding_minor\":0},{\"label\":\"1-30\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"31-60\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"61-90\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"90+\",\"count\":0,\"outstanding_minor\":0}],\"total_minor\":0}"
+    try {
+        let _ = weregild.wire.decode_aging_report(neg_count)?
+        assert false
+    } catch {
+        std.json.Bad { .. } => assert true,
+        _ => assert false
+    }
+    // Impossible as_of dates.
+    assert aw_refused("{\"as_of\":\"2026-02-29\",\"buckets\":[{\"label\":\"current\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"1-30\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"31-60\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"61-90\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"90+\",\"count\":0,\"outstanding_minor\":0}],\"total_minor\":0}")
+    assert aw_refused("{\"as_of\":\"\",\"buckets\":[{\"label\":\"current\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"1-30\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"31-60\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"61-90\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"90+\",\"count\":0,\"outstanding_minor\":0}],\"total_minor\":0}")
+    // Missing fields: total_minor, buckets, as_of, a bucket field and an extra field.
+    let missing: [str] = [
+        "",
+        "{",
+        "[]",
+        "{\"buckets\":[],\"total_minor\":0}",
+        "{\"as_of\":\"2026-06-01\",\"total_minor\":0}",
+        "{\"as_of\":\"2026-06-01\",\"buckets\":[]}",
+        "{\"as_of\":\"2026-06-01\",\"buckets\":[{\"label\":\"current\",\"count\":0},{\"label\":\"1-30\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"31-60\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"61-90\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"90+\",\"count\":0,\"outstanding_minor\":0}],\"total_minor\":0}",
+        "{\"as_of\":\"2026-06-01\",\"buckets\":[{\"label\":\"current\",\"count\":\"0\",\"outstanding_minor\":0},{\"label\":\"1-30\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"31-60\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"61-90\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"90+\",\"count\":0,\"outstanding_minor\":0}],\"total_minor\":0}",
+        "{\"as_of\":\"2026-06-01\",\"buckets\":[{\"label\":\"current\",\"count\":0,\"outstanding_minor\":0,\"extra\":1},{\"label\":\"1-30\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"31-60\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"61-90\",\"count\":0,\"outstanding_minor\":0},{\"label\":\"90+\",\"count\":0,\"outstanding_minor\":0}],\"total_minor\":0}"
+    ]
+    for text in missing {
+        try {
+            let _ = weregild.wire.decode_aging_report(text)?
+            assert false
+        } catch {
+            std.json.Bad { .. } => assert true,
+            _ => assert false
+        }
+    }
+}

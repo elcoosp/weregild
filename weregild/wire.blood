@@ -14,6 +14,7 @@ namespace weregild.wire
 //   credit ledger: {"seq":0,"credited":[{"invoice_number":"INV-000001","gross":<money>,"credited":<money>}],"journal":[{"key":"...","note":<credit note>}]}
 //   usage event: {"id":"...","metric":"...","quantity":"3.50","at":1700000000}
 //   audit entry: {"seq":0,"prev":"<64 hex>","hash":"<64 hex>","payload_hash":"<64 hex>"}
+//   aging report: {"as_of":"2026-06-01","buckets":[{"label":"current","count":0,"outstanding_minor":0},...],"total_minor":0}
 //
 // `amount` always carries exactly the currency's minor-unit digits when encoded. Decoding
 // accepts a shorter exact fractional part (padded with zeros) and refuses digits beyond the
@@ -137,6 +138,22 @@ priv struct AuditEntryJson {
     prev: str
     hash: str
     payload_hash: str
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct AgingBucketJson {
+    label: str
+    count: u64
+    outstanding_minor: i64
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct AgingReportJson {
+    as_of: str
+    buckets: Vec<AgingBucketJson>
+    total_minor: i64
 }
 
 priv fn money_json<C: weregild.currency.Currency + std.Copy>(m: weregild.money.Money<C>) -> MoneyJson {
@@ -561,5 +578,78 @@ pub fn decode_audit_entry(json: str) -> weregild.AuditEntry fails { std.json.Bad
         prev: merkle.Digest.from_hex(parsed.prev)?,
         hash: merkle.Digest.from_hex(parsed.hash)?,
         payload_hash: merkle.Digest.from_hex(parsed.payload_hash)?,
+    }
+}
+
+priv fn aging_label_at(index: u64) -> str {
+    match index {
+        0u64 => "current",
+        1u64 => "1-30",
+        2u64 => "31-60",
+        3u64 => "61-90",
+        4u64 => "90+",
+        _ => "",
+    }
+}
+
+/// Encodes an ageing report as
+/// `{"as_of":"2026-06-01","buckets":[{"label":"current","count":0,"outstanding_minor":0},...],"total_minor":0}`
+/// with the five buckets in their fixed order.
+pub fn encode_aging_report(report: weregild.AgingReport) -> str
+    ensures { r => r.starts_with("{") && r.ends_with("}") } {
+    let buckets: Vec<AgingBucketJson> = Vec.with_capacity<AgingBucketJson>(report.buckets.len())
+    for b in report.buckets {
+        buckets.push(AgingBucketJson { label: b.label.clone(), count: b.count, outstanding_minor: b.outstanding_minor })
+    }
+    let body = AgingReportJson {
+        as_of: report.as_of.clone(),
+        buckets: buckets,
+        total_minor: report.total_minor,
+    }
+    std.json.encode(body)
+}
+
+/// Decodes an ageing report, refusing any document that contradicts WER-40: a malformed
+/// `as_of`, a bucket label that is unknown, duplicated or out of the fixed order, a negative
+/// `outstanding_minor` or `total_minor`, a bucket sum that differs from `total_minor`, a
+/// missing `buckets` entry or any missing/extra field. Missing or wrongly typed fields and
+/// an impossible count fail `std.json.Bad`.
+pub fn decode_aging_report(json: str) -> weregild.AgingReport fails { std.json.Bad, WireError, std.Malformed, std.Overflow } {
+    if !decode_size_ok(json) {
+        fail std.Malformed { at: 0u64 }
+    }
+    let parsed: AgingReportJson = std.json.decode<AgingReportJson>(json)?
+    let _ = weregild.days_past_due(parsed.as_of, parsed.as_of)?
+    if parsed.total_minor < 0i64 {
+        fail std.Malformed { at: 0u64 }
+    }
+    let buckets: Vec<weregild.AgingBucket> = Vec.with_capacity<weregild.AgingBucket>(5u64)
+    let index: u64 = 0u64
+    let sum: i64 = 0i64
+    for bj in parsed.buckets {
+        if bj.label != aging_label_at(index) {
+            fail std.Malformed { at: 0u64 }
+        }
+        if bj.outstanding_minor < 0i64 {
+            fail std.Malformed { at: 0u64 }
+        }
+        if sum > parsed.total_minor || bj.outstanding_minor > parsed.total_minor - sum {
+            fail std.Malformed { at: 0u64 }
+        }
+        sum += bj.outstanding_minor
+        buckets.push(weregild.AgingBucket {
+            label: bj.label.clone(),
+            count: bj.count,
+            outstanding_minor: bj.outstanding_minor,
+        })
+        index += 1u64
+    }
+    if index != 5u64 || sum != parsed.total_minor {
+        fail std.Malformed { at: 0u64 }
+    }
+    weregild.AgingReport {
+        as_of: parsed.as_of,
+        buckets: buckets,
+        total_minor: parsed.total_minor,
     }
 }

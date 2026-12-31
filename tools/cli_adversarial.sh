@@ -219,6 +219,18 @@ printf 'not a refund journal\n' > "$WORK/journal-corrupt.wg"
 check "journal refuses a corrupt file" 1 "journal error:" journal --path "$WORK/journal-corrupt.wg"
 printf 'WEREGILD-STORE\t1\n@refunds\nCUR\tUSD\nUNAPPLIED\t0\nSETTLES\t0\nREFUNDS\t0\n' > "$WORK/journal-usd.wg"
 check "journal refuses a journal in another currency" 1 "journal error:" journal --path "$WORK/journal-usd.wg"
+printf 'invoice,due_date,gross,paid\nINV-A,2026-06-01,100.00,0.00\nINV-B,2026-05-15,50.00,10.00\n' > "$WORK/aging.csv"
+printf 'invoice,due_date,gross,paid\nINV-A,2026-06-01,100.00\n' > "$WORK/aging-row.csv"
+printf 'invoice,due_date,gross,paid\nINV-A,2026-02-29,100.00,0.00\n' > "$WORK/aging-date.csv"
+printf 'invoice,due_date,gross,paid\nINV-A,2026-06-01,abc,0.00\n' > "$WORK/aging-amount.csv"
+check "aging prints one line per bucket" 0 "aging: bucket=current count=1 outstanding=100.00" aging --csv "$WORK/aging.csv" --as-of 2026-06-01
+check "aging prints the total line" 0 "aging: total=140.00" aging --csv "$WORK/aging.csv" --as-of 2026-06-01
+check "aging --json prints the wire report" 0 "\"as_of\":\"2026-06-01\"" aging --csv "$WORK/aging.csv" --as-of 2026-06-01 --json
+check "aging refuses a malformed row" 1 "aging error:" aging --csv "$WORK/aging-row.csv" --as-of 2026-06-01
+check "aging refuses a bad due date" 1 "aging error:" aging --csv "$WORK/aging-date.csv" --as-of 2026-06-01
+check "aging refuses a bad amount" 1 "aging error:" aging --csv "$WORK/aging-amount.csv" --as-of 2026-06-01
+check "aging refuses a bad as-of date" 1 "aging error:" aging --csv "$WORK/aging.csv" --as-of 2026-02-30
+check "aging refuses a missing csv" 1 "aging error:" aging --as-of 2026-06-01
 
 echo "cli adversarial: ${PASS} passed, ${FAIL} failed"
 

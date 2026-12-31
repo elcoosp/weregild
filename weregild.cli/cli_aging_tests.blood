@@ -1,0 +1,80 @@
+namespace weregild.cli
+
+// WER-40 — the `weregild aging` command helpers: CSV row parsing (invoice,due_date,gross,paid),
+// refusals for a malformed row, a bad date and a bad amount, the per-bucket text report and
+// the --json wire report.
+
+priv fn ca_csv() -> str {
+    "invoice,due_date,gross,paid\nINV-A,2026-06-01,100.00,0.00\nINV-B,2026-05-15,50.00,10.00\nINV-C,2026-04-20,30.00,0.00\nINV-D,2026-03-20,20.00,0.00\nINV-E,2026-01-01,10.00,0.00\n"
+}
+
+priv fn ca_err(csv_text: str, as_of: str) -> str {
+    try {
+        let _ = aging_cli_output(csv_text, as_of, false)?
+        "ok"
+    } catch {
+        AgingCliError.BadRow => "bad-row",
+        AgingCliError.BadDate => "bad-date",
+        AgingCliError.BadAmount => "bad-amount",
+        AgingCliError.BadAsOf => "bad-as-of",
+        AgingCliError.Refused => "refused",
+        std.Overflow { .. } => "overflow",
+    }
+}
+
+test "cli aging parses csv rows and prints one line per bucket plus a total" {
+    // INV-id: WER-40
+    let items: Vec<weregild.AgingItem> = aging_csv_items(ca_csv()) ?? Vec.new<weregild.AgingItem>()
+    assert items.len() == 5u64
+    assert items[0u64].invoice_number == "INV-A"
+    assert items[0u64].due_date == "2026-06-01"
+    assert items[0u64].gross_minor == 10000i64
+    assert items[0u64].paid_minor == 0i64
+    assert items[1u64].paid_minor == 1000i64
+    let text: str = aging_cli_output(ca_csv(), "2026-06-01", false) ?? ""
+    assert text == "aging: bucket=current count=1 outstanding=100.00\naging: bucket=1-30 count=1 outstanding=40.00\naging: bucket=31-60 count=1 outstanding=30.00\naging: bucket=61-90 count=1 outstanding=20.00\naging: bucket=90+ count=1 outstanding=10.00\naging: total=200.00\n"
+}
+
+test "cli aging --json prints the wire report" {
+    // INV-id: WER-40
+    let text: str = aging_cli_output(ca_csv(), "2026-06-01", true) ?? ""
+    assert text == "{\"as_of\":\"2026-06-01\",\"buckets\":[{\"label\":\"current\",\"count\":1,\"outstanding_minor\":10000},{\"label\":\"1-30\",\"count\":1,\"outstanding_minor\":4000},{\"label\":\"31-60\",\"count\":1,\"outstanding_minor\":3000},{\"label\":\"61-90\",\"count\":1,\"outstanding_minor\":2000},{\"label\":\"90+\",\"count\":1,\"outstanding_minor\":1000}],\"total_minor\":20000}\n"
+    let back = weregild.wire.decode_aging_report(text.trim()) ?? weregild.AgingReport { as_of: "", buckets: Vec.new<weregild.AgingBucket>(), total_minor: -1i64 }
+    assert back.total_minor == 20000i64
+    assert back.buckets.len() == 5u64
+}
+
+test "cli aging empty csv yields five zero buckets" {
+    // INV-id: WER-40
+    assert ca_err("", "2026-06-01") == "ok"
+    assert ca_err("invoice,due_date,gross,paid\n", "2026-06-01") == "ok"
+    let header_only: str = aging_cli_output("invoice,due_date,gross,paid\n", "2026-06-01", false) ?? ""
+    assert header_only == "aging: bucket=current count=0 outstanding=0.00\naging: bucket=1-30 count=0 outstanding=0.00\naging: bucket=31-60 count=0 outstanding=0.00\naging: bucket=61-90 count=0 outstanding=0.00\naging: bucket=90+ count=0 outstanding=0.00\naging: total=0.00\n"
+    let items: Vec<weregild.AgingItem> = aging_csv_items("") ?? Vec.new<weregild.AgingItem>()
+    assert items.len() == 0u64
+}
+
+test "cli aging refuses a malformed row" {
+    // INV-id: WER-40
+    assert ca_err("INV-1,2026-06-01,100.00\n", "2026-06-01") == "bad-row"
+    assert ca_err("INV-1,2026-06-01,100.00,0.00,extra\n", "2026-06-01") == "bad-row"
+    assert ca_err(",2026-06-01,100.00,0.00\n", "2026-06-01") == "bad-row"
+    assert ca_err("not,a,valid,row,at,all\n", "2026-06-01") == "bad-row"
+}
+
+test "cli aging refuses a bad date" {
+    // INV-id: WER-40
+    assert ca_err("INV-1,2026-02-29,100.00,0.00\n", "2026-06-01") == "bad-date"
+    assert ca_err("INV-1,2026-13-01,100.00,0.00\n", "2026-06-01") == "bad-date"
+    assert ca_err("INV-1,06/01/2026,100.00,0.00\n", "2026-06-01") == "bad-date"
+    assert ca_err("INV-1,2026-06-01,100.00,0.00\n", "2026-02-30") == "bad-as-of"
+}
+
+test "cli aging refuses a bad amount" {
+    // INV-id: WER-40
+    assert ca_err("INV-1,2026-06-01,abc,0.00\n", "2026-06-01") == "bad-amount"
+    assert ca_err("INV-1,2026-06-01,100.00,xyz\n", "2026-06-01") == "bad-amount"
+    assert ca_err("INV-1,2026-06-01,-1.00,0.00\n", "2026-06-01") == "bad-amount"
+    assert ca_err("INV-1,2026-06-01,10.00,20.00\n", "2026-06-01") == "bad-amount"
+    assert ca_err("INV-1,2026-06-01,1.234,0.00\n", "2026-06-01") == "bad-amount"
+}

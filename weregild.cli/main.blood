@@ -105,6 +105,15 @@ pub enum Command {
         @cli.Command(long: "path", help: "Path to the refund journal file to read")
         path: str,
     },
+    @cli.Command(help: "Age issued invoices from a CSV as of a date and print the buckets")
+    Aging {
+        @cli.Command(long: "csv", help: "Path to an invoice,due_date,gross,paid CSV file", default: "")
+        csv: str,
+        @cli.Command(long: "as-of", help: "Ageing date YYYY-MM-DD")
+        as_of: str,
+        @cli.Command(long: "json", help: "Print the report as wire JSON")
+        json: bool = false,
+    },
 }
 
 priv struct CliInvoice {
@@ -1065,7 +1074,151 @@ priv fn dispatch(cmd: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails {
             std.sys.Stdio.write_out(text)?
             0u8
         },
+        .Aging { csv, as_of, json } => {
+            if csv.len() == 0u64 {
+                std.sys.Stdio.eprintln("aging error: --csv is required")
+                return 1u8
+            }
+            let text: str = std.sys.Fs.read_text(csv) catch {
+                _ => {
+                    std.sys.Stdio.eprintln("aging error: cannot read CSV '${echo_arg(csv)}'")
+                    return 1u8
+                },
+            }
+            let out: str = try {
+                aging_cli_output(text, as_of, json)?
+            } catch {
+                AgingCliError.BadRow => {
+                    std.sys.Stdio.eprintln("aging error: malformed CSV row (expected invoice,due_date,gross,paid)")
+                    return 1u8
+                },
+                AgingCliError.BadDate => {
+                    std.sys.Stdio.eprintln("aging error: invalid due date (expected a real YYYY-MM-DD date)")
+                    return 1u8
+                },
+                AgingCliError.BadAmount => {
+                    std.sys.Stdio.eprintln("aging error: invalid amount (expected a non-negative decimal with paid not above gross)")
+                    return 1u8
+                },
+                AgingCliError.BadAsOf => {
+                    std.sys.Stdio.eprintln("aging error: invalid --as-of date '${echo_arg(as_of)}' (expected a real YYYY-MM-DD date)")
+                    return 1u8
+                },
+                AgingCliError.Refused => {
+                    std.sys.Stdio.eprintln("aging error: the ageing report was refused")
+                    return 1u8
+                },
+                std.Overflow { .. } => {
+                    std.sys.Stdio.eprintln("aging error: amount out of range")
+                    return 1u8
+                },
+            }
+            std.sys.Stdio.write_out(out)?
+            0u8
+        },
     }
+}
+
+/// Why an `aging` invocation was refused; each variant carries its own stderr diagnostic.
+@derive(Copy, Eq, Show)
+priv enum AgingCliError {
+    BadRow
+    BadDate
+    BadAmount
+    BadAsOf
+    Refused
+}
+
+/// Parses the ageing CSV (`invoice,due_date,gross,paid`, with an optional header line) into
+/// ageing items. Blank lines are skipped; a row without exactly four fields or with a blank
+/// invoice fails `BadRow`, a non-calendar due date fails `BadDate`, and a malformed, negative
+/// or over-paid amount fails `BadAmount`. An empty file or header-only file yields no items.
+priv fn aging_csv_items(text: str) -> Vec<weregild.AgingItem> fails { AgingCliError, std.Overflow } {
+    let items: Vec<weregild.AgingItem> = Vec.new<weregild.AgingItem>()
+    let lines: Vec<str> = text.split("\n")
+    let header_seen: bool = false
+    for raw in lines {
+        let line: str = raw.trim()
+        if line.len() == 0u64 {
+            continue
+        }
+        if !header_seen && line == "invoice,due_date,gross,paid" {
+            header_seen = true
+            continue
+        }
+        header_seen = true
+        let parts: Vec<str> = line.split(",")
+        if parts.len() != 4u64 {
+            fail AgingCliError.BadRow
+        }
+        let invoice: str = parts[0u64].trim()
+        let due: str = parts[1u64].trim()
+        let gross_text: str = parts[2u64].trim()
+        let paid_text: str = parts[3u64].trim()
+        if invoice.len() == 0u64 {
+            fail AgingCliError.BadRow
+        }
+        let probe: i64 = weregild.days_past_due(due, due) catch {
+            std.Malformed { .. } => fail AgingCliError.BadDate,
+        }
+        let _ = probe
+        let gross: weregild.money.Money<weregild.currency.EUR> = match parse_eur(gross_text) {
+            .Some(m) => m,
+            .None => fail AgingCliError.BadAmount,
+        }
+        let paid: weregild.money.Money<weregild.currency.EUR> = match parse_eur(paid_text) {
+            .Some(m) => m,
+            .None => fail AgingCliError.BadAmount,
+        }
+        if weregild.money.Money.is_negative(gross) || weregild.money.Money.is_negative(paid) || weregild.money.Money.gt(paid, gross) {
+            fail AgingCliError.BadAmount
+        }
+        let gross_minor: i64 = weregild.money.Money.minor(gross)?
+        let paid_minor: i64 = weregild.money.Money.minor(paid)?
+        items.push(weregild.AgingItem {
+            invoice_number: invoice.clone(),
+            due_date: due.clone(),
+            gross_minor: gross_minor,
+            paid_minor: paid_minor,
+        })
+    }
+    items
+}
+
+/// Ages the parsed CSV items as of `as_of`; a malformed `as_of` fails `BadAsOf` and a report
+/// refused by `weregild.aging` fails `Refused`.
+priv fn aging_cli_report(csv_text: str, as_of: str) -> weregild.AgingReport fails { AgingCliError, std.Overflow } {
+    let probe: i64 = weregild.days_past_due(as_of, as_of) catch {
+        std.Malformed { .. } => fail AgingCliError.BadAsOf,
+    }
+    let _ = probe
+    let items: Vec<weregild.AgingItem> = aging_csv_items(csv_text)?
+    weregild.aging(items, as_of) catch {
+        std.Malformed { .. } => fail AgingCliError.Refused,
+    }
+}
+
+/// Formats an ageing report as one `aging: bucket=...` line per bucket followed by
+/// `aging: total=...`.
+priv fn aging_report_text(report: weregild.AgingReport) -> str {
+    let out: str = ""
+    for b in report.buckets {
+        out.push("aging: bucket=${echo_arg(b.label)} count=${b.count} outstanding=${minor_text(b.outstanding_minor)}\n")
+    }
+    out.push("aging: total=${minor_text(report.total_minor)}\n")
+    out
+}
+
+/// Runs an `aging` invocation: the wire JSON (`encode_aging_report`) plus a newline when
+/// `json` is set, otherwise the bucket and total text lines.
+priv fn aging_cli_output(csv_text: str, as_of: str, json: bool) -> str fails { AgingCliError, std.Overflow } {
+    let report: weregild.AgingReport = aging_cli_report(csv_text, as_of)?
+    if json {
+        let out: str = weregild.wire.encode_aging_report(report)
+        out.push("\n")
+        return out
+    }
+    aging_report_text(report)
 }
 
 /// Why a `refund` invocation was refused; each variant carries its own stderr diagnostic.
