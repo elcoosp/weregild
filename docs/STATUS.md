@@ -1,10 +1,10 @@
 # weregild — status
 
-Toolchain Blood 0.0.28. Proof-first: the library is defined by `inv.toml` (31 invariants),
+Toolchain Blood 0.0.28. Proof-first: the library is defined by `inv.toml` (32 invariants),
 `SPEC.md` (frozen semantics), `weregild.model` (slow integer reference model), `PROOF_HOLES.md`
-(dependency assumptions), `docs/TRAP_AUDIT.md` (95 audited trap sites, 0 unreviewed),
+(dependency assumptions), `docs/TRAP_AUDIT.md` (105 audited trap sites, 0 unreviewed),
 `docs/LEMMAS.md` (paper proofs), `proof/` (artifacts with sha256 hashes), `proof/INV_MAP.md`
-(731 tests mapped), `docs/LIMITS.md` (honest limits).
+(738 tests mapped), `docs/LIMITS.md` (honest limits).
 
 ## CI (GitHub Actions)
 
@@ -27,9 +27,9 @@ cancelled).
 | G6 | PDF write path (WER-16) | pass |
 | G7 | hash-chained audit + anchor (WER-05/28) | pass |
 | G8 | aorte CLI + wire + store (WER-15/26) | pass |
-| G-INV | INV-id gate: 731 tests scanned, 0 missing | pass |
-| G-API | API coverage: 195/195 public functions mapped | pass |
-| G-TRAP | trap-audit gate: 103 sites, 103 allowlisted, 0 unreviewed, 0 stale | pass |
+| G-INV | INV-id gate: 738 tests scanned, 0 missing | pass |
+| G-API | API coverage: 196/196 public functions mapped | pass |
+| G-TRAP | trap-audit gate: 105 sites, 105 allowlisted, 0 unreviewed, 0 stale | pass |
 | G-DOCS | doc-counts gate: every quoted count matches the tree | pass |
 | G-SMT | z3 SMT suite: 28 files, 211 checks, all unsat | pass |
 | G-TLA | TLA+ InvoiceBook idempotency model (4 configs, main + 3 mutants) | pass |
@@ -37,12 +37,12 @@ cancelled).
 
 ## Test totals
 
-`blood test`: 731 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (10 members).
+`blood test`: 738 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (10 members).
 `blood run weregild.gates.main -- weregild`: G0 no-float OK (59 files).
 
 ## Proof-first registry (inv.toml)
 
-31 invariants — tiers: T0: 6, T2: 1, T3: 23, T4: 1; statuses: enforced: 6, modeled: 1, proven: 23, stated: 1; 21 artifact hashes stamped.
+32 invariants — tiers: T0: 6, T2: 1, T3: 24, T4: 1; statuses: enforced: 6, modeled: 1, proven: 24, stated: 1; 22 artifact hashes stamped.
 
 | INV | Tier | Target | Status | Artifact |
 |---|---|---|---|---|
@@ -77,6 +77,7 @@ cancelled).
 | WER-29 | T3 | T3 | proven | — (SMT `proof/smt/wer29_credit_bound.smt2`) |
 | WER-30 | T3 | T1 | proven | — (SMT `proof/smt/wer30_credit_numbering.smt2`) |
 | WER-31 | T3 | T2 | proven | `proof/wer31_einvoice.json` |
+| WER-32 | T3 | T2 | proven | `proof/wer32_locale_parse.json` |
 
 ## Phase log
 

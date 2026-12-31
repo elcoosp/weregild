@@ -33,3 +33,178 @@ pub fn format_money_fallback<C: weregild.currency.Currency + std.Copy>(
 ) -> str {
     weregild.money.Money.format(m)
 }
+
+/// Parses a locale-formatted amount into `C` (WER-32): the locale's decimal separator
+/// (probed from glotte) splits units from fraction digits, grouping separators (space,
+/// no-break space, narrow no-break space, apostrophe, right single quote, or the
+/// non-decimal separator) are accepted only in well-formed groups of one single separator
+/// kind — a first group of one to three digits and every later group of exactly three —
+/// and the result is exact: text with non-zero digits beyond the currency's minor unit
+/// fails `decimal.Inexact`, never rounding. An unparseable locale
+/// tag, an unknown locale error, an empty or sign-only amount, a second decimal separator
+/// or a malformed group fails `std.Malformed`.
+pub fn parse_money<C: weregild.currency.Currency + std.Copy>(
+    text: str,
+    locale_tag: str,
+    move cur: C
+) -> weregild.money.Money<C> fails { std.Malformed, decimal.InvalidScale, decimal.Inexact, std.Overflow } {
+    let loc: glotte.locale.Locale = glotte.locale.parse(locale_tag) catch {
+        glotte.locale.Error.Malformed => fail std.Malformed { at: 0u64 },
+        glotte.locale.Error.TooLong => fail std.Malformed { at: 0u64 },
+        glotte.locale.Error.UnsupportedCalendar => fail std.Malformed { at: 0u64 },
+    }
+    let sep: u8 = decimal_separator(loc)
+    let group_other: u8 = if sep == 44u8 { 46u8 } else { 44u8 }
+    let trimmed: str = trim_spaces(text)
+    let n: u64 = trimmed.len()
+    if n == 0u64 {
+        fail std.Malformed { at: 0u64 }
+    }
+    let start: u64 = if trimmed.byte(0u64) == 45u8 || trimmed.byte(0u64) == 43u8 { 1u64 } else { 0u64 }
+    if start >= n {
+        fail std.Malformed { at: 0u64 }
+    }
+    let sep_pos: u64 = n
+    let i: u64 = start
+    while i < n {
+        if trimmed.byte(i) == sep {
+            if sep_pos != n {
+                fail std.Malformed { at: 0u64 }
+            }
+            sep_pos = i
+        }
+        i += 1u64
+    }
+    let int_end: u64 = sep_pos
+    let digits: str = ""
+    let seen_digit: bool = false
+    let group_len: u64 = 0u64
+    let groups: u64 = 0u64
+    let sep_kind: u8 = 0u8
+    let j: u64 = start
+    while j < int_end {
+        let c: u8 = trimmed.byte(j)
+        if c >= 48u8 && c <= 57u8 {
+            digits.push(ascii_digit(c))
+            group_len += 1u64
+            seen_digit = true
+            j += 1u64
+        } else {
+            let width: u64 = group_width(trimmed, j, group_other)
+            if width == 0u64 {
+                fail std.Malformed { at: 0u64 }
+            }
+            if !seen_digit || group_len == 0u64 {
+                fail std.Malformed { at: 0u64 }
+            }
+            let kind: u8 = trimmed.byte(j)
+            if sep_kind == 0u8 {
+                sep_kind = kind
+            } else if sep_kind != kind {
+                fail std.Malformed { at: 0u64 }
+            }
+            if groups == 0u64 {
+                if group_len > 3u64 {
+                    fail std.Malformed { at: 0u64 }
+                }
+            } else {
+                if group_len != 3u64 {
+                    fail std.Malformed { at: 0u64 }
+                }
+            }
+            groups += 1u64
+            group_len = 0u64
+            j += width
+        }
+    }
+    if !seen_digit {
+        fail std.Malformed { at: 0u64 }
+    }
+    if groups > 0u64 && group_len != 3u64 {
+        fail std.Malformed { at: 0u64 }
+    }
+    let frac: str = ""
+    if sep_pos < n {
+        let k: u64 = sep_pos + 1u64
+        if k >= n {
+            fail std.Malformed { at: 0u64 }
+        }
+        while k < n {
+            let c: u8 = trimmed.byte(k)
+            if c < 48u8 || c > 57u8 {
+                fail std.Malformed { at: 0u64 }
+            }
+            frac.push(ascii_digit(c))
+            k += 1u64
+        }
+    }
+    let normalized: str = ""
+    if trimmed.byte(0u64) == 45u8 {
+        normalized.push("-")
+    }
+    normalized.push(digits)
+    if sep_pos < n {
+        normalized.push(".")
+        normalized.push(frac)
+    }
+    weregild.money.Money.parse(normalized, move cur)?
+}
+
+priv fn ascii_digit(c: u8) -> str {
+    let one: str = ""
+    if c == 48u8 { one.push("0") }
+    else if c == 49u8 { one.push("1") }
+    else if c == 50u8 { one.push("2") }
+    else if c == 51u8 { one.push("3") }
+    else if c == 52u8 { one.push("4") }
+    else if c == 53u8 { one.push("5") }
+    else if c == 54u8 { one.push("6") }
+    else if c == 55u8 { one.push("7") }
+    else if c == 56u8 { one.push("8") }
+    else { one.push("9") }
+    one
+}
+
+priv fn trim_spaces(text: str) -> str {
+    let n: u64 = text.len()
+    let a: u64 = 0u64
+    while a < n && text.byte(a) == 32u8 { a += 1u64 }
+    let b: u64 = n
+    while b > a && text.byte(b - 1u64) == 32u8 { b -= 1u64 }
+    text[a..b].clone()
+}
+
+/// Bytes consumed by a grouping separator at position `i`, or 0 when the byte is not one.
+priv fn group_width(text: str, i: u64, group_other: u8) -> u64 {
+    let n: u64 = text.len()
+    let c: u8 = text.byte(i)
+    if c == 32u8 || c == 39u8 || c == group_other { return 1u64 }
+    if c == 194u8 && i + 1u64 < n && text.byte(i + 1u64) == 160u8 { return 2u64 }
+    if c == 226u8 && i + 2u64 < n && text.byte(i + 1u64) == 128u8 && text.byte(i + 2u64) == 175u8 { return 3u64 }
+    if c == 226u8 && i + 2u64 < n && text.byte(i + 1u64) == 128u8 && text.byte(i + 2u64) == 153u8 { return 3u64 }
+    0u64
+}
+
+/// The locale's decimal separator byte, probed by formatting `1.5` as a plain number with
+/// exactly one fraction digit; a locale whose probe does not yield `.` or `,` (for example
+/// a non-Latin digit set) falls back to `.`.
+priv fn decimal_separator(loc: glotte.locale.Locale) -> u8 {
+    let probe: str = glotte.num.format_str(
+        decimal.Decimal.parse("1.5") ?? decimal.Decimal.ZERO,
+        loc,
+        glotte.num.NumberOptions { style: .Decimal, min_fraction: 1u8, max_fraction: 1u8 },
+    )
+    let n: u64 = probe.len()
+    let i: u64 = 0u64
+    while i < n {
+        let c: u8 = probe.byte(i)
+        if !(c >= 48u8 && c <= 57u8) {
+            if c == 44u8 || c == 46u8 {
+                return c
+            }
+            return 46u8
+        }
+        i += 1u64
+    }
+    46u8
+}

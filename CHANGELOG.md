@@ -683,3 +683,24 @@ The first release of weregild, the billing and invoicing library for the Blood l
   two new adversarial CLI cases (51 passed, 0 failed).
 - 1 new test (`weregild.billing/credit_note_doc_tests.blood`, 731 total) checks the mapped
   lines, totals and the rendered PDF text through `pkg/pdf`.
+
+### Wave 62 (locale-aware amount parsing)
+
+- `weregild.format.parse_money(text, locale_tag, cur)` inverts the numeric form a locale
+  writes: the decimal separator is probed from glotte (format `1.5` with one fraction
+  digit), grouping separators (space, no-break space, narrow no-break space, apostrophe,
+  right single quote, or the non-decimal of `.`/`,`) are accepted only in well-formed groups
+  — a first group of one to three digits and every later group of exactly three — and the
+  normalised decimal is handed to the exact `Money.parse`. An empty, sign-only or
+  non-numeric amount, a repeated decimal separator, a trailing separator, a malformed group,
+  a currency code or symbol, and an unparseable locale tag all fail `std.Malformed`; digits
+  beyond the currency's minor unit fail `decimal.Inexact` rather than rounding; trailing zeros
+  rescale exactly. Grouping separators must be a single kind per amount. ASCII digits
+  only: a locale that formats non-Latin digits falls back to the `.` decimal separator.
+- Closes the documented `docs/LIMITS.md` gap "no locale-aware amount parsing"; the remaining
+  limits (ASCII digits, no currency symbol, glotte formats `de-CH` with `de-DE` separators)
+  are recorded there.
+- WER-32 registered (T3, target T2, proven, `proof/wer32_locale_parse.json`); 7 new tests in
+  `weregild/format_parse_tests.blood` (738 total, 65 assertions) over 8 locales, EUR and KWD
+  minor units, 19 malformed inputs and the inexact/overflow probes; API coverage 196/196,
+  trap audit 105/105 (two new sites allowlisted).

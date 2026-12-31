@@ -1,0 +1,152 @@
+namespace weregild
+
+// WER-32 — locale-aware amount parsing: parse_money inverts the numeric form of a locale's
+// money text. The decimal separator is probed from glotte, grouping separators are accepted
+// only in well-formed groups of one kind (first 1..3 digits, later groups exactly 3), and
+// the value is exact — non-zero digits beyond the currency's minor unit fail decimal.Inexact. Escape conventions:
+// \u{a0} no-break space, \u{202f} narrow no-break space, \u{2019} right single quote.
+
+priv fn pm_eur(text: str, tag: str) -> i64 {
+    let m = weregild.format.parse_money(text, tag, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+    weregild.money.Money.minor(m) ?? -999999i64
+}
+
+priv fn pm_kwd(text: str, tag: str) -> i64 {
+    let m = weregild.format.parse_money(text, tag, move weregild.currency.KWD {}) ?? weregild.money.Money.zero(move weregild.currency.KWD {})
+    weregild.money.Money.minor(m) ?? -999999i64
+}
+
+priv fn pm_refused(text: str, tag: str) -> bool {
+    try {
+        let _ = weregild.format.parse_money(text, tag, move weregild.currency.EUR {})?
+        false
+    } catch {
+        std.Malformed { .. } => true
+        decimal.Inexact { .. } => false
+        decimal.InvalidScale { .. } => false
+        std.Overflow { .. } => false
+    }
+}
+
+test "format WER-32 dot-decimal locales parse plain and comma-grouped amounts" {
+    // INV-id: WER-32
+    assert pm_eur("1234.56", "en-US") == 123456i64
+    assert pm_eur("1,234.56", "en-US") == 123456i64
+    assert pm_eur("12,345,678.90", "en-US") == 1234567890i64
+    assert pm_eur("0.05", "en-US") == 5i64
+    assert pm_eur("1,234.56", "ja-JP") == 123456i64
+    assert pm_eur("1.234,56", "de-CH") == 123456i64
+}
+
+test "format WER-32 comma-decimal locales parse plain, grouped and no-break grouped amounts" {
+    // INV-id: WER-32
+    assert pm_eur("1234,56", "fr-FR") == 123456i64
+    assert pm_eur("1 234,56", "fr-FR") == 123456i64
+    assert pm_eur("1\u{a0}234,56", "fr-FR") == 123456i64
+    assert pm_eur("1\u{202f}234,56", "fr-FR") == 123456i64
+    assert pm_eur("1.234,56", "de-DE") == 123456i64
+    assert pm_eur("12.345.678,90", "de-DE") == 1234567890i64
+    assert pm_eur("1.234,56", "it-IT") == 123456i64
+    assert pm_eur("1'234,56", "de-CH") == 123456i64
+    assert pm_eur("1\u{2019}234,56", "de-CH") == 123456i64
+}
+
+test "format WER-32 sign, padding and minor-unit widths are honoured" {
+    // INV-id: WER-32
+    assert pm_eur("-1,234.56", "en-US") == -123456i64
+    assert pm_eur("+1,234.56", "en-US") == 123456i64
+    assert pm_eur("-1 234,56", "fr-FR") == -123456i64
+    assert pm_eur("-0.00", "en-US") == 0i64
+    assert pm_eur("  1,234.56  ", "en-US") == 123456i64
+    assert pm_eur("1234", "en-US") == 123400i64
+    assert pm_eur("7", "en-US") == 700i64
+    assert pm_kwd("1,234.567", "en-US") == 1234567i64
+    assert pm_kwd("1.234,567", "de-DE") == 1234567i64
+    assert pm_kwd("1234.5", "en-US") == 1234500i64
+    assert pm_eur("1,234.560", "en-US") == 123456i64
+    assert pm_eur("001,234.56", "en-US") == 123456i64
+}
+
+test "format WER-32 parse_money inverts the locale numeric form of format_money" {
+    // INV-id: WER-32
+    let tags: [str; 8] = ["en-US", "fr-FR", "de-DE", "it-IT", "es-ES", "de-CH", "en-GB", "nl-NL"]
+    let i: u64 = 0u64
+    while i < 8u64 {
+        let tag: str = tags[i].clone()
+        let loc: glotte.locale.Locale = glotte.locale.parse(tag)?
+        let numeric: str = glotte.num.format_str(
+            decimal.Decimal.parse("1234567.89") ?? decimal.Decimal.ZERO,
+            loc,
+            glotte.num.NumberOptions { style: .Decimal, min_fraction: 2u8, max_fraction: 2u8 },
+        )
+        assert pm_eur(numeric, tag) == 123456789i64
+        let plain: str = glotte.num.format_str(
+            decimal.Decimal.parse("1234567.89") ?? decimal.Decimal.ZERO,
+            loc,
+            glotte.num.NumberOptions { style: .Decimal, min_fraction: 2u8, max_fraction: 2u8, grouping: .None },
+        )
+        assert pm_eur(plain, tag) == 123456789i64
+        i += 1u64
+    }
+}
+
+test "format WER-32 malformed text and malformed locales are declared refusals" {
+    // INV-id: WER-32
+    assert pm_refused("", "en-US")
+    assert pm_refused("   ", "en-US")
+    assert pm_refused("-", "en-US")
+    assert pm_refused("+", "en-US")
+    assert pm_refused("abc", "en-US")
+    assert pm_refused("1,23", "en-US")
+    assert pm_refused("1,2345.00", "en-US")
+    assert pm_refused("12,34,567", "en-US")
+    assert pm_refused("1234,567", "en-US")
+    assert pm_refused(",56", "en-US")
+    assert pm_refused(".56", "en-US")
+    assert pm_refused("1,234.", "en-US")
+    assert pm_refused("1.2.3", "en-US")
+    assert pm_refused("1,234.5,6", "en-US")
+    assert pm_refused("1 234,5 6", "fr-FR")
+    assert pm_refused("1,234.56", "!!")
+    assert pm_refused("1,234.56", "")
+    assert pm_refused("EUR1,234.56", "en-US")
+    assert pm_refused("1\u{202f}234,56\u{a0}EUR", "fr-FR")
+    assert pm_refused("1,234'567.89", "en-US")
+    assert pm_refused("1 234'567,89", "de-DE")
+    assert pm_refused("1\u{a0}234 567,89", "fr-FR")
+}
+
+test "format WER-32 digits beyond the minor unit fail exact, never round" {
+    // INV-id: WER-32
+    try { let _ = weregild.format.parse_money("1,234.567", "en-US", move weregild.currency.EUR {})?; assert false } catch {
+        decimal.Inexact { .. } => assert true
+        _ => assert false
+    }
+    try { let _ = weregild.format.parse_money("1.234,567", "de-DE", move weregild.currency.EUR {})?; assert false } catch {
+        decimal.Inexact { .. } => assert true
+        _ => assert false
+    }
+    try { let _ = weregild.format.parse_money("0,005", "fr-FR", move weregild.currency.EUR {})?; assert false } catch {
+        decimal.Inexact { .. } => assert true
+        _ => assert false
+    }
+    try { let _ = weregild.format.parse_money("1,234.5678", "en-US", move weregild.currency.KWD {})?; assert false } catch {
+        decimal.Inexact { .. } => assert true
+        _ => assert false
+    }
+    assert pm_eur("1,234.56", "en-US") == 123456i64
+}
+
+test "format WER-32 huge and overflow-class amounts stay exact or refused" {
+    // INV-id: WER-32
+    let huge: i64 = 92233720368547758i64
+    let m = weregild.money.Money.from_minor(huge, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+    assert (weregild.money.Money.minor(m) ?? -1i64) == huge
+    assert pm_eur("922,337,203,685,477.58", "en-US") == huge
+    assert pm_eur("922.337.203.685.477,58", "de-DE") == huge
+    let big = weregild.format.parse_money("999,999,999,999,999,999,999.99", "en-US", move weregild.currency.EUR {})?
+    assert weregild.money.Money.format(big) == "EUR 999999999999999999999.99"
+    try { let _ = weregild.money.Money.minor(big)?; assert false } catch {
+        std.Overflow { .. } => assert true
+    }
+}

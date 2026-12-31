@@ -60,3 +60,8 @@ weregild/einvoice.blood:valid_issue_date:index
 weregild/einvoice.blood:valid_issue_date:cast
 weregild/einvoice.blood:vat_percent_text:cast
 weregild/einvoice.blood:vat_percent_text:div
+#
+# Locale-aware amount parsing (WER-32): byte scans on guarded indices, and the
+# decimal-separator probe falling back to '.' when glotte formats non-ASCII digits.
+weregild/format.blood:trim_spaces:index
+weregild/format.blood:decimal_separator:fallback

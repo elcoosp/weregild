@@ -1,0 +1,22 @@
+{
+  "inv": "WER-32",
+  "tier": "T2",
+  "method": "locale-aware amount parsing (format.parse_money): the decimal separator is probed from glotte by formatting 1.5 with exactly one fraction digit, grouping separators (space, no-break space, narrow no-break space, apostrophe, right single quote, or the non-decimal separator) are accepted only in well-formed groups of one single kind, and the normalised decimal is handed to Money.parse so the value is exact",
+  "domain": "7 test groups over 8 locales (en-US, en-GB, fr-FR, de-DE, de-CH, it-IT, es-ES, nl-NL, ja-JP), dot-decimal and comma-decimal conventions, EUR (2) and KWD (3) minor units, sign, padding, trailing-zero and leading-zero forms, 22 malformed inputs, 4 inexact probes, one 21-digit amount and one i64-overflowing amount",
+  "checks": 70,
+  "failures": 0,
+  "test_files": [
+    "weregild/format_parse_tests.blood"
+  ],
+  "generated": "2026-12-31",
+  "assertions": [
+    "dot-decimal locales parse plain and comma-grouped amounts exactly (en-US, ja-JP)",
+    "comma-decimal locales parse plain, space-grouped, no-break-space-grouped, narrow-no-break-space-grouped and dot-grouped amounts (fr-FR, de-DE, de-CH, it-IT)",
+    "apostrophe and right-single-quote grouping are accepted under a comma decimal (de-CH)",
+    "signs, surrounding spaces, absent fraction, trailing zeros, leading zeros and minor-unit widths are honoured (EUR 2, KWD 3)",
+    "parse_money inverts glotte's own numeric formatting for 8 locales with and without grouping",
+    "22 malformed texts and unparseable locale tags fail std.Malformed (missing or repeated separator, empty integer or fraction, wrong group width, mixed grouping separator kinds, trailing dot, currency code or symbol, empty or punctuation-only tag)",
+    "non-zero digits beyond the currency's minor unit fail decimal.Inexact and never round",
+    "amounts beyond i64 minor units stay exact as Money and refuse only at Money.minor with std.Overflow"
+  ]
+}

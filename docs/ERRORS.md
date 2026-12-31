@@ -187,6 +187,7 @@ Signatures are abbreviated to the function name plus its `fails` set; see
 | `Money.from_major` | `{ decimal.InvalidScale, std.Overflow }` | Rescale overflow for very large major values. |
 | `Money.from_decimal` | `{ decimal.InvalidScale, std.Overflow }` | Quantises to minor units with the caller's rounding; rescale can overflow. |
 | `Money.parse` | `{ std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact }` | `Malformed` = not a decimal string; `Inexact` = too many fraction digits for the currency; `Overflow`/`InvalidScale` = numeric/scale limits. |
+| `parse_money` (`weregild.format`) | `{ std.Malformed, decimal.InvalidScale, decimal.Inexact, std.Overflow }` | `Malformed` = not a well-formed amount in that locale (empty, repeated decimal separator, malformed group, trailing separator, currency code or symbol, unparseable locale tag); `Inexact` = non-zero digits beyond the currency's minor unit (trailing zeros rescale exactly), mixed grouping separators are `Malformed`; the rest delegate to `Money.parse`. |
 | `Money.minor` | `{ std.Overflow }` | Amount magnitude does not fit signed `i64`. |
 | `Money.add` | `{ decimal.InvalidScale, std.Overflow }` | Checked addition overflow. |
 | `Money.sub` | `{ decimal.InvalidScale, std.Overflow }` | Checked subtraction overflow. |
@@ -333,8 +334,10 @@ Infallible: `FxTable.reference`, `FxTable.from_date`, `FxTable.date`, `FxTable.l
 
 ### `weregild.format` and `weregild.audit`
 
-All public functions in `weregild.format` and `weregild.audit` are infallible. Formatting
-falls back to `Money.format` on an unparseable locale. Audit verification returns `bool`
+`weregild.format`'s two formatters are infallible (an unparseable locale falls back to
+`Money.format`); `parse_money` fails `std.Malformed` on a malformed amount or locale tag and
+`decimal.Inexact` on digits beyond the currency's minor unit. Every public function in
+`weregild.audit` is infallible. Audit verification returns `bool`
 (`verify`, `verify_chain`, `verify_inclusion`), with merkle errors mapped to `false`.
 
 ### `weregild.wire`

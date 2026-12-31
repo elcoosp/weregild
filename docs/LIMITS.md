@@ -226,10 +226,15 @@ retention and secret handling are out of scope (`docs/SECURITY.md`).
   `Money.allocate`. An attempt to extend the z3 encoding to n = 8 (same largest-remainder
   model, generated in the `wer07_allocate_n4.smt2` style) was not decided by z3 5.5.0 within
   240 s, so the registry stays at n = 2, 3, 4.
-- **No locale-aware amount parsing**: `Money.parse` accepts a plain decimal (optionally in
-  exponent form) and refuses grouping separators and currency symbols. glotte exposes locale
-  formatting but no number parser, so the inverse of `format_money` is not available and
-  human-formatted input ("EUR1,234.56") must be normalised by the caller first.
+- **Locale-aware amount parsing is ASCII-only and number-only**: `format.parse_money`
+  inverts the numeric form `format_money` produces — the decimal separator is probed from
+  glotte, grouping separators (space, no-break space, narrow no-break space, apostrophe,
+  right single quote, or the other of `.`/`,`) are validated in groups of three — but it
+  accepts ASCII digits only, so a locale whose numbering system is not Latin (glotte's
+  Arabic-Indic locales) falls back to the `.` decimal separator. It does not accept a
+  currency code or symbol, and the bundled glotte data formats `de-CH` with the `de-DE`
+  separators (`1.234,56`), so Swiss apostrophe grouping is accepted as input but never
+  produced by `format_money`. Each amount may use one grouping separator kind only.
 - **No ledger features**: weregild computes and persists invoices, not a general ledger:
   budget envelopes, lock dates, bank-CSV import, reconciliation and SQL over postings are out
   of scope.

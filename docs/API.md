@@ -744,9 +744,21 @@ glotte-backed locale formatting for money amounts.
 |---|---|
 | `pub fn format_money<C>(m: weregild.money.Money<C>, locale_tag: str) -> str` | Formats `m` in the currency style of `locale_tag` (locale grouping, decimal separator, code placement, exact minor-unit fraction digits); an unparseable locale tag falls back to `format_money_fallback`. |
 | `pub fn format_money_fallback<C>(m: weregild.money.Money<C>) -> str` | Locale-free canonical format (`"EUR 12.34"`, delegates to `Money.format`). |
+| `pub fn parse_money<C>(text: str, locale_tag: str, move cur: C) -> weregild.money.Money<C> fails { std.Malformed, decimal.InvalidScale, decimal.Inexact, std.Overflow }` | Parses an amount written in `locale_tag`'s convention: the locale's decimal separator (probed from glotte) splits units from fraction digits, grouping separators are accepted in well-formed groups (first 1..3 digits, later groups exactly 3), then the normalised decimal is handed to `Money.parse`. |
 
-Both are infallible. Unknown or malformed tags never fail; they fall back to the canonical
-format. Locale data (glotte) ships numeric data for en, fr, ar, ja and ru.
+Both formatters are infallible. Unknown or malformed tags never fail; they fall back to the
+canonical format. Locale data (glotte) ships numeric data for en, fr, ar, ja and ru.
+
+`parse_money` is fallible by design: an empty, sign-only or non-numeric amount, a second
+decimal separator, a malformed group (a first group over three digits or a later group not
+exactly three) and an unparseable locale tag all fail `std.Malformed`; non-zero digits
+beyond the currency's minor unit fail `decimal.Inexact` rather than rounding (trailing
+zeros rescale exactly), and one separator kind per amount is enforced (`1,234'567.89` is
+refused). It accepts ASCII digits
+only — a locale that formats non-Latin digits falls back to the `.` decimal separator — and
+it does not accept a currency code or symbol, so `"EUR1,234.56"` must be trimmed by the
+caller. Values beyond `i64` minor units still parse exactly; `Money.minor` reports the
+overflow.
 
 ---
 
