@@ -1,0 +1,35 @@
+{
+  "gate": "TLA-REFUND",
+  "content": "TLA+ model of weregild settlement refunds and their record list (WER-36) over two fully paid invoices (gross 4 and 3 minor units), a carried unapplied total, refund amounts 1..4 and at most three refund records: conservation (gross = paid + outstanding), the refund bound (0 <= paid <= gross), non-increasing paid, append-only record consistency (sum of recorded refunds per invoice equals gross - paid) and unchanged state on a refused refund",
+  "date": "2026-12-31",
+  "toolchain": "0.0.28",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-36"],
+  "evidence": {
+    "gate": "tools/tla_refund.sh (exit 0; 5 configs)",
+    "model": "specs/weregild_refund.tla",
+    "configs": [
+      "specs/weregild_refund.cfg",
+      "specs/weregild_refund-mutant-nopaid.cfg",
+      "specs/weregild_refund-mutant-negative.cfg",
+      "specs/weregild_refund-mutant-record-on-fail.cfg",
+      "specs/weregild_refund-mutant-nooutstanding.cfg"
+    ],
+    "main": "No error has been found; 43537 states generated, 1814 distinct states found",
+    "mutants": "nopaid (3/3), negative (13/10), record-on-fail (2/2) and nooutstanding (3/3) all violate Inv",
+    "docs": "docs/TLA_REFUND.md",
+    "artifacts": [
+      "specs/weregild_refund.tla",
+      "specs/weregild_refund.cfg",
+      "specs/weregild_refund-mutant-nopaid.cfg",
+      "specs/weregild_refund-mutant-negative.cfg",
+      "specs/weregild_refund-mutant-record-on-fail.cfg",
+      "specs/weregild_refund-mutant-nooutstanding.cfg",
+      "tools/tla_refund.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_REFUND.md"
+    ],
+    "fixed_defects": []
+  }
+}
