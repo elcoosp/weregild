@@ -54,7 +54,7 @@ Everything below rests on a dependency or toolchain assumption (see `PROOF_HOLES
 
 ## 3. SMT model-to-kernel refinement
 
-The SMT-LIB2 files (`proof/smt/*.smt2`, 25 files / 188 checks, all `unsat` under Z3
+The SMT-LIB2 files (`proof/smt/*.smt2`, 36 files / 246 checks, all `unsat` under Z3
 `5.5.0 - 64 bit`) prove statements about **manual integer encodings** of the kernel logic
 (transition tables, journal rules, hash structure, rounding/allocation, wire shape), not
 about the Blood code itself. The model-to-kernel link is the T2 differential/FSM/exhaustive
@@ -72,6 +72,10 @@ caveats stated in `docs/SMT_PROOFS.md`:
 - WER-24's saturating-literal behaviour is stated for the valid cycle domain.
 - WER-04 models the documented abstract guards, not real `Vec` length or `str` emptiness,
   and does not model `InvoiceBook.apply`'s idempotency journal (that is WER-02).
+- WER-36 (`proof/smt/wer36_refund_bound.smt2`, 4 obligations) models one refunded settlement
+  (`paid' = paid - amount`, `outstanding' = gross - paid'`) under the refund preconditions:
+  conservation, `0 <= paid' <= gross`, strict decrease of paid, and no valid post-state for
+  an over-refund. It abstracts the rest of the prior journal and the `i64` bound.
 - WER-28 (`proof/smt/wer28_anchor.smt2`, 10 obligations) models the mac as an injective
   datatype constructor `(mac key root size)`; SHA-256 collision resistance and key secrecy
   remain the H-02 external assumption, and the model proves the verification rule, not
