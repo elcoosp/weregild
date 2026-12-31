@@ -1,0 +1,43 @@
+{
+  "gate": "TLA-VAT",
+  "content": "TLA+ model of weregild EU-27 VAT table validity (WER-11) over all 27 member states x 6 categories x 5 treatments x 15 net amounts: unique codes, in-range bps, gross = net + tax, zero tax and treatment tags for reverse charge/export/exempt, checked against an independent oracle",
+  "date": "2027-01-01",
+  "toolchain": "0.0.29",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-11"],
+  "evidence": {
+    "gate": "tools/tla_vat.sh (exit 0; 8 configs)",
+    "model": "specs/weregild_vat.tla",
+    "configs": [
+      "specs/weregild_vat.cfg",
+      "specs/weregild_vat-mutant-duplicate-code.cfg",
+      "specs/weregild_vat-mutant-out-of-range-bps.cfg",
+      "specs/weregild_vat-mutant-gross-off-by-one.cfg",
+      "specs/weregild_vat-mutant-reverse-charge-taxable.cfg",
+      "specs/weregild_vat-mutant-missing-tag.cfg",
+      "specs/weregild_vat-mutant-wrong-rounding.cfg",
+      "specs/weregild_vat-mutant-wrong-oracle.cfg"
+    ],
+    "main": "No error has been found; 12151 states generated, 12150 distinct states found",
+    "mutants": "duplicate-code (1/1 initial state), out-of-range-bps (1/1 initial state), gross-off-by-one (1/1 initial state), reverse-charge-taxable (16/16), missing-tag (16/16), wrong-rounding (4/4), wrong-oracle (1/1 initial state) all violate Inv (TLC exit 12)",
+    "oracle": "independent distance-minimising tie-to-even tax oracle plus separate rate and tag maps; mutant-wrong-oracle proves the oracle is not an identity copy",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
+    "docs": "docs/TLA_VAT.md",
+    "artifacts": [
+      "specs/weregild_vat.tla",
+      "specs/weregild_vat.cfg",
+      "specs/weregild_vat-mutant-duplicate-code.cfg",
+      "specs/weregild_vat-mutant-out-of-range-bps.cfg",
+      "specs/weregild_vat-mutant-gross-off-by-one.cfg",
+      "specs/weregild_vat-mutant-reverse-charge-taxable.cfg",
+      "specs/weregild_vat-mutant-missing-tag.cfg",
+      "specs/weregild_vat-mutant-wrong-rounding.cfg",
+      "specs/weregild_vat-mutant-wrong-oracle.cfg",
+      "tools/tla_vat.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_VAT.md"
+    ],
+    "fixed_defects": []
+  }
+}

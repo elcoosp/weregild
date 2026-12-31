@@ -41,6 +41,7 @@ cancelled).
 | G-TLA-USAGE | TLA+ usage idempotency model: duplicate and conflicting events, window totals (6 configs; `docs/TLA_USAGE_IDEMPOTENCY.md`) | pass |
 | G-TLA-AUDIT | TLA+ audit chain model: append-only hash chain, tamper detection (7 configs; `docs/TLA_AUDIT_CHAIN.md`) | pass |
 | G-TLA-ALLOC | TLA+ allocation model: largest-remainder allocation conservation and tie rules (configs and mutants; `docs/TLA_ALLOCATION.md`) | pass |
+| G-TLA-VAT | TLA+ VAT table model: EU-27 codes and basis-point ranges, net/tax/gross and treatment tags against an independent oracle (8 configs; `docs/TLA_VAT.md`) | pass |
 
 ## Test totals
 
