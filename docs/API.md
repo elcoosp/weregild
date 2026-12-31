@@ -1040,6 +1040,14 @@ pub struct BillingOutcome<C: weregild.currency.Currency + std.Copy> {
 `run` audit payloads are deterministic: `invoice <number> created` and `invoice <number>
 issued <Money.format(total)>`.
 
+### Single-writer lock (`weregild.store`)
+
+| Signature | Description |
+|---|---|
+| `pub fn acquire_lock(path: str) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | Creates `<path>.lock` with an exclusive create and writes a holder token (`pid=… nonce=…`); a live lock fails `std.Malformed`. Advisory only — no `save_*` takes it (`WER-39`). |
+| `pub fn release_lock(path: str) -> () needs { std.sys.Fs } fails { std.sys.IoError }` | Removes the lock file; releasing when none exists succeeds. |
+| `pub fn lock_is_held(path: str) -> bool needs { std.sys.Fs }` | True when `<path>.lock` exists. |
+
 ---
 
 ## weregild.store

@@ -159,13 +159,16 @@ non-decreasing volume prices themselves.
 - Treat both as of their snapshot date and refresh/legally review them before real billing.
   Record the table date you actually used.
 
-## 10. No concurrency control
+## 10. Concurrency control is caller-held
 
 Mutable values (`mut InvoiceBook`, `mut UsageLedger`, `mut AuditLog`) are not synchronised.
-Nothing prevents two processes (or threads) from using the same book or number series;
-the store has no cross-writer lock and last rename wins. Serialise access per
-book/log/ledger (single writer or your own locking) and allocate number series from one
-owner.
+The store now offers an advisory single-writer lock — `store.acquire_lock(path)` creates
+`<path>.lock` with an exclusive create (a second acquire fails `std.Malformed`),
+`release_lock(path)` removes it idempotently and `lock_is_held(path)` reports it — but no
+`save_*` call takes it for you: an application that needs mutual exclusion must acquire the
+lock around its read-modify-write, and a stale lock left by a crashed writer is the caller's
+to detect and clear. Without that discipline two processes can still interleave a number
+series, and last rename wins.
 
 ## 11. Locale data: limited locales
 

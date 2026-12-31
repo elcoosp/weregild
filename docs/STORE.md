@@ -136,7 +136,12 @@ entry (a diverging log fails `std.Malformed` and the file is not rewritten).
   rest of the file is unchanged. An attacker who can rewrite the whole file and recompute
   every hash can produce a self-consistent document; anchor `AuditLog.head` (or the root)
   outside the file to detect wholesale rewrites.
-- **Single writer assumption.** Concurrent writers to the same path are not locked; the last
-  rename wins. Every reader still sees a complete old-or-new file.
+- **Advisory single-writer lock.** `acquire_lock(path)` creates `<path>.lock` with an
+  exclusive create (a second acquire fails `std.Malformed`), `release_lock(path)` removes it
+  idempotently and `lock_is_held(path)` reports whether it exists. No `save_*` call takes the
+  lock for you: mutual exclusion is the caller's discipline, the lock is advisory against
+  cooperating writers only, and a stale lock left by a crashed writer must be cleared by the
+  caller. Without it, concurrent writers to the same path are not locked and the last rename
+  wins; every reader still sees a complete old-or-new file.
 - **Whole-file memory.** Loaders read the entire document into memory; there is no
   streaming or partial update. `append_audit` rewrites the full audit section.

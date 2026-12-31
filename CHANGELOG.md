@@ -865,3 +865,26 @@ The first release of weregild, the billing and invoicing library for the Blood l
   RESUME and CHANGELOG said the G0 no-float scan covers 59 files while the gate scans 66.
   Every quote now says 66, and the doc-counts gate checks the G0 file count as a phrase so it
   cannot drift again.
+
+### Wave 74 (store single-writer lock and locale parsing hardening)
+
+Two parallel lanes, integrated:
+
+- **Store lock** (`WER-39`): `weregild.store.acquire_lock(path)` creates `<path>.lock` with an
+  exclusive create (`ReadWriteCreateNew`) and writes a holder token, so a second writer's
+  acquire fails `std.Malformed`; `release_lock(path)` removes it idempotently and
+  `lock_is_held(path)` reports it. The lock is advisory — no `save_*` call takes it — and a
+  stale lock is the caller's to clear; `docs/LIMITS.md` §10 and `docs/STORE.md` now say
+  exactly that. 3 new tests, 17 assertions (`weregild.store/store_lock_tests.blood`),
+  artifact `proof/wer39_store_lock.json`.
+- **Locale parsing hardening** (`WER-32` extension): `format.parse_money` now normalises the
+  digits of the Arabic-Indic (U+0660..0669), Extended Arabic-Indic (U+06F0..06F9), Devanagari
+  (U+0966..096F) and fullwidth (U+FF10..FF19) numbering systems, accepts the Arabic decimal
+  separator (U+066B) and thousands separator (U+066C), probes Latin vs Indian grouping from
+  glotte, and strips one leading or trailing ISO code or currency symbol with optional spaces,
+  no-break spaces and bidi marks. Foreign, repeated or amount-less markers are refused.
+  `weregild/format_parse_tests.blood` grows from 7 test groups / 70 assertions to 11 / 104,
+  covering round trips for `en-US`, `fr-FR`, `ar-EG`, `ar`, `fa`, `fa-IR`, `hi`, `hi-IN` and
+  `he-IL`; `proof/wer32_locale_parse.json` rehashed.
+- Totals after the merge: 781 tests, 39 invariants (31 T3, 31 proven, 29 hashed artifacts),
+  API coverage 204/204, trap audit 159/159.
