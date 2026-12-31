@@ -25,7 +25,7 @@ blood run weregild.gates.main -- --inv-map <9 members>        -> OK (810 tests s
 blood run weregild.gates.main -- --api-coverage weregild      -> OK (206/206)
 blood run weregild.gates.main -- --trap-audit                 -> OK (174 sites, 174 allowlisted)
 blood run weregild.gates.main -- --doc-counts                 -> OK (quoted counts match the tree)
-sh proof/smt/run.sh                                           -> files=30 checks=246 failed=0
+sh proof/smt/run.sh                                           -> files=36 checks=246 failed=0
 bash tools/cli_adversarial.sh <cli-binary>                    -> 67 passed, 0 failed
 ```
 

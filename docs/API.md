@@ -1122,7 +1122,8 @@ Anchor files use the same durable write path.
 ## weregild.cli
 
 aorte command edge in package `weregild.cli`. Declares capabilities
-`.Clock, .Env, .Fs, .Process, .Stdio, .Tty`; the libraries it calls stay `caps: []`.
+`.Clock, .Env, .Fs, .Process, .Stdio, .Tty`; its dependencies are `weregild`, `weregild.pdf`,
+`decimal`, `aorte` and `weregild.store` (the last one declared with `.Fs, .Clock`).
 
 ```blood
 @derive(cli.Command)
