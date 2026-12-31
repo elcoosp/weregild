@@ -142,6 +142,13 @@ test "reconcile WER-36 refund refuses an inconsistent prior journal and leaves t
         std.Malformed { .. } => assert true
         _ => assert false
     }
+    let neg_unapplied_rows: Vec<weregild.Settlement> = Vec.new<weregild.Settlement>()
+    neg_unapplied_rows.push(weregild.Settlement { number: "INV-A", gross_minor: 10000i64, paid_minor: 4000i64, outstanding_minor: 6000i64 })
+    let neg_unapplied = weregild.Reconciliation { settlements: neg_unapplied_rows, unapplied_minor: -1i64 }
+    try { let _ = weregild.refund(neg_unapplied, "INV-A", rf_eur(100i64))?; assert false } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
     let empty_name: Vec<weregild.Settlement> = Vec.new<weregild.Settlement>()
     empty_name.push(weregild.Settlement { number: "", gross_minor: 10000i64, paid_minor: 4000i64, outstanding_minor: 6000i64 })
     let untitled = weregild.Reconciliation { settlements: empty_name, unapplied_minor: 0i64 }

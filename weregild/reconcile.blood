@@ -464,7 +464,7 @@ pub fn refund<C: weregild.currency.Currency + std.Copy>(
     amount: weregild.money.Money<C>
 ) -> Reconciliation fails { std.Malformed, std.Overflow } {
     let minor: i64 = weregild.money.Money.minor(amount)?
-    if minor <= 0i64 || invoice_number.len() == 0u64 {
+    if minor <= 0i64 || invoice_number.len() == 0u64 || prior.unapplied_minor < 0i64 {
         fail std.Malformed { at: 0u64 }
     }
     let out: Vec<Settlement> = Vec.new<Settlement>()
