@@ -1,0 +1,88 @@
+namespace weregild.cli
+
+// Wave 77 — the `weregild refund` command helper: one-invoice settlement journal, the
+// refund_recorded journal path and the exact stdout lines it prints (WER-36).
+
+priv fn cr_err(
+    invoice: str,
+    paid: str,
+    gross: str,
+    amount: str,
+    reason: str,
+    date: str,
+) -> str {
+    try {
+        let _ = refund_cli_text(RefundArgs {
+            invoice: invoice.clone(),
+            paid: paid.clone(),
+            gross: gross.clone(),
+            amount: amount.clone(),
+            reason: reason.clone(),
+            date: date.clone(),
+        })?
+        "ok"
+    } catch {
+        RefundCliError.BadAmount => "bad-amount"
+        RefundCliError.NonPositive => "non-positive"
+        RefundCliError.BadPaid => "bad-paid"
+        RefundCliError.BadGross => "bad-gross"
+        RefundCliError.PaidAboveGross => "paid-above-gross"
+        RefundCliError.BlankInvoice => "blank-invoice"
+        RefundCliError.BadReason => "bad-reason"
+        RefundCliError.BadDate => "bad-date"
+        RefundCliError.OverPaid => "over-paid"
+        RefundCliError.Refused => "refused"
+        std.Overflow { .. } => "overflow"
+    }
+}
+
+test "cli refund prints the lowered balance and the refund record fields" {
+    // INV-id: WER-36
+    let text: str = refund_cli_text(RefundArgs { invoice: "INV-2026-001", paid: "100.00", gross: "", amount: "25.00", reason: "returned goods", date: "2026-12-31" }) ?? ""
+    assert text.contains("refund: invoice=INV-2026-001 gross=100.00 paid=75.00 outstanding=25.00 unapplied=0.00")
+    assert text.contains("refund record: invoice=INV-2026-001")
+    assert text.contains("refund record: amount=25.00")
+    assert text.contains("refund record: reason=returned goods")
+    assert text.contains("refund record: date=2026-12-31")
+    let full: str = refund_cli_text(RefundArgs { invoice: "INV-2026-001", paid: "100.00", gross: "", amount: "100.00", reason: "  full refund  ", date: "2026-12-31" }) ?? ""
+    assert full.contains("refund: invoice=INV-2026-001 gross=100.00 paid=0.00 outstanding=100.00 unapplied=0.00")
+    assert full.contains("refund record: reason=full refund")
+    let open: str = refund_cli_text(RefundArgs { invoice: "INV-2026-001", paid: "100.00", gross: "120.00", amount: "25.00", reason: "returned goods", date: "2026-12-31" }) ?? ""
+    assert open.contains("refund: invoice=INV-2026-001 gross=120.00 paid=75.00 outstanding=45.00 unapplied=0.00")
+}
+
+test "cli refund refuses an amount above the paid amount" {
+    // INV-id: WER-36
+    assert cr_err("INV-2026-001", "100.00", "", "150.00", "returned goods", "2026-12-31") == "over-paid"
+    assert cr_err("INV-2026-001", "100.00", "", "100.01", "returned goods", "2026-12-31") == "over-paid"
+    assert cr_err("INV-2026-001", "100.00", "120.00", "101.00", "returned goods", "2026-12-31") == "over-paid"
+    assert cr_err("INV-2026-001", "120.00", "100.00", "10.00", "returned goods", "2026-12-31") == "paid-above-gross"
+}
+
+test "cli refund refuses a bad date or a blank overlong reason" {
+    // INV-id: WER-36
+    assert cr_err("INV-2026-001", "100.00", "", "25.00", "returned goods", "2026-02-30") == "bad-date"
+    assert cr_err("INV-2026-001", "100.00", "", "25.00", "returned goods", "31-12-2026") == "bad-date"
+    assert cr_err("INV-2026-001", "100.00", "", "25.00", "returned goods", "") == "bad-date"
+    assert cr_err("INV-2026-001", "100.00", "", "25.00", "", "2026-12-31") == "bad-reason"
+    assert cr_err("INV-2026-001", "100.00", "", "25.00", "   ", "2026-12-31") == "bad-reason"
+    let long: str = ""
+    let i: u64 = 0u64
+    while i < 201u64 {
+        long.push("a")
+        i += 1u64
+    }
+    assert cr_err("INV-2026-001", "100.00", "", "25.00", long, "2026-12-31") == "bad-reason"
+    assert cr_err("", "100.00", "", "25.00", "returned goods", "2026-12-31") == "blank-invoice"
+}
+
+test "cli refund refuses a non-positive or unparseable amount" {
+    // INV-id: WER-36
+    assert cr_err("INV-2026-001", "100.00", "", "abc", "returned goods", "2026-12-31") == "bad-amount"
+    assert cr_err("INV-2026-001", "100.00", "", "25.009", "returned goods", "2026-12-31") == "bad-amount"
+    assert cr_err("INV-2026-001", "100.00", "", "", "returned goods", "2026-12-31") == "bad-amount"
+    assert cr_err("INV-2026-001", "100.00", "", "0.00", "returned goods", "2026-12-31") == "non-positive"
+    assert cr_err("INV-2026-001", "100.00", "", "-5.00", "returned goods", "2026-12-31") == "non-positive"
+    assert cr_err("INV-2026-001", "abc", "", "25.00", "returned goods", "2026-12-31") == "bad-paid"
+    assert cr_err("INV-2026-001", "100.00", "xyz", "25.00", "returned goods", "2026-12-31") == "bad-gross"
+}
