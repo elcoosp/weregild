@@ -8,5 +8,22 @@
   "test_files": [
     "weregild.model/model_tests.blood"
   ],
-  "generated": "2026-12-28"
+  "generated": "2026-12-28",
+  "smt": {
+    "files": [
+      "proof/smt/wer07_allocate_n2.smt2",
+      "proof/smt/wer07_allocate_n3.smt2",
+      "proof/smt/wer07_allocate_n4.smt2",
+      "proof/smt/wer07_allocate_n5.smt2",
+      "proof/smt/wer07_allocate_n6.smt2",
+      "proof/smt/wer07_allocate_n7.smt2",
+      "proof/smt/wer07_allocate_n8.smt2",
+      "proof/smt/wer07_allocate_n9.smt2"
+    ],
+    "checks": 32,
+    "domain": "unbounded integers (QF_NIA); n=2..9 shares; symbolic signed total A in Z and symbolic non-negative weights w_i with W = sum w_i > 0",
+    "solver": "Z3 5.5.0",
+    "method": "largest-remainder allocation with linear rank key K_i = n*r_i + (n-1-i) (equivalent to r_i desc, index asc) and the entailed equality W*L = sum r_i; 4 obligations per n: leftover L in [0,n), signed shares sum to A, floor/ceil for A>=0, selected outranks unselected",
+    "generated": "2026-12-31"
+  }
 }

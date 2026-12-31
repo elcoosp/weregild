@@ -1,6 +1,6 @@
 # weregild — SMT machine-checked proofs
 
-Status snapshot: 2026-12-28, Z3 `5.5.0` (64-bit), Blood `0.0.25`.
+Status snapshot: 2026-12-31, Z3 `5.5.0` (64-bit), Blood `0.0.28`.
 Machine-readable results: `proof/z3_proofs.json`. SMT-LIB2 sources: `proof/smt/`.
 Runner: `sh proof/smt/run.sh`.
 
@@ -8,7 +8,7 @@ This lane adds machine-checked SMT proofs for the arithmetic core of WER-06,
 WER-07, WER-11 and WER-12. They are **unbounded integer** proofs (`QF_NIA` over
 `Z`), not bitvector proofs and not bounded enumerations; every quantified
 statement is proved over all integers in the stated domain (see §4 for the
-overflow caveat). All 21 `(check-sat)` obligations answer `unsat`.
+overflow caveat). All 242 `(check-sat)` obligations across the 35-file suite answer `unsat`.
 
 ## 1. What is proved
 
@@ -19,10 +19,17 @@ overflow caveat). All 21 `(check-sat)` obligations answer `unsat`.
 | WER-07 | `proof/smt/wer07_allocate_n2.smt2` | 4 | n=2 general largest-remainder allocation: leftover `L ∈ [0,n)`; signed shares sum exactly to the total `A`; for `A ≥ 0` each share is `floor` or `ceil`; selected remainders outrank unselected (ties to lower index). |
 | WER-07 | `proof/smt/wer07_allocate_n3.smt2` | 4 | Same for n=3. |
 | WER-07 | `proof/smt/wer07_allocate_n4.smt2` | 4 | Same for n=4. |
+| WER-07 | `proof/smt/wer07_allocate_n5.smt2` | 4 | Same for n=5 (see §2.3 and §9 for the rank-key encoding). |
+| WER-07 | `proof/smt/wer07_allocate_n6.smt2` | 4 | Same for n=6. |
+| WER-07 | `proof/smt/wer07_allocate_n7.smt2` | 4 | Same for n=7. |
+| WER-07 | `proof/smt/wer07_allocate_n8.smt2` | 4 | Same for n=8. |
+| WER-07 | `proof/smt/wer07_allocate_n9.smt2` | 4 | Same for n=9. |
 | WER-11 | `proof/smt/wer11_tax_monotone.smt2` | 2 | `gross = net + round(net·bps/10000)`: `gross ≥ net` for `net ≥ 0, bps ≥ 0`; `gross` is non-decreasing in `net`; every rounding mode. |
 | WER-12 | `proof/smt/wer12_proration_bounds.smt2` | 2 | For `amount A ≥ 0`, `total T > 0`, `0 ≤ kept K ≤ T`: `0 ≤ round(A·K/T) ≤ A`; full-period identity `round(A·T/T) = A` (`K = T`); every rounding mode. |
 
-Total: 7 files, 21 obligations, 0 `sat`, 0 `unknown`.
+Total for the whole current suite: 35 files, 242 obligations, 0 `sat`, 0 `unknown`.
+The table above lists the arithmetic-core files (WER-06/07/11/12); later lanes add WER-01,
+02, 04, 05, 08, 13-16, 19, 22, 23, 24, 26-31, 34 and 38 files with the same `unsat` outcome.
 
 ## 2. Encoding and assumptions
 
@@ -78,6 +85,13 @@ iff `L > b_i` where `b_i` is the number of indices ranked better than `i`
 (i.e. top-`L` remainders, ties to lower index). Shares for the sign of `A` are
 `s_i = q_i + e_i` (negated when `A < 0`).
 
+For n ≥ 5 the proofs use an equivalent linear rank key `K_i = n·r_i + (n-1-i)`:
+`K_i > K_j` iff `r_i > r_j`, or `r_i = r_j` and `i < j`, so `b_i = Σ_{j≠i} [K_j > K_i]`
+is the same count. They also assert `W·L = Σ r_i`, which is *entailed* by the division
+constraints (`W·mag = Σ p_i = W·Σ q_i + Σ r_i`), so the model set is unchanged; it gives
+z3 the multiplication-free form of the leftover identity. Both changes are logically
+equivalences that let n=5..9 decide within the time budget.
+
 The four obligations per n are: `0 ≤ L < n`; `Σ s_i = A`; for `A ≥ 0`,
 `q_i ≤ s_i ≤ q_i + 1`; and remainder ordering (if `e_i = 1` and `e_j = 0`
 then `i` outranks `j`). The weights are symbolic (not fixed), so the proof
@@ -102,20 +116,21 @@ that each `(check-sat)` answer is exactly `unsat`, and exits non-zero on any
 
 ```
 solver: Z3 version 5.5.0 - 64 bit
-unsat wer06_rounding_half_even.smt2 (4 checks)
-unsat wer06_rounding_monotonic.smt2 (1 checks)
 unsat wer07_allocate_n2.smt2 (4 checks)
-unsat wer07_allocate_n3.smt2 (4 checks)
-unsat wer07_allocate_n4.smt2 (4 checks)
-unsat wer11_tax_monotone.smt2 (2 checks)
-unsat wer12_proration_bounds.smt2 (2 checks)
-files=7 checks=21 failed=0
+...
+unsat wer07_allocate_n8.smt2 (4 checks)
+unsat wer07_allocate_n9.smt2 (4 checks)
+...
+files=35 checks=242 failed=0
 ```
 
 An individual file can also be checked with
 `/opt/homebrew/bin/z3 proof/smt/<file>.smt2`; every printed line must be
-`unsat`. `proof/z3_proofs.json` records the same results with the
-`Z3 version 5.5.0 - 64 bit` solver string.
+`unsat`. Each file is run under `z3 -T:${Z3_TIMEOUT:-1500}` (a hard 1500 s
+per-file timeout by default, so a regression cannot hang the suite; a timeout prints
+`unknown` and fails the runner). `proof/z3_proofs.json` records the earlier
+arithmetic-core snapshot with the `Z3 version 5.5.0 - 64 bit` solver string; the
+WER-07 n=2..8 counts and encoding are also recorded in `proof/wer07_allocate.json`.
 
 ## 4. Relation to the T2 differential artifacts
 
@@ -307,3 +322,25 @@ integers (`i64` minor units are bounded in the implementation, same caveat as
 implementation walks, and assumes unbounded integers (the same `i64` caveat as
 §5); the reference-first pass and the `Draft`/`Paid`/`Void` filter are covered
 by the WER-34 tests, not by this file.
+
+## 12. Wave 76: WER-07 allocation extended to n = 5..9
+
+The fixed-size WER-07 allocation proof now covers n = 2..9 (previously 2..4).
+The WER-07 files share one encoding: signed total `A ∈ Z`, symbolic non-negative
+weights with `W = Σ w_i > 0`, 4 obligations each (`L ∈ [0,n)`, `Σ s_i = A`,
+floor/ceil for `A ≥ 0`, selected outranks unselected).
+
+Two logically equivalent rewrites make the larger n decidable (`wer07_allocate_n5..n9.smt2`):
+
+- A linear rank key `K_i = n·r_i + (n−1−i)`, so `K_i > K_j` iff `r_i > r_j` or
+  (`r_i = r_j` and `i < j`). This replaces the nested `or`/`and` remainder comparisons.
+- The asserted equality `W·L = Σ r_i`, which is entailed by the existing division
+  constraints (`W·mag = Σ p_i = W·Σ q_i + Σ r_i`); it adds no models and gives z3 the
+  multiplication-free form of the leftover identity.
+
+For n = 2..4 the original files (explicit remainder comparisons, no extra equality) are
+left unchanged; n = 5..9 use the rank key. n = 9 still decides under the default 1500 s
+per-file timeout; n ≥ 10 is not encoded, so an arbitrary-n (parametric) proof remains
+open (see `docs/LIMITS.md` §16). Wall times were measured on a shared host and are not a
+performance claim: n = 5 ≈ 4–10 s, n = 6 ≈ 4 s, n = 8 ≈ 41 s, n = 9 ≈ 118 s on Z3 5.5.0.
+`sh proof/smt/run.sh` reports `files=35 checks=242 failed=0`.
