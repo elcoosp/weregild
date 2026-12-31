@@ -153,12 +153,12 @@ id = "WER-13"
 statement = "Usage idempotency: ingesting the same event twice counts it once; a same-id different-payload event is Conflict and changes nothing."
 tier = "T3"
 target = "T0"
-mechanism = "event-id journal + exhaustive small-sequence model over ingest outcomes; z3 SMT-LIB2 map model: duplicate id never increases count/total, conflict changes nothing (proof/smt/wer13_usage_idempotency.smt2)"
+mechanism = "event-id journal + exhaustive small-sequence model over ingest outcomes; z3 SMT-LIB2 map model: duplicate id never increases count/total, conflict changes nothing (proof/smt/wer13_usage_idempotency.smt2) + TLA+ usage-ingest model specs/weregild_usage_idempotency.tla (gate tools/tla_usage_idempotency.sh, 6 configs) checks duplicate counts once, duplicate payload conflict changes nothing, fresh id records id/payload and increments count/total once, invalid events record nothing, and no total drift"
 artifact = "proof/wer13_usage.json"
 artifact_hash = "sha256:17a56927690b2aa1850dcff1ea14618427a110e011a11448071f1d0efb09eb71"
 gate = "G4"
 status = "proven"
-extra_artifacts = ["proof/wer13_usage_contracts.json", "proof/smt/wer13_usage_idempotency.smt2"]
+extra_artifacts = ["proof/wer13_usage_contracts.json", "proof/smt/wer13_usage_idempotency.smt2", "proof/tla_usage_idempotency.json"]
 
 [[inv]]
 id = "WER-14"

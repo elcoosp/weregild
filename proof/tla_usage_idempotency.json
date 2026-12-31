@@ -1,0 +1,37 @@
+{
+  "gate": "TLA-USAGE-IDEMPOTENCY",
+  "content": "TLA+ model of weregild UsageLedger.ingest idempotency (WER-13) over two event ids, two valid payloads and one invalid payload: a fresh id records [id, payload] and increments count/total exactly once, a duplicate event changes nothing, a same-id different-payload event is Conflict and changes nothing, and an invalid event records nothing",
+  "date": "2026-12-31",
+  "toolchain": "0.0.28",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-13"],
+  "evidence": {
+    "gate": "tools/tla_usage_idempotency.sh (exit 0; 6 configs)",
+    "model": "specs/weregild_usage_idempotency.tla",
+    "configs": [
+      "specs/weregild_usage_idempotency.cfg",
+      "specs/weregild_usage_idempotency-mutant-dup.cfg",
+      "specs/weregild_usage_idempotency-mutant-conflict.cfg",
+      "specs/weregild_usage_idempotency-mutant-dropid.cfg",
+      "specs/weregild_usage_idempotency-mutant-payload.cfg",
+      "specs/weregild_usage_idempotency-mutant-total.cfg"
+    ],
+    "main": "No error has been found; 475 states generated, 79 distinct states found",
+    "mutants": "dup (8/8, DuplicateOnce), conflict (10/10, ConflictNoMutation), dropid (2/2, AcceptedOnce/JournalIds), payload (10/10, ConflictDetected/DuplicateOnce), total (2/2, AcceptedOnce/TotalMatches) all violate Inv",
+    "docs": "docs/TLA_USAGE_IDEMPOTENCY.md",
+    "artifacts": [
+      "specs/weregild_usage_idempotency.tla",
+      "specs/weregild_usage_idempotency.cfg",
+      "specs/weregild_usage_idempotency-mutant-dup.cfg",
+      "specs/weregild_usage_idempotency-mutant-conflict.cfg",
+      "specs/weregild_usage_idempotency-mutant-dropid.cfg",
+      "specs/weregild_usage_idempotency-mutant-payload.cfg",
+      "specs/weregild_usage_idempotency-mutant-total.cfg",
+      "tools/tla_usage_idempotency.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_USAGE_IDEMPOTENCY.md"
+    ],
+    "fixed_defects": []
+  }
+}
