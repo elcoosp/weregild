@@ -335,3 +335,11 @@ they stay total at `i64::MIN`/`i64::MAX` instead of trapping; `parse_rate` refus
 mantissa or fraction with `std.Malformed`, and `ref_fx_convert` refuses scale sums above 100
 with `std.Overflow` before narrowing into a `u8`. On inputs inside the library's own range the results are
 unchanged (the differential tests still pass).
+
+## Wave 80 — ageing is a snapshot, not a collections ledger
+
+`weregild.aging` (`WER-40`) is a pure report over caller-supplied due dates and exact minor-unit
+amounts. It computes no interest or late fees, keeps no dunning or notification state, and does
+not derive a due date from payment terms — the caller supplies each invoice's `due_date`. The
+bucket labels are fixed and conventional: `1-30` covers 1..30 days past due, and `90+` covers 91
+or more days past due (day 90 itself falls in `61-90`).

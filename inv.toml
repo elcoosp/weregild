@@ -470,3 +470,15 @@ artifact_hash = "sha256:40d6c9125b0fadedcd86c8687820f103bdada601f70f8af93cacf831
 gate = "G6"
 status = "proven"
 extra_artifacts = []
+
+[[inv]]
+id = "WER-40"
+statement = "Accounts-receivable ageing: days_past_due counts whole proleptic-Gregorian calendar days from a due date to an as_of date (negative when the due date is after as_of) and refuses a non-calendar or malformed date; aging buckets each item's outstanding (gross_minor - paid_minor) into current (days <= 0), 1-30, 31-60, 61-90 and 90+ (91 or more days past due), refuses a negative outstanding, negative amounts or a malformed date with std.Malformed, counts a fully paid invoice with zero outstanding, and returns five fixed-order buckets whose outstanding totals sum exactly to total_minor."
+tier = "T3"
+target = "T2"
+mechanism = "days_past_due and aging in weregild/aging.blood over a Howard Hinnant civil-day count and the reconcile calendar-date validation; 70 assertions in weregild/aging_tests.blood covering month, year and leap-year day counts, the 0/1/30/31/60/61/90/91 bucket edges, a due date after as_of, partial and fully paid invoices, five refused inputs, the bucket-sum identity and an empty list"
+artifact = "proof/wer40_aging.json"
+artifact_hash = "sha256:5d3e1be43f86131516f768254d9aa7f000eda6c9212e31ddc277d08d1b7f55fc"
+gate = "G6"
+status = "proven"
+extra_artifacts = []

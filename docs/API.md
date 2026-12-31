@@ -762,6 +762,25 @@ overflow.
 
 ---
 
+## weregild.aging
+
+Accounts-receivable ageing, declared in `weregild/aging.blood` with namespace `weregild`,
+so the names are `weregild.AgingItem`, `weregild.days_past_due` and `weregild.aging`
+(`WER-40`).
+
+| Signature | Description |
+|---|---|
+| `pub struct AgingItem` | `pub invoice_number: str`, `pub due_date: str`, `pub gross_minor: i64`, `pub paid_minor: i64` — a snapshot of one issued invoice's due date and exact minor-unit amounts; the caller supplies the due date. |
+| `pub struct AgingBucket` | `pub label: str`, `pub count: u64`, `pub outstanding_minor: i64` — one ageing bucket. |
+| `pub struct AgingReport` | `pub as_of: str`, `pub buckets: Vec<AgingBucket>`, `pub total_minor: i64` — the report as of one date, with the five buckets in fixed order and the sum of their outstanding totals. |
+| `pub fn days_past_due(due_date: str, as_of: str) -> i64 fails { std.Malformed }` | Whole proleptic-Gregorian calendar days from `due_date` to `as_of`; both dates must be real ISO `YYYY-MM-DD` dates (year 1..9999, 29 February only in a leap year), else `std.Malformed`. A due date after `as_of` yields a negative count (`WER-40`). |
+| `pub fn aging(items: Vec<AgingItem>, as_of: str) -> AgingReport fails { std.Malformed }` | Ages each item's outstanding (`gross_minor - paid_minor`) into the fixed buckets `current` (days <= 0, including a due date after `as_of`), `1-30` (1..30), `31-60` (31..60), `61-90` (61..90) and `90+` (91 or more days past due). A negative gross or paid amount, `paid_minor > gross_minor` (negative outstanding) and a malformed due date or `as_of` fail `std.Malformed`; a fully paid invoice adds one to its bucket's count with zero outstanding; the bucket outstanding totals sum exactly to `total_minor` (`WER-40`). |
+
+No interest, penalties or dunning state are derived: ageing is a pure snapshot over the
+caller's due dates and amounts.
+
+---
+
 ## weregild.reconcile
 
 Bank-statement ingest and reconciliation, declared in `weregild/reconcile.blood` with
