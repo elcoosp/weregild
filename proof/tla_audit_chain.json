@@ -1,0 +1,39 @@
+{
+  "gate": "TLA-AUDIT-CHAIN",
+  "content": "TLA+ model of weregild audit trail hash chain (WER-05): append-only log up to 3 entries over 3 payloads where each entry hash commits seq + previous hash + payload hash; verify is compared against an independent canonical Reference; payload alteration, seq renumber+rehash, wrong previous hash+rehash, reorder, non-tail drop and noncanonical serialization are rejected",
+  "date": "2026-12-31",
+  "toolchain": "0.0.28",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-05"],
+  "evidence": {
+    "gate": "tools/tla_audit_chain.sh (exit 0; 7 configs)",
+    "model": "specs/weregild_audit_chain.tla",
+    "configs": [
+      "specs/weregild_audit_chain.cfg",
+      "specs/weregild_audit_chain-mutant-ignoreprev.cfg",
+      "specs/weregild_audit_chain-mutant-ignoreseq.cfg",
+      "specs/weregild_audit_chain-mutant-reorder.cfg",
+      "specs/weregild_audit_chain-mutant-drop.cfg",
+      "specs/weregild_audit_chain-mutant-payload.cfg",
+      "specs/weregild_audit_chain-mutant-noncanonical.cfg"
+    ],
+    "main": "No error has been found; 442 states generated, 442 distinct states found",
+    "mutants": "ignoreprev (31/31), ignoreseq (10/10), reorder (10/10), drop (10/10), payload (8/8), noncanonical (2/2) all violate Inv",
+    "docs": "docs/TLA_AUDIT_CHAIN.md",
+    "artifacts": [
+      "specs/weregild_audit_chain.tla",
+      "specs/weregild_audit_chain.cfg",
+      "specs/weregild_audit_chain-mutant-ignoreprev.cfg",
+      "specs/weregild_audit_chain-mutant-ignoreseq.cfg",
+      "specs/weregild_audit_chain-mutant-reorder.cfg",
+      "specs/weregild_audit_chain-mutant-drop.cfg",
+      "specs/weregild_audit_chain-mutant-payload.cfg",
+      "specs/weregild_audit_chain-mutant-noncanonical.cfg",
+      "tools/tla_audit_chain.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_AUDIT_CHAIN.md"
+    ],
+    "fixed_defects": []
+  }
+}
