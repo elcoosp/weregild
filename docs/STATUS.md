@@ -35,6 +35,7 @@ cancelled).
 | G-TLA | TLA+ InvoiceBook idempotency model (4 configs, main + 3 mutants) | pass |
 | G-TLA-CREDIT | TLA+ credit-ledger model: gross bound, journal conservation, replay, key uniqueness (4 configs) | pass |
 | G-TLA-SETTLE | TLA+ settlement model: balance bounds over a reference-first cascade and refunds (3 configs, main + 2 mutants; `docs/TLA_SETTLEMENT.md`) | pass |
+| G-TLA-BILLING | TLA+ billing run model: conservation, replay identity, failed-run no-record and distinct invoice keys (6 configs, main + 5 mutants; `docs/TLA_BILLING_RUN.md`) | pass |
 
 ## Test totals
 

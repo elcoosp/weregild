@@ -71,6 +71,8 @@ against the current tree (794 tests); every ticked line names the file or comman
       mutants), all expected verdicts (`docs/TLA_CREDIT_LEDGER.md`).
 - [x] TLA+ settlement model — `bash tools/tla_settlement.sh`, 3 configs (main + 2
       mutants, `WER-34/36/38`); `docs/TLA_SETTLEMENT.md`, `proof/tla_settlement.json`.
+- [x] TLA+ billing-run model — `bash tools/tla_billing_run.sh`, 6 configs (main + 5
+      mutants, `WER-19`); `docs/TLA_BILLING_RUN.md`, `proof/tla_billing_run.json`.
 - [x] SMT proofs — `sh proof/smt/run.sh`, 35 files / 242 checks, 0 failures, all
       obligations `unsat`.
 - [x] Bench baseline `bench/baseline.json` refreshed (48 rows, wave 37) and `bench/ledger.jsonl`

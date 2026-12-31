@@ -8,8 +8,8 @@
 #   --db DIR      isolated Blood store directory (default /tmp/wg-ci-db, or $WG_DB)
 #
 # Requires Blood 0.0.28 on PATH (or in $HOME/.blood/bin), z3 for proof/smt/run.sh and
-# tools/tla_idempotency.sh, tools/tla_credit_ledger.sh, tools/tla_settlement.sh
-# (sTLA+ TLC pinned by the Captain).
+# tools/tla_idempotency.sh, tools/tla_credit_ledger.sh, tools/tla_settlement.sh,
+# tools/tla_billing_run.sh (sTLA+ TLC pinned by the Captain).
 
 set -euo pipefail
 
@@ -109,6 +109,7 @@ run_step "SMT proofs" sh proof/smt/run.sh
 run_step "TLA+ idempotency model" bash tools/tla_idempotency.sh
 run_step "TLA+ credit-ledger model" bash tools/tla_credit_ledger.sh
 run_step "TLA+ settlement model" bash tools/tla_settlement.sh
+run_step "TLA+ billing-run model" bash tools/tla_billing_run.sh
 
 if [ "$WITH_BENCH" -eq 1 ]; then
     run_step "benchmark compare" "${BLOOD[@]}" bench weregild.bench \

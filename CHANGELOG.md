@@ -932,3 +932,18 @@ Two parallel lanes, integrated:
   `proof/wer07_allocate.json` updated. No arbitrary-n proof; n ≥ 10 is unencoded.
 - Totals after the merge: 794 tests, 39 invariants (31 T3, 31 proven, 29 hashed artifacts),
   API coverage 206/206, trap audit 174/174, SMT 35 files / 242 checks.
+
+## Wave 77 — TLA+ model of billing run conservation and replay
+
+- New TLA+ model `specs/weregild_billing_run.tla` with configs
+  `specs/weregild_billing_run.cfg` and five mutants: `run()` totals equal the sum of line
+  nets/taxes, a replayed key returns the recorded invoice and totals without mutating the
+  journal or number sequence, a failed empty request records nothing, a fresh key appends
+  one journal entry and advances the sequence, and distinct keys map to distinct invoice
+  numbers. It checks `Conservation`, `ReplayIdentical`, `ReplayNoMutation`,
+  `FailedNoMutation`, `AppliedRecords`, `JournalUnique` and `DistinctResponses` over two
+  keys, three non-empty requests, one empty request and a three-entry journal.
+- Gate `tools/tla_billing_run.sh` runs the six configs: main is clean (601 states, 75
+  distinct) and the replay, overwrite, totals, partial and nokey mutants all violate `Inv`
+  as expected. Wired into `tools/ci.sh`, documented in `docs/TLA_BILLING_RUN.md`, recorded
+  in `proof/tla_billing_run.json` and listed as a WER-19 extra artifact.

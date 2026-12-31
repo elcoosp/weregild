@@ -223,12 +223,12 @@ id = "WER-19"
 statement = "Billing run conservation and replay: run() totals equal the sum of line nets/taxes, and a replayed key returns the identical invoice, totals and PDF bytes."
 tier = "T3"
 target = "T1"
-mechanism = "orchestrator built only from conserving kernels (Invoice.totals with T1 ensures subtotal+tax==total) + exhaustive replay differential + z3 SMT-LIB2 composition proof: run totals == invoice totals and replay returns identical totals for a 2-key journal"
+mechanism = "orchestrator built only from conserving kernels (Invoice.totals with T1 ensures subtotal+tax==total) + exhaustive replay differential + z3 SMT-LIB2 composition proof: run totals == invoice totals and replay returns identical totals for a 2-key journal + TLA+ billing-run model specs/weregild_billing_run.tla (gate tools/tla_billing_run.sh, 6 configs) checks run totals equal the sum of line nets/taxes, replay identity/no-mutation, failed-run no-record, key persistence and distinct invoices"
 artifact = "proof/wer19_billing.json"
 artifact_hash = "sha256:bb9cfcf64427fd5b7c06f20ecdb35def0e0c7effe548396304c2e19bbe8d90ae"
 gate = "G2"
 status = "proven"
-extra_artifacts = ["proof/smt/wer19_billing_conservation.smt2"]
+extra_artifacts = ["proof/smt/wer19_billing_conservation.smt2", "proof/tla_billing_run.json"]
 
 [[inv]]
 id = "WER-20"
