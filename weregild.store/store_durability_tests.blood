@@ -1,0 +1,92 @@
+namespace weregild.store
+
+// Durable writes (WER-26) and the kernel-held OS advisory lock (WER-39).
+
+priv fn du_eur(minor: i64) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn du_invoice(number: str, net_minor: i64) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    let line = weregild.invoice.LineItem.new("services", decimal.Decimal.parse("1") ?? decimal.Decimal.ZERO, du_eur(net_minor), 0u32)
+    weregild.invoice.Invoice.new(number, move weregild.currency.EUR {}).add_line(line) ?? weregild.invoice.Invoice.new("BROKEN", move weregild.currency.EUR {})
+}
+
+test "store durable save round-trips and leaves no temp file" {
+    // INV-id: WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-durable-rt")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/invoice.wg"
+        weregild.store.save_invoice(path, du_invoice("INV-DUR-1", 12345i64))?
+        let text: str = std.sys.Fs.read_text(path)?
+        assert text.starts_with("WEREGILD-STORE\t1\n@invoice\n")
+        let loaded: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.store.load_invoice(path, move weregild.currency.EUR {})?
+        assert loaded.number == "INV-DUR-1"
+        let entries = std.sys.Fs.list(dir)?
+        assert entries.len() == 1u64
+        assert entries[0u64].name == "invoice.wg"
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store OS lock refuses a second holder until unlock releases it" {
+    // INV-id: WER-39
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-oslock-held")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/doc.wg"
+        let guard = weregild.store.lock_exclusive(path)?
+        let refused: bool = try {
+            let second = weregild.store.lock_exclusive(path)?
+            weregild.store.unlock_exclusive(second)?
+            false
+        } catch {
+            std.Malformed { .. } => true
+            _ => assert false
+        }
+        assert refused
+        weregild.store.unlock_exclusive(guard)?
+        let again = weregild.store.lock_exclusive(path)?
+        weregild.store.unlock_exclusive(again)?
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store OS lock is independent from the existence lock" {
+    // INV-id: WER-39
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-oslock-indep")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/doc.wg"
+        weregild.store.acquire_lock(path)?
+        assert weregild.store.lock_is_held(path)
+        let guard = weregild.store.lock_exclusive(path)?
+        weregild.store.release_lock(path)?
+        assert !weregild.store.lock_is_held(path)
+        let refused: bool = try {
+            let second = weregild.store.lock_exclusive(path)?
+            weregild.store.unlock_exclusive(second)?
+            false
+        } catch {
+            std.Malformed { .. } => true
+            _ => assert false
+        }
+        assert refused
+        weregild.store.unlock_exclusive(guard)?
+        let again = weregild.store.lock_exclusive(path)?
+        weregild.store.unlock_exclusive(again)?
+    } catch {
+        _ => assert false
+    }
+    }
+}

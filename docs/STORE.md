@@ -77,14 +77,17 @@ decimal/u64, or an invalid event fails `std.Malformed`; a missing file fails
 
 ## Atomicity mechanism
 
-Every write (including `append_audit` and `save_invoice_with_audit`) goes through
-`std.sys.Fs.write_atomic`:
+Every write (including `append_audit` and `save_invoice_with_audit`) goes through a private
+`durable_write`, which delegates to `std.sys.Fs.write_durable` with
+`std.os.SyncMode.Stable`:
 
 1. Create an exclusive sibling temporary file `.<leaf>.blood-tmp-<pid>-<n>` with
    `OpenHow.CreateNew` (`O_EXCL`, mode `0644` masked by `umask`), seeded by
    `std.sys.Fs.temp_seed`.
-2. Write every byte and close the descriptor.
+2. Write every byte, sync the file (`fsync` on Linux, `F_FULLFSYNC` on macOS) and close
+   the descriptor.
 3. Rename the temporary file over the target in one atomic step.
+4. Sync the containing directory (`std.sys.Fs.sync_dir_os`).
 
 Any failure before the rename succeeds unlinks the temporary file and leaves an existing
 target intact. Only the rename is the publish point, so a reader observes either the complete
@@ -128,14 +131,21 @@ entry (a diverging log fails `std.Malformed` and the file is not rewritten).
 
 ## Limitations
 
-- **No `fsync` / power-loss durability.** `write_atomic` gives rename atomicity, not
-  durability: after a machine crash or power loss the rename may not have reached stable
-  storage. Callers needing durability must use a durable write path
-  (`std.sys.Fs.write_durable` / `std.os.save_atomic` with sync) at the edge.
+- **Durability boundary.** The file and its directory are synced (`SyncMode.Stable`), so
+  a crash before the file sync keeps the old file and a crash after the directory sync
+  keeps the new one; a crash between the rename and the directory sync can lose the new
+  directory entry on some filesystems, and a failed directory sync reports
+  `std.sys.IoError` with the new file already in place. There is still no multi-file
+  transaction and no protection against a concurrent plain `save_*` (last rename wins).
 - **Full-rewrite tampering.** The chain detects edits to a stored payload or entry while the
   rest of the file is unchanged. An attacker who can rewrite the whole file and recompute
   every hash can produce a self-consistent document; anchor `AuditLog.head` (or the root)
   outside the file to detect wholesale rewrites.
+- **Kernel-held OS lock.** `lock_exclusive(path)` opens or creates `<path>.oslock` and
+  takes a non-blocking exclusive OS advisory lock (`flock`); a competing holder fails
+  `std.Malformed`, and `unlock_exclusive(guard)` releases it. The kernel releases it on
+  process death, so there is no stale lock to steal. It is independent from the
+  `<path>.lock` existence lock below.
 - **Single-writer lock.** `acquire_lock(path)` creates `<path>.lock` with an exclusive
   create (a second acquire fails `std.Malformed`), `release_lock(path)` removes it
   idempotently and `lock_is_held(path)` reports whether it exists. Every document writer
