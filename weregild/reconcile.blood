@@ -1,0 +1,265 @@
+namespace weregild
+
+/// One incoming bank payment: an ISO date (`YYYY-MM-DD`), an exact amount in `C`, and the
+/// free-text reference the payer quoted (an invoice number, or empty).
+pub struct Payment<C: weregild.currency.Currency + std.Copy> {
+    pub date: str
+    pub amount: weregild.money.Money<C>
+    pub reference: str
+}
+
+/// A payment with its reconciliation outcome: the invoice it settled (empty when unmatched)
+/// and whether it matched at all.
+pub struct ReconLine {
+    pub index: u64
+    pub date: str
+    pub reference: str
+    pub amount_minor: i64
+    pub invoice_number: str
+    pub matched: bool
+}
+
+pub fn Payment.new<C: weregild.currency.Currency + std.Copy>(
+    date: str,
+    amount: weregild.money.Money<C>,
+    reference: str
+) -> Payment<C> {
+    Payment { date: date.clone(), amount: amount, reference: reference.clone() }
+}
+
+/// Parses a bank-statement extract as comma-separated `date,amount,reference` rows (LF or
+/// CRLF, an optional leading `date,amount,reference` header, blank rows ignored, fields
+/// trimmed and never quoted or escaped — a field containing a comma or a double quote is
+/// refused).
+/// The amount is read with `weregild.format.parse_money` under `locale_tag` and must be
+/// positive; the date must be a real calendar date. A row with the wrong number of fields,
+/// a bad date, a non-positive or unparseable amount, a locale tag glotte refuses, or digits
+/// beyond the currency's minor unit fails the declared error instead of being skipped.
+pub fn parse_payments<C: weregild.currency.Currency + std.Copy>(
+    text: str,
+    locale_tag: str,
+    move cur: C
+) -> Vec<Payment<C>> fails { std.Malformed, decimal.InvalidScale, decimal.Inexact, std.Overflow } {
+    let out: Vec<Payment<C>> = Vec.new<Payment<C>>()
+    let rows: Vec<str> = text.split("\n")
+    let head_pending: bool = true
+    for raw in rows {
+        let row: str = rc_trim_cr(raw)
+        if row.len() == 0u64 {
+            continue
+        }
+        let fields: Vec<str> = row.split(",")
+        if fields.len() != 3u64 {
+            fail std.Malformed { at: 0u64 }
+        }
+        let date: str = rc_trim(fields[0u64])
+        let amount_text: str = rc_trim(fields[1u64])
+        let reference: str = rc_trim(fields[2u64])
+        if head_pending {
+            head_pending = false
+            if date == "date" && amount_text == "amount" && reference == "reference" {
+                continue
+            }
+        }
+        if rc_has_quote(date) || rc_has_quote(amount_text) || rc_has_quote(reference) {
+            fail std.Malformed { at: 0u64 }
+        }
+        if !rc_date_ok(date) {
+            fail std.Malformed { at: 0u64 }
+        }
+        let amount: weregild.money.Money<C> = weregild.format.parse_money(amount_text, locale_tag, move cur)?
+        let minor: i64 = weregild.money.Money.minor(amount)?
+        if minor <= 0i64 {
+            fail std.Malformed { at: 0u64 }
+        }
+        out.push(Payment { date: date.clone(), amount: amount, reference: reference.clone() })
+    }
+    out
+}
+
+/// Reconciles `payments` against `invoices` in payment order, deterministically: first an
+/// unmatched `Issued` invoice whose number equals the payment reference and whose gross
+/// equals the payment amount, then — when neither matched — the single remaining unmatched
+/// `Issued` invoice whose gross equals the amount. An amount that fits no invoice, or fits
+/// more than one equally, leaves the payment unmatched; every invoice settles at most once
+/// and `Draft`, `Paid` and `Void` invoices are never matched. Returns one line per payment,
+/// in input order.
+pub fn reconcile<C: weregild.currency.Currency + std.Copy>(
+    payments: Vec<Payment<C>>,
+    invoices: Vec<weregild.invoice.Invoice<C>>
+) -> Vec<ReconLine> fails { decimal.InvalidScale, std.Overflow } {
+    let numbers: Vec<str> = Vec.new<str>()
+    let issued: Vec<bool> = Vec.new<bool>()
+    let gross: Vec<i64> = Vec.new<i64>()
+    for inv in invoices {
+        let number: str = inv.number.clone()
+        let ok: bool = inv.status == weregild.invoice.InvoiceStatus.Issued
+        let totals: weregild.invoice.Totals<C> = weregild.invoice.Invoice.totals(inv)?
+        let minor: i64 = weregild.money.Money.minor(totals.total)?
+        numbers.push(number)
+        issued.push(ok)
+        gross.push(minor)
+    }
+    let used: Vec<bool> = Vec.new<bool>()
+    let seed: u64 = 0u64
+    while seed < numbers.len() {
+        used.push(false)
+        seed += 1u64
+    }
+    let out: Vec<ReconLine> = Vec.new<ReconLine>()
+    let index: u64 = 0u64
+    for payment in payments {
+        let minor: i64 = weregild.money.Money.minor(payment.amount)?
+        let none: u64 = numbers.len()
+        let chosen: u64 = none
+        let k: u64 = 0u64
+        while k < numbers.len() {
+            if !used[k] && issued[k] && numbers[k] == payment.reference && gross[k] == minor {
+                chosen = k
+            }
+            k += 1u64
+        }
+        if chosen == none {
+            let hits: u64 = 0u64
+            let j: u64 = 0u64
+            while j < numbers.len() {
+                if !used[j] && issued[j] && gross[j] == minor {
+                    hits += 1u64
+                    chosen = j
+                }
+                j += 1u64
+            }
+            if hits != 1u64 {
+                chosen = none
+            }
+        }
+        if chosen != none {
+            used[chosen] = true
+            out.push(ReconLine {
+                index: index,
+                date: payment.date.clone(),
+                reference: payment.reference.clone(),
+                amount_minor: minor,
+                invoice_number: numbers[chosen].clone(),
+                matched: true,
+            })
+        } else {
+            out.push(ReconLine {
+                index: index,
+                date: payment.date.clone(),
+                reference: payment.reference.clone(),
+                amount_minor: minor,
+                invoice_number: "",
+                matched: false,
+            })
+        }
+        index += 1u64
+    }
+    out
+}
+
+/// Trims ASCII spaces and tabs at both ends.
+priv fn rc_trim(text: str) -> str {
+    let n: u64 = text.len()
+    let a: u64 = 0u64
+    while a < n && rc_space(text.byte(a)) {
+        a += 1u64
+    }
+    let b: u64 = n
+    while b > a && rc_space(text.byte(b - 1u64)) {
+        b -= 1u64
+    }
+    text[a..b].clone()
+}
+
+priv fn rc_space(c: u8) -> bool {
+    c == 32u8 || c == 9u8
+}
+
+/// Strips the trailing carriage return of a CRLF row.
+priv fn rc_trim_cr(text: str) -> str {
+    let n: u64 = text.len()
+    if n > 0u64 && text.byte(n - 1u64) == 13u8 {
+        return text[0u64..n - 1u64].clone()
+    }
+    text.clone()
+}
+
+/// `YYYY-MM-DD` naming a real Gregorian calendar date: a year in 1..9999, a month in 1..12
+/// and a day inside that month, February taking 29 only in a leap year.
+priv fn rc_date_ok(text: str) -> bool {
+    if text.len() != 10u64 {
+        return false
+    }
+    if text.byte(4u64) != 45u8 || text.byte(7u64) != 45u8 {
+        return false
+    }
+    let year_ok: bool = rc_digits(text, 0u64, 4u64)
+    let month_ok: bool = rc_digits(text, 5u64, 7u64)
+    let day_ok: bool = rc_digits(text, 8u64, 10u64)
+    if !year_ok || !month_ok || !day_ok {
+        return false
+    }
+    let year: u64 = rc_two(text, 0u64) * 100u64 + rc_two(text, 2u64)
+    if year < 1u64 {
+        return false
+    }
+    let month: u64 = rc_two(text, 5u64)
+    let day: u64 = rc_two(text, 8u64)
+    if month < 1u64 || month > 12u64 {
+        return false
+    }
+    if day < 1u64 || day > rc_month_days(month, rc_leap(year)) {
+        return false
+    }
+    true
+}
+
+priv fn rc_leap(year: u64) -> bool {
+    if year % 400u64 == 0u64 {
+        return true
+    }
+    if year % 100u64 == 0u64 {
+        return false
+    }
+    year % 4u64 == 0u64
+}
+
+/// Does `text` contain a double quote? Statement fields are never quoted.
+priv fn rc_has_quote(text: str) -> bool {
+    let n: u64 = text.len()
+    let i: u64 = 0u64
+    while i < n {
+        if text.byte(i) == 34u8 {
+            return true
+        }
+        i += 1u64
+    }
+    false
+}
+
+priv fn rc_digits(text: str, a: u64, b: u64) -> bool {
+    let i: u64 = a
+    while i < b {
+        let c: u8 = text.byte(i)
+        if c < 48u8 || c > 57u8 {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+priv fn rc_two(text: str, a: u64) -> u64 {
+    (text.byte(a) - 48u8).to_u64() * 10u64 + (text.byte(a + 1u64) - 48u8).to_u64()
+}
+
+priv fn rc_month_days(month: u64, leap: bool) -> u64 {
+    if month == 2u64 {
+        if leap { 29u64 } else { 28u64 }
+    } else if month == 4u64 || month == 6u64 || month == 9u64 || month == 11u64 {
+        30u64
+    } else {
+        31u64
+    }
+}

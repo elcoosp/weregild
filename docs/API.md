@@ -762,6 +762,27 @@ overflow.
 
 ---
 
+## weregild.reconcile
+
+Bank-statement ingest and reconciliation, declared in `weregild/reconcile.blood` with
+namespace `weregild`, so the names are `weregild.Payment`, `weregild.parse_payments` and
+`weregild.reconcile` (`WER-33`).
+
+| Signature | Description |
+|---|---|
+| `pub struct Payment<C>` | `pub date: str`, `pub amount: weregild.money.Money<C>`, `pub reference: str` — one incoming payment. |
+| `pub struct ReconLine` | `pub index: u64`, `pub date: str`, `pub reference: str`, `pub amount_minor: i64`, `pub invoice_number: str`, `pub matched: bool` — the outcome for one payment. |
+| `pub fn Payment.new<C>(date: str, amount: weregild.money.Money<C>, reference: str) -> Payment<C>` | Builds a payment, owning copies of the strings. |
+| `pub fn parse_payments<C>(text: str, locale_tag: str, move cur: C) -> Vec<Payment<C>> fails { std.Malformed, decimal.InvalidScale, decimal.Inexact, std.Overflow }` | Reads comma-separated `date,amount,reference` rows (LF or CRLF, an optional `date,amount,reference` header, blank rows skipped, fields trimmed, never quoted: a field containing a comma or a double quote fails the row). The amount is parsed with `parse_money` under `locale_tag` and must be positive; the date must be a real Gregorian `YYYY-MM-DD` calendar date (year 1..9999, 29 February only in a leap year). |
+| `pub fn reconcile<C>(payments: Vec<Payment<C>>, invoices: Vec<weregild.invoice.Invoice<C>>) -> Vec<ReconLine> fails { decimal.InvalidScale, std.Overflow }` | Settles payments in order: first an unmatched `Issued` invoice whose number equals the reference and whose gross equals the amount; otherwise the single remaining unmatched `Issued` invoice with that gross. Ambiguous or unknown payments stay unmatched; `Draft`, `Paid` and `Void` invoices are never matched and each invoice settles at most once. Returns one line per payment, in input order. |
+
+Because fields are never quoted, a comma-decimal locale's amount cannot carry a comma in
+this format (the extra comma is refused as a malformed row); write plain decimal cents or
+use a dot-decimal locale tag. Partial payments, many-invoices-per-payment and a persisted
+reconciliation journal are out of scope.
+
+---
+
 ## weregild.audit
 
 Hash-chained append-only audit trail over `pkg/merkle` SHA-256. Declared in file

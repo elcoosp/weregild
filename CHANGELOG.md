@@ -704,3 +704,22 @@ The first release of weregild, the billing and invoicing library for the Blood l
   `weregild/format_parse_tests.blood` (738 total, 65 assertions) over 8 locales, EUR and KWD
   minor units, 19 malformed inputs and the inexact/overflow probes; API coverage 196/196,
   trap audit 105/105 (two new sites allowlisted).
+
+### Wave 63 (bank-statement ingest and reconciliation)
+
+- `weregild.reconcile` (new module `weregild/reconcile.blood`) adds `Payment`, `ReconLine`,
+  `Payment.new`, `parse_payments` and `reconcile`. `parse_payments(text, locale_tag, cur)`
+  reads comma-separated `date,amount,reference` rows — LF or CRLF, an optional
+  `date,amount,reference` header, blank rows skipped, fields trimmed and never quoted — with
+  the amount parsed through `format.parse_money` (WER-32) and a Gregorian calendar date
+  check (year 1..9999, 29 February only in a leap year); a wrong field count, a field
+  containing a double quote, a bad date, an unparseable
+  locale tag, a zero or negative amount and sub-minor digits all fail a declared error.
+  `reconcile(payments, invoices)` settles each payment against `Issued` invoices only:
+  exact reference-and-gross first, then a unique matching gross; ambiguous or unknown
+  payments stay unmatched, each invoice settles at most once and the result is one line per
+  payment in input order.
+- WER-33 registered (T3, target T2, proven, `proof/wer33_reconcile.json`); 6 new tests
+  (744 total, 56 assertions) in `weregild/reconcile_tests.blood`; API coverage 199/199; trap
+  audit 121/121 (16 new sites allowlisted); doc counts synced; `docs/LIMITS.md` narrowed to
+  the remaining ledger gaps (partial payments, persisted reconciliation journal).

@@ -1,0 +1,22 @@
+{
+  "inv": "WER-33",
+  "tier": "T2",
+  "method": "bank-statement ingest and reconciliation: parse_payments reads date,amount,reference CSV rows with the amount parsed through format.parse_money (locale-aware, exact minor units), a Gregorian calendar-date check (year 1..9999, month day bounds, 29 February only in a leap year) and a refused quote in any field; reconcile settles each Issued invoice at most once, preferring an exact reference+amount match and falling back to a unique amount match",
+  "domain": "6 test groups: 19 malformed-row/date/amount/quote/header probes and 4 accepted rows (header, CRLF, blank line, padded fields, leap days 2028 and 2000), 9 reconciliation scenarios over 3 issued invoices, repeated reference, draft and void invoices, an ambiguous amount and an empty payment list",
+  "checks": 56,
+  "failures": 0,
+  "test_files": [
+    "weregild/reconcile_tests.blood"
+  ],
+  "generated": "2026-12-31",
+  "assertions": [
+    "parse_payments reads header, CRLF, blank rows and padded fields into exact Money amounts",
+    "a quoted field containing the delimiter is refused as Malformed and a header-only file yields no rows",
+    "wrong column count, non-ISO date, month 0 or 13, 30 February, 31 April, single-digit month, 29 February in a non-leap year (2026, 2100), year 0000, a quoted field, a header with a wrong third column, non-numeric or empty amount, zero or negative amount and sub-minor digits all fail a declared error",
+    "a leap day (2028, 2000) is accepted and a bad row anywhere in the file fails the whole parse",
+    "an exact reference+amount match settles that invoice even when another invoice has the same gross",
+    "an unknown reference falls back to the unique invoice with the matching gross; a payment that fits none stays unmatched with an empty invoice number",
+    "each invoice settles at most once and Draft, Void and Paid invoices are never matched",
+    "an amount that fits two invoices equally stays unmatched, and repeats of the same input give identical outcomes"
+  ]
+}

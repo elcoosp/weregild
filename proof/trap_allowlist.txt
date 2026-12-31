@@ -65,3 +65,12 @@ weregild/einvoice.blood:vat_percent_text:div
 # decimal-separator probe falling back to '.' when glotte formats non-ASCII digits.
 weregild/format.blood:trim_spaces:index
 weregild/format.blood:decimal_separator:fallback
+#
+# Bank-statement reconciliation (WER-33): field indexes bounded by a checked row width,
+# invoice-table indexes bounded by the three parallel vectors' len(), and two
+# digit-byte narrowing casts on validated YYYY-MM-DD positions.
+weregild/reconcile.blood:parse_payments:index
+weregild/reconcile.blood:reconcile:index
+weregild/reconcile.blood:rc_trim:index
+weregild/reconcile.blood:rc_trim_cr:index
+weregild/reconcile.blood:rc_two:cast

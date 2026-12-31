@@ -386,3 +386,15 @@ artifact_hash = "sha256:13ff1747b6d7c73a9774c82ca9962d89dc1794b68b460a8e8d0d8bcf
 gate = "G6"
 status = "proven"
 extra_artifacts = []
+
+[[inv]]
+id = "WER-33"
+statement = "Bank-statement ingest and reconciliation: parse_payments reads a comma-separated date,amount,reference statement under a locale, refusing a malformed row, a quoted field, a date that is not a real Gregorian calendar date, a non-positive amount or digits beyond the currency's minor unit with a declared error; reconcile settles each Issued invoice at most once, preferring an exact reference-and-amount match and then a unique amount match, leaving ambiguous or unknown payments unmatched."
+tier = "T3"
+target = "T2"
+mechanism = "CSV row parser and deterministic greedy matcher in weregild/reconcile.blood over exact minor-unit Money amounts (WER-06 exact parse, WER-32 locale-aware amount parse) and the invoice ownership rule that an invoice is Issued only; 56 assertions in weregild/reconcile_tests.blood covering 19 refusal probes (including non-Gregorian dates and quoted fields), header/CRLF/leap-day ingest, reference-first matching, single-settlement, non-issued invoices, ambiguity and determinism"
+artifact = "proof/wer33_reconcile.json"
+artifact_hash = "sha256:433f31857fa952d80be0f6de4ecec5ac0d6621666085061b0d32acc307879757"
+gate = "G6"
+status = "proven"
+extra_artifacts = []

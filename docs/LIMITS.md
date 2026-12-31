@@ -235,9 +235,14 @@ retention and secret handling are out of scope (`docs/SECURITY.md`).
   currency code or symbol, and the bundled glotte data formats `de-CH` with the `de-DE`
   separators (`1.234,56`), so Swiss apostrophe grouping is accepted as input but never
   produced by `format_money`. Each amount may use one grouping separator kind only.
-- **No ledger features**: weregild computes and persists invoices, not a general ledger:
-  budget envelopes, lock dates, bank-CSV import, reconciliation and SQL over postings are out
-  of scope.
+- **Statement ingest is minimal and there is no general ledger**: `reconcile.parse_payments`
+  reads unquoted comma-separated `date,amount,reference` rows only — no quoted fields, so a
+  comma-decimal locale's amount cannot be written inline, no header mapping, no bank dialect
+  sniffing — and it is not a statement format for every bank. `reconcile` matches a payment
+  to an Issued invoice by exact reference-and-gross, then by a unique gross; partial
+  payments, one payment settling several invoices, multi-currency conversion and a persisted
+  reconciliation journal are out of scope. Budget envelopes, lock dates and SQL over postings
+  are not provided.
 
 ## Not claimed
 

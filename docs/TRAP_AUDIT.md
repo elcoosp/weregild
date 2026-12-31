@@ -12,14 +12,14 @@ classified as guarded, unreachable, checked (declared failure), or open.
 
 | Category | Sites | Guarded / unreachable / checked | Open caveats |
 |---|---:|---:|---:|
-| Indexing (`x[i]`, `[0]`) | 56 | 56 | 0 |
+| Indexing (`x[i]`, `[0]`) | 69 | 69 | 0 |
 | Division / checked decimal operations | 21 | 21 | 0 |
 | Integer conversions + wrapping arithmetic (private contract helper) | 2 | 2 | 0 |
-| Integer conversions | 17 | 17 | 0 |
+| Integer conversions | 19 | 19 | 0 |
 | `??` fallbacks | 7 | 7 | 0 |
 | Arithmetic that could trap | 16 | 16 | 0 |
 | T1 `ensures` contract checks | 13 | 13 | 0 |
-| **Total** | **132** | **132** | **0** |
+| **Total** | **148** | **148** | **0** |
 
 - `assert` sites in library source: **0** (grep-verified).
 - Native `/` operator sites in library source: **0**; every division is a `decimal.Decimal`
@@ -237,13 +237,13 @@ Allowlist format (`proof/trap_allowlist.txt`): one entry per line as
 authorizes every site of that kind in that function; a function with several
 sites of one kind needs only one row. Blank lines and `#` comments are ignored.
 
-Current snapshot (2026-12-31, Blood 0.0.28 on the wave-62 tree): **105 sites found,
-105 allowlisted, 0 unreviewed, 0 stale** (live output of `--trap-audit`). Every site
+Current snapshot (2026-12-31, Blood 0.0.28 on the wave-63 tree): **121 sites found,
+121 allowlisted, 0 unreviewed, 0 stale** (live output of `--trap-audit`). Every site
 is the guarded / unreachable / checked site described above: indexing is bounded
 by a dominating check or early return (including the five `vat.table_valid` sites
 bounded by `0..table.len()` loops), narrowing casts are widening (`u32 -> u64`,
 `u32 -> i64`, mantissa_hi -> u64) or preceded by an explicit range check
-(`Money.minor`, `line_item_from_json`), and the seven `??` fallbacks are the
+(`Money.minor`, `line_item_from_json`), the statement reader's row and invoice-table indexes are bounded by a checked field count and the three parallel vectors' `len()`, its two digit-byte casts sit behind the `YYYY-MM-DD` shape check, and the seven `??` fallbacks are the
 built-in-marker/constant cases recorded above plus the decimal-separator probe's `.`
 fallback in `format.decimal_separator`. The four `dec_add_eq` contract
 helper copies (`money`, `tax`, `invoice`, `typed_invoice`) are `@overflow(wrap)`

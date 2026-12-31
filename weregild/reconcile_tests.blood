@@ -1,0 +1,171 @@
+namespace weregild
+
+// WER-33 — bank-statement ingest and reconciliation: parse_payments reads a CSV of
+// date,amount,reference rows (locales honoured through parse_money) and refuses malformed
+// rows, fields containing a comma or a double quote, dates that are not real Gregorian
+// calendar dates, non-positive or inexact amounts; reconcile settles each Issued invoice at
+// most once, preferring an exact reference+amount match, then a unique amount match, and
+// leaves ambiguous or unknown payments unmatched.
+
+priv fn rc_eur(minor: i64) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn rc_invoice(number: str, net_minor: i64) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    let line = weregild.invoice.LineItem.new("services", decimal.Decimal.parse("1") ?? decimal.Decimal.ZERO, rc_eur(net_minor), 0u32)
+    weregild.invoice.Invoice.new(number, move weregild.currency.EUR {}).add_line(line) ?? weregild.invoice.Invoice.new("BROKEN", move weregild.currency.EUR {})
+}
+
+priv fn rc_issued(number: str, net_minor: i64) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    rc_invoice(number, net_minor).issue() ?? rc_invoice("BROKEN", 0i64)
+}
+
+priv fn rc_pay(date: str, minor: i64, reference: str) -> weregild.Payment<weregild.currency.EUR> {
+    weregild.Payment.new(date, rc_eur(minor), reference)
+}
+
+priv fn rc_parse_refused(text: str) -> bool {
+    try {
+        let _ = weregild.parse_payments(text, "en-US", move weregild.currency.EUR {})?
+        false
+    } catch {
+        std.Malformed { .. } => true
+        decimal.Inexact { .. } => true
+        decimal.InvalidScale { .. } => true
+        std.Overflow { .. } => true
+    }
+}
+
+test "reconcile WER-33 parse_payments reads header, CRLF, blank rows and grouped amounts" {
+    // INV-id: WER-33
+    let csv: str = "date,amount,reference\r\n2026-01-05,1,234.56,INV-0001\r\n\r\n2026-01-06,500.00,INV-0002\n2026-01-07, 12.30 ,\n"
+    assert rc_parse_refused(csv)
+    let body: str = "date,amount,reference\r\n2026-01-05,1234.56,INV-0001\r\n\r\n2026-01-06,500.00,INV-0002\n2026-01-07, 12.30 ,\n"
+    let rows = weregild.parse_payments(body, "en-US", move weregild.currency.EUR {})?
+    assert rows.len() == 3u64
+    assert rows[0u64].date == "2026-01-05"
+    assert (weregild.money.Money.minor(rows[0u64].amount) ?? -1i64) == 123456i64
+    assert rows[0u64].reference == "INV-0001"
+    assert (weregild.money.Money.minor(rows[1u64].amount) ?? -1i64) == 50000i64
+    assert rows[2u64].reference == ""
+    assert rows[2u64].date == "2026-01-07"
+    assert rc_parse_refused("date,amount,reference\n2026-01-05,\"1,234.56\",INV-1\n")
+    let header_only = weregild.parse_payments("date,amount,reference\n", "en-US", move weregild.currency.EUR {})?
+    assert header_only.len() == 0u64
+}
+
+test "reconcile WER-33 malformed rows, dates and amounts are declared refusals" {
+    // INV-id: WER-33
+    assert rc_parse_refused("2026-01-05,12.34")
+    assert rc_parse_refused("2026-01-05,12.34,INV-1,extra")
+    assert rc_parse_refused("05/01/2026,12.34,INV-1")
+    assert rc_parse_refused("2026-13-05,12.34,INV-1")
+    assert rc_parse_refused("2026-00-05,12.34,INV-1")
+    assert rc_parse_refused("2026-02-30,12.34,INV-1")
+    assert rc_parse_refused("2026-04-31,12.34,INV-1")
+    assert rc_parse_refused("2026-1-05,12.34,INV-1")
+    assert rc_parse_refused("2026-01-05,abc,INV-1")
+    assert rc_parse_refused("2026-01-05,,INV-1")
+    assert rc_parse_refused("2026-01-05,0.00,INV-1")
+    assert rc_parse_refused("2026-01-05,-12.34,INV-1")
+    assert rc_parse_refused("2026-01-05,12.345,INV-1")
+    assert rc_parse_refused("2026-01-05,12.34,INV-1\n2026-01-06,bad,INV-2")
+    assert rc_parse_refused("2026-02-29,12.34,INV-1")
+    assert rc_parse_refused("2100-02-29,12.34,INV-1")
+    assert rc_parse_refused("0000-01-01,12.34,INV-1")
+    assert rc_parse_refused("2026-01-05,12.34,\"INV-1\"")
+    assert rc_parse_refused("date,amount,garbage\n2026-01-05,12.34,INV-1")
+    let empty = weregild.parse_payments("", "en-US", move weregild.currency.EUR {})?
+    assert empty.len() == 0u64
+    let feb = weregild.parse_payments("2028-02-29,10.00,LEAP", "en-US", move weregild.currency.EUR {})?
+    assert feb.len() == 1u64
+    assert feb[0u64].reference == "LEAP"
+    let century = weregild.parse_payments("2000-02-29,10.00,CENTURY", "en-US", move weregild.currency.EUR {})?
+    assert century.len() == 1u64
+    assert century[0u64].reference == "CENTURY"
+}
+
+test "reconcile WER-33 reference match wins and amount fallback settles a unique invoice" {
+    // INV-id: WER-33
+    let payments: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+    payments.push(rc_pay("2026-01-05", 10000i64, "INV-B"))
+    payments.push(rc_pay("2026-01-06", 20000i64, "unknown"))
+    payments.push(rc_pay("2026-01-07", 99999i64, "INV-C"))
+    let invoices: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    invoices.push(rc_issued("INV-A", 10000i64))
+    invoices.push(rc_issued("INV-B", 10000i64))
+    invoices.push(rc_issued("INV-C", 20000i64))
+    let lines = weregild.reconcile(payments, invoices)?
+    assert lines.len() == 3u64
+    assert lines[0u64].matched
+    assert lines[0u64].invoice_number == "INV-B"
+    assert lines[0u64].amount_minor == 10000i64
+    assert lines[1u64].matched
+    assert lines[1u64].invoice_number == "INV-C"
+    assert !lines[2u64].matched
+    assert lines[2u64].invoice_number == ""
+    assert lines[2u64].index == 2u64
+}
+
+test "reconcile WER-33 each invoice settles once and non-issued invoices never match" {
+    // INV-id: WER-33
+    let payments: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+    payments.push(rc_pay("2026-01-05", 10000i64, "INV-A"))
+    payments.push(rc_pay("2026-01-06", 10000i64, "INV-A"))
+    let invoices: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    invoices.push(rc_issued("INV-A", 10000i64))
+    let lines = weregild.reconcile(payments, invoices)?
+    assert lines[0u64].matched
+    assert lines[0u64].invoice_number == "INV-A"
+    assert !lines[1u64].matched
+    let draft_pay: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+    draft_pay.push(rc_pay("2026-01-05", 10000i64, "DRAFT-1"))
+    let draft_inv: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    draft_inv.push(rc_invoice("DRAFT-1", 10000i64))
+    let draft_lines = weregild.reconcile(draft_pay, draft_inv)?
+    assert !draft_lines[0u64].matched
+    let void_pay: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+    void_pay.push(rc_pay("2026-01-05", 10000i64, "VOID-1"))
+    let void_inv: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    void_inv.push((rc_issued("VOID-1", 10000i64)).void() ?? rc_invoice("BROKEN", 0i64))
+    let void_lines = weregild.reconcile(void_pay, void_inv)?
+    assert !void_lines[0u64].matched
+}
+
+test "reconcile WER-33 ambiguous amounts stay unmatched and the outcome is deterministic" {
+    // INV-id: WER-33
+    let payments: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+    payments.push(rc_pay("2026-01-05", 10000i64, "no-ref"))
+    let invoices: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    invoices.push(rc_issued("INV-1", 10000i64))
+    invoices.push(rc_issued("INV-2", 10000i64))
+    let lines = weregild.reconcile(payments, invoices)?
+    assert !lines[0u64].matched
+    assert lines[0u64].invoice_number == ""
+    let again: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+    again.push(rc_pay("2026-01-05", 10000i64, "no-ref"))
+    let inv_again: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    inv_again.push(rc_issued("INV-1", 10000i64))
+    inv_again.push(rc_issued("INV-2", 10000i64))
+    let lines2 = weregild.reconcile(again, inv_again)?
+    assert lines[0u64].matched == lines2[0u64].matched
+    assert lines[0u64].invoice_number == lines2[0u64].invoice_number
+}
+
+test "reconcile WER-33 a settled invoice frees no second claim and an empty payment list is empty" {
+    // INV-id: WER-33
+    let none: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+    let invoices: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    invoices.push(rc_issued("INV-A", 10000i64))
+    let empty = weregild.reconcile(none, invoices)?
+    assert empty.len() == 0u64
+    let payments: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+    payments.push(rc_pay("2026-01-05", 10000i64, ""))
+    payments.push(rc_pay("2026-01-06", 10000i64, ""))
+    let one: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    one.push(rc_issued("INV-A", 10000i64))
+    let lines = weregild.reconcile(payments, one)?
+    assert lines[0u64].matched
+    assert lines[0u64].invoice_number == "INV-A"
+    assert !lines[1u64].matched
+}
