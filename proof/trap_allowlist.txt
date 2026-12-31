@@ -61,10 +61,15 @@ weregild/einvoice.blood:valid_issue_date:cast
 weregild/einvoice.blood:vat_percent_text:cast
 weregild/einvoice.blood:vat_percent_text:div
 #
-# Locale-aware amount parsing (WER-32): byte scans on guarded indices, and the
-# decimal-separator probe falling back to '.' when glotte formats non-ASCII digits.
+# Locale-aware amount parsing (WER-32): byte scans on guarded indices, currency code/symbol
+# and digit-script slices at the checked UTF-8 boundaries of matched tokens, and the
+# decimal-separator / grouping probes falling back to '.' and Latin grouping for locales
+# whose glotte formatting does not yield them.
 weregild/format.blood:trim_spaces:index
+weregild/format.blood:strip_currency:index
+weregild/format.blood:norm_digits:index
 weregild/format.blood:decimal_separator:fallback
+weregild/format.blood:uses_indian_grouping:fallback
 #
 # Bank-statement reconciliation (WER-33): field indexes bounded by a checked row width,
 # invoice-table indexes bounded by the three parallel vectors' len(), and two
