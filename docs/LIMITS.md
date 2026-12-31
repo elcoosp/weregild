@@ -342,4 +342,6 @@ unchanged (the differential tests still pass).
 amounts. It computes no interest or late fees, keeps no dunning or notification state, and does
 not derive a due date from payment terms — the caller supplies each invoice's `due_date`. The
 bucket labels are fixed and conventional: `1-30` covers 1..30 days past due, and `90+` covers 91
-or more days past due (day 90 itself falls in `61-90`).
+or more days past due (day 90 itself falls in `61-90`). Duplicate `invoice_number` values are
+not detected — every item is aged and counted on its own — and the bucket sums use checked
+integer arithmetic, so outstanding totals that add up past `i64::MAX` fail instead of wrapping.

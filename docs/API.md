@@ -777,7 +777,9 @@ so the names are `weregild.AgingItem`, `weregild.days_past_due` and `weregild.ag
 | `pub fn aging(items: Vec<AgingItem>, as_of: str) -> AgingReport fails { std.Malformed }` | Ages each item's outstanding (`gross_minor - paid_minor`) into the fixed buckets `current` (days <= 0, including a due date after `as_of`), `1-30` (1..30), `31-60` (31..60), `61-90` (61..90) and `90+` (91 or more days past due). A negative gross or paid amount, `paid_minor > gross_minor` (negative outstanding) and a malformed due date or `as_of` fail `std.Malformed`; a fully paid invoice adds one to its bucket's count with zero outstanding; the bucket outstanding totals sum exactly to `total_minor` (`WER-40`). |
 
 No interest, penalties or dunning state are derived: ageing is a pure snapshot over the
-caller's due dates and amounts.
+caller's due dates and amounts. Duplicate `invoice_number` values are not detected — each
+item is aged and counted on its own — and bucket accumulation uses checked integer
+arithmetic, so outstanding totals that sum past `i64::MAX` fail rather than wrap.
 
 ---
 

@@ -10,7 +10,7 @@
 #   mutant-payload           verify skips the payload-hash check: must fail;
 #   mutant-noncanonical      hashes use a noncanonical serialization: must fail.
 #
-# TLC binary: $TLC_SH, or tlc.sh on PATH, or the vendored tools/tla/tlc.sh, or
+# TLC binary: $TLC_SH, the vendored tools/tla/tlc.sh first, then tlc.sh on PATH, or
 #   ~/.capy/artifacts/captain-bloody/scripts/tlc.sh (pinned sTLA+ v1.14.0).
 # The gate fails on zero work and requires INVARIANT Inv in every config, the
 # docs/TLA_AUDIT_CHAIN.md description, proof/tla_audit_chain.json,
@@ -25,10 +25,10 @@ CFG_DIR="$ROOT/specs"
 
 TLC_SH="${TLC_SH:-}"
 if [[ -z "$TLC_SH" ]]; then
-  if command -v tlc.sh >/dev/null 2>&1; then
-    TLC_SH="$(command -v tlc.sh)"
-  elif [[ -x "$ROOT/tools/tla/tlc.sh" ]]; then
+  if [[ -x "$ROOT/tools/tla/tlc.sh" ]]; then
     TLC_SH="$ROOT/tools/tla/tlc.sh"
+  elif command -v tlc.sh >/dev/null 2>&1; then
+    TLC_SH="$(command -v tlc.sh)"
   elif [[ -x "$HOME/.capy/artifacts/captain-bloody/scripts/tlc.sh" ]]; then
     TLC_SH="$HOME/.capy/artifacts/captain-bloody/scripts/tlc.sh"
   elif [[ -n "${STLA_BIN:-}" && -x "$STLA_BIN" ]]; then
