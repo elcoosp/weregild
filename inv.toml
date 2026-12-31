@@ -129,12 +129,12 @@ id = "WER-11"
 statement = "VAT table validity: EU-27 rows have unique codes and in-range basis points; for every row tax_on(net) yields gross = net + tax; reverse charge/export/exempt yield zero tax with the treatment tag."
 tier = "T3"
 target = "T1"
-mechanism = "comptime table + exhaustive 27-state x category x treatment differential against weregild.model + T1 ensures on breakdown; z3 SMT-LIB2 proof that gross >= net and is non-decreasing in net for bps >= 0 (proof/smt/) + exhaustive table differential"
+mechanism = "comptime table + exhaustive 27-state x category x treatment differential against weregild.model + T1 ensures on breakdown; z3 SMT-LIB2 proof that gross >= net and is non-decreasing in net for bps >= 0 (proof/smt/) + exhaustive table differential; TLA+ model specs/weregild_vat.tla (gate tools/tla_vat.sh, 11 configs) checks EU-27 unique codes and in-range bps, net/tax/gross with gross = net + tax, unavailable optional-rate rejection, zero tax and treatment tags for reverse charge/export/exempt against an independent oracle, with duplicate-code, out-of-range-bps, gross-off-by-one, reverse-charge-taxable, export-taxable, exempt-taxable, missing-rate-zero, missing-tag, wrong-rounding and non-identity-oracle mutants"
 artifact = "proof/wer11_vat.json"
 artifact_hash = "sha256:03d3127ba42c99e129fcca48b249d821560cf93f3f4f7385cc932af6114033b3"
 gate = "G1"
 status = "proven"
-extra_artifacts = ["proof/smt/wer11_tax_monotone.smt2"]
+extra_artifacts = ["proof/smt/wer11_tax_monotone.smt2", "proof/tla_vat.json"]
 
 [[inv]]
 id = "WER-12"
