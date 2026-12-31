@@ -838,3 +838,16 @@ The first release of weregild, the billing and invoicing library for the Blood l
   settled amount inside the gross without losing the first payment.
 - WER-34 `extra_artifacts` names the SMT file; the SMT suite is 30 files / 222 checks,
   `docs/SMT_PROOFS.md` gains §11 and the quoted counts follow.
+
+### Wave 72 (TLA+ model of settlement, cascade and refunds)
+
+- New TLA+ model `specs/weregild_settlement.tla` with configs
+  `specs/weregild_settlement.cfg` and two mutants: `Pay(p, ref)` applies a payment to the
+  invoice its reference names then cascades over the invoices in order (each step capped by
+  the outstanding balance) and `Refund(i, r)` lowers a paid amount only when it covers the
+  refund. It checks `Bound` (`0 <= paid[i] <= gross(i)`) and `TotalBound` over two invoices
+  (gross 4 and 3 minor units), payments 1..4, refunds 1..3 and at most four operations.
+- Gate `tools/tla_settlement.sh` runs the three configs: main is clean (740 states, 69
+  distinct) and both mutants — over-settle and over-refund — violate `Inv` as expected.
+  Wired into `tools/ci.sh`, documented in `docs/TLA_SETTLEMENT.md`, recorded in
+  `proof/tla_settlement.json` and listed as a WER-34 extra artifact.
