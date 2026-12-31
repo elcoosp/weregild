@@ -1,8 +1,8 @@
 Package {
     name: "weregild.store"
     version: "0.1.0"
-    caps: [.Fs]
-    test_caps: [.Fs, .Env]
+    caps: [.Fs, .Clock]
+    test_caps: [.Fs, .Env, .Clock]
     deps: [
         Dep { name: "weregild", caps: [] }
         Dep { name: "decimal", source: .Blood, caps: [] }

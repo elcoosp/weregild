@@ -136,12 +136,21 @@ entry (a diverging log fails `std.Malformed` and the file is not rewritten).
   rest of the file is unchanged. An attacker who can rewrite the whole file and recompute
   every hash can produce a self-consistent document; anchor `AuditLog.head` (or the root)
   outside the file to detect wholesale rewrites.
-- **Advisory single-writer lock.** `acquire_lock(path)` creates `<path>.lock` with an
-  exclusive create (a second acquire fails `std.Malformed`), `release_lock(path)` removes it
-  idempotently and `lock_is_held(path)` reports whether it exists. No `save_*` call takes the
-  lock for you: mutual exclusion is the caller's discipline, the lock is advisory against
-  cooperating writers only, and a stale lock left by a crashed writer must be cleared by the
-  caller. Without it, concurrent writers to the same path are not locked and the last rename
-  wins; every reader still sees a complete old-or-new file.
+- **Single-writer lock.** `acquire_lock(path)` creates `<path>.lock` with an exclusive
+  create (a second acquire fails `std.Malformed`), `release_lock(path)` removes it
+  idempotently and `lock_is_held(path)` reports whether it exists. Every document writer
+  has a locked variant — `save_invoice_locked`, `save_book_locked`,
+  `save_credit_ledger_locked`, `save_events_locked`, `save_audit_locked`,
+  `append_audit_locked`, `save_invoice_with_audit_locked`, `save_anchor_locked` and
+  `save_reconciliation_locked`: it acquires `<path>.lock` first (a held lock fails
+  `std.Malformed` without touching the document), runs the plain writer, and releases the
+  lock on success and on failure (a release error during unwinding never masks the writer's
+  failure), so a failed save never leaves the lock held. The plain `save_*` writers stay
+  unchanged and advisory for callers that bracket a whole read-modify-write themselves.
+  `acquire_lock_ttl(path, ttl_ms)` records the creation wall time in the lock file and
+  steals a lock whose recorded age exceeds `ttl_ms` (only a lock without a readable
+  creation timestamp is never stolen, so plain `acquire_lock` locks keep the caller's
+  stale policy). Mutual exclusion covers cooperating writers only; every reader still sees
+  a complete old-or-new file.
 - **Whole-file memory.** Loaders read the entire document into memory; there is no
   streaming or partial update. `append_audit` rewrites the full audit section.

@@ -102,3 +102,251 @@ test "store lock is advisory and saves proceed under a held lock" {
     }
     }
 }
+
+priv fn sl_read(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text(path)?
+}
+
+priv fn sl_log(payload: str) -> weregild.AuditLog {
+    let log = weregild.AuditLog.new()
+    let _ = log.append(payload)
+    log
+}
+
+test "store locked save succeeds and leaves no lock behind" {
+    // INV-id: WER-39
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-locked-ok")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/invoice.wg"
+        weregild.store.save_invoice_locked(path, sl_invoice("INV-LOCKED-1", 10000i64))?
+        assert !weregild.store.lock_is_held(path)
+        let loaded: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.store.load_invoice(path, move weregild.currency.EUR {})?
+        assert loaded.number == "INV-LOCKED-1"
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store locked save refuses a held lock and leaves the document unchanged" {
+    // INV-id: WER-39
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-locked-held")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/invoice.wg"
+        weregild.store.save_invoice(path, sl_invoice("INV-BASE", 10000i64))?
+        let before: str = sl_read(path)?
+        weregild.store.acquire_lock(path)?
+        let refused: bool = try {
+            weregild.store.save_invoice_locked(path, sl_invoice("INV-OTHER", 20000i64))?
+            false
+        } catch {
+            std.Malformed { .. } => true
+            _ => assert false
+        }
+        assert refused
+        assert sl_read(path)? == before
+        assert weregild.store.lock_is_held(path)
+        weregild.store.release_lock(path)?
+        assert !weregild.store.lock_is_held(path)
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store failing locked save releases the lock" {
+    // INV-id: WER-39
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-locked-fail")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/recon.wg"
+        let settlements: Vec<weregild.Settlement> = Vec.new<weregild.Settlement>()
+        settlements.push(weregild.Settlement { number: "INV-BAD", gross_minor: -1i64, paid_minor: 0i64, outstanding_minor: 0i64 })
+        let bad: weregild.Reconciliation = weregild.Reconciliation { settlements: settlements, unapplied_minor: 0i64 }
+        let refused: bool = try {
+            weregild.store.save_reconciliation_locked(path, bad, move weregild.currency.EUR {})?
+            false
+        } catch {
+            std.Malformed { .. } => true
+            _ => assert false
+        }
+        assert refused
+        assert !weregild.store.lock_is_held(path)
+        assert !(std.sys.Fs.exists(path) ?? false)
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store locked writers match the plain writers' bytes and round-trip" {
+    // INV-id: WER-39
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-locked-rt")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+
+        let inv_plain = "${dir}/inv-plain.wg"
+        let inv_locked = "${dir}/inv-locked.wg"
+        weregild.store.save_invoice(inv_plain, sl_invoice("INV-RT", 10000i64))?
+        weregild.store.save_invoice_locked(inv_locked, sl_invoice("INV-RT", 10000i64))?
+        assert sl_read(inv_plain)? == sl_read(inv_locked)?
+        assert !weregild.store.lock_is_held(inv_locked)
+        let inv_back: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.store.load_invoice(inv_locked, move weregild.currency.EUR {})?
+        assert inv_back.number == "INV-RT"
+
+        let book_plain = "${dir}/book-plain.wg"
+        let book_locked = "${dir}/book-locked.wg"
+        weregild.store.save_book(book_plain, weregild.invoice.InvoiceBook.new(sl_invoice("INV-BOOK", 10000i64)))?
+        weregild.store.save_book_locked(book_locked, weregild.invoice.InvoiceBook.new(sl_invoice("INV-BOOK", 10000i64)))?
+        assert sl_read(book_plain)? == sl_read(book_locked)?
+        assert !weregild.store.lock_is_held(book_locked)
+        let book_back: weregild.invoice.InvoiceBook<weregild.currency.EUR> = weregild.store.load_book(book_locked, move weregild.currency.EUR {})?
+        assert book_back.current().number == "INV-BOOK"
+
+        let ledger_plain = "${dir}/credit-plain.wg"
+        let ledger_locked = "${dir}/credit-locked.wg"
+        weregild.store.save_credit_ledger(ledger_plain, weregild.credit.CreditLedger.new<weregild.currency.EUR>(), move weregild.currency.EUR {})?
+        weregild.store.save_credit_ledger_locked(ledger_locked, weregild.credit.CreditLedger.new<weregild.currency.EUR>(), move weregild.currency.EUR {})?
+        assert sl_read(ledger_plain)? == sl_read(ledger_locked)?
+        assert !weregild.store.lock_is_held(ledger_locked)
+        let ledger_back: weregild.credit.CreditLedger<weregild.currency.EUR> = weregild.store.load_credit_ledger(ledger_locked, move weregild.currency.EUR {})?
+        assert ledger_back.note_count() == 0u64
+
+        let ev_plain = "${dir}/events-plain.wg"
+        let ev_locked = "${dir}/events-locked.wg"
+        let ev1: Vec<weregild.usage.UsageEvent> = Vec.new<weregild.usage.UsageEvent>()
+        ev1.push(weregild.usage.UsageEvent { id: "ev-1", metric: "api", quantity: decimal.Decimal.ONE, at: 7u64 })
+        let ev2: Vec<weregild.usage.UsageEvent> = Vec.new<weregild.usage.UsageEvent>()
+        ev2.push(weregild.usage.UsageEvent { id: "ev-1", metric: "api", quantity: decimal.Decimal.ONE, at: 7u64 })
+        weregild.store.save_events(ev_plain, ev1)?
+        weregild.store.save_events_locked(ev_locked, ev2)?
+        assert sl_read(ev_plain)? == sl_read(ev_locked)?
+        assert !weregild.store.lock_is_held(ev_locked)
+        let ev_back: Vec<weregild.usage.UsageEvent> = weregild.store.load_events(ev_locked)?
+        assert ev_back.len() == 1u64
+
+        let aud_plain = "${dir}/audit-plain.wg"
+        let aud_locked = "${dir}/audit-locked.wg"
+        weregild.store.save_audit(aud_plain, sl_log("alpha"))?
+        weregild.store.save_audit_locked(aud_locked, sl_log("alpha"))?
+        assert sl_read(aud_plain)? == sl_read(aud_locked)?
+        assert !weregild.store.lock_is_held(aud_locked)
+        let aud_back: Vec<weregild.AuditEntry> = weregild.store.load_audit(aud_locked)?
+        assert aud_back.len() == 1u64
+
+        let app_plain = "${dir}/append-plain.wg"
+        let app_locked = "${dir}/append-locked.wg"
+        weregild.store.append_audit(app_plain, sl_log("alpha"))?
+        weregild.store.append_audit_locked(app_locked, sl_log("alpha"))?
+        assert sl_read(app_plain)? == sl_read(app_locked)?
+        assert !weregild.store.lock_is_held(app_locked)
+        let app_back: Vec<weregild.AuditEntry> = weregild.store.load_audit(app_locked)?
+        assert app_back.len() == 1u64
+
+        let iwa_plain = "${dir}/iwa-plain.wg"
+        let iwa_locked = "${dir}/iwa-locked.wg"
+        let iwa_log = sl_log("alpha")
+        weregild.store.save_invoice_with_audit(iwa_plain, sl_invoice("INV-IWA", 10000i64), iwa_log.entries(), iwa_log.payloads())?
+        let iwa_log2 = sl_log("alpha")
+        weregild.store.save_invoice_with_audit_locked(iwa_locked, sl_invoice("INV-IWA", 10000i64), iwa_log2.entries(), iwa_log2.payloads())?
+        assert sl_read(iwa_plain)? == sl_read(iwa_locked)?
+        assert !weregild.store.lock_is_held(iwa_locked)
+        let iwa_inv: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.store.load_invoice(iwa_locked, move weregild.currency.EUR {})?
+        assert iwa_inv.number == "INV-IWA"
+
+        let anc_plain = "${dir}/anchor-plain.wg"
+        let anc_locked = "${dir}/anchor-locked.wg"
+        let key = std.bytes.of_str("lock-key")
+        let anc_log = sl_log("alpha")
+        let anc = weregild.anchor_from_log(anc_log, key.view_of()) ?? weregild.Anchor { head: merkle.Digest.zero(), size: 0u64, mac: merkle.Digest.zero() }
+        weregild.store.save_anchor(anc_plain, anc)?
+        weregild.store.save_anchor_locked(anc_locked, anc)?
+        assert sl_read(anc_plain)? == sl_read(anc_locked)?
+        assert !weregild.store.lock_is_held(anc_locked)
+        let anc_back: weregild.Anchor = weregild.store.load_anchor(anc_locked)?
+        assert anc_back.size == 1u64
+
+        let rec_plain = "${dir}/recon-plain.wg"
+        let rec_locked = "${dir}/recon-locked.wg"
+        let recs: Vec<weregild.Settlement> = Vec.new<weregild.Settlement>()
+        recs.push(weregild.Settlement { number: "INV-RT", gross_minor: 10000i64, paid_minor: 4000i64, outstanding_minor: 6000i64 })
+        let recon: weregild.Reconciliation = weregild.Reconciliation { settlements: recs, unapplied_minor: 0i64 }
+        weregild.store.save_reconciliation(rec_plain, recon, move weregild.currency.EUR {})?
+        weregild.store.save_reconciliation_locked(rec_locked, recon, move weregild.currency.EUR {})?
+        assert sl_read(rec_plain)? == sl_read(rec_locked)?
+        assert !weregild.store.lock_is_held(rec_locked)
+        let rec_back: weregild.Reconciliation = weregild.store.load_reconciliation(rec_locked, move weregild.currency.EUR {})?
+        assert rec_back.settlements.len() == 1u64
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store ttl lock refuses a fresh lock and steals an expired one" {
+    // INV-id: WER-39
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Test } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-lock-ttl")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/doc.wg"
+        weregild.store.acquire_lock_ttl(path, 1u64)?
+        assert weregild.store.lock_is_held(path)
+        assert sl_read("${path}.lock")?.contains("created_ns=0")
+        let fresh_refused: bool = try {
+            weregild.store.acquire_lock_ttl(path, 1u64)?
+            false
+        } catch {
+            std.Malformed { .. } => true
+            _ => assert false
+        }
+        assert fresh_refused
+        std.sys.Clock.Test.advance(std.time.nanos(2000000u64))
+        weregild.store.acquire_lock_ttl(path, 1u64)?
+        assert weregild.store.lock_is_held(path)
+        assert sl_read("${path}.lock")?.contains("created_ns=2000000")
+        weregild.store.release_lock(path)?
+        assert !weregild.store.lock_is_held(path)
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store ttl lock never steals a lock without a creation timestamp" {
+    // INV-id: WER-39
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Test } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-lock-ttl-plain")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/doc.wg"
+        weregild.store.acquire_lock(path)?
+        std.sys.Clock.Test.advance(std.time.nanos(9000000000u64))
+        let refused: bool = try {
+            weregild.store.acquire_lock_ttl(path, 1000u64)?
+            false
+        } catch {
+            std.Malformed { .. } => true
+            _ => assert false
+        }
+        assert refused
+        assert weregild.store.lock_is_held(path)
+        weregild.store.release_lock(path)?
+    } catch {
+        _ => assert false
+    }
+    }
+}
+

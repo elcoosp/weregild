@@ -159,16 +159,23 @@ non-decreasing volume prices themselves.
 - Treat both as of their snapshot date and refresh/legally review them before real billing.
   Record the table date you actually used.
 
-## 10. Concurrency control is caller-held
+## 10. Concurrency control: locked writers, stale-lock TTL
 
 Mutable values (`mut InvoiceBook`, `mut UsageLedger`, `mut AuditLog`) are not synchronised.
-The store now offers an advisory single-writer lock — `store.acquire_lock(path)` creates
-`<path>.lock` with an exclusive create (a second acquire fails `std.Malformed`),
-`release_lock(path)` removes it idempotently and `lock_is_held(path)` reports it — but no
-`save_*` call takes it for you: an application that needs mutual exclusion must acquire the
-lock around its read-modify-write, and a stale lock left by a crashed writer is the caller's
-to detect and clear. Without that discipline two processes can still interleave a number
-series, and last rename wins.
+Store writes are serialised by the single-writer lock: each document writer has a
+`save_<thing>_locked` variant (`save_invoice_locked`, `save_book_locked`,
+`save_credit_ledger_locked`, `save_events_locked`, `save_audit_locked`,
+`append_audit_locked`, `save_invoice_with_audit_locked`, `save_anchor_locked`,
+`save_reconciliation_locked`) that acquires `<path>.lock` with an exclusive create (a held
+lock fails `std.Malformed` without touching the document), runs the plain writer, and
+releases the lock on success and failure so a failed save never leaves it held. The plain
+`save_*` writers remain advisory. A stale lock left by a crashed writer is handled by
+`store.acquire_lock_ttl(path, ttl_ms)`, which records the creation wall time in the lock
+file and steals a lock whose recorded age exceeds `ttl_ms`; a lock without a readable
+creation timestamp (plain `acquire_lock`) is never stolen and stays the caller's to clear.
+Mutual exclusion covers cooperating writers: readers are lock-free and see complete
+old-or-new files, and two callers using only plain `save_*` can still interleave a number
+series and last rename wins.
 
 ## 11. Locale data: limited locales
 

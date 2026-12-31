@@ -1717,3 +1717,194 @@ pub fn lock_is_held(path: str) -> bool needs { std.sys.Fs } {
         std.sys.IoError { .. } => false
     }
 }
+
+// --- Locked writers and stale-lock policy ----------------------------------
+//
+// Every `save_<thing>_locked` wrapper brackets the corresponding plain writer with
+// `acquire_lock` / `release_lock`: a held lock fails `std.Malformed` before the document
+// is touched, and the lock is released on success and on failure without masking the
+// original failure (`defer ... ?` lets an existing failure win while unwinding). The
+// plain `save_*` writers stay advisory and unchanged.
+
+/// `save_invoice` under the single-writer lock.
+pub fn save_invoice_locked<C: weregild.currency.Currency + std.Copy>(
+    path: str,
+    invoice: weregild.invoice.Invoice<C>
+) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    acquire_lock(path)?
+    defer release_lock(path)?
+    save_invoice(path, invoice)?
+}
+
+/// `save_book` under the single-writer lock.
+pub fn save_book_locked<C: weregild.currency.Currency + std.Copy>(
+    path: str,
+    book: weregild.invoice.InvoiceBook<C>
+) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    acquire_lock(path)?
+    defer release_lock(path)?
+    save_book(path, book)?
+}
+
+/// `save_credit_ledger` under the single-writer lock.
+pub fn save_credit_ledger_locked<C: weregild.currency.Currency + std.Copy>(
+    path: str,
+    ledger: weregild.credit.CreditLedger<C>,
+    move cur: C
+) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    acquire_lock(path)?
+    defer release_lock(path)?
+    save_credit_ledger(path, ledger, move cur)?
+}
+
+/// `save_events` under the single-writer lock.
+pub fn save_events_locked(
+    path: str,
+    events: Vec<weregild.usage.UsageEvent>
+) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    acquire_lock(path)?
+    defer release_lock(path)?
+    save_events(path, events)?
+}
+
+/// `save_audit` under the single-writer lock.
+pub fn save_audit_locked(
+    path: str,
+    log: weregild.AuditLog
+) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    acquire_lock(path)?
+    defer release_lock(path)?
+    save_audit(path, log)?
+}
+
+/// `append_audit` under the single-writer lock.
+pub fn append_audit_locked(
+    path: str,
+    log: weregild.AuditLog
+) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, StoreError } {
+    acquire_lock(path)?
+    defer release_lock(path)?
+    append_audit(path, log)?
+}
+
+/// `save_invoice_with_audit` under the single-writer lock.
+pub fn save_invoice_with_audit_locked<C: weregild.currency.Currency + std.Copy>(
+    path: str,
+    invoice: weregild.invoice.Invoice<C>,
+    entries: Vec<weregild.AuditEntry>,
+    payloads: Vec<str>
+) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    acquire_lock(path)?
+    defer release_lock(path)?
+    save_invoice_with_audit(path, invoice, entries, payloads)?
+}
+
+/// `save_anchor` under the single-writer lock.
+pub fn save_anchor_locked(
+    path: str,
+    anchor: weregild.Anchor
+) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    acquire_lock(path)?
+    defer release_lock(path)?
+    save_anchor(path, anchor)?
+}
+
+/// `save_reconciliation` under the single-writer lock.
+pub fn save_reconciliation_locked<C: weregild.currency.Currency + std.Copy>(
+    path: str,
+    recon: weregild.Reconciliation,
+    move cur: C
+) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    acquire_lock(path)?
+    defer release_lock(path)?
+    save_reconciliation(path, recon, move cur)?
+}
+
+/// Tries to create `<path>.lock` exclusively; `.None` when the lock already exists.
+priv fn create_lock_file(path: str) -> Option<std.os.Fd> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let lock: str = "${path}.lock"
+    try {
+        .Some(std.sys.Fs.open(lock, std.sys.OpenHow.ReadWriteCreateNew)?)
+    } catch {
+        std.sys.IoError { kind: std.sys.IoKind.Exists, .. } => .None
+        std.sys.IoError { kind: k, path: p } => fail std.sys.io(k, p)
+    }
+}
+
+/// Writes the holder token (`pid=… nonce=…`) and, for a TTL lock, the creation timestamp
+/// `created_ns=<wall ns>` into an open lock file.
+priv fn write_lock_token(path: str, fd: std.os.Fd, created: Option<i64>) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    let lock: str = "${path}.lock"
+    let seed: (i32, u64) = std.sys.Fs.temp_seed(lock)
+    let holder: str = match created {
+        .Some(ns) => "weregild.store lock pid=${seed.0} nonce=${seed.1}\ncreated_ns=${ns}\n"
+        .None => "weregild.store lock pid=${seed.0} nonce=${seed.1}\n"
+    }
+    std.sys.Fs.write_all(fd, std.bytes.of_str(holder))?
+}
+
+/// The `created_ns=<wall ns>` record of `acquire_lock_ttl`, or `.None` when absent/unparseable.
+priv fn lock_created_ns(path: str) -> Option<i64> needs { std.sys.Fs } {
+    let lock: str = "${path}.lock"
+    let text: str = try {
+        std.sys.Fs.read_text(lock)?
+    } catch {
+        std.sys.IoError { .. } => return .None
+        std.Malformed { .. } => return .None
+    }
+    let lines: Vec<str> = text.split("\n")
+    let i: u64 = 0u64
+    while i < lines.len() {
+        let line: str = lines[i]
+        if line.starts_with("created_ns=") {
+            let digits: str = line[11u64..line.len()]
+            let parsed: i64 = try {
+                std.text.parse_i64(digits)?
+            } catch {
+                std.Malformed { .. } => return .None
+                std.Overflow { .. } => return .None
+            }
+            return .Some(parsed)
+        }
+        i += 1u64
+    }
+    .None
+}
+
+/// Creates `<path>.lock` exclusively and records the creation wall-clock time
+/// (`std.time.wall_ns`) in the lock file. When the lock exists and its recorded creation
+/// age exceeds `ttl_ms`, the lock is removed and creation is retried once; a lock without a
+/// readable `created_ns` record or younger than `ttl_ms` fails `std.Malformed`.
+pub fn acquire_lock_ttl(path: str, ttl_ms: u64) -> () needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, std.Malformed } {
+    let now: i64 = std.time.wall_ns()
+    let opened: Option<std.os.Fd> = create_lock_file(path)?
+    match opened {
+        .Some(fd) => {
+            defer std.sys.Fs.close_quiet(move fd)
+            write_lock_token(path, fd, .Some(now))?
+        }
+        .None => {
+            let created: Option<i64> = lock_created_ns(path)
+            let ttl_ns: i64 = if ttl_ms > 9223372036854775u64 {
+                9223372036854775807i64
+            } else {
+                (ttl_ms * 1000000u64).to_i64()
+            }
+            let stale: bool = match created {
+                .Some(c) => now - c > ttl_ns
+                .None => false
+            }
+            if !stale {
+                fail std.Malformed { at: 0u64 }
+            }
+            std.sys.Fs.remove("${path}.lock")?
+            let retry: Option<std.os.Fd> = create_lock_file(path)?
+            let fd: std.os.Fd = match retry {
+                .Some(f) => f
+                .None => fail std.Malformed { at: 0u64 }
+            }
+            defer std.sys.Fs.close_quiet(move fd)
+            write_lock_token(path, fd, .Some(std.time.wall_ns()))?
+        }
+    }
+}

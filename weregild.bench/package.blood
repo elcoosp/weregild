@@ -6,7 +6,7 @@ Package {
         Dep { name: "weregild", caps: [] }
         Dep { name: "weregild.pdf", caps: [] }
         Dep { name: "weregild.billing", caps: [] }
-        Dep { name: "weregild.store", caps: [.Fs] }
+        Dep { name: "weregild.store", caps: [.Fs, .Clock] }
         Dep { name: "decimal", source: .Blood, caps: [] }
     ]
 }

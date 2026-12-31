@@ -18,7 +18,7 @@ Conventions used below:
   [ERRORS.md](ERRORS.md) for what each error means and how to handle it.
 - A `needs { ... }` set marks a capability-bearing edge. The library package `weregild` is
   pure (`caps: []`, no `needs`, no I/O). `weregild.model`, `weregild.pdf` and
-  `weregild.billing` are also pure. `weregild.store` needs `.Fs`, `weregild.cli` needs
+  `weregild.billing` are also pure. `weregild.store` needs `.Fs` and `.Clock`, `weregild.cli` needs
   `.Env, .Fs, .Process, .Stdio, .Tty`, `weregild.gates` needs `.Fs, .Env, .Stdio,
   .Process`, and `weregild.fuzz` needs `.Clock, .Env, .Fs, .Scheduler, .Stdio` plus its
   coag dependency's caps.
@@ -1047,12 +1047,22 @@ issued <Money.format(total)>`.
 | `pub fn acquire_lock(path: str) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | Creates `<path>.lock` with an exclusive create and writes a holder token (`pid=… nonce=…`); a live lock fails `std.Malformed`. Advisory only — no `save_*` takes it (`WER-39`). |
 | `pub fn release_lock(path: str) -> () needs { std.sys.Fs } fails { std.sys.IoError }` | Removes the lock file; releasing when none exists succeeds. |
 | `pub fn lock_is_held(path: str) -> bool needs { std.sys.Fs }` | True when `<path>.lock` exists. |
+| `pub fn acquire_lock_ttl(path: str, ttl_ms: u64) -> () needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, std.Malformed }` | Like `acquire_lock` but records the creation wall time (`std.time.wall_ns`) in the lock file and steals a lock whose recorded age exceeds `ttl_ms`; a lock without a readable `created_ns` record or younger than `ttl_ms` fails `std.Malformed`. |
+| `pub fn save_invoice_locked<C>(path: str, invoice: weregild.invoice.Invoice<C>) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | `save_invoice` under `<path>.lock`; a held lock fails `std.Malformed` without touching the document and the lock is released on success and failure. |
+| `pub fn save_book_locked<C>(path: str, book: weregild.invoice.InvoiceBook<C>) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | `save_book` under `<path>.lock`. |
+| `pub fn save_credit_ledger_locked<C>(path: str, ledger: weregild.credit.CreditLedger<C>, move cur: C) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | `save_credit_ledger` under `<path>.lock`. |
+| `pub fn save_events_locked(path: str, events: Vec<weregild.usage.UsageEvent>) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | `save_events` under `<path>.lock`. |
+| `pub fn save_audit_locked(path: str, log: weregild.AuditLog) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | `save_audit` under `<path>.lock`. |
+| `pub fn append_audit_locked(path: str, log: weregild.AuditLog) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, StoreError }` | `append_audit` under `<path>.lock`. |
+| `pub fn save_invoice_with_audit_locked<C>(path: str, invoice: weregild.invoice.Invoice<C>, entries: Vec<weregild.AuditEntry>, payloads: Vec<str>) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | `save_invoice_with_audit` under `<path>.lock`. |
+| `pub fn save_anchor_locked(path: str, anchor: weregild.Anchor) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | `save_anchor` under `<path>.lock`. |
+| `pub fn save_reconciliation_locked<C>(path: str, recon: weregild.Reconciliation, move cur: C) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | `save_reconciliation` under `<path>.lock`. |
 
 ---
 
 ## weregild.store
 
-Durable, deterministic, atomic file persistence adapter (`caps: [.Fs]`). File format and
+Durable, deterministic, atomic file persistence adapter (`caps: [.Fs, .Clock]`). File format and
 recovery contract are documented in [STORE.md](STORE.md); the on-disk header is
 `WEREGILD-STORE<TAB>1` with tab-separated sections `@invoice`, `@book`, `@events` and
 `@audit`. External audit anchors use a separate four-line file, header
