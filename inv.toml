@@ -83,12 +83,12 @@ id = "WER-07"
 statement = "Allocation conservation: the shares of allocate(amount, weights) always sum exactly to amount."
 tier = "T3"
 target = "T3"
-mechanism = "largest-remainder allocation in pkg/decimal + exhaustive small-domain differential against weregild.model + decimal conservation lemma; z3 SMT-LIB2 unbounded QF_NIA proof of largest-remainder conservation for n=2,3,4 (proof/smt/) + bounded differential against pkg/decimal"
+mechanism = "largest-remainder allocation in pkg/decimal + exhaustive small-domain differential against weregild.model + decimal conservation lemma; z3 SMT-LIB2 unbounded QF_NIA proof of largest-remainder conservation for n=2..9 (proof/smt/) + bounded differential against pkg/decimal"
 artifact = "proof/wer07_allocate.json"
-artifact_hash = "sha256:542755e0994f3a10b9eecdc5f7ebe36ea0139be3ea988d36f700914db77819ea"
+artifact_hash = "sha256:c1a511d26870e489ecb0b932331a301e6755dacddedaaccf1e53c565de88a570"
 gate = "G0"
 status = "proven"
-extra_artifacts = ["proof/smt/wer07_allocate_n2.smt2", "proof/smt/wer07_allocate_n3.smt2", "proof/smt/wer07_allocate_n4.smt2"]
+extra_artifacts = ["proof/smt/wer07_allocate_n2.smt2", "proof/smt/wer07_allocate_n3.smt2", "proof/smt/wer07_allocate_n4.smt2", "proof/smt/wer07_allocate_n5.smt2", "proof/smt/wer07_allocate_n6.smt2", "proof/smt/wer07_allocate_n7.smt2", "proof/smt/wer07_allocate_n8.smt2", "proof/smt/wer07_allocate_n9.smt2"]
 
 [[inv]]
 id = "WER-08"

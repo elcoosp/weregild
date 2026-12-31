@@ -26,7 +26,7 @@ for f in "$here"/*.smt2; do
       expected=$((expected + 1))
     fi
   done < "$f"
-  if ! "$z3" "$f" > "$tmp"; then
+  if ! "$z3" -T:"${Z3_TIMEOUT:-1500}" "$f" > "$tmp"; then
     echo "FAIL $base: z3 exited non-zero"
     failed=$((failed + 1))
     continue

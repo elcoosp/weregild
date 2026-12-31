@@ -234,11 +234,13 @@ retention and secret handling are out of scope (`docs/SECURITY.md`).
 
 ## 16. Accounting gaps
 
-- **Allocation conservation proof is fixed-size**: `WER-07` is proven with z3 for n = 2, 3, 4
-  shares plus exhaustive small domains. There is no arbitrary-`n` proof of
-  `Money.allocate`. An attempt to extend the z3 encoding to n = 8 (same largest-remainder
-  model, generated in the `wer07_allocate_n4.smt2` style) was not decided by z3 5.5.0 within
-  240 s, so the registry stays at n = 2, 3, 4.
+- **Allocation conservation proof is fixed-size**: `WER-07` is proven with z3 for n = 2..9
+  shares plus exhaustive small domains (n = 5..9 use an equivalent linear rank key and the
+  entailed `W·L = Σ r_i` identity; see `docs/SMT_PROOFS.md` §12). There is still no
+  arbitrary-`n` (parametric) proof of `Money.allocate`: the registry is a per-n family, and
+  n ≥ 10 is not encoded. An earlier n = 8 encoding without the rank key was not decided by
+  z3 5.5.0 within 240 s; with the rank key n = 8 decides in ≈41 s and n = 9 in ≈118 s
+  (measured on a shared host, so wall times are indicative, not a performance claim).
 - **Locale-aware amount parsing normalises a fixed digit and separator set**:
   `format.parse_money` inverts the numeric form `format_money` produces — the decimal
   separator and Latin vs Indian grouping style are probed from glotte, the decimal digits
