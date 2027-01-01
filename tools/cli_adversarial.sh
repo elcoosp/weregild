@@ -237,6 +237,8 @@ check "statement prints one line per settlement" 0 "INV-A gross=EUR 100.00 paid=
 check "statement prints the ageing total" 0 "Total outstanding: EUR 140.00" statement --csv "$WORK/aging.csv" --as-of 2026-06-01 --customer "Acme GmbH"
 check "statement writes the statement pdf" 0 "wrote statement PDF" statement --csv "$WORK/aging.csv" --as-of 2026-06-01 --customer "Acme GmbH" --out "$WORK/statement.pdf"
 check_pdf_file "statement PDF trailer" "$WORK/statement.pdf"
+check "statement --json prints the wire document" 0 '"as_of":"2026-06-01"' statement --csv "$WORK/aging.csv" --as-of 2026-06-01 --customer "Acme GmbH" --json
+check "statement --json refuses a bad as-of date" 1 "statement error:" statement --csv "$WORK/aging.csv" --as-of 2026-02-30 --customer "Acme GmbH" --json
 check "statement refuses a missing csv" 1 "statement error:" statement --as-of 2026-06-01 --customer "Acme GmbH"
 check "statement refuses a malformed row" 1 "statement error:" statement --csv "$WORK/aging-row.csv" --as-of 2026-06-01 --customer "Acme GmbH"
 check "statement refuses a bad due date" 1 "statement error:" statement --csv "$WORK/aging-date.csv" --as-of 2026-06-01 --customer "Acme GmbH"
