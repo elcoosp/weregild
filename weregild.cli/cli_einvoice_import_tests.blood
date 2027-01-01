@@ -154,3 +154,40 @@ test "cli einvoice-import refuses a document it cannot map" {
     assert cii_err(xml.replace("<cbc:Percent>20.00</cbc:Percent>", "<cbc:Percent>20.125</cbc:Percent>")) == "BadTaxRate"
     assert cii_err(xml.replace("<cbc:Name>Hosting</cbc:Name>", "<cbc:Name>Hosting &nbsp;</cbc:Name>")) == "UnsupportedEntity"
 }
+
+test "cli einvoice-import --save writes a store invoice file that loads back" {
+    // INV-id: WER-41, WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let tmp = std.r#test.TempDir.with_prefix("wg-cli-ei")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path: str = "${std.r#test.TempDir.path(tmp)}/imported.wg"
+        let xml: str = cii_invoice_xml()
+        let msg: str = einvoice_import_save(xml, path)?
+        assert msg.starts_with("saved invoice INV-000001 to ")
+        assert msg.ends_with("\n")
+        let back = weregild.store.load_invoice(path, move weregild.currency.EUR {})?
+        assert back.number == "INV-000001"
+        assert back.status == weregild.invoice.InvoiceStatus.Issued
+        assert back.lines.len() == 3u64
+        assert back.lines[0u64].description == "Hosting"
+        let totals: weregild.invoice.Totals<weregild.currency.EUR> = back.totals() ?? weregild.invoice.Totals { subtotal: cii_eur("0.00"), tax: cii_eur("0.00"), total: cii_eur("0.00") }
+        assert weregild.money.Money.format(totals.total) == "EUR 214.95"
+        let cxml: str = cii_credit_xml()
+        let refused: bool = try {
+            let _ = einvoice_import_save(cxml, path)?
+            false
+        } catch {
+            weregild.einvoice.UblError.NotUbl => true,
+            _ => ?,
+        }
+        assert refused
+        let bad: bool = try {
+            let _ = einvoice_import_save(xml.replace("<cbc:IssueDate>", "<!-- x --><cbc:IssueDate>").replace("</Invoice>", ""), path)?
+            false
+        } catch {
+            weregild.einvoice.UblError.BadXml => true,
+            _ => ?,
+        }
+        assert bad
+    }
+}

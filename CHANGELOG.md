@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Invoice` or `CreditNote` document and prints a one-line summary (id, date, currency,
   line count, totals, both parties) or, with `--json`, the weregild wire document; every
   refusal is an `einvoice-import error:` line on stderr with exit 1.
+- **`einvoice-import --save PATH`**: writes the imported invoice straight into a
+  `weregild.store` invoice file (`save_invoice`), so a counterparty's UBL document becomes a
+  persisted invoice the library's loaders read back; a credit note and an unwritable path
+  are refused with an `einvoice-import error:` line.
 
 ## [0.1.1] - 2027-01-01
 

@@ -63,6 +63,8 @@ pub enum Command {
         json: bool = false,
         @cli.Command(long: "out", help: "Write the output to this path; omit to print it", default: "")
         out: str,
+        @cli.Command(long: "save", help: "Save the invoice document into a weregild store file at this path", default: "")
+        save: str,
     },
     @cli.Command(help: "Credit part of an invoice and print the ledger balance")
     Credit {
@@ -812,7 +814,7 @@ priv fn dispatch(cmd: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails {
             }
             0u8
         },
-        .EinvoiceImport { file, json, out } => {
+        .EinvoiceImport { file, json, out, save } => {
             if file.len() == 0u64 {
                 std.sys.Stdio.eprintln("einvoice-import error: --file is required")
                 return 1u8
@@ -824,10 +826,26 @@ priv fn dispatch(cmd: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails {
                 },
             }
             let body: str = try {
-                einvoice_import_output(text, json)?
+                if save.len() > 0u64 {
+                    einvoice_import_save(text, save)?
+                } else {
+                    einvoice_import_output(text, json)?
+                }
             } catch {
+                std.sys.IoError { .. } => {
+                    std.sys.Stdio.eprintln("einvoice-import error: cannot write '${echo_arg(save)}'")
+                    return 1u8
+                },
+                std.Malformed { .. } => {
+                    std.sys.Stdio.eprintln("einvoice-import error: the document cannot be written to a store file")
+                    return 1u8
+                },
                 weregild.einvoice.UblError.NotUbl => {
-                    std.sys.Stdio.eprintln("einvoice-import error: not a UBL 2.1 Invoice or CreditNote document")
+                    if save.len() > 0u64 {
+                        std.sys.Stdio.eprintln("einvoice-import error: --save writes an invoice store file; this document is not a UBL 2.1 Invoice")
+                    } else {
+                        std.sys.Stdio.eprintln("einvoice-import error: not a UBL 2.1 Invoice or CreditNote document")
+                    }
                     return 1u8
                 },
                 weregild.einvoice.UblError.BadXml => {
@@ -1868,4 +1886,15 @@ priv fn einvoice_import_output(text: str, json: bool) -> str fails { weregild.ei
             "credit note: ${echo_arg(read.note.number)} invoice=${echo_arg(read.note.invoice_number)} date=${echo_arg(read.issue_date)} currency=EUR lines=${read.note.lines.len()} total=${weregild.money.Money.format(totals.total)} seller=${echo_arg(read.seller.name)} buyer=${echo_arg(read.buyer.name)}\n"
         }
     }
+}
+
+/// Saves the invoice a UBL 2.1 `Invoice` document carries into a weregild store file at
+/// `path` (`weregild.store.save_invoice`, atomic durable write) and returns the confirmation
+/// line. A document whose root is not an invoice and any `UblError` fail as they do for the
+/// summary path; the file is the store's own format, so `weregild.store.load_invoice`
+/// reads it back (WER-41, WER-26).
+priv fn einvoice_import_save(text: str, path: str) -> str needs { std.sys.Fs } fails { weregild.einvoice.UblError, decimal.InvalidScale, std.Overflow, std.sys.IoError, std.Malformed } {
+    let read: weregild.einvoice.ImportedInvoice<weregild.currency.EUR> = weregild.einvoice.parse_ubl(text, move weregild.currency.EUR {})?
+    weregild.store.save_invoice(path, read.invoice)?
+    "saved invoice ${echo_arg(read.invoice.number)} to ${echo_arg(path)}\n"
 }

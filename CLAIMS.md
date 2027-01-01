@@ -45,7 +45,7 @@ phase gates map as noted in `inv.toml`.
 | WER-28 | Audit anchor soundness: an `Anchor` (head, size, keyed mac) verifies a log only if the log's Merkle root and length equal the anchored ones and the keyed digest matches, so rollback, extension and rewrite of the log fail verification. | T3 | proven | `proof/wer28_anchor.json` |
 | WER-29 | Credit conservation and over-credit bound: credit-note totals equal the invoice line arithmetic, and the cumulative gross credited against one invoice never exceeds its gross; an over-credit fails `OverCredit` and records nothing. | T3 | proven | — (SMT proof `proof/smt/wer29_credit_bound.smt2`) |
 | WER-30 | Credit numbering and idempotency: `CreditLedger.next_number` issues sequential gap-free zero-padded numbers; a recorded key replays the recorded note, and a refused credit records nothing. | T3 | proven | — (SMT proof `proof/smt/wer30_credit_numbering.smt2`) |
-| WER-31 | E-invoice XML: `to_ubl` emits a deterministic UBL 2.1 / EN 16931 invoice with exact amounts, every text field XML-escaped, and refuses empty invoices, empty fields and malformed dates. | T3 | proven | `proof/wer31_einvoice.json` |
+| WER-31 | E-invoice XML: `to_ubl` emits a deterministic UBL 2.1 / EN 16932 invoice with exact amounts, every text field XML-escaped, and refuses empty invoices, empty fields and malformed dates. | T3 | proven | `proof/wer31_einvoice.json` |
 | WER-39 | Store single-writer lock: `store.acquire_lock` creates `<document>.lock` with an exclusive create (a second acquire fails `std.Malformed`), `release_lock` removes it idempotently and `lock_is_held` reports it. | T3 | proven | `proof/wer39_store_lock.json` |
 | WER-38 | Payment-processor fees at settlement: `reconcile.settle_with_fee` deducts one rounded fee of `fee_bps` basis points from each payment and settles only the net; a rate above 10000 bps and a net that is not positive are refused. | T3 | proven | `proof/wer38_fees.json` |
 | WER-37 | Cross-currency settlement: `reconcile.settle_converted` converts each payment through the EUR cross with a single rounding into the invoice currency and then applies the settlement rules; a payment that converts to zero and an unknown currency are refused. | T3 | proven | `proof/wer37_fx_settle.json` |
@@ -72,7 +72,7 @@ on the wave-51 tree (2026-12-30, Blood 0.0.30):
 | Gate | Command | Meaning | State |
 |---|---|---|---|
 | G0 | `blood run weregild.gates.main -- weregild` | No binary float in library source (token-level scan; 73 files) + spec/API invariants. | pass |
-| INV-id | `blood run weregild.gates.main -- --inv-map <members>` | Every test cites an INV-id (931 tests scanned, 0 missing); map in `proof/INV_MAP.md`. | pass |
+| INV-id | `blood run weregild.gates.main -- --inv-map <members>` | Every test cites an INV-id (932 tests scanned, 0 missing); map in `proof/INV_MAP.md`. | pass |
 | API-coverage | `blood run weregild.gates.main -- --api-coverage weregild` | Every public function of package `weregild` maps to an INV-id (228/228 mapped, 228 entries, 0 uncovered, 0 stale; `proof/API_COVERAGE.md`). | pass |
 | trap-audit | `blood run weregild.gates.main -- --trap-audit` | Every trap site in the library is allowlisted/reviewed (295 sites, 295 allowlisted, 0 unreviewed, 0 stale; `docs/TRAP_AUDIT.md`). | pass |
 | SMT | `sh proof/smt/run.sh` | Every `(check-sat)` in `proof/smt/*.smt2` answers `unsat` under Z3 5.5.0 (41 files, 275 checks, 0 failed; `docs/SMT_PROOFS.md`). | pass |
@@ -92,7 +92,7 @@ are recorded per invariant in `inv.toml` and summarised in `docs/STATUS.md`.
 | External Python-decimal oracle entries | 52,116 entries, 0 failures | `fixtures/goldens.json`, `docs/ORACLE.md`, `proof/oracle_diff.json` |
 | Coag campaign targets | 9 targets; latest run 147,456 executions (16,384 each, seed 20261229); two-seed soak 294,912 executions, 0 failures | `proof/coag_campaign.json`, `docs/FUZZING.md` |
 | Trap sites audited | 295 sites in the library, 295 allowlisted, 0 unreviewed, 0 stale (gate); 132 sites classified in the audit, 0 open | `docs/TRAP_AUDIT.md`, `proof/trap_allowlist.txt` |
-| Test declarations mapped to INV-ids | 931 tests, 0 missing | `proof/INV_MAP.md` |
+| Test declarations mapped to INV-ids | 932 tests, 0 missing | `proof/INV_MAP.md` |
 | Public functions mapped to INV-ids | 228/228 | `proof/API_COVERAGE.md` |
 
 Every claim above is backed by the named file or gate; a claim without a live artifact or

@@ -181,6 +181,9 @@ check "einvoice-import refuses a missing file" 1 "cannot read" einvoice-import -
 printf '<Invoice><cbc:ID>X</cbc:ID></Invoice>' > "$WORK/broken.xml"
 check "einvoice-import refuses a document it cannot map" 1 "the issue date is not a calendar day" einvoice-import --file "$WORK/broken.xml"
 check "einvoice-import requires a file" 1 "--file is required" einvoice-import
+check "einvoice-import --save writes a store invoice file" 0 "saved invoice" einvoice-import --file "$WORK/einvoice.xml" --save "$WORK/imported.wg"
+check_text_file "einvoice-import store file header" "@invoice" "$WORK/imported.wg"
+check "einvoice-import --save refuses an unwritable path" 1 "cannot write" einvoice-import --file "$WORK/einvoice.xml" --save "$WORK/no-such-dir/x.wg"
 check "credit prints the outstanding balance" 0 "credit: invoice=INV-2026-001 credited=EUR 24.00 outstanding=EUR 148.80" credit
 check "credit writes the ledger json" 0 "wrote credit ledger JSON" credit --out "$WORK/credit.json"
 check_text_file "credit json carries the view" '"credited":{"schema":1,"currency":"EUR","amount":"24.00"}' "$WORK/credit.json"
