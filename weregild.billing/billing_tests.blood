@@ -579,3 +579,23 @@ test "billing failed run leaves the caller book unchanged" {
     assert book.applied_count() == 0u64
     assert book.sequence() == seq_before
 }
+
+test "billing invoice and credit note documents carry the VAT breakdown rows" {
+    // INV-id: WER-16, WER-01
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("INV-BRK", move weregild.currency.EUR {})
+    let with_first: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(bt_line_eur("Hosting", "1", "100.00", 2000u32)) ?? inv
+    let both: weregild.invoice.Invoice<weregild.currency.EUR> = with_first.add_line(bt_line_eur("Books", "1", "50.00", 550u32)) ?? with_first
+    let issued: weregild.invoice.Invoice<weregild.currency.EUR> = both.issue() ?? both
+    let doc: weregild.pdf.InvoiceDoc = weregild.billing.invoice_doc(issued, "Weregild SARL", "Client GmbH")?
+    assert doc.vat_rows.len() == 2u64
+    assert doc.vat_rows[0u64] == "VAT 5.50%: base EUR 50.00, tax EUR 2.75"
+    assert doc.vat_rows[1u64] == "VAT 20.00%: base EUR 100.00, tax EUR 20.00"
+    let note: weregild.credit.CreditNote<weregild.currency.EUR> = weregild.credit.CreditNote.new("CN-BRK", "INV-BRK", move weregild.currency.EUR {})
+    let with_credit: weregild.credit.CreditNote<weregild.currency.EUR> = note.add_line(bt_line_eur("Hosting refund", "1", "100.00", 2000u32)) ?? note
+    let ndoc: weregild.pdf.CreditNoteDoc = weregild.billing.credit_note_doc(with_credit, "Weregild SARL", "Client GmbH")?
+    assert ndoc.vat_rows.len() == 1u64
+    assert ndoc.vat_rows[0u64] == "VAT 20.00%: base EUR 100.00, tax EUR 20.00"
+    let bytes: Vec<u8> = weregild.pdf.render_credit_note(ndoc)
+    let raw: str = weregild.pdf.bytes_to_str(bytes.view_of()) ?? ""
+    assert raw.contains("VAT 20.00%: base EUR 100.00, tax EUR 20.00")
+}

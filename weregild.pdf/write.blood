@@ -23,7 +23,8 @@ pub struct InvoiceDoc {
     pub footer: str = "",
     pub items: Vec<InvoiceLine> = [],
     pub title: str = "",
-    pub reference: str = ""
+    pub reference: str = "",
+    pub vat_rows: Vec<str> = []
 }
 
 /// A credit note rendered as a laid-out PDF: the same table and totals as an invoice
@@ -40,7 +41,8 @@ pub struct CreditNoteDoc {
     pub total: str,
     pub date: str = "",
     pub footer: str = "",
-    pub items: Vec<InvoiceLine> = []
+    pub items: Vec<InvoiceLine> = [],
+    pub vat_rows: Vec<str> = []
 }
 
 /// Renders a `CreditNoteDoc` as a laid-out PDF 1.7 credit note: the invoice layout with
@@ -61,6 +63,7 @@ pub fn render_credit_note(note: CreditNoteDoc) -> Vec<u8> {
         items: note.items.clone(),
         title: "CREDIT NOTE",
         reference: note.invoice_number.clone(),
+        vat_rows: note.vat_rows.clone(),
     }
     render_invoice(doc)
 }

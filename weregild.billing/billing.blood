@@ -113,6 +113,85 @@ pub fn derive_key(customer: BillingCustomer, period: BillingPeriod) -> weregild.
     weregild.invoice.IdempotencyKey.from(text)
 }
 
+/// The VAT breakdown of `lines`, one text row per distinct VAT rate in ascending rate
+/// order: `VAT 20.00%: base EUR 69.96, tax EUR 13.99`. Both sums are checked: an
+/// overflowing base or VAT total fails `std.Overflow` instead of trapping.
+priv fn vat_breakdown_rows<C: weregild.currency.Currency + std.Copy>(
+    lines: Vec<weregild.invoice.LineItem<C>>,
+    move cur: C
+) -> Vec<str> fails { decimal.InvalidScale, std.Overflow } {
+    let rates: Vec<u32> = Vec.new<u32>()
+    for line in lines {
+        let known: bool = false
+        for r0 in rates {
+            if r0 == line.vat_bps {
+                known = true
+            }
+        }
+        if !known {
+            rates.push(line.vat_bps)
+        }
+    }
+    let i: u64 = 1u64
+    while i < rates.len() {
+        let key: u32 = rates[i]
+        let j: u64 = i
+        while j > 0u64 && rates[j - 1u64] > key {
+            rates[j] = rates[j - 1u64]
+            j -= 1u64
+        }
+        rates[j] = key
+        i += 1u64
+    }
+    let rows: Vec<str> = Vec.new<str>()
+    let r: u64 = 0u64
+    while r < rates.len() {
+        let bps: u32 = rates[r]
+        let base_minor: i64 = 0i64
+        let tax_minor: i64 = 0i64
+        for line in lines.clone() {
+            if line.vat_bps == bps {
+                let net: weregild.money.Money<C> = weregild.invoice.LineItem.net(line)?
+                let tax: weregild.money.Money<C> = weregild.invoice.LineItem.tax(line)?
+                let net_minor: i64 = weregild.money.Money.minor(net)?
+                let line_tax_minor: i64 = weregild.money.Money.minor(tax)?
+                base_minor = base_minor.checked_add(net_minor) catch {
+                    std.Overflow { .. } => fail std.Overflow {},
+                }
+                tax_minor = tax_minor.checked_add(line_tax_minor) catch {
+                    std.Overflow { .. } => fail std.Overflow {},
+                }
+            }
+        }
+        let base_money: weregild.money.Money<C> = weregild.money.Money.from_minor(base_minor, cur)?
+        let tax_money: weregild.money.Money<C> = weregild.money.Money.from_minor(tax_minor, cur)?
+        let row = std.bytes.Bytes.new()
+        row.push_str("VAT ")
+        row.push_str(vat_percent_label(bps))
+        row.push_str("%: base ")
+        row.push_str(weregild.money.Money.format(base_money))
+        row.push_str(", tax ")
+        row.push_str(weregild.money.Money.format(tax_money))
+        rows.push(row.to_str() ?? "")
+        r += 1u64
+    }
+    rows
+}
+
+/// `vat_bps` as a two-decimal percent label (`2000` -> `20.00`).
+priv fn vat_percent_label(bps: u32) -> str {
+    let whole: u64 = bps.to_u64() / 100u64
+    let frac: u64 = bps.to_u64() % 100u64
+    let out: str = ""
+    std.text.push_u64(mut out, whole)
+    out.push(".")
+    if frac < 10u64 {
+        out.push("0")
+    }
+    std.text.push_u64(mut out, frac)
+    out
+}
+
 /// Maps an invoice to the PDF document struct: one text line per invoice line and the
 /// exact formatted totals.
 pub fn invoice_doc<C: weregild.currency.Currency + std.Copy>(
@@ -157,7 +236,8 @@ priv fn invoice_doc_with<C: weregild.currency.Currency + std.Copy>(
         lines: lines,
         subtotal: weregild.money.Money.format(totals.subtotal),
         tax: weregild.money.Money.format(totals.tax),
-        total: weregild.money.Money.format(totals.total)
+        total: weregild.money.Money.format(totals.total),
+        vat_rows: vat_breakdown_rows(invoice.lines.clone(), invoice.cur)?
     }
 }
 
@@ -196,7 +276,8 @@ pub fn credit_note_doc<C: weregild.currency.Currency + std.Copy>(
         lines: lines,
         subtotal: weregild.money.Money.format(totals.subtotal),
         tax: weregild.money.Money.format(totals.tax),
-        total: weregild.money.Money.format(totals.total)
+        total: weregild.money.Money.format(totals.total),
+        vat_rows: vat_breakdown_rows(note.lines.clone(), note.cur)?
     }
 }
 

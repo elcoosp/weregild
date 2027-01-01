@@ -1431,3 +1431,15 @@ Two parallel lanes, integrated:
   determinism, plus the empty-note and malformed-date refusals. 1 API entry
   (225 → 226).
 - Docs: `docs/API.md`, `proof/API_COVERAGE.md`, `proof/INV_MAP.md` and the quoted counts.
+
+## Wave 102 — the invoice and credit-note PDFs print the VAT breakdown
+
+- The PDF document structs (`weregild.pdf.InvoiceDoc`, `CreditNoteDoc`) carry a new
+  `vat_rows: Vec<str>` field (default empty, so existing callers are unaffected), and the
+  layout prints those rows between the tax line and the total, one per VAT rate:
+  `VAT 20.00%: base EUR 100.00, tax EUR 20.00`. `weregild.billing.invoice_doc` and
+  `credit_note_doc` fill them from the invoice lines (ascending rate order, checked sums
+  that fail `std.Overflow` rather than trapping), so an EU invoice PDF now shows the
+  per-rate breakdown the directive expects instead of a single tax figure.
+- 1 new test (920 → 921): a two-rate invoice document with both rows in ascending order, a
+  credit-note document with its row, and the row present in the rendered PDF bytes.
