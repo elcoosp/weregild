@@ -1280,7 +1280,7 @@ Two parallel lanes, integrated:
   item, totals, invoice, book, credit note, credit ledger, usage event, audit entry) now
   carry `"schema":1` first as well, embedded documents included, and their decoders refuse a
   missing field, a string, 0, −1 or 2. Hand-built JSON in the tests and the golden strings in
-  `docs/GOLDENS.md` were updated. 2 new tests.
+  `docs/GOLDENS.md` and the CLI adversarial table were updated. 2 new tests.
 - **Fresh-clone verification**: a clean `git clone` of `main` passes check, lint, the 905-test
   suite (at the time), the four gates, `sh proof/smt/run.sh` (40/269) and a TLA gate, resolving
   dependencies from `package.lock` with no worktree cache; 675 tracked files, every path
