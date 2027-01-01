@@ -46,6 +46,7 @@ cancelled).
 | G-TLA-STORE-LOCK | TLA+ store single-writer lock model: mutual exclusion, release, stale-lock TTL (7 configs; `docs/TLA_STORE_LOCK.md`) | pass |
 <<<<<<< HEAD
 | G-TLA-AGEING | TLA+ ageing buckets model: bucket partition, totals and boundaries (7 configs; `docs/TLA_AGEING.md`) | pass |
+| G-TLA-FEE | TLA+ fee settlement model: fee deduction, net bounds and rate limits (8 configs; `docs/TLA_FEE.md`) | pass |
 ||||||| 5c2f940
 | G-TLA-VAT | TLA+ VAT table model: EU-27 codes and basis-point ranges, net/tax/gross and treatment tags against an independent oracle (8 configs; `docs/TLA_VAT.md`) | pass |
 <<<<<<< HEAD
@@ -158,8 +159,9 @@ bash tools/ci.sh --db /tmp/wg-ci-db --with-bench --with-cli
 ```
 
 Last full run (2026-12-31, wave 80, Blood 0.0.29, `--with-cli`, bench compare skipped):
-`PASS: weregild release gate (25 steps)` — check, lint, 836 tests, G0 no-float (70 files),
-INV-id, API coverage 212/212, trap audit 188/188, doc counts, SMT 36/258, the thirteen TLA+
+`PASS: weregild release gate (26 steps)` — check, lint, 836 tests, G0 no-float (70 files),
+INV-id, API coverage 212/212, trap audit 188/188, doc counts, SMT 36/258, the fourteen TLA+
 gates (idempotency, credit ledger, settlement, billing run, refund, lifecycle, usage
-idempotency, audit chain, allocation, VAT table, proration, store lock, ageing) and 67
+idempotency, audit chain, allocation, VAT table, proration, store lock, ageing, fee
+settlement) and 67
 adversarial CLI cases all green in one uninterrupted run.

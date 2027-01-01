@@ -1107,3 +1107,5 @@ Two parallel lanes, integrated:
   `std.Set<str>` instead of a nested scan, so a 20 000-settlement journal decodes in linear
   time (a large-journal regression test was added). TLA+ ageing-buckets model merged
   (`WER-40`, 7 configs); the release gate is now 25 steps with thirteen TLA+ models.
+- TLA+ fee-settlement model merged (`WER-38`, 8 configs; `docs/TLA_FEE.md`); the release
+  gate is now 26 steps with fourteen TLA+ models.
