@@ -237,11 +237,14 @@ Allowlist format (`proof/trap_allowlist.txt`): one entry per line as
 authorizes every site of that kind in that function; a function with several
 sites of one kind needs only one row. Blank lines and `#` comments are ignored.
 
-Current snapshot (2026-12-31, Blood 0.0.29 on the wave-80 tree): **188 sites found,
-188 allowlisted, 0 unreviewed, 0 stale** (live output of `--trap-audit`; the 15 sites added by
+Current snapshot (2027-01-01, Blood 0.0.29 on the wave-85 tree): **199 sites found,
+199 allowlisted, 0 unreviewed, 0 stale** (live output of `--trap-audit`; the 15 sites added by
 wave 76 are the loop-bounded index sites of `reconcile.refund_recorded` and
-`reconcile.settle_converted_dated`, and the 14 added by wave 80 are the loop-bounded index
-sites of `aging.days_past_due` and `aging.aging`). Every site
+`reconcile.settle_converted_dated`, the 14 added by wave 80 are the loop-bounded index
+sites of `aging.days_past_due` and `aging.aging`, and the 11 added by wave 85 are the
+constant-divisor divisions of `aging.ag_date_from_day`, the bounded digit casts of
+`aging.ag_pad2`/`aging.ag_pad4` on a year < 10000 and month/day < 60, and the `terms_days`
+narrowing cast in `aging.due_date` after the 3652058-day bound). Every site
 is the guarded / unreachable / checked site described above: indexing is bounded
 by a dominating check or early return (including the five `vat.table_valid` sites
 bounded by `0..table.len()` loops), narrowing casts are widening (`u32 -> u64`,

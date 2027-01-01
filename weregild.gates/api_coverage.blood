@@ -203,6 +203,8 @@ pub const API_TABLE: [str; 214] = [
     "settle_converted_dated|WER-37",
     "settle_with_fee|WER-38",
     "days_past_due|WER-40",
+    "add_days|WER-40",
+    "due_date|WER-40",
     "aging|WER-40",
     "encode_aging_report|WER-40,WER-15",
     "decode_aging_report|WER-40,WER-15",

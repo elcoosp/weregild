@@ -162,3 +162,108 @@ test "aging WER-40 buckets sum to total and an empty list yields five zero bucke
     assert report.buckets[4u64].count == 1u64
     assert report.buckets[4u64].outstanding_minor == 40000i64
 }
+
+priv fn ag_add_refused(date: str, days: i64) -> bool {
+    try {
+        let _ = weregild.add_days(date, days)?
+        false
+    } catch {
+        std.Malformed { .. } => true
+    }
+}
+
+priv fn ag_due_refused(issue: str, terms: u64) -> bool {
+    try {
+        let _ = weregild.due_date(issue, terms)?
+        false
+    } catch {
+        std.Malformed { .. } => true
+    }
+}
+
+test "aging WER-40 add_days shifts a real date across month, leap-day and year ends" {
+    // INV-id: WER-40
+    assert weregild.add_days("2026-01-31", 1i64)? == "2026-02-01"
+    assert weregild.add_days("2024-02-28", 1i64)? == "2024-02-29"
+    assert weregild.add_days("2024-02-29", 1i64)? == "2024-03-01"
+    assert weregild.add_days("2023-02-28", 1i64)? == "2023-03-01"
+    assert weregild.add_days("2026-12-31", 1i64)? == "2027-01-01"
+    assert weregild.add_days("2026-06-01", 0i64)? == "2026-06-01"
+    assert weregild.add_days("2026-01-01", 364i64)? == "2026-12-31"
+    assert weregild.add_days("2026-01-01", -1i64)? == "2025-12-31"
+    assert weregild.add_days("2026-03-01", -1i64)? == "2026-02-28"
+    assert weregild.add_days("2024-03-01", -1i64)? == "2024-02-29"
+    assert weregild.add_days("2024-02-29", -1i64)? == "2024-02-28"
+    assert weregild.add_days("0001-01-01", 0i64)? == "0001-01-01"
+    assert weregild.add_days("0001-01-02", -1i64)? == "0001-01-01"
+    assert weregild.add_days("9999-12-31", 0i64)? == "9999-12-31"
+}
+
+test "aging WER-40 add_days round trips against days_past_due over 400 years" {
+    // INV-id: WER-40
+    let offsets: Vec<i64> = Vec.new<i64>()
+    offsets.push(-146097i64)
+    offsets.push(-36525i64)
+    offsets.push(-36890i64)
+    offsets.push(-1i64)
+    offsets.push(1i64)
+    offsets.push(36524i64)
+    offsets.push(36525i64)
+    offsets.push(146096i64)
+    offsets.push(146097i64)
+    let dates: Vec<str> = Vec.new<str>()
+    dates.push("2026-06-01")
+    dates.push("2024-02-29")
+    dates.push("2000-02-29")
+    dates.push("2001-03-01")
+    let i: u64 = 0u64
+    while i < dates.len() {
+        let j: u64 = 0u64
+        while j < offsets.len() {
+            let shifted: str = weregild.add_days(dates[i], offsets[j])?
+            assert weregild.days_past_due(dates[i], shifted)? == offsets[j]
+            let back: str = weregild.add_days(shifted, -offsets[j])?
+            assert back == dates[i]
+            j += 1u64
+        }
+        i += 1u64
+    }
+    assert weregild.days_past_due("2000-01-01", weregild.add_days("2000-01-01", 146097i64)?)? == 146097i64
+}
+
+test "aging WER-40 due_date adds net terms in days and 0 terms returns the issue date" {
+    // INV-id: WER-40
+    assert weregild.due_date("2026-01-31", 0u64)? == "2026-01-31"
+    assert weregild.due_date("2026-01-31", 30u64)? == "2026-03-02"
+    assert weregild.due_date("2026-01-01", 30u64)? == "2026-01-31"
+    assert weregild.due_date("2025-01-01", 365u64)? == "2026-01-01"
+    assert weregild.due_date("2024-01-01", 365u64)? == "2024-12-31"
+    assert weregild.due_date("2026-06-01", 30u64)? == weregild.add_days("2026-06-01", 30i64)?
+    assert weregild.days_past_due("2026-06-01", weregild.due_date("2026-06-01", 30u64)?)? == 30i64
+    assert weregild.due_date("0001-01-01", 3652058u64)? == "9999-12-31"
+}
+
+test "aging WER-40 add_days and due_date refuse malformed dates and out-of-range results" {
+    // INV-id: WER-40
+    assert ag_add_refused("2026-02-29", 1i64)
+    assert ag_add_refused("2024-02-30", 1i64)
+    assert ag_add_refused("2100-02-29", 1i64)
+    assert ag_add_refused("0000-01-01", 1i64)
+    assert ag_add_refused("2026-13-01", 1i64)
+    assert ag_add_refused("2026-1-01", 1i64)
+    assert ag_add_refused("not-a-date", 1i64)
+    assert ag_add_refused("", 0i64)
+    assert ag_add_refused("2026-06-01T00:00:00", 0i64)
+    assert ag_add_refused("0001-01-01", -1i64)
+    assert ag_add_refused("9999-12-31", 1i64)
+    assert ag_add_refused("2026-06-01", 3652058i64)
+    assert ag_add_refused("2026-06-01", -3652059i64)
+    assert ag_add_refused("2026-06-01", std.i64.MAX)
+    assert ag_add_refused("2026-06-01", std.i64.MIN)
+    assert ag_due_refused("2026-02-29", 30u64)
+    assert ag_due_refused("not-a-date", 0u64)
+    assert ag_due_refused("9999-12-02", 30u64)
+    assert ag_due_refused("0001-01-01", 0u64) == false
+    assert ag_due_refused("2026-06-01", 3652059u64)
+    assert ag_due_refused("2026-06-01", std.u64.MAX)
+}
