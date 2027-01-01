@@ -1,0 +1,39 @@
+{
+  "gate": "TLA-CREDIT-CONSERVATION",
+  "content": "TLA+ model of weregild credit-note totals and the cumulative over-credit bound (WER-29) over two invoices, four notes and a four-entry journal: total = subtotal + tax against an independent oracle, cumulative credited <= gross, over-credit refusal with no state change, replay no-change and no duplicate key",
+  "date": "2027-01-01",
+  "toolchain": "0.0.29",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-29"],
+  "evidence": {
+    "gate": "tools/tla_credit_conservation.sh (exit 0; 7 configs)",
+    "model": "specs/weregild_credit_conservation.tla",
+    "configs": [
+      "specs/weregild_credit_conservation.cfg",
+      "specs/weregild_credit_conservation-mutant-allow-over-credit.cfg",
+      "specs/weregild_credit_conservation-mutant-bound-off-by-one.cfg",
+      "specs/weregild_credit_conservation-mutant-record-on-failure.cfg",
+      "specs/weregild_credit_conservation-mutant-duplicate-credit.cfg",
+      "specs/weregild_credit_conservation-mutant-tax-not-summed.cfg",
+      "specs/weregild_credit_conservation-mutant-wrong-oracle.cfg"
+    ],
+    "main": "No error has been found; 133 states generated, 33 distinct states found",
+    "mutants": "allow-over-credit (5/5), bound-off-by-one (5/5), record-on-failure (5/5), duplicate-credit (6/6), tax-not-summed (1/1), wrong-oracle (1/1) all violate Inv",
+    "docs": "docs/TLA_CREDIT_CONSERVATION.md",
+    "artifacts": [
+      "specs/weregild_credit_conservation.tla",
+      "specs/weregild_credit_conservation.cfg",
+      "specs/weregild_credit_conservation-mutant-allow-over-credit.cfg",
+      "specs/weregild_credit_conservation-mutant-bound-off-by-one.cfg",
+      "specs/weregild_credit_conservation-mutant-record-on-failure.cfg",
+      "specs/weregild_credit_conservation-mutant-duplicate-credit.cfg",
+      "specs/weregild_credit_conservation-mutant-tax-not-summed.cfg",
+      "specs/weregild_credit_conservation-mutant-wrong-oracle.cfg",
+      "tools/tla_credit_conservation.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_CREDIT_CONSERVATION.md"
+    ],
+    "fixed_defects": []
+  }
+}
