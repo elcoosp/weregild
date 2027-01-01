@@ -311,7 +311,9 @@ retention and secret handling are out of scope (`docs/SECURITY.md`).
   ISO date, positive amount, non-empty invoice, valid reason, outstanding = gross - paid,
   no duplicate settlement invoice number, integer unapplied >= 0) and refuses a corrupt or
   truncated file; payment fees are deducted at settlement by
-  `settle_with_fee`, but no fee is recorded per payment and no fee schedule is bundled; the
+  `settle_with_fee`, and `settle_scheduled` bundles a fee schedule of basis points plus a
+  flat floor (the larger of the two is deducted per payment); no fee is recorded per payment
+  in the journal; the
   settlement journal alone persists
   through `store.save_reconciliation` / `load_reconciliation` (`@recon` section) and
   `reconcile.resume` carries it into the next run. Budget envelopes, lock dates and SQL over

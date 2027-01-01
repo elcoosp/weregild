@@ -120,3 +120,113 @@ test "reconcile WER-38 two net payments cascade across two invoices" {
     assert r.settlements[1u64].outstanding_minor == 464i64
     assert r.unapplied_minor == 0i64
 }
+
+test "reconcile WER-38 a zero schedule bps and floor settles exactly like settle" {
+    // INV-id: WER-38
+    let payments: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+    payments.push(fe_pay("2026-01-05", 6000i64, "INV-A"))
+    let payments2: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+    payments2.push(fe_pay("2026-01-05", 6000i64, "INV-A"))
+    let invoices: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    invoices.push(fe_issued("INV-A", 10000i64))
+    let invoices2: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    invoices2.push(fe_issued("INV-A", 10000i64))
+    let plain = weregild.settle(payments, invoices)?
+    let sched = weregild.FeeSchedule { bps: 0u32, floor_minor: 0i64 }
+    let free = weregild.settle_scheduled(payments2, invoices2, sched, .HalfEven, move weregild.currency.EUR {})?
+    assert free.settlements.len() == 1u64
+    assert free.settlements[0u64].paid_minor == plain.settlements[0u64].paid_minor
+    assert free.settlements[0u64].outstanding_minor == plain.settlements[0u64].outstanding_minor
+    assert free.unapplied_minor == plain.unapplied_minor
+    assert free.settlements[0u64].paid_minor == 6000i64
+}
+
+test "reconcile WER-38 the floor dominates a tiny payment and bps dominates a large one" {
+    // INV-id: WER-38
+    let tiny: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+    tiny.push(fe_pay("2026-01-05", 50i64, "INV-A"))
+    let inv_tiny: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    inv_tiny.push(fe_issued("INV-A", 1000i64))
+    let sched = weregild.FeeSchedule { bps: 290u32, floor_minor: 25i64 }
+    let rt = weregild.settle_scheduled(tiny, inv_tiny, sched, .HalfEven, move weregild.currency.EUR {})?
+    assert rt.settlements[0u64].paid_minor == 25i64
+    assert rt.settlements[0u64].outstanding_minor == 975i64
+    let big: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+    big.push(fe_pay("2026-01-05", 10000i64, "INV-A"))
+    let inv_big: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    inv_big.push(fe_issued("INV-A", 10000i64))
+    let sched2 = weregild.FeeSchedule { bps: 290u32, floor_minor: 25i64 }
+    let rb = weregild.settle_scheduled(big, inv_big, sched2, .HalfEven, move weregild.currency.EUR {})?
+    assert rb.settlements[0u64].paid_minor == 9710i64
+    assert rb.settlements[0u64].outstanding_minor == 290i64
+}
+
+test "reconcile WER-38 the boundary where the floor equals the bps charge deducts it once" {
+    // INV-id: WER-38
+    let payments: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+    payments.push(fe_pay("2026-01-05", 10000i64, "INV-A"))
+    let invoices: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    invoices.push(fe_issued("INV-A", 10000i64))
+    let sched = weregild.FeeSchedule { bps: 100u32, floor_minor: 100i64 }
+    let r = weregild.settle_scheduled(payments, invoices, sched, .HalfEven, move weregild.currency.EUR {})?
+    assert r.settlements[0u64].paid_minor == 9900i64
+    assert r.settlements[0u64].outstanding_minor == 100i64
+}
+
+test "reconcile WER-38 a bad schedule and a payment absorbed by the fee are refused" {
+    // INV-id: WER-38
+    let payments: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+    payments.push(fe_pay("2026-01-05", 10000i64, "INV-A"))
+    let invoices: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    invoices.push(fe_issued("INV-A", 10000i64))
+    let bad_bps = weregild.FeeSchedule { bps: 10001u32, floor_minor: 0i64 }
+    try { let _ = weregild.settle_scheduled(payments, invoices, bad_bps, .HalfEven, move weregild.currency.EUR {})?; assert false } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    let payments_neg: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+    payments_neg.push(fe_pay("2026-01-05", 10000i64, "INV-A"))
+    let invoices_neg: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    invoices_neg.push(fe_issued("INV-A", 10000i64))
+    let neg_floor = weregild.FeeSchedule { bps: 0u32, floor_minor: -1i64 }
+    try { let _ = weregild.settle_scheduled(payments_neg, invoices_neg, neg_floor, .HalfEven, move weregild.currency.EUR {})?; assert false } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    let small: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+    small.push(fe_pay("2026-01-05", 20i64, "INV-A"))
+    let invoices_small: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    invoices_small.push(fe_issued("INV-A", 1000i64))
+    let absorbed = weregild.FeeSchedule { bps: 0u32, floor_minor: 25i64 }
+    try { let _ = weregild.settle_scheduled(small, invoices_small, absorbed, .HalfEven, move weregild.currency.EUR {})?; assert false } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+    let exact: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+    exact.push(fe_pay("2026-01-05", 25i64, "INV-A"))
+    let invoices_exact: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    invoices_exact.push(fe_issued("INV-A", 1000i64))
+    let zeroed = weregild.FeeSchedule { bps: 0u32, floor_minor: 25i64 }
+    try { let _ = weregild.settle_scheduled(exact, invoices_exact, zeroed, .HalfEven, move weregild.currency.EUR {})?; assert false } catch {
+        std.Malformed { .. } => assert true
+        _ => assert false
+    }
+}
+
+test "reconcile WER-38 two scheduled net payments cascade across two invoices" {
+    // INV-id: WER-38
+    let payments: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+    payments.push(fe_pay("2026-01-05", 10000i64, ""))
+    payments.push(fe_pay("2026-01-06", 6000i64, ""))
+    let invoices: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    invoices.push(fe_issued("INV-A", 10000i64))
+    invoices.push(fe_issued("INV-B", 6000i64))
+    let sched = weregild.FeeSchedule { bps: 290u32, floor_minor: 25i64 }
+    let r = weregild.settle_scheduled(payments, invoices, sched, .HalfEven, move weregild.currency.EUR {})?
+    assert r.settlements.len() == 2u64
+    assert r.settlements[0u64].paid_minor == 10000i64
+    assert r.settlements[0u64].outstanding_minor == 0i64
+    assert r.settlements[1u64].paid_minor == 5536i64
+    assert r.settlements[1u64].outstanding_minor == 464i64
+    assert r.unapplied_minor == 0i64
+}
