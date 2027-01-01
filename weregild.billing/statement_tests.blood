@@ -201,4 +201,12 @@ test "statement refuses a journal and an ageing report that do not describe the 
     let over: weregild.AgingReport = weregild.aging(items2, "2026-06-01") ?? stmt_empty_report()
     assert stmt_refused("Acme GmbH", stmt_recon(), over)
     assert !stmt_refused("Acme GmbH", stmt_recon(), stmt_report())
+    let big_settlements: Vec<weregild.Settlement> = Vec.new<weregild.Settlement>()
+    big_settlements.push(weregild.Settlement { number: "BIG-1", gross_minor: 9223372036854775807i64, paid_minor: 0i64, outstanding_minor: 9223372036854775807i64 })
+    big_settlements.push(weregild.Settlement { number: "BIG-2", gross_minor: 1i64, paid_minor: 0i64, outstanding_minor: 1i64 })
+    let big_recon: weregild.Reconciliation = weregild.Reconciliation { settlements: big_settlements, unapplied_minor: 0i64 }
+    let big_buckets: Vec<weregild.AgingBucket> = Vec.new<weregild.AgingBucket>()
+    big_buckets.push(weregild.AgingBucket { label: "current", count: 1u64, outstanding_minor: 9223372036854775807i64 })
+    let big_report: weregild.AgingReport = weregild.AgingReport { as_of: "2026-06-01", buckets: big_buckets, total_minor: 9223372036854775807i64 }
+    assert stmt_refused("Acme GmbH", big_recon, big_report)
 }

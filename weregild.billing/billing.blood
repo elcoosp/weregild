@@ -242,8 +242,9 @@ priv fn statement_money<C: weregild.currency.Currency + std.Copy>(
 /// row per settlement (escaped invoice number, gross, paid and outstanding in the currency's
 /// minor-unit format), then one row per ageing bucket, the ageing total and the
 /// unreconciled amount. A control character, an empty or over-long free-text field
-/// (customer, invoice number, bucket label), a malformed `as_of` date and an ageing report
-/// whose buckets do not sum to its `total_minor` fail `std.Malformed`.
+/// (customer, invoice number, bucket label), a malformed `as_of` date, an ageing report
+/// whose buckets do not sum to its `total_minor` and a reconciliation whose settlements'
+/// outstanding total differs from that `total_minor` fail `std.Malformed`.
 pub fn statement_doc<C: weregild.currency.Currency + std.Copy>(
     customer: str,
     recon: weregild.Reconciliation,
@@ -302,7 +303,10 @@ pub fn statement_doc<C: weregild.currency.Currency + std.Copy>(
     let settled_outstanding: i64 = 0i64
     let s1: u64 = 0u64
     while s1 < recon.settlements.len() {
-        settled_outstanding += recon.settlements[s1].outstanding_minor
+        let next_sum: i64 = settled_outstanding.checked_add(recon.settlements[s1].outstanding_minor) catch {
+            std.Overflow { .. } => fail std.Malformed { at: 0u64 },
+        }
+        settled_outstanding = next_sum
         s1 += 1u64
     }
     if settled_outstanding != report.total_minor {
