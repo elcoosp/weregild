@@ -782,3 +782,13 @@ outside the timed loop with `weregild.settle`, `weregild.aging` and
 rows) from a `--samples 8 --warmup-ms 50 --min-ms 50` run at 1-minute load 56-58, so the
 observed median (9,189 ns/iter) is a loaded observation, not a publishable timing; the
 budget `budget_ns_billing_render_statement = 27568` is ceil(3 x that median).
+
+## Wave 87: statement store round-trip row added
+
+`bench_store_statement_roundtrip` (weregild.store) times the save+load pair:
+`weregild.store.save_statement` followed by `weregild.store.load_statement` over MemFs on a
+two-invoice `StatementDoc` built once outside the timed loop, returning the loaded line count.
+`bench/baseline.json` gains this single row (49 -> 50 rows) from a
+`--samples 8 --warmup-ms 50 --min-ms 50` run at 1-minute load 75-78, so the observed median
+(42,197 ns/iter) is a loaded observation, not a publishable timing; the budget
+`budget_ns_store_statement_roundtrip = 126592` is ceil(3 x that median).

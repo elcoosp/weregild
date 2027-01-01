@@ -201,6 +201,28 @@ pub fn bench_billing_render_statement(mut b: std.perf.Bencher) -> u64 {
     last
 }
 
+// Statement store round trip (weregild.store.save_statement + load_statement over MemFs).
+// INV-id: WER-26
+pub fn bench_store_statement_roundtrip(mut b: std.perf.Bencher) -> u64 {
+    provide { std.sys.MemFs } {
+        let path: str = "/bench-statement.wg"
+        let doc = bh_statement_doc()
+        let last: u64 = 0u64
+        while b.step() {
+            let n: u64 = try {
+                weregild.store.save_statement(path, doc)?
+                let loaded = weregild.store.load_statement(path)?
+                loaded.lines.len()
+            } catch {
+                std.sys.IoError { .. } => 0u64,
+                std.Malformed { .. } => 0u64,
+            }
+            last = n
+        }
+        last
+    }
+}
+
 pub fn bench_audit_verify_100(mut b: std.perf.Bencher) -> u64 {
     let log = weregild.AuditLog.new()
     let i: u64 = 0u64
