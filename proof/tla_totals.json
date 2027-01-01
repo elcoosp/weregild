@@ -7,7 +7,7 @@
   "status": "green",
   "inv_ids": ["WER-01"],
   "evidence": {
-    "gate": "tools/tla_totals.sh (exit 0; 7 configs)",
+    "gate": "tools/tla_totals.sh (exit 0; 8 configs)",
     "model": "specs/weregild_totals.tla",
     "configs": [
       "specs/weregild_totals.cfg",
@@ -16,10 +16,11 @@
       "specs/weregild_totals-mutant-subtotal-off-by-one.cfg",
       "specs/weregild_totals-mutant-tax-floor.cfg",
       "specs/weregild_totals-mutant-line-net-ceil.cfg",
+      "specs/weregild_totals-mutant-tax-from-exact.cfg",
       "specs/weregild_totals-mutant-oracle-non-identity.cfg"
     ],
-    "main": "No error has been found; 1886 states generated, 1885 distinct states found",
-    "mutants": "double-rounding, total-drops-tax, subtotal-off-by-one, tax-floor, line-net-ceil and oracle-non-identity all violate Inv (TLC exit 12)",
+    "main": "No error has been found; 2381 states generated, 2380 distinct states found",
+    "mutants": "double-rounding, total-drops-tax, subtotal-off-by-one, tax-floor, line-net-ceil, tax-from-exact and oracle-non-identity all violate Inv (TLC exit 12)",
     "oracle": "independent magnitude-candidate rounding oracle with multiplication bound checks and explicit distance/tie rules plus independent OracleTotals reconstruction of per-line nets, taxes, grosses and the three invoice totals; mutant-oracle-non-identity proves the oracle is not an identity copy",
     "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
     "docs": "docs/TLA_TOTALS.md",
@@ -31,6 +32,7 @@
       "specs/weregild_totals-mutant-subtotal-off-by-one.cfg",
       "specs/weregild_totals-mutant-tax-floor.cfg",
       "specs/weregild_totals-mutant-line-net-ceil.cfg",
+      "specs/weregild_totals-mutant-tax-from-exact.cfg",
       "specs/weregild_totals-mutant-oracle-non-identity.cfg",
       "tools/tla_totals.sh",
       "tools/tla/tlc.sh",

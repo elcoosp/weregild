@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tools/tla_totals.sh — TLC gate for specs/weregild_totals.tla.
 #
-# Runs seven configs with the pinned sTLA+ TLC (no JVM):
+# Runs eight configs with the pinned sTLA+ TLC (no JVM):
 #   main                          WER-01 invoice totals conservation, single
 #                                 per-line rounding and no drift loss against
 #                                 an independent oracle: no error;
@@ -14,6 +14,9 @@
 #   mutant-tax-floor              line tax truncates instead of half-even:
 #                                 must fail;
 #   mutant-line-net-ceil          line net rounds up instead of half-even:
+#                                 must fail;
+#   mutant-tax-from-exact         line tax is computed from the unrounded
+#                                 exact net instead of the rounded line net:
 #                                 must fail;
 #   mutant-oracle-non-identity    the independent oracle is off by one:
 #                                 must fail.
@@ -155,8 +158,8 @@ selftest_guards
 
 shopt -s nullglob
 CONFIGS=("$CFG_DIR"/weregild_totals*.cfg)
-if [[ "${#CONFIGS[@]}" -lt 7 ]]; then
-  fail "expected at least 7 totals configs, found ${#CONFIGS[@]} (zero work is a failure)"
+if [[ "${#CONFIGS[@]}" -lt 8 ]]; then
+  fail "expected at least 8 totals configs, found ${#CONFIGS[@]} (zero work is a failure)"
 fi
 
 require_invariant "weregild_totals.cfg"
@@ -185,6 +188,7 @@ check_mutant "weregild_totals-mutant-total-drops-tax.cfg" mutant_total_drops_tax
 check_mutant "weregild_totals-mutant-subtotal-off-by-one.cfg" mutant_subtotal_off_by_one "mutant-subtotal-off-by-one"
 check_mutant "weregild_totals-mutant-tax-floor.cfg" mutant_tax_floor "mutant-tax-floor"
 check_mutant "weregild_totals-mutant-line-net-ceil.cfg" mutant_line_net_ceil "mutant-line-net-ceil"
+check_mutant "weregild_totals-mutant-tax-from-exact.cfg" mutant_tax_from_exact "mutant-tax-from-exact"
 check_mutant "weregild_totals-mutant-oracle-non-identity.cfg" mutant_oracle_non_identity "mutant-oracle-non-identity"
 
-echo "tla gate: OK (7 configs, model $MODEL)"
+echo "tla gate: OK (8 configs, model $MODEL)"
