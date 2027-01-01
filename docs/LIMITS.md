@@ -329,7 +329,9 @@ retention and secret handling are out of scope (`docs/SECURITY.md`).
   no distinct historical rate curve is provided, a payment date with no table is refused and
   duplicate table dates are refused); `settle_converted_as_of` instead picks, per payment, the
 newest table dated on or before the payment's own date (`FxTable.as_of`), refusing only a
-payment older than every table, so a caller's own date series needs no exact-date match.
+payment older than every table, so a caller's own date series needs no exact-date match. Both selections compare the date
+labels bytewise as strings: a table or query date that is not `YYYY-MM-DD` (which neither
+`FxTable.from_date` nor `FxTable.custom` validates) is ordered by those bytes, not refused.
 `refund_recorded` reverses a settled amount and appends a
   `RefundRecord` with a validated reason (non-empty trimmed, at most 200 bytes, no control
   bytes) and a real ISO date, re-validating the whole journal; the journal (settlements plus
