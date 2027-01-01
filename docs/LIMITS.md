@@ -54,7 +54,7 @@ Everything below rests on a dependency or toolchain assumption (see `PROOF_HOLES
 
 ## 3. SMT model-to-kernel refinement
 
-The SMT-LIB2 files (`proof/smt/*.smt2`, 38 files / 258 checks, all `unsat` under Z3
+The SMT-LIB2 files (`proof/smt/*.smt2`, 39 files / 263 checks, all `unsat` under Z3
 `5.5.0 - 64 bit`) prove statements about **manual integer encodings** of the kernel logic
 (transition tables, journal rules, hash structure, rounding/allocation, wire shape), not
 about the Blood code itself. The model-to-kernel link is the T2 differential/FSM/exhaustive
@@ -76,6 +76,12 @@ caveats stated in `docs/SMT_PROOFS.md`:
   (`paid' = paid - amount`, `outstanding' = gross - paid'`) under the refund preconditions:
   conservation, `0 <= paid' <= gross`, strict decrease of paid, and no valid post-state for
   an over-refund. It abstracts the rest of the prior journal and the `i64` bound.
+- WER-37 (`proof/smt/wer37_converted_cascade.smt2`, 5 obligations) models the converted
+  settlement cascade for two symbolic invoices, two converted payments and a symbolic
+  reference order: total applied bounded by the converted sum, per-invoice paid in
+  `[0, gross]`, leftover exactly `sum(P) - sum(paid)` and non-negative, a zero/negative
+  converted payment credits nothing, and no rounding residue. It abstracts the currency
+  table and the conversion into the converted integer input.
 - WER-40 (`proof/smt/wer40_aging_bound.smt2`, 6 obligations) models three symbolic items
   and the five fixed buckets: bucket sums equal `total_minor`, each bucket holds exactly
   its assigned items' outstandings, an item's outstanding is non-negative, the bucket
