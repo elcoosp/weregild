@@ -1133,3 +1133,18 @@ Two parallel lanes, integrated:
   API coverage 212/212, trap audit 188/188, SMT 39 files / 263 checks.
 - TLA+ models merged: reconciliation journal (`WER-35`, 9 configs) and reconciliation matching
   (`WER-33`, 7 configs); the release gate is now 29 steps with seventeen TLA+ models.
+
+## Wave 84 — statement JSON wire form and a rendering benchmark row
+
+- **Statement wire codec** (`WER-34`, `WER-40`, `weregild.billing`):
+  `encode_statement(doc)` / `decode_statement(json) fails { std.json.Bad, std.Malformed }` with
+  `{"customer":"…","as_of":"YYYY-MM-DD","currency":"EUR","lines":[…],"totals":[…]}`. The
+  decoder refuses an over-4-MiB document, an empty, control-bearing or over-200-byte customer,
+  a control character in any line or total, a malformed `as_of`, an unknown currency code, a
+  missing or extra field and a wrong type; the round trip and the re-encode are exact.
+  10 new tests (`statement_wire_tests.blood`).
+- **Benchmark row**: `bench_billing_render_statement` times `render_statement` on a
+  two-invoice statement (`bench/baseline.json` 48 → 49 rows, `slo.toml` budget
+  `budget_ns_billing_render_statement = 27568`).
+- Totals after the merge: 855 tests, 40 invariants (32 T3, 32 proven, 30 hashed artifacts),
+  API coverage 212/212, trap audit 188/188, SMT 39 files / 263 checks, 49 bench rows.

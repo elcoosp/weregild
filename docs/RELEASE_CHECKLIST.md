@@ -1,7 +1,7 @@
 # weregild — release readiness checklist
 
 Release: **0.1.0** (2026-12-28). Toolchain: Blood `0.0.29`. This checklist is verified
-against the current tree (845 tests); every ticked line names the file or command that proves it. Unticked items are not present in the tree and are not claimed.
+against the current tree (855 tests); every ticked line names the file or command that proves it. Unticked items are not present in the tree and are not claimed.
 
 ## Licensing and top-level files
 
@@ -45,7 +45,7 @@ against the current tree (845 tests); every ticked line names the file or comman
 - [x] `docs/TRAP_AUDIT.md` summary: 188 sites, 186 classified, 0 open caveats, 0 `assert`,
       0 native `/` in library source.
 - [x] `proof/TIER_AUDIT.md` and `proof/API_COVERAGE.md` present.
-- [x] `proof/INV_MAP.md` present (845 tests mapped, 0 missing INV-id).
+- [x] `proof/INV_MAP.md` present (855 tests mapped, 0 missing INV-id).
 - [x] `proof/z3_proofs.json` and `proof/smt/run.sh` present; 39 `.smt2` files (263
       checks) in `proof/smt/`.
 - [x] `proof/coag_campaign.json` present (9 targets; two-seed soak 294,912 executions at
@@ -57,12 +57,12 @@ against the current tree (845 tests); every ticked line names the file or comman
 
 - [x] `check` — 9 workspace members ok.
 - [x] `lint` — 0 findings.
-- [x] `test` — 845 tests passed, 0 failed; full `tools/ci.sh --with-bench --with-cli` dry
+- [x] `test` — 855 tests passed, 0 failed; full `tools/ci.sh --with-bench --with-cli` dry
       run exits 0 (`docs/RELEASE_EVIDENCE.md`, Wave 19 dry run).
 - [x] Trap-audit gate (`--trap-audit`) — 188 sites, 188 allowlisted, 0 unreviewed, 0 stale.
 - [x] G0 no-float gate — `blood run weregild.gates.main -- weregild` green (70 files
       scanned).
-- [x] INV-id gate (`--inv-map` over all 9 members) — 845 tests scanned, 0 missing.
+- [x] INV-id gate (`--inv-map` over all 9 members) — 855 tests scanned, 0 missing.
 - [x] API-coverage gate (`--api-coverage weregild`) — 212/212 mapped, 0 uncovered,
       0 stale.
 - [x] TLA+ idempotency model — `bash tools/tla_idempotency.sh`, 4 configs (main + 3
@@ -75,7 +75,7 @@ against the current tree (845 tests); every ticked line names the file or comman
       mutants, `WER-19`); `docs/TLA_BILLING_RUN.md`, `proof/tla_billing_run.json`.
 - [x] SMT proofs — `sh proof/smt/run.sh`, 39 files / 263 checks, 0 failures, all
       obligations `unsat`.
-- [x] Bench baseline `bench/baseline.json` refreshed (48 rows, wave 37) and `bench/ledger.jsonl`
+- [x] Bench baseline `bench/baseline.json` refreshed (49 rows, wave 37) and `bench/ledger.jsonl`
       carries the W19 line; `--compare` passes 3/3 runs, 0 `CHECKSUM_MISMATCH`,
       0 `BENCH_REGRESSION`.
 - [x] CLI build + smoke commands documented in `README.md` and `docs/RELEASE.md`;
