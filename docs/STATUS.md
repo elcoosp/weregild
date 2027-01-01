@@ -42,6 +42,7 @@ cancelled).
 | G-TLA-AUDIT | TLA+ audit chain model: append-only hash chain, tamper detection (7 configs; `docs/TLA_AUDIT_CHAIN.md`) | pass |
 | G-TLA-ALLOC | TLA+ allocation model: largest-remainder allocation conservation and tie rules (configs and mutants; `docs/TLA_ALLOCATION.md`) | pass |
 | G-TLA-VAT | TLA+ VAT table model: table validity and rate/rounding rules (11 configs; `docs/TLA_VAT.md`) | pass |
+| G-TLA-PRORATION | TLA+ proration bounds model: half-open cycles and single-rounding day proration (7 configs; `docs/TLA_PRORATION.md`) | pass |
 | G-TLA-VAT | TLA+ VAT table model: EU-27 codes and basis-point ranges, net/tax/gross and treatment tags against an independent oracle (8 configs; `docs/TLA_VAT.md`) | pass |
 | G-TLA-PRORATION | TLA+ proration bounds model: bounds, full-period identity, DivByZero, monotonicity and independent oracle across all 7 rounding modes (7 configs; `docs/TLA_PRORATION.md`) | pass |
 
@@ -138,8 +139,8 @@ bash tools/ci.sh --db /tmp/wg-ci-db --with-bench --with-cli
 ```
 
 Last full run (2026-12-31, wave 80, Blood 0.0.29, `--with-cli`, bench compare skipped):
-`PASS: weregild release gate (22 steps)` — check, lint, 828 tests, G0 no-float (69 files),
-INV-id, API coverage 210/210, trap audit 188/188, doc counts, SMT 36/252, the ten TLA+
+`PASS: weregild release gate (23 steps)` — check, lint, 828 tests, G0 no-float (69 files),
+INV-id, API coverage 210/210, trap audit 188/188, doc counts, SMT 36/252, the eleven TLA+
 gates (idempotency, credit ledger, settlement, billing run, refund, lifecycle, usage
-idempotency, audit chain, allocation, VAT table) and 67
+idempotency, audit chain, allocation, VAT table, proration) and 67
 adversarial CLI cases all green in one uninterrupted run.

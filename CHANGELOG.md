@@ -1079,3 +1079,6 @@ Two parallel lanes, integrated:
   steps with ten TLA+ models.
 - Totals after the merge: 828 tests, 40 invariants (32 T3, 32 proven, 30 hashed artifacts),
   API coverage 210/210, trap audit 188/188, SMT 37 files / 252 checks, G0 69 files.
+- **TLA+ proration bounds model** (`WER-12`, from `tla/weregild-proration`): 7 configs,
+  `tools/tla_proration.sh`, `docs/TLA_PRORATION.md`, `proof/tla_proration.json`; the release
+  gate is now 23 steps with eleven TLA+ models.
