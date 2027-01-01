@@ -826,3 +826,53 @@ text length. `bench/baseline.json` gains this single row (50 -> 51 rows) from a
 `-k settlement_statement --samples 8 --warmup-ms 50 --min-ms 50` run at 1-minute load 41-60,
 so the observed median (1,608 ns/iter) is a loaded observation, not a publishable timing; the
 budget `budget_ns_billing_settlement_statement = 4826` is ceil(3 x that median).
+
+## Wave 104: baseline counters refreshed (CI bench compare was red)
+
+The public CI run `53135326596` (2027-01-01, the first run after GitHub Actions stopped
+refusing to start jobs) failed its release-gate job at step 51 with
+`CHECKSUM_MISMATCH weregild.bench.bench_billing_run baseline expected=1384 got=1458`.
+`bench/baseline.json` had not been refreshed since wave 90, so it still carried the
+wave-90 `ck`, `insts`, `allocs` and `heap_bytes` of every row; a local full-suite
+`--compare` showed **6** `CHECKSUM_MISMATCH` lines and **13** `BENCH_REGRESSION` alerts.
+
+What moved, and why (all of it is the waves landed since wave 90 adding content, not a
+hot-path regression):
+
+| Benchmark | field | wave-90 baseline | wave-104 baseline | Cause |
+|---|---|---:|---:|---|
+| `bench_billing_run` | ck (PDF bytes) | 1384 | 1458 | wave 102 VAT breakdown rows in the PDF |
+| `bench_billing_run` | insts | 47,171.7 | 49,638.6 | +1 VAT breakdown row per invoice |
+| `bench_billing_run_50` | ck / insts | 4883 / 290,058 | 5104 / 323,090 | same, 50 lines |
+| `bench_wire_encode_book` | ck (wire bytes) | 869 | 1012 | wave 100/101 VAT breakdown in the wire form |
+| `bench_wire_encode_invoice` | ck | 2481 | 2932 | same |
+| `bench_wire_encode_invoice_200` | ck | 24201 | 28612 | same |
+| `bench_wire_encode_invoice_1000` | ck | 120734 | 142745 | same |
+| `bench_wire_decode_invoice` | insts / heap | 26,331 / 9,256 | 41,838 / 16,168 | decoding the breakdown rows |
+| `bench_wire_decode_invoice_200` | insts / heap | 251,058 / 67,136 | 370,841 / 131,392 | same |
+| `bench_wire_decode_invoice_1000` | insts / heap | 1,205,202 / 278,096 | 1,760,509 / 538,960 | same |
+| `bench_wire_decode_book` | insts / heap | 20,318 / 4,904 | 25,516 / 7,592 | same |
+| `bench_store_statement_roundtrip` | heap | 9,994 | 10,389 | wave 97 statement/ageing consistency data |
+| `bench_billing_settlement_statement` | insts | 12,731.7 | 13,638.1 | drift (hot path untouched since wave 90) |
+| `bench_money_mul` | insts | 177.1 | 191.1 | drift (hot path untouched since wave 32) |
+| `bench_proration_change_plan` | insts | 648.9 | 685.2 | drift (hot path untouched since wave 69) |
+| `bench_proration_prorate` | insts | 266.1 | 275.1 | drift (hot path untouched since wave 69) |
+
+The refresh is the wave-88 procedure: one full-suite
+`blood bench weregild.bench --samples 8 --warmup-ms 50 --min-ms 50 --save` run on the
+wave-104 tree (1-minute load 17-19) whose `ck`, `insts`, `allocs`, `heap_bytes` and
+`buffer_copies` were merged into the existing 51 rows. The `batch_ns`, `median_ns`,
+`p95_ns`, `peak_rss_bytes`, `cycles` and `ips` columns stay the previous captures except
+for the five wire rows the compare flagged on wall time
+(`bench_wire_decode_invoice`, `bench_wire_decode_invoice_200`,
+`bench_wire_decode_invoice_1000`, `bench_wire_encode_invoice_200`,
+`bench_wire_encode_invoice_1000`), which took the new run's values; these are loaded
+observations (1-minute load 17-27), **not publishable timings** — the quiet-host numbers
+stay in `bench/quiet/`.
+
+A follow-up `--compare bench/baseline.json` on the refreshed file reported 0
+`CHECKSUM_MISMATCH` and 0 instruction / allocation alerts. It still exited 2, on wall-only
+alerts for `bench_billing_run` and `bench_billing_run_50` with instruction counts held —
+the 1-minute load was 29-35 during that pass, the load-driven case this file has always
+warned about; instruction counts held at 49,717 and 322,894 against the 49,639 and
+323,090 baseline. No wall-clock claim is made from that pass.

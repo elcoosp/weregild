@@ -38,10 +38,12 @@ Benchmarks are recorded as interleaved ABBA ratios in `docs/PERF.md` against
 
 ## What makes up the evidence
 
-- **Tests**: 922 `blood test` declarations across the ten workspace members, every one
-  citing a registered invariant id (`proof/INV_MAP.md`, 0 missing).
-- **Invariants**: 40 in `inv.toml` (T0 6, T2 1, T3 32, T4 1); 32 z3-proven, 30 hashed
-  artifacts whose sha256 is recomputed by the doc-counts gate.
+- **Tests**: 922 `blood test` declarations across the workspace (the gates scan 9 roots;
+  `examples` carries none), every one citing a registered invariant id
+  (`proof/INV_MAP.md`, 0 missing).
+- **Invariants**: 40 in `inv.toml` (T0 6, T2 1, T3 32, T4 1); 32 z3-proven, 30 carrying
+  a recorded `sha256` artifact hash (the doc-counts gate counts the 30 declarations; the
+  hashes themselves were recomputed by hand and match the files under `proof/`).
 - **SMT**: 40 `.smt2` files, 269 checks, all `unsat` (`sh proof/smt/run.sh`).
 - **TLA+**: 41 models with their mutant configs (`tools/tla_*.sh`, every script a
   `run_step` in `tools/ci.sh`).
@@ -56,12 +58,17 @@ Benchmarks are recorded as interleaved ABBA ratios in `docs/PERF.md` against
 ## Caveats
 
 - aorte usage/parse failures return exit code `2` in the measured binary (`no argument`,
-  unknown subcommand/flag, missing flag value); `docs/API.md` prose says aorte parse
-  failures exit `1`. The adversarial script pins the measured behavior (`2`).
+  unknown subcommand/flag, missing flag value); `docs/API.md`, `docs/ERRORS.md` and
+  `docs/LIMITS.md` agree on `2`, and `tools/cli_adversarial.sh` pins it.
 - An unwritable `--out` path exits `1` with no diagnostic line (the CLI maps
   `std.sys.IoError` to status `1` and prints nothing); the script asserts the exit code
   and the absence of crash/trap output.
-- GitHub Actions is billing-blocked on this repository: runs are created and every job
-  fails to start (2027-01-01, 0 steps). The local 53-step gate is the record of truth.
+- GitHub Actions ran again on 2027-01-01 after the account billing block lifted: run
+  `53135326596` (main at `465f4d5`) took the `SMT proofs` job to success and failed the
+  release-gate job at step 51 on a stale benchmark checksum
+  (`CHECKSUM_MISMATCH weregild.bench.bench_billing_run baseline expected=1384 got=1458`,
+  the PDF VAT breakdown rows wave 102 added). `bench/baseline.json` was refreshed from the
+  wave-104 tree (`docs/PERF.md` §"Wave 104"). The local 53-step gate remains the record of
+  truth: it, not the hosted run, is what the numbers above are measured from.
 - `docs/LIMITS.md` lists what weregild does not claim — the ones a release reader should
   know first are repeated in the README and in the `v0.1.1` release notes.
