@@ -1,0 +1,39 @@
+{
+  "gate": "TLA-AGEING",
+  "content": "TLA+ model of weregild accounts-receivable ageing (WER-40) over 21 finite scenarios covering the 0/1/30/31/60/61/90/91 bucket edges, leap and year boundaries, future due dates, partial and fully paid invoices, negative outstanding, negative amounts, malformed dates and extreme years: an independent year-serial day oracle and range-table bucket oracle check calendar-day agreement, sign and bounds, bucket edges, refusals, five fixed-order buckets and exact outstanding totals",
+  "date": "2027-01-01",
+  "toolchain": "0.0.29",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-40"],
+  "evidence": {
+    "gate": "tools/tla_ageing.sh (exit 0; 7 configs)",
+    "model": "specs/weregild_ageing.tla",
+    "configs": [
+      "specs/weregild_ageing.cfg",
+      "specs/weregild_ageing-mutant-off-by-one-day.cfg",
+      "specs/weregild_ageing-mutant-wrong-bucket-edge.cfg",
+      "specs/weregild_ageing-mutant-negative-outstanding.cfg",
+      "specs/weregild_ageing-mutant-missing-bucket.cfg",
+      "specs/weregild_ageing-mutant-sum-mismatch.cfg",
+      "specs/weregild_ageing-mutant-wrong-oracle.cfg"
+    ],
+    "main": "No error has been found; 22 states generated, 21 distinct states found",
+    "mutants": "off-by-one-day (2/2), wrong-bucket-edge (2/2), negative-outstanding (9/9), missing-bucket (1/1 initial), sum-mismatch (1/1 initial) and wrong-oracle (2/2) all violate Inv",
+    "docs": "docs/TLA_AGEING.md",
+    "artifacts": [
+      "specs/weregild_ageing.tla",
+      "specs/weregild_ageing.cfg",
+      "specs/weregild_ageing-mutant-off-by-one-day.cfg",
+      "specs/weregild_ageing-mutant-wrong-bucket-edge.cfg",
+      "specs/weregild_ageing-mutant-negative-outstanding.cfg",
+      "specs/weregild_ageing-mutant-missing-bucket.cfg",
+      "specs/weregild_ageing-mutant-sum-mismatch.cfg",
+      "specs/weregild_ageing-mutant-wrong-oracle.cfg",
+      "tools/tla_ageing.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_AGEING.md"
+    ],
+    "fixed_defects": []
+  }
+}
