@@ -18,14 +18,14 @@ Toolchain: `export PATH="$HOME/.blood/bin:$PATH"` (Blood 0.0.29); z3 at `/opt/ho
 ```
 blood check            -> ok
 blood lint             -> 0 findings
-blood test             -> 922 passed, 0 failed
-blood run weregild.gates.main -- weregild                     -> G0 no-float OK (73 files)
-blood run weregild.gates.main -- --inv-map <9 members>        -> OK (922 tests scanned)
-blood run weregild.gates.main -- --api-coverage weregild      -> OK (226/226)
-blood run weregild.gates.main -- --trap-audit                 -> OK (265 sites, 265 allowlisted)
+blood test             -> 931 passed, 0 failed
+blood run weregild.gates.main -- weregild                     -> G0 no-float OK (74 files)
+blood run weregild.gates.main -- --inv-map <9 members>        -> OK (931 tests scanned)
+blood run weregild.gates.main -- --api-coverage weregild      -> OK (228/228)
+blood run weregild.gates.main -- --trap-audit                 -> OK (295 sites, 295 allowlisted)
 blood run weregild.gates.main -- --doc-counts                 -> OK (quoted counts match the tree)
-sh proof/smt/run.sh                                           -> files=40 checks=269 failed=0
-bash tools/cli_adversarial.sh <cli-binary>                    -> 109 passed, 0 failed
+sh proof/smt/run.sh                                           -> files=41 checks=275 failed=0
+bash tools/cli_adversarial.sh <cli-binary>                    -> 114 passed, 0 failed
 ```
 
 Use an isolated db dir per lane: `blood --db /tmp/wg-<lane>-db ...`.

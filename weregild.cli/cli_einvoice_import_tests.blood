@@ -144,6 +144,7 @@ test "cli einvoice-import refuses a document it cannot map" {
     let xml: str = cii_invoice_xml()
     assert cii_err(xml) == "ok"
     assert cii_err("<Order><cbc:ID>1</cbc:ID></Order>") == "NotUbl"
+    assert cii_err(xml.replace("<cbc:IssueDate>", "<!-- <CreditNote --><cbc:IssueDate>")) == "ok"
     assert cii_err("<Invoice/>") == "MissingNumber"
     assert cii_err("not xml at all") == "BadXml"
     assert cii_err(xml.replace("</Invoice>", "")) == "BadXml"

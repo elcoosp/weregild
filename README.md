@@ -62,10 +62,10 @@ replay: pay=REPLAYED applied_keys=2 status=Paid
 proration: 10/30 of EUR 300.00 = EUR 100.00
 usage: api_calls quantity=25.00 tiers=2 [EUR 1.00,EUR 0.75] charge=EUR 1.75 ingest=Accepted/Duplicate/Accepted
 fx: EUR 480.00 -> USD 519.50
-audit: entries=2 verified=true digest=93a19dacdb7229dd1968623a0d3a5489318b86f931e2f038b3ea36ab861fdb27
-billing: INV-2026-002 applied=true lines=2 subtotal=EUR 201.75 tax=EUR 40.35 total=EUR 269.10
-pdf: wrote /tmp/wg-example.pdf bytes=1321
-store: reloaded INV-2026-002 status=Issued lines=2 total=EUR 269.10
+audit: entries=2 verified=true digest=93a19dacdb7229dd1968553a0d3a5489228b86f931e2f038b3ea36ab861fdb27
+billing: INV-2026-002 applied=true lines=2 subtotal=EUR 201.75 tax=EUR 40.35 total=EUR 242.10
+pdf: wrote /tmp/weregild-example.pdf bytes=1395
+store: reloaded INV-2026-002 status=Issued lines=2 total=EUR 242.10
 done
 ```
 

@@ -1841,22 +1841,31 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs } {
 /// credit note the referenced invoice). A `CreditNote` root is read as a credit note and
 /// anything else as an invoice, so a foreign root fails `UblError.NotUbl` (WER-41).
 priv fn einvoice_import_output(text: str, json: bool) -> str fails { weregild.einvoice.UblError, decimal.InvalidScale, std.Overflow } {
-    if text.contains("<CreditNote") {
-        let read: weregild.einvoice.ImportedCreditNote<weregild.currency.EUR> = weregild.einvoice.parse_ubl_credit_note(text, move weregild.currency.EUR {})?
-        if json {
-            let out: str = weregild.wire.encode_credit_note(read.note)
-            out.push("\n")
-            return out
+    let as_invoice: Option<weregild.einvoice.ImportedInvoice<weregild.currency.EUR>> = try {
+        .Some(weregild.einvoice.parse_ubl(text.clone(), move weregild.currency.EUR {})?)
+    } catch {
+        weregild.einvoice.UblError.NotUbl => .None,
+        _ => ?,
+    }
+    match as_invoice {
+        .Some(read) => {
+            if json {
+                let out: str = weregild.wire.encode_invoice(read.invoice)
+                out.push("\n")
+                return out
+            }
+            let totals: weregild.invoice.Totals<weregild.currency.EUR> = read.invoice.totals()?
+            "invoice: ${echo_arg(read.invoice.number)} date=${echo_arg(read.issue_date)} currency=EUR lines=${read.invoice.lines.len()} subtotal=${weregild.money.Money.format(totals.subtotal)} tax=${weregild.money.Money.format(totals.tax)} total=${weregild.money.Money.format(totals.total)} seller=${echo_arg(read.seller.name)} buyer=${echo_arg(read.buyer.name)}\n"
         }
-        let totals: weregild.invoice.Totals<weregild.currency.EUR> = read.note.totals()?
-        return "credit note: ${echo_arg(read.note.number)} invoice=${echo_arg(read.note.invoice_number)} date=${echo_arg(read.issue_date)} currency=EUR lines=${read.note.lines.len()} total=${weregild.money.Money.format(totals.total)} seller=${echo_arg(read.seller.name)} buyer=${echo_arg(read.buyer.name)}\n"
+        .None => {
+            let read: weregild.einvoice.ImportedCreditNote<weregild.currency.EUR> = weregild.einvoice.parse_ubl_credit_note(text, move weregild.currency.EUR {})?
+            if json {
+                let out: str = weregild.wire.encode_credit_note(read.note)
+                out.push("\n")
+                return out
+            }
+            let totals: weregild.invoice.Totals<weregild.currency.EUR> = read.note.totals()?
+            "credit note: ${echo_arg(read.note.number)} invoice=${echo_arg(read.note.invoice_number)} date=${echo_arg(read.issue_date)} currency=EUR lines=${read.note.lines.len()} total=${weregild.money.Money.format(totals.total)} seller=${echo_arg(read.seller.name)} buyer=${echo_arg(read.buyer.name)}\n"
+        }
     }
-    let read: weregild.einvoice.ImportedInvoice<weregild.currency.EUR> = weregild.einvoice.parse_ubl(text, move weregild.currency.EUR {})?
-    if json {
-        let out: str = weregild.wire.encode_invoice(read.invoice)
-        out.push("\n")
-        return out
-    }
-    let totals: weregild.invoice.Totals<weregild.currency.EUR> = read.invoice.totals()?
-    "invoice: ${echo_arg(read.invoice.number)} date=${echo_arg(read.issue_date)} currency=EUR lines=${read.invoice.lines.len()} subtotal=${weregild.money.Money.format(totals.subtotal)} tax=${weregild.money.Money.format(totals.tax)} total=${weregild.money.Money.format(totals.total)} seller=${echo_arg(read.seller.name)} buyer=${echo_arg(read.buyer.name)}\n"
 }
