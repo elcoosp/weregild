@@ -62,7 +62,7 @@ replay: pay=REPLAYED applied_keys=2 status=Paid
 proration: 10/30 of EUR 300.00 = EUR 100.00
 usage: api_calls quantity=25.00 tiers=2 [EUR 1.00,EUR 0.75] charge=EUR 1.75 ingest=Accepted/Duplicate/Accepted
 fx: EUR 480.00 -> USD 519.50
-audit: entries=2 verified=true digest=93a19dacdb7229dd1968553a0d3a5489228b86f932e2f038b3ea36ab861fdb27
+audit: entries=2 verified=true digest=93a19dacdb7229dd1968553a0d3a5489228b86f931e2f038b3ea36ab861fdb27
 billing: INV-2026-002 applied=true lines=2 subtotal=EUR 201.75 tax=EUR 40.35 total=EUR 242.10
 pdf: wrote /tmp/weregild-example.pdf bytes=1395
 store: reloaded INV-2026-002 status=Issued lines=2 total=EUR 242.10
@@ -83,7 +83,7 @@ done
   with the same single-rounding lines, and a `CreditLedger` numbers notes sequentially,
   replays a recorded idempotency key and refuses a cumulative over-credit past the invoice
   gross.
-- **E-invoice export and import** — a UBL 2.1 / EN 16932 invoice and credit-note XML writer
+- **E-invoice export and import** — a UBL 2.1 / EN 16931 invoice and credit-note XML writer
   over the invoice arithmetic, with every field XML-escaped and byte-deterministic output,
   and a reader (`parse_ubl`, `parse_ubl_credit_note`) that round-trips it and refuses, with
   a declared `UblError`, any document outside the mapped subset.
