@@ -8,7 +8,7 @@ This lane adds machine-checked SMT proofs for the arithmetic core of WER-06,
 WER-07, WER-11 and WER-12. They are **unbounded integer** proofs (`QF_NIA` over
 `Z`), not bitvector proofs and not bounded enumerations; every quantified
 statement is proved over all integers in the stated domain (see §4 for the
-overflow caveat). All 258 `(check-sat)` obligations across the 38-file suite answer `unsat`.
+overflow caveat). All 263 `(check-sat)` obligations across the 39-file suite answer `unsat`.
 
 ## 1. What is proved
 
@@ -27,9 +27,9 @@ overflow caveat). All 258 `(check-sat)` obligations across the 38-file suite ans
 | WER-11 | `proof/smt/wer11_tax_monotone.smt2` | 2 | `gross = net + round(net·bps/10000)`: `gross ≥ net` for `net ≥ 0, bps ≥ 0`; `gross` is non-decreasing in `net`; every rounding mode. |
 | WER-12 | `proof/smt/wer12_proration_bounds.smt2` | 2 | For `amount A ≥ 0`, `total T > 0`, `0 ≤ kept K ≤ T`: `0 ≤ round(A·K/T) ≤ A`; full-period identity `round(A·T/T) = A` (`K = T`); every rounding mode. |
 
-Total for the whole current suite: 38 files, 258 obligations, 0 `sat`, 0 `unknown`.
+Total for the whole current suite: 39 files, 263 obligations, 0 `sat`, 0 `unknown`.
 The table above lists the arithmetic-core files (WER-06/07/11/12); later lanes add WER-01,
-02, 04, 05, 08, 13-16, 19, 22, 23, 24, 26-31, 34, 38 and 40 files with the same `unsat` outcome.
+02, 04, 05, 08, 13-16, 19, 22, 23, 24, 26-31, 34, 37, 38 and 40 files with the same `unsat` outcome.
 
 ## 2. Encoding and assumptions
 
@@ -121,7 +121,7 @@ unsat wer07_allocate_n2.smt2 (4 checks)
 unsat wer07_allocate_n8.smt2 (4 checks)
 unsat wer07_allocate_n9.smt2 (4 checks)
 ...
-files=38 checks=258 failed=0
+files=39 checks=263 failed=0
 ```
 
 An individual file can also be checked with
@@ -363,10 +363,25 @@ proof assumes unbounded integers (same `i64` caveat as §5).
 |---|---|---:|---|
 | WER-38 | `proof/smt/wer38_fee_bound.smt2` | 6 | Unbounded-integer model of the fee computation in `reconcile.settle_with_fee`: for a payment `A >= 1` and an accepted rate `0 <= bps <= 10000`, the fee `F = round(bps/10000 * A)` is encoded as the Euclidean quotient of `bps*A + d` by `10000` with a rounding adjustment `0 <= d < 10000` (`bps*A + d = 10000*F + R`, `0 <= R < 10000`), which covers half-even, half-up and down in one bound. Proved: `0 <= F <= A`; `(A - F) + F = A`; the net is non-negative and the caller's `net > 0` guard is exactly `F < A`; a rate above `10000` bps always has `F >= A`, so the `net > 0` guard fails and no valid call has `bps > 10000`; a zero rate leaves the payment untouched (`F = 0`, net `= A`); and for `bps1 <= bps2` with the same rounding adjustment `d`, `F1 <= F2` (monotone rate). |
 
-`sh proof/smt/run.sh` reports `files=38 checks=258 failed=0` under Z3 `5.5.0 - 64 bit`.
+`sh proof/smt/run.sh` reports `files=39 checks=263 failed=0` under Z3 `5.5.0 - 64 bit`.
 Each obligation's preconditions plus body were checked satisfiable in a temporary copy
 (6 `sat`, removed, not committed), so the `unsat` answers are not vacuous. Because
 `bps*A` is a symbolic product the file uses `(set-logic QF_NIA)`; the model abstracts
 the decimal fee computation into an integer `F` and assumes unbounded integers (same
 `i64` caveat as §5). The rounding-mode equality and `std.Malformed` paths are covered by
 the WER-38 unit tests (`weregild/fee_tests.blood`).
+
+## 15. Wave 83 lane B addition: WER-37 converted settlement cascade
+
+| INV | file | checks | statement |
+|---|---|---:|---|
+| WER-37 | `proof/smt/wer37_converted_cascade.smt2` | 5 | Unbounded-integer model of `reconcile.settle_converted` feeding the `settle_core` cascade of `weregild/reconcile.blood`: two symbolic invoices with grosses `g1, g2 >= 0`, two converted payments `p, q >= 0` (conversion is one WER-14 rounding, proved in `wer14_fx_identity_bounds.smt2`; the converted integer is the input here), and a symbolic reference order `r1, r2 in {0,1,2}` (invoice 1, invoice 2, or none) with the `remaining > 0` guards of the implementation. Proved: total applied never exceeds `p + q`; each invoice stays inside `[0, gross]` after the cascade; the leftover equals `sum(P) - sum(paid_i)` and is non-negative; a payment converted to zero or below credits no invoice from any in-range settled state; and `sum(paid_i) + leftover = sum(P)` with the leftover equal to the converted money above the total gross (no rounding residue, independent of the reference order). |
+
+`sh proof/smt/run.sh` reports `files=39 checks=263 failed=0` under Z3
+`5.5.0 - 64 bit`. Each obligation's preconditions plus body were checked satisfiable
+in a temporary copy (5 `sat`, removed, not committed), so the `unsat` answers are not
+vacuous. The model fixes the count at two invoices and two payments and abstracts the
+conversion into the converted integer `P`, which is validated and refused if `<= 0`
+by `settle_converted`; the currency table lookup and the seven rounding modes are
+covered by the WER-37 tests and the WER-14 SMT file, and the proof assumes unbounded
+integers (same `i64` caveat as §5).

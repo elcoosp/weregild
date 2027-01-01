@@ -445,7 +445,7 @@ artifact = "proof/wer37_fx_settle.json"
 artifact_hash = "sha256:a70ae55938c757004ccb11535990a2423a53553fe038dd8c2bd23444efbec8f6"
 gate = "G6"
 status = "proven"
-extra_artifacts = ["proof/tla_fx_settle.json"]
+extra_artifacts = ["proof/tla_fx_settle.json", "proof/smt/wer37_converted_cascade.smt2"]
 
 [[inv]]
 id = "WER-38"
