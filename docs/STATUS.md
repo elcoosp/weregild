@@ -45,13 +45,6 @@ cancelled).
 | G-TLA-PRORATION | TLA+ proration bounds model: half-open cycles and single-rounding day proration (7 configs; `docs/TLA_PRORATION.md`) | pass |
 | G-TLA-STORE-LOCK | TLA+ store single-writer lock model: mutual exclusion, release, stale-lock TTL (7 configs; `docs/TLA_STORE_LOCK.md`) | pass |
 | G-TLA-AGEING | TLA+ ageing buckets model: bucket partition, totals and boundaries (7 configs; `docs/TLA_AGEING.md`) | pass |
-| G-TLA-VAT | TLA+ VAT table model: EU-27 codes and basis-point ranges, net/tax/gross and treatment tags against an independent oracle (8 configs; `docs/TLA_VAT.md`) | pass |
-<<<<<<< HEAD
-| G-TLA-PRORATION | TLA+ proration bounds model: bounds, full-period identity, DivByZero, monotonicity and independent oracle across all 7 rounding modes (7 configs; `docs/TLA_PRORATION.md`) | pass |
-||||||| 39cc2d9
-=======
-| G-TLA-STORE-LOCK | TLA+ store single-writer lock model: one holder, failed-acquire no-mutation, idempotent release and accurate reporting against an independent oracle (7 configs; `docs/TLA_STORE_LOCK.md`) | pass |
->>>>>>> tla/weregild-store-lock
 
 ## Test totals
 
