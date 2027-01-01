@@ -1,0 +1,45 @@
+{
+  "gate": "TLA-INVOICE-NUMBER",
+  "content": "TLA+ model of weregild invoice-book numbering (WER-22) over two books (prefixes INV and CR), counters bounded at 6, at most 3 operations: sequential and concurrent issuance, durable persistence and reopen, PREFIX-%06d zero-padded formatting, width bound, overflow guard and an independent numbering oracle, with 8 mutants",
+  "date": "2027-01-01",
+  "toolchain": "0.0.29",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-22"],
+  "evidence": {
+    "gate": "tools/tla_invoice_number.sh (exit 0; 9 configs)",
+    "model": "specs/weregild_invoice_number.tla",
+    "configs": [
+      "specs/weregild_invoice_number.cfg",
+      "specs/weregild_invoice_number-mutant-skip-number.cfg",
+      "specs/weregild_invoice_number-mutant-duplicate-number.cfg",
+      "specs/weregild_invoice_number-mutant-wrong-padding.cfg",
+      "specs/weregild_invoice_number-mutant-shared-counter.cfg",
+      "specs/weregild_invoice_number-mutant-rollback-gap.cfg",
+      "specs/weregild_invoice_number-mutant-oracle-non-identity.cfg",
+      "specs/weregild_invoice_number-mutant-lost-update.cfg",
+      "specs/weregild_invoice_number-mutant-overflow-accepted.cfg"
+    ],
+    "main": "No error has been found; 89 states generated, 41 distinct states found",
+    "mutants": "skip-number (2/2), duplicate-number (6/6), wrong-padding (1/1 initial state), shared-counter (7/7), rollback-gap (10/10), oracle-non-identity (1/1 initial state), lost-update (4/4) and overflow-accepted (1/1 initial state) all violate Inv (TLC exit 12)",
+    "oracle": "independent numbering oracle OracleFormat built by repeated division by ten (Digits) and Repeat zero-padding to six; implementation path ImplBodyW extracts six fixed decimal positions by powers of ten; mutant-oracle-non-identity (off by one) proves the agreement invariants are not an identity copy",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
+    "docs": "docs/TLA_INVOICE_NUMBER.md",
+    "artifacts": [
+      "specs/weregild_invoice_number.tla",
+      "specs/weregild_invoice_number.cfg",
+      "specs/weregild_invoice_number-mutant-skip-number.cfg",
+      "specs/weregild_invoice_number-mutant-duplicate-number.cfg",
+      "specs/weregild_invoice_number-mutant-wrong-padding.cfg",
+      "specs/weregild_invoice_number-mutant-shared-counter.cfg",
+      "specs/weregild_invoice_number-mutant-rollback-gap.cfg",
+      "specs/weregild_invoice_number-mutant-oracle-non-identity.cfg",
+      "specs/weregild_invoice_number-mutant-lost-update.cfg",
+      "specs/weregild_invoice_number-mutant-overflow-accepted.cfg",
+      "tools/tla_invoice_number.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_INVOICE_NUMBER.md"
+    ],
+    "fixed_defects": []
+  }
+}
