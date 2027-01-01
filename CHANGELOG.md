@@ -1178,3 +1178,18 @@ Two parallel lanes, integrated:
   total) and a fix so the `--out` confirmation no longer truncates long paths.
 - Totals after the merge: 869 tests, 40 invariants (32 T3, 32 proven, 30 hashed artifacts),
   API coverage 216/216, trap audit 199/199, SMT 39 files / 263 checks, 49 bench rows.
+
+## Wave 87 — fee schedule at settlement and a statement-store benchmark row
+
+- **Fee schedule** (`WER-38`, `weregild.reconcile`): `FeeSchedule { bps, floor_minor }` and
+  `settle_scheduled(payments, invoices, schedule, rounding, cur)` — per payment the fee is
+  the larger of the basis-point charge (rounded once into the currency's minor unit) and the
+  floor; the net is applied with the WER-34 rules. `bps > 10000`, a negative floor and a
+  payment absorbed by the fee all fail `std.Malformed`; `bps 0 / floor 0` settles exactly like
+  `settle`. 5 new tests; `docs/LIMITS.md` now says an absolute/floor schedule is bundled while
+  per-payment fee recording in the journal is still absent.
+- **Benchmark**: `bench_store_statement_roundtrip` times a `save_statement` + `load_statement`
+  pair over MemFs; `bench/baseline.json` 49 → 50 rows and
+  `budget_ns_store_statement_roundtrip = 126592`.
+- Totals after the merge: 874 tests, 40 invariants (32 T3, 32 proven, 30 hashed artifacts),
+  API coverage 217/217, trap audit 203/203, SMT 39 files / 263 checks, 50 bench rows.

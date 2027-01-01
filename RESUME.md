@@ -11,7 +11,7 @@ Toolchain: `export PATH="$HOME/.blood/bin:$PATH"` (Blood 0.0.29); z3 at `/opt/ho
   waves 26–70). Ten workspace members: `weregild`, `weregild.model`, `weregild.bench`,
   `weregild.gates`, `weregild.pdf`, `weregild.cli`, `weregild.billing`, `weregild.store`,
   `weregild.fuzz`, `examples`.
-- Registry: `inv.toml` 40 invariants (WER-01..WER-40). 869 tests, 216/216 API coverage,
+- Registry: `inv.toml` 40 invariants (WER-01..WER-40). 874 tests, 217/217 API coverage,
   174 trap sites allowlisted, z3 SMT 39 files / 263 checks unsat, 48 bench rows.
 
 ## Gate (wave 80, `tools/ci.sh` runs the same steps; last full run: 29 steps PASS with `--with-cli`)
@@ -19,11 +19,11 @@ Toolchain: `export PATH="$HOME/.blood/bin:$PATH"` (Blood 0.0.29); z3 at `/opt/ho
 ```
 blood check            -> ok
 blood lint             -> 0 findings
-blood test             -> 869 passed, 0 failed
+blood test             -> 874 passed, 0 failed
 blood run weregild.gates.main -- weregild                     -> G0 no-float OK (71 files)
-blood run weregild.gates.main -- --inv-map <9 members>        -> OK (869 tests scanned)
-blood run weregild.gates.main -- --api-coverage weregild      -> OK (216/216)
-blood run weregild.gates.main -- --trap-audit                 -> OK (199 sites, 199 allowlisted)
+blood run weregild.gates.main -- --inv-map <9 members>        -> OK (874 tests scanned)
+blood run weregild.gates.main -- --api-coverage weregild      -> OK (217/217)
+blood run weregild.gates.main -- --trap-audit                 -> OK (203 sites, 203 allowlisted)
 blood run weregild.gates.main -- --doc-counts                 -> OK (quoted counts match the tree)
 sh proof/smt/run.sh                                           -> files=36 checks=263 failed=0
 bash tools/cli_adversarial.sh <cli-binary>                    -> 67 passed, 0 failed
@@ -46,7 +46,7 @@ Use an isolated db dir per lane: `blood --db /tmp/wg-<lane>-db ...`.
   buffer; store `esc`/`unesc` fast paths, tab-scan row parsing, consumed rows, direct buffer
   writes; PDF `clip_text`/`push_escaped_text` fast paths; shared `line_item_row`; wire path
   proven to sit at the std JSON codec floor (`bench/wire_profile.sh`).
-- `bench/baseline.json` refreshed twice (49 rows); its `median_ns` columns are loaded values.
+- `bench/baseline.json` refreshed twice (50 rows); its `median_ns` columns are loaded values.
 - Defects fixed: `InvoiceBook.next_number` overflow at the `u64` ceiling (now fails
   `std.Overflow`), store loaders now enforce the 64 KiB field bound, `billing.run` no longer
   mutates the caller's book on a failed run, CLI `fx` single rounding and negative-amount
