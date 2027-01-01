@@ -1941,7 +1941,7 @@ pub fn load_refund_journal<C: weregild.currency.Currency + std.Copy>(
         .Some(v) => v,
         .None => fail std.Malformed { at: 0u64 }
     }
-    if settle_count > rows.len() - 3u64 {
+    if settle_count > rows.len() - 4u64 {
         fail std.Malformed { at: 0u64 }
     }
     let settlements: Vec<weregild.Settlement> = Vec.with_capacity(settle_count)
@@ -2166,7 +2166,7 @@ pub fn load_settled_journal<C: weregild.currency.Currency + std.Copy>(
         .Some(v) => v,
         .None => fail std.Malformed { at: 0u64 }
     }
-    if settle_count > rows.len() - 3u64 {
+    if settle_count > rows.len() - 4u64 {
         fail std.Malformed { at: 0u64 }
     }
     let settlements: Vec<weregild.Settlement> = Vec.with_capacity(settle_count)

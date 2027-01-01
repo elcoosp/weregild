@@ -1210,7 +1210,7 @@ Two parallel lanes, integrated:
   `bench_money_format`, `bench_usage_ingest` and `bench_usage_rate` inst baselines were
   refreshed (568.64→603.38, 162.22→185.56, 859.90→893.50) and a full compare now exits 0.
 - **Two more TLA+ models**: invoice numbering (`WER-22`, 9 configs) and credit conservation
-  (`WER-29`, 7 configs); the release gate is now 32 steps with nineteen TLA+ models.
+  (`WER-29`, 7 configs); the release gate is now 31 steps with `--with-cli` (32 with `--with-bench`) and nineteen TLA+ models.
 - Totals after the merge: 884 tests, 40 invariants (32 T3, 32 proven, 30 hashed artifacts),
   API coverage 218/218, trap audit 232/232, SMT 39 files / 263 checks, 50 bench rows, G0 72
   files.

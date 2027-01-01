@@ -154,6 +154,12 @@ test "store settled journal loader refuses tampered fee rows and absent sections
         let bad_settle = "${dir}/bad-settle.wg"
         std.sys.Fs.write_atomic(bad_settle, std.bytes.of_str("WEREGILD-STORE\t1\n@settled\nCUR\tEUR\nUNAPPLIED\t0\nSETTLES\t1\nSETTLE\tINV-A\t10000\t11000\t0\nFEES\t1\nFEE\tINV-A\t290\n"))?
         assert sjd_rejected(bad_settle)
+        let no_fees_row = "${dir}/no-fees.wg"
+        std.sys.Fs.write_atomic(no_fees_row, std.bytes.of_str("WEREGILD-STORE\t1\n@settled\nCUR\tEUR\nUNAPPLIED\t0\nSETTLES\t1\nSETTLE\tINV-A\t10000\t9710\t290\n"))?
+        assert sjd_rejected(no_fees_row)
+        let real_count = "${dir}/real-count.wg"
+        std.sys.Fs.write_atomic(real_count, std.bytes.of_str("WEREGILD-STORE\t1\n@settled\nCUR\tEUR\nUNAPPLIED\t0\nSETTLES\t2\nSETTLE\tINV-A\t10000\t9710\t290\n"))?
+        assert sjd_rejected(real_count)
     } catch {
         _ => assert false
     }

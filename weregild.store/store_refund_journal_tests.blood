@@ -114,6 +114,8 @@ test "store refund journal loader refuses corrupt and truncated documents" {
         assert rjt_rejected("${dir}/extra-field.wg")
         std.sys.Fs.write_atomic("${dir}/truncated.wg", std.bytes.of_str(good_text[0u64..good_text.len() - 4u64].clone()))?
         assert rjt_rejected("${dir}/truncated.wg")
+        std.sys.Fs.write_atomic("${dir}/no-refunds-row.wg", std.bytes.of_str("WEREGILD-STORE\t1\n@refunds\nCUR\tEUR\nUNAPPLIED\t0\nSETTLES\t1\nSETTLE\tINV-A\t10000\t4000\t6000\n"))?
+        assert rjt_rejected("${dir}/no-refunds-row.wg")
         std.sys.Fs.write_atomic("${dir}/empty-reason.wg", std.bytes.of_str(std.text.replace(good_text, "duplicate charge", "   ")))?
         assert rjt_rejected("${dir}/empty-reason.wg")
         std.sys.Fs.write_atomic("${dir}/empty-inv.wg", std.bytes.of_str(std.text.replace(good_text, "REFUND\tINV-A\t1500", "REFUND\t\t1500")))?
