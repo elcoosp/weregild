@@ -71,6 +71,7 @@ cancelled).
 | G-TLA-TOTALS | TLA+ invoice totals conservation model: subtotal = sum(line net), tax = sum(line tax), total = sum(line gross) = subtotal + tax exactly in minor units, single per-line rounding and no drift loss against an independent oracle (7 configs; `docs/TLA_TOTALS.md`) | pass |
 | G-TLA-ANCHOR | TLA+ external audit anchor model: verify iff root+size+keyed mac match, rollback/extension/rewrite/wrong-key rejected against an independent oracle (9 configs; `docs/TLA_ANCHOR.md`) | pass |
 | G-TLA-INV-SCANNER | TLA+ INV-id scanner model: title/preceding/body id counting, dedup and near-miss rejection against an independent line-level oracle (8 configs; `docs/TLA_INV_SCANNER.md`) | pass |
+| G-TLA-NO-FLOAT | TLA+ no-float scanner model: forbidden token occurrence counting and order, comment/string/raw-string skipping, near-miss rejection and exact identifier decision against an independent fixture oracle (10 configs; `docs/TLA_NO_FLOAT.md`) | pass |
 
 ## Test totals
 
@@ -165,8 +166,8 @@ bash tools/ci.sh --db /tmp/wg-ci-db --with-bench --with-cli
 ```
 
 Last full run (2027-01-01, wave 94, Blood 0.0.29, `--with-cli`, bench compare skipped):
-`PASS: weregild release gate (50 steps)` — check, lint, 910 tests, G0 no-float (73 files),
-INV-id, API coverage 222/222, trap audit 243/243, doc counts, SMT 40/269, the thirty-eight TLA+
+`PASS: weregild release gate (51 steps)` — check, lint, 910 tests, G0 no-float (73 files),
+INV-id, API coverage 222/222, trap audit 243/243, doc counts, SMT 40/269, the thirty-nine TLA+
 gates (idempotency, credit ledger, settlement, billing run, refund, lifecycle, usage
 idempotency, audit chain, allocation, VAT table, proration, store lock, ageing, fee
 settlement, cross-currency settlement, reconciliation journal, reconciliation matching,

@@ -63,8 +63,8 @@ below describes `main`, so shipping the current tree means a fresh tag (recommen
 
 - [x] `check` — 10 workspace members ok.
 - [x] `lint` — 0 findings.
-- [x] `test` — 910 tests passed, 0 failed; `bash tools/ci.sh --with-cli` runs 50 steps
-      and prints `PASS: weregild release gate (50 steps)` on the `main` tree at `f24d6b2`
+- [x] `test` — 910 tests passed, 0 failed; `bash tools/ci.sh --with-cli` runs 51 steps
+      and prints `PASS: weregild release gate (51 steps)` on the `main` tree at `f24d6b2`
       (wave 92 run, log `/tmp/wg-ci-92b.log` on the build host).
 - [x] Trap-audit gate (`--trap-audit`) — 243 sites, 243 allowlisted, 0 unreviewed, 0 stale.
 - [x] G0 no-float gate — `blood run weregild.gates.main -- weregild` green (73 files
