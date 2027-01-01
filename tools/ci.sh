@@ -127,6 +127,7 @@ run_step "TLA+ ageing model" bash tools/tla_ageing.sh
 run_step "TLA+ cycle geometry model" bash tools/tla_cycle.sh
 run_step "TLA+ fee model" bash tools/tla_fee.sh
 
+run_step "TLA+ FX conversion model" bash tools/tla_fx.sh
 run_step "TLA+ fx settlement model" bash tools/tla_fx_settle.sh
 run_step "TLA+ reconciliation journal model" bash tools/tla_recon_journal.sh
 run_step "TLA+ reconciliation match model" bash tools/tla_reconcile_match.sh

@@ -1,0 +1,41 @@
+{
+  "gate": "TLA-FX",
+  "content": "TLA+ model of weregild FX conversion (WER-14) over a finite currency table {EUR, USD, GBP, JPY, KWD} plus absent codes (ZZZ, usd): conversion through the EUR cross with a single half-even rounding into the target minor unit, the rounding-error bound of half a target minor unit, exact from==to identity across currencies, absent/unknown currency failing std.Malformed, and agreement with an independent exact rational oracle",
+  "date": "2027-01-01",
+  "toolchain": "0.0.29",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-14"],
+  "evidence": {
+    "gate": "tools/tla_fx.sh (exit 0; 7 configs)",
+    "model": "specs/weregild_fx.tla",
+    "configs": [
+      "specs/weregild_fx.cfg",
+      "specs/weregild_fx-mutant-double-rounding.cfg",
+      "specs/weregild_fx-mutant-identity-broken.cfg",
+      "specs/weregild_fx-mutant-unknown-accepted.cfg",
+      "specs/weregild_fx-mutant-wrong-scale.cfg",
+      "specs/weregild_fx-mutant-wrong-tie-direction.cfg",
+      "specs/weregild_fx-mutant-oracle-non-identity.cfg"
+    ],
+    "main": "No error has been found; 540 states generated, 539 distinct states found",
+    "mutants": "double-rounding (106/106), identity-broken (1/1), unknown-accepted (56/56), wrong-scale (34/34), wrong-tie-direction (40/40) and oracle-non-identity (1/1) all violate Inv (TLC exit 12)",
+    "oracle": "independent exact rational candidate search (OracleCandidates/OracleDist/OracleBest, never calling ImplRound) plus an independent error-bound re-derivation; mutant-oracle-non-identity proves the oracle is not an identity copy",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
+    "docs": "docs/TLA_FX.md",
+    "artifacts": [
+      "specs/weregild_fx.tla",
+      "specs/weregild_fx.cfg",
+      "specs/weregild_fx-mutant-double-rounding.cfg",
+      "specs/weregild_fx-mutant-identity-broken.cfg",
+      "specs/weregild_fx-mutant-unknown-accepted.cfg",
+      "specs/weregild_fx-mutant-wrong-scale.cfg",
+      "specs/weregild_fx-mutant-wrong-tie-direction.cfg",
+      "specs/weregild_fx-mutant-oracle-non-identity.cfg",
+      "tools/tla_fx.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_FX.md"
+    ],
+    "fixed_defects": []
+  }
+}

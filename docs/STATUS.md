@@ -48,6 +48,7 @@ cancelled).
 | G-TLA-AGEING | TLA+ ageing buckets model: bucket partition, totals and boundaries (7 configs; `docs/TLA_AGEING.md`) | pass |
 | G-TLA-CYCLE | TLA+ cycle geometry and subscription status model: exact days/overlap/contains, saturation, allowed transitions (8 configs; `docs/TLA_CYCLE.md`) | pass |
 | G-TLA-FEE | TLA+ payment-processor fee model: net bounds, rate/net rejection, single rounding, zero-rate identity with settle and settlement bounds against an independent oracle (8 configs; `docs/TLA_FEE.md`) | pass |
+| G-TLA-FX | TLA+ FX conversion model: single rounding into the target minor unit, half-minor-unit error bound, exact from==to identity across currencies, absent currency fails `std.Malformed` and agreement against an independent exact rational oracle (7 configs; `docs/TLA_FX.md`) | pass |
 | G-TLA-FX-SETTLE | TLA+ cross-currency settlement model: single-rounding conversion and settlement bounds against an independent oracle (8 configs; `docs/TLA_FX_SETTLE.md`) | pass |
 | G-TLA-RECON-JOURNAL | TLA+ reconciliation journal model: resume, prior validation and journal invariants (9 configs; `docs/TLA_RECON_JOURNAL.md`) | pass |
 | G-TLA-RECONCILIATION-MATCH | TLA+ reconciliation matching model: payment to invoice matching, uniqueness and unapplied money (7 configs; `docs/TLA_RECONCILE_MATCH.md`) | pass |
