@@ -27,10 +27,16 @@ pub fn Payment.new<C: weregild.currency.Currency + std.Copy>(
     Payment { date: date.clone(), amount: amount, reference: reference.clone() }
 }
 
-/// Parses a bank-statement extract as comma-separated `date,amount,reference` rows (LF or
-/// CRLF, an optional leading `date,amount,reference` header, blank rows ignored, fields
-/// trimmed and never quoted or escaped — a field containing a comma or a double quote is
-/// refused).
+/// Parses a bank-statement extract as three-column rows (LF or CRLF, blank rows ignored,
+/// fields trimmed). The field separator is sniffed from the first non-blank row — comma,
+/// semicolon or tab, whichever splits that row into exactly three fields — so a
+/// semicolon-delimited export carrying comma decimals (`2026-01-05;1 234,56;INV-1` under
+/// `fr-FR`) reads like a comma-delimited one. A field may be wrapped in double quotes with
+/// `""` standing for one literal quote (`"INV-1, part 2"`), so a separator inside a
+/// reference is safe; a quote that is not at the start of a field, or one that never
+/// closes, fails `std.Malformed`. The first non-blank row may be a header naming `date`,
+/// `amount` and `reference` in any order (case-insensitive), which maps the columns; a row
+/// without such a header is read positionally as `date,amount,reference`.
 /// The amount is read with `weregild.format.parse_money` under `locale_tag` and must be
 /// positive; the date must be a real calendar date. A row with the wrong number of fields,
 /// a bad date, a non-positive or unparseable amount, a locale tag glotte refuses, or digits
@@ -43,28 +49,40 @@ pub fn parse_payments<C: weregild.currency.Currency + std.Copy>(
     let out: Vec<Payment<C>> = Vec.new<Payment<C>>()
     let rows: Vec<str> = text.split("\n")
     let head_pending: bool = true
+    let first_row: bool = true
+    let delim: u8 = 44u8
+    let date_col: u64 = 0u64
+    let amount_col: u64 = 1u64
+    let ref_col: u64 = 2u64
     for raw in rows {
         let raw_row: str = rc_trim_cr(raw)
         let row: str = rc_strip_bom(raw_row)
         if row.len() == 0u64 {
             continue
         }
-        let fields: Vec<str> = row.split(",")
+        if first_row {
+            first_row = false
+            delim = rc_pick_delim(row)?
+        }
+        let fields: Vec<str> = rc_split_row(row, delim)?
         if fields.len() != 3u64 {
             fail std.Malformed { at: 0u64 }
         }
-        let date: str = rc_trim(fields[0u64])
-        let amount_text: str = rc_trim(fields[1u64])
-        let reference: str = rc_trim(fields[2u64])
         if head_pending {
             head_pending = false
-            if date == "date" && amount_text == "amount" && reference == "reference" {
-                continue
+            match rc_header_cols(rc_trim(fields[0u64]), rc_trim(fields[1u64]), rc_trim(fields[2u64])) {
+                .Some(cols) => {
+                    date_col = cols.0
+                    amount_col = cols.1
+                    ref_col = cols.2
+                    continue
+                },
+                .None => { },
             }
         }
-        if rc_has_quote(date) || rc_has_quote(amount_text) || rc_has_quote(reference) {
-            fail std.Malformed { at: 0u64 }
-        }
+        let date: str = rc_trim(fields[date_col])
+        let amount_text: str = rc_trim(fields[amount_col])
+        let reference: str = rc_trim(fields[ref_col])
         if !rc_date_ok(date) {
             fail std.Malformed { at: 0u64 }
         }
@@ -237,16 +255,139 @@ priv fn rc_leap(year: u64) -> bool {
 }
 
 /// Does `text` contain a double quote? Statement fields are never quoted.
-priv fn rc_has_quote(text: str) -> bool {
-    let n: u64 = text.len()
+/// The field separator of the first non-blank statement row: comma, semicolon or tab,
+/// whichever splits that row into exactly three fields. Fails `std.Malformed` when none
+/// does.
+priv fn rc_pick_delim(row: str) -> u8 fails { std.Malformed } {
+    if rc_split_row(row, 44u8)?.len() == 3u64 {
+        return 44u8
+    }
+    if rc_split_row(row, 59u8)?.len() == 3u64 {
+        return 59u8
+    }
+    if rc_split_row(row, 9u8)?.len() == 3u64 {
+        return 9u8
+    }
+    fail std.Malformed { at: 0u64 }
+}
+
+/// Splits one statement row at `delim`, honouring RFC 4180 quoting: a field that starts
+/// with `"` runs to its closing quote and `""` inside it stands for one literal quote. A
+/// quote inside an unquoted field, a quote that never closes, or any byte after a closing
+/// quote other than the separator and padding spaces fails `std.Malformed`.
+priv fn rc_split_row(row: str, delim: u8) -> Vec<str> fails { std.Malformed } {
+    let out: Vec<str> = Vec.new<str>()
+    let n: u64 = row.len()
+    let buf = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    let quoted: bool = false
+    let closed: bool = false
+    let at_start: bool = true
+    while i < n {
+        let c: u8 = row.byte(i)
+        if quoted {
+            if c == 34u8 {
+                if i + 1u64 < n && row.byte(i + 1u64) == 34u8 {
+                    buf.push_byte(34u8)
+                    i += 2u64
+                } else {
+                    quoted = false
+                    closed = true
+                    i += 1u64
+                }
+            } else {
+                buf.push_byte(c)
+                i += 1u64
+            }
+        } else if c == delim {
+            out.push(buf.to_str() ?? "")
+            buf = std.bytes.Bytes.new()
+            at_start = true
+            closed = false
+            i += 1u64
+        } else if c == 34u8 {
+            if !at_start {
+                fail std.Malformed { at: 0u64 }
+            }
+            quoted = true
+            at_start = false
+            i += 1u64
+        } else if closed {
+            if c == 32u8 {
+                i += 1u64
+            } else {
+                fail std.Malformed { at: 0u64 }
+            }
+        } else {
+            buf.push_byte(c)
+            if c != 32u8 {
+                at_start = false
+            }
+            i += 1u64
+        }
+    }
+    if quoted {
+        fail std.Malformed { at: 0u64 }
+    }
+    out.push(buf.to_str() ?? "")
+    out
+}
+
+/// The three column positions when `h0`, `h1` and `h2` name `date`, `amount` and
+/// `reference` in any order (case-insensitive), and `.None` when the row is not a header.
+priv fn rc_header_cols(h0: str, h1: str, h2: str) -> Option<(u64, u64, u64)> {
+    let d: u64 = 3u64
+    let a: u64 = 3u64
+    let r: u64 = 3u64
+    if rc_is_name(h0, "date") {
+        d = 0u64
+    } else if rc_is_name(h0, "amount") {
+        a = 0u64
+    } else if rc_is_name(h0, "reference") {
+        r = 0u64
+    }
+    if rc_is_name(h1, "date") {
+        d = 1u64
+    } else if rc_is_name(h1, "amount") {
+        a = 1u64
+    } else if rc_is_name(h1, "reference") {
+        r = 1u64
+    }
+    if rc_is_name(h2, "date") {
+        d = 2u64
+    } else if rc_is_name(h2, "amount") {
+        a = 2u64
+    } else if rc_is_name(h2, "reference") {
+        r = 2u64
+    }
+    if d == 3u64 || a == 3u64 || r == 3u64 {
+        return .None
+    }
+    .Some((d, a, r))
+}
+
+/// True when `text` equals `name` under ASCII case folding.
+priv fn rc_is_name(text: str, name: str) -> bool {
+    let n: u64 = name.len()
+    if text.len() != n {
+        return false
+    }
     let i: u64 = 0u64
     while i < n {
-        if text.byte(i) == 34u8 {
-            return true
+        if rc_lower(text.byte(i)) != rc_lower(name.byte(i)) {
+            return false
         }
         i += 1u64
     }
-    false
+    true
+}
+
+/// ASCII lower-cases one byte.
+priv fn rc_lower(c: u8) -> u8 {
+    if c >= 65u8 && c <= 90u8 {
+        return c + 32u8
+    }
+    c
 }
 
 priv fn rc_digits(text: str, a: u64, b: u64) -> bool {

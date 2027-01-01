@@ -303,9 +303,13 @@ retention and secret handling are out of scope (`docs/SECURITY.md`).
   Swiss apostrophe grouping is accepted as input but never produced by `format_money`.
   Each amount may use one grouping separator kind only.
 - **Statement ingest is minimal and there is no general ledger**: `reconcile.parse_payments`
-  reads unquoted comma-separated `date,amount,reference` rows only — no quoted fields, so a
-  comma-decimal locale's amount cannot be written inline, no header mapping, no bank dialect
-  sniffing — and it is not a statement format for every bank. `reconcile` matches a payment
+  reads three-column `date,amount,reference` rows — the separator is sniffed among comma,
+  semicolon and tab, a field may be RFC 4180 double-quoted (`""` for a literal quote), and a
+  header row naming the three columns in any order maps them, so a semicolon export with
+  comma decimals reads under its locale. What it still does not do: no other column set, no
+  multi-line quoted fields, no currency column (the currency is the type parameter), no
+  bank dialect beyond those three separators, and it is not a statement format for every
+  bank. `reconcile` matches a payment
   to an Issued invoice by exact reference-and-gross, then by a unique gross; `settle` is the
   partial-payment path (reference first, then a cascade across the Issued invoices in input
   order, leftover reported as unapplied; an `Issued` invoice with a non-positive gross is

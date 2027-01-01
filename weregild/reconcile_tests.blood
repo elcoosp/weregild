@@ -1,8 +1,9 @@
 namespace weregild
 
 // WER-33 — bank-statement ingest and reconciliation: parse_payments reads a CSV of
-// date,amount,reference rows (locales honoured through parse_money) and refuses malformed
-// rows, fields containing a comma or a double quote, dates that are not real Gregorian
+// date,amount,reference rows (locales honoured through parse_money, separator sniffed among
+// comma, semicolon and tab, RFC 4180 quoted fields, header columns in any order) and refuses
+// malformed rows, a stray or unterminated quote, dates that are not real Gregorian
 // calendar dates, non-positive or inexact amounts; reconcile settles each Issued invoice at
 // most once, preferring an exact reference+amount match, then a unique amount match, and
 // leaves ambiguous or unknown payments unmatched.
@@ -49,13 +50,50 @@ test "reconcile WER-33 parse_payments reads header, CRLF, blank rows and grouped
     assert (weregild.money.Money.minor(rows[1u64].amount) ?? -1i64) == 50000i64
     assert rows[2u64].reference == ""
     assert rows[2u64].date == "2026-01-07"
-    assert rc_parse_refused("date,amount,reference\n2026-01-05,\"1,234.56\",INV-1\n")
+    let quoted_amount = weregild.parse_payments("date,amount,reference\n2026-01-05,\"1,234.56\",INV-1\n", "en-US", move weregild.currency.EUR {})?
+    assert quoted_amount.len() == 1u64
+    assert (weregild.money.Money.minor(quoted_amount[0u64].amount) ?? -1i64) == 123456i64
     let header_only = weregild.parse_payments("date,amount,reference\n", "en-US", move weregild.currency.EUR {})?
     assert header_only.len() == 0u64
     let bom: str = "\u{feff}date,amount,reference\n2026-01-09,12.34,INV-BOM\n"
     let bom_rows = weregild.parse_payments(bom, "en-US", move weregild.currency.EUR {})?
     assert bom_rows.len() == 1u64
     assert bom_rows[0u64].reference == "INV-BOM"
+}
+
+test "reconcile WER-33 parse_payments reads quoted fields, semicolon and tab dialects, reordered headers" {
+    // INV-id: WER-33
+    let quoted: str = "date,amount,reference\n2026-01-05,12.34,\"INV-1, part \"\"2\"\"\"\n"
+    let qrows = weregild.parse_payments(quoted, "en-US", move weregild.currency.EUR {})?
+    assert qrows.len() == 1u64
+    assert qrows[0u64].reference == "INV-1, part \"2\""
+    assert (weregild.money.Money.minor(qrows[0u64].amount) ?? -1i64) == 1234i64
+    let semi: str = "date;amount;reference\n2026-01-05;1 234,56;INV-S\n"
+    let srows = weregild.parse_payments(semi, "fr-FR", move weregild.currency.EUR {})?
+    assert srows.len() == 1u64
+    assert (weregild.money.Money.minor(srows[0u64].amount) ?? -1i64) == 123456i64
+    assert srows[0u64].reference == "INV-S"
+    let semi_quoted: str = "date;amount;reference\n2026-01-05;12,34;\"INV;1\"\n"
+    let sqrows = weregild.parse_payments(semi_quoted, "fr-FR", move weregild.currency.EUR {})?
+    assert sqrows[0u64].reference == "INV;1"
+    let tabs: str = "2026-01-05\t10.00\tINV-T\n"
+    let trows = weregild.parse_payments(tabs, "en-US", move weregild.currency.EUR {})?
+    assert trows.len() == 1u64
+    assert trows[0u64].reference == "INV-T"
+    assert (weregild.money.Money.minor(trows[0u64].amount) ?? -1i64) == 1000i64
+    let reord: str = "amount,reference,date\n12.34,INV-R,2026-01-05\n"
+    let rrows = weregild.parse_payments(reord, "en-US", move weregild.currency.EUR {})?
+    assert rrows.len() == 1u64
+    assert rrows[0u64].date == "2026-01-05"
+    assert rrows[0u64].reference == "INV-R"
+    assert (weregild.money.Money.minor(rrows[0u64].amount) ?? -1i64) == 1234i64
+    let upper: str = "DATE,Amount,Reference\n2026-01-06,5.00,INV-U\n"
+    let urows = weregild.parse_payments(upper, "en-US", move weregild.currency.EUR {})?
+    assert urows[0u64].reference == "INV-U"
+    assert rc_parse_refused("date,amount,reference,extra\n2026-01-05,12.34,INV-1,x")
+    assert rc_parse_refused("2026-01-05;12.34\n")
+    assert rc_parse_refused("\"2026-01-05,12.34,INV-1")
+    assert rc_parse_refused("2026-01-05,12.34,INV-\"x\"")
 }
 
 test "reconcile WER-33 malformed rows, dates and amounts are declared refusals" {
@@ -77,7 +115,12 @@ test "reconcile WER-33 malformed rows, dates and amounts are declared refusals" 
     assert rc_parse_refused("2026-02-29,12.34,INV-1")
     assert rc_parse_refused("2100-02-29,12.34,INV-1")
     assert rc_parse_refused("0000-01-01,12.34,INV-1")
-    assert rc_parse_refused("2026-01-05,12.34,\"INV-1\"")
+    let quoted_ref = weregild.parse_payments("2026-01-05,12.34,\"INV-1\"", "en-US", move weregild.currency.EUR {})?
+    assert quoted_ref.len() == 1u64
+    assert quoted_ref[0u64].reference == "INV-1"
+    assert rc_parse_refused("2026-01-05,12.34,\"INV-1")
+    assert rc_parse_refused("2026-01-05,12.34,INV-\"1\"")
+    assert rc_parse_refused("2026-01-05,12.34,\"INV-1\"x")
     assert rc_parse_refused("date,amount,garbage\n2026-01-05,12.34,INV-1")
     let empty = weregild.parse_payments("", "en-US", move weregild.currency.EUR {})?
     assert empty.len() == 0u64

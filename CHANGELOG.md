@@ -1304,3 +1304,22 @@ Two parallel lanes, integrated:
   now describe the real state — a private repository with `main` and `v0.1.0` pushed, no
   GitHub release object — and recommend a fresh `v0.1.1` tag on `main`.
 - No library or test code changed; `--doc-counts`, `check` and `lint` re-verified.
+
+## Wave 94 — statement ingest reads the CSV dialects EU banks actually export
+
+- `weregild.parse_payments` (`WER-33`) now sniffs the field separator from the first
+  non-blank row — comma, semicolon or tab, whichever splits it into three fields — so a
+  semicolon export carrying comma decimals (`2026-01-05;1 234,56;INV-1` under `fr-FR`)
+  reads like a comma-delimited one. Fields may be RFC 4180 double-quoted with `""` for a
+  literal quote (`"INV-1, part 2"`), and the leading header row may name `date`, `amount`
+  and `reference` in any order (case-insensitive), which maps the columns; a row without a
+  header still reads positionally. A quote inside an unquoted field, an unterminated
+  quote, junk after a closing quote, or a row that no separator splits into three fields
+  fails `std.Malformed`.
+- 1 new test (907 → 908) covering quoted fields, semicolon and tab dialects, reordered and
+  upper-case headers and the new refusal cases; the two existing refusal cases that
+  asserted quotes were rejected now assert the quoted value. 2 allowlisted `Bytes.to_str`
+  fallbacks in `reconcile.rc_split_row` (232 → 237 trap sites).
+- Docs: `docs/API.md`, `docs/LIMITS.md` §16 (what ingest still does not do),
+  `docs/TRAP_AUDIT.md`, `proof/INV_MAP.md` (908 tests), and the quoted counts in the six
+  gated documents.

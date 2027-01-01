@@ -95,6 +95,7 @@ weregild/reconcile.blood:settle_scheduled:index
 weregild/reconcile.blood:settle_fees:fallback
 weregild/reconcile.blood:settle_fees:index
 weregild/reconcile.blood:rc_strip_bom:index
+weregild/reconcile.blood:rc_split_row:fallback
 #
 # Accounts-receivable ageing (WER-40): digit-byte narrowing casts on validated YYYY-MM-DD
 # positions, u64-to-i64 widening of a 4-digit year and 2-digit month/day, and the exact
