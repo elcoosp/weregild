@@ -283,12 +283,12 @@ id = "WER-24"
 statement = "Cycle geometry and subscription status: days/overlap/contains are exact on valid cycles, saturate on extreme direct literals, and trial -> active -> canceled transitions stay within the allowed relation."
 tier = "T3"
 target = "T2"
-mechanism = "bounded exhaustive cycle geometry differential vs weregild.model + exhaustive status transition table; z3 SMT-LIB2 proof: days >= 1 for valid non-empty cycles, 0 <= overlap <= min(days), symmetric, disjoint => 0, contain => overlap >= 1"
+mechanism = "bounded exhaustive cycle geometry differential vs weregild.model over every valid cycle in -5..=10 (21,092 checks) + exhaustive status transition table; z3 SMT-LIB2 proof: days >= 1 for valid non-empty cycles, 0 <= overlap <= min(days), symmetric, disjoint => 0, contain => overlap >= 1; TLA+ model specs/weregild_cycle.tla (gate tools/tla_cycle.sh, 8 configs) over finite days -3..3 and all 49 cycles checks exact days/overlap/contains on Cycle.new-valid cycles against an independent step-counting/offset-search/set-intersection oracle, saturating subtraction clamping without wrap on extreme direct literals, the allowed Trialing/Active/Canceled transition table with Canceled absorbing, and off-by-one-days, overlap-inverted, contains-wrong, saturate-wrap, illegal-transition, terminal-reenters and non-identity-oracle mutants"
 artifact = "proof/wer24_cycle.json"
 artifact_hash = "sha256:671cd04e2197d335448afb2dd4394125ebe390752dfb3a35fafa608f2a9a2434"
 gate = "G3"
 status = "proven"
-extra_artifacts = ["proof/smt/wer24_cycle_geometry.smt2"]
+extra_artifacts = ["proof/smt/wer24_cycle_geometry.smt2", "proof/tla_cycle.json"]
 
 [[inv]]
 id = "WER-25"

@@ -123,6 +123,7 @@ run_step "TLA+ VAT table model" bash tools/tla_vat.sh
 run_step "TLA+ proration model" bash tools/tla_proration.sh
 run_step "TLA+ store lock model" bash tools/tla_store_lock.sh
 run_step "TLA+ ageing model" bash tools/tla_ageing.sh
+run_step "TLA+ cycle geometry model" bash tools/tla_cycle.sh
 run_step "TLA+ fee model" bash tools/tla_fee.sh
 
 run_step "TLA+ fx settlement model" bash tools/tla_fx_settle.sh

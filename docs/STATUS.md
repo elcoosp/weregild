@@ -46,6 +46,7 @@ cancelled).
 | G-TLA-PRORATION | TLA+ proration bounds model: bounds, full-period identity, DivByZero, monotonicity and an independent oracle across all 7 rounding modes (7 configs; `docs/TLA_PRORATION.md`) | pass |
 | G-TLA-STORE-LOCK | TLA+ store single-writer lock model: one holder, failed-acquire no-mutation, idempotent release and accurate reporting against an independent oracle (7 configs; `docs/TLA_STORE_LOCK.md`) | pass |
 | G-TLA-AGEING | TLA+ ageing buckets model: bucket partition, totals and boundaries (7 configs; `docs/TLA_AGEING.md`) | pass |
+| G-TLA-CYCLE | TLA+ cycle geometry and subscription status model: exact days/overlap/contains, saturation, allowed transitions (8 configs; `docs/TLA_CYCLE.md`) | pass |
 | G-TLA-FEE | TLA+ payment-processor fee model: net bounds, rate/net rejection, single rounding, zero-rate identity with settle and settlement bounds against an independent oracle (8 configs; `docs/TLA_FEE.md`) | pass |
 | G-TLA-FX-SETTLE | TLA+ cross-currency settlement model: single-rounding conversion and settlement bounds against an independent oracle (8 configs; `docs/TLA_FX_SETTLE.md`) | pass |
 | G-TLA-RECON-JOURNAL | TLA+ reconciliation journal model: resume, prior validation and journal invariants (9 configs; `docs/TLA_RECON_JOURNAL.md`) | pass |
@@ -148,9 +149,9 @@ bash tools/ci.sh --db /tmp/wg-ci-db --with-bench --with-cli
 
 Last full run (2027-01-01, wave 88, Blood 0.0.29, `--with-cli`, bench compare skipped):
 `PASS: weregild release gate (32 steps)` — check, lint, 884 tests, G0 no-float (72 files),
-INV-id, API coverage 218/218, trap audit 232/232, doc counts, SMT 39/263, the twenty TLA+
+INV-id, API coverage 218/218, trap audit 232/232, doc counts, SMT 39/263, the twenty-one TLA+
 gates (idempotency, credit ledger, settlement, billing run, refund, lifecycle, usage
 idempotency, audit chain, allocation, VAT table, proration, store lock, ageing, fee
 settlement, cross-currency settlement, reconciliation journal, reconciliation matching,
-invoice numbering, credit conservation) and 67
+invoice numbering, credit conservation, cycle geometry) and 67
 adversarial CLI cases all green in one uninterrupted run.
