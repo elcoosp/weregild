@@ -90,6 +90,14 @@ test "reconcile WER-33 parse_payments reads quoted fields, semicolon and tab dia
     let upper: str = "DATE,Amount,Reference\n2026-01-06,5.00,INV-U\n"
     let urows = weregild.parse_payments(upper, "en-US", move weregild.currency.EUR {})?
     assert urows[0u64].reference == "INV-U"
+    let qsemi: str = "\"date\";\"amount\";\"reference\"\n\"2026-01-05\";\"1 234,56\";\"INV-Q\"\n"
+    let qsrows = weregild.parse_payments(qsemi, "fr-FR", move weregild.currency.EUR {})?
+    assert qsrows.len() == 1u64
+    assert (weregild.money.Money.minor(qsrows[0u64].amount) ?? -1i64) == 123456i64
+    assert qsrows[0u64].reference == "INV-Q"
+    let qtabs: str = "2026-01-05\t10.00\t\"INV\t1\"\n"
+    let qtrows = weregild.parse_payments(qtabs, "en-US", move weregild.currency.EUR {})?
+    assert qtrows[0u64].reference == "INV\t1"
     assert rc_parse_refused("date,amount,reference,extra\n2026-01-05,12.34,INV-1,x")
     assert rc_parse_refused("2026-01-05;12.34\n")
     assert rc_parse_refused("\"2026-01-05,12.34,INV-1")

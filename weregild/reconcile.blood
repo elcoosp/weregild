@@ -254,18 +254,21 @@ priv fn rc_leap(year: u64) -> bool {
     year % 4u64 == 0u64
 }
 
-/// Does `text` contain a double quote? Statement fields are never quoted.
 /// The field separator of the first non-blank statement row: comma, semicolon or tab,
-/// whichever splits that row into exactly three fields. Fails `std.Malformed` when none
-/// does.
+/// whichever splits that row into exactly three fields. A candidate whose split fails
+/// (a quote that the candidate's split reads as malformed) is only rejected, never
+/// propagated, so a quoted semicolon or tab row still reaches its own separator.
 priv fn rc_pick_delim(row: str) -> u8 fails { std.Malformed } {
-    if rc_split_row(row, 44u8)?.len() == 3u64 {
+    let as_comma: Vec<str> = rc_split_row(row, 44u8) catch { std.Malformed { .. } => Vec.new<str>() }
+    if as_comma.len() == 3u64 {
         return 44u8
     }
-    if rc_split_row(row, 59u8)?.len() == 3u64 {
+    let as_semi: Vec<str> = rc_split_row(row, 59u8) catch { std.Malformed { .. } => Vec.new<str>() }
+    if as_semi.len() == 3u64 {
         return 59u8
     }
-    if rc_split_row(row, 9u8)?.len() == 3u64 {
+    let as_tab: Vec<str> = rc_split_row(row, 9u8) catch { std.Malformed { .. } => Vec.new<str>() }
+    if as_tab.len() == 3u64 {
         return 9u8
     }
     fail std.Malformed { at: 0u64 }
