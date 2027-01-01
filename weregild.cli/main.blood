@@ -1325,11 +1325,28 @@ priv enum AgingCliError {
     Refused
 }
 
-/// Parses the ageing CSV (`invoice,due_date,gross,paid`, with an optional header line) into
-/// ageing items. Blank lines are skipped; a row without exactly four fields or with a blank
-/// invoice fails `BadRow`, a non-calendar due date fails `BadDate`, and a malformed, negative
-/// or over-paid amount fails `BadAmount`. An empty file or header-only file yields no items.
+/// Parses the ageing CSV (`invoice,due_date,gross,paid`) into ageing items through the
+/// library reader `weregild.parse_aging_items`, so the CLI accepts the dialects
+/// `reconcile` does: a comma, semicolon or tab separator sniffed from the first non-blank
+/// row, RFC 4180 quoted fields and a header naming the columns in any order. When the
+/// reader refuses a row, `aging_csv_classify` re-reads the extract the plain comma way so
+/// the stderr diagnostic still names what is wrong: `BadRow`, `BadDate` or `BadAmount`.
 priv fn aging_csv_items(text: str) -> Vec<weregild.AgingItem> fails { AgingCliError, std.Overflow } {
+    try {
+        weregild.parse_aging_items(text, "en-US", move weregild.currency.EUR {})?
+    } catch {
+        std.Malformed { .. } => aging_csv_classify(text)?,
+        decimal.Inexact { .. } => fail AgingCliError.BadAmount,
+        decimal.InvalidScale { .. } => fail AgingCliError.BadAmount,
+        std.Overflow { .. } => fail std.Overflow {},
+    }
+}
+
+/// Classifies a refused ageing extract the plain comma-separated way — blank lines
+/// skipped, a row without exactly four fields or with a blank invoice is `BadRow`, a
+/// non-calendar due date is `BadDate`, a malformed, negative or over-paid amount is
+/// `BadAmount` — and always fails: this only picks the diagnostic, it never parses.
+priv fn aging_csv_classify(text: str) -> Vec<weregild.AgingItem> fails { AgingCliError, std.Overflow } {
     let items: Vec<weregild.AgingItem> = Vec.new<weregild.AgingItem>()
     let lines: Vec<str> = text.split("\n")
     let header_seen: bool = false
@@ -1377,6 +1394,9 @@ priv fn aging_csv_items(text: str) -> Vec<weregild.AgingItem> fails { AgingCliEr
             gross_minor: gross_minor,
             paid_minor: paid_minor,
         })
+    }
+    if items.len() >= 0u64 {
+        fail AgingCliError.BadRow
     }
     items
 }

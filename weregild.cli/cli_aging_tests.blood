@@ -78,3 +78,22 @@ test "cli aging refuses a bad amount" {
     assert ca_err("INV-1,2026-06-01,10.00,20.00\n", "2026-06-01") == "bad-amount"
     assert ca_err("INV-1,2026-06-01,1.234,0.00\n", "2026-06-01") == "bad-amount"
 }
+
+test "cli aging reads the semicolon, tab and quoted ageing dialects the library reader accepts" {
+    // INV-id: WER-40
+    let semicolon: str = "invoice;due_date;gross;paid\nINV-S;2026-06-01;100.00;0.00\n"
+    let semi_items: Vec<weregild.AgingItem> = aging_csv_items(semicolon) ?? Vec.new<weregild.AgingItem>()
+    assert semi_items.len() == 1u64
+    assert semi_items[0u64].invoice_number == "INV-S"
+    assert semi_items[0u64].gross_minor == 10000i64
+    let quoted: str = "invoice,due_date,gross,paid\n\"INV,1\",2026-06-01,100.00,0.00\n"
+    let quoted_items: Vec<weregild.AgingItem> = aging_csv_items(quoted) ?? Vec.new<weregild.AgingItem>()
+    assert quoted_items.len() == 1u64
+    assert quoted_items[0u64].invoice_number == "INV,1"
+    let reordered: str = "paid,gross,due_date,invoice\n0.00,50.00,2026-06-01,INV-R\n"
+    let reordered_items: Vec<weregild.AgingItem> = aging_csv_items(reordered) ?? Vec.new<weregild.AgingItem>()
+    assert reordered_items.len() == 1u64
+    assert reordered_items[0u64].invoice_number == "INV-R"
+    assert reordered_items[0u64].gross_minor == 5000i64
+    assert ca_err("invoice;due_date;gross;paid\nINV-S;2026-02-30;100.00;0.00\n", "2026-06-01") == "bad-row"
+}

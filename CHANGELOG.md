@@ -1389,3 +1389,15 @@ Two parallel lanes, integrated:
   sites (250 → 259).
 - Docs: `docs/API.md`, `docs/LIMITS.md`, `proof/API_COVERAGE.md`, `docs/TRAP_AUDIT.md`,
   `proof/INV_MAP.md` and the quoted counts.
+
+## Wave 99 — the CLI reads ageing CSVs through the library parser
+
+- `weregild aging --csv` and `weregild statement --csv` now read the ageing extract through
+  `weregild.parse_aging_items`, so the CLI accepts the same dialects the library does: a
+  comma, semicolon or tab separator sniffed from the first non-blank row, RFC 4180 quoted
+  fields (`"INV,1"`) and a header naming the columns in any order. The status quo was a
+  comma-only private reader that silently rejected a bank export.
+- When the reader refuses a row, a comma-way classifier still names the diagnostic (`bad
+  row`, `bad date`, `bad amount`) so the stderr message is unchanged for comma files.
+- 1 new test (915 → 916): semicolon, quoted and reordered-header ageing CSVs through the CLI
+  helper. Docs: `docs/LIMITS.md`, CHANGELOG and the quoted counts.
