@@ -18,7 +18,9 @@ against an independent line-level oracle.
 - `TokensOf(src)` mirrors `tokenize` over abstract source lines: blank lines
   occupy a line number, a comment line is a standalone `//` comment, an inline
   line is code followed by a non-standalone comment, a code line is an
-  identifier, and a test line emits `test "<title>" {` tokens on one line;
+  identifier, a test line emits `test "<title>" {` tokens on one line, and a
+  test-tail line appends a non-standalone trailing comment on that same line
+  (it follows the `{`, so the body scan stops there);
 - `ScanTests(toks)` mirrors `scan_tests`: a `test` identifier followed by a
   string is a test; its ids come from the title, then from the contiguous
   standalone comment tokens whose line is `want_line - 1` walking upward, then
@@ -30,12 +32,14 @@ against an independent line-level oracle.
 
 The finite abstraction has a table of candidate texts (valid single, multi and
 duplicate ids, punctuation boundaries, mixed near-miss plus valid, plain
-comments, a comment-only decoy and nine near-miss classes) and a table of 37
-abstract source fixtures built from five line templates. The fixtures reach
+comments, a comment-only decoy and nine near-miss classes) and a table of 45
+abstract source fixtures built from six line templates. The fixtures reach
 the boundaries: blank line breaking the preceding comment block, inline
 comments not counted, nearby blank lines inside the body, a second body block
-ignored, a body comment after a code line, two tests sharing a preceding
-comment, a comment-only decoy, and an empty body.
+ignored, a body comment after a code line, a trailing inline comment on the
+test line, an id repeated across the title, preceding and body fields or
+across two comment lines, two tests sharing a preceding comment, a
+comment-only decoy, and an empty body.
 
 The independent oracle is table-driven and line-level: `OracleTextIds` maps a
 text label to its expected id set without calling the character scanner, and
@@ -54,8 +58,10 @@ line-number walk. `MutWrongOracle` adds a bogus id to the oracle, proving
 | `specs/weregild_inv_scanner-mutant-inline-preceding.cfg` | mutant: non-standalone comment counted as preceding — must fail |
 | `specs/weregild_inv_scanner-mutant-body-later-blocks.cfg` | mutant: every standalone body comment collected — must fail |
 | `specs/weregild_inv_scanner-mutant-ignore-body.cfg` | mutant: body ids not collected — must fail |
+| `specs/weregild_inv_scanner-mutant-no-dedup.cfg` | mutant: cross-field dedup dropped, so a repeated id appears twice — must fail |
+| `specs/weregild_inv_scanner-mutant-body-inline.cfg` | mutant: body block ignores the standalone flag and takes a trailing comment on the test line — must fail |
 | `specs/weregild_inv_scanner-mutant-oracle-non-identity.cfg` | mutant: the independent oracle gains a bogus id — must fail |
-| `tools/tla_inv_scanner.sh` | gate: runs all eight configs, checks expected verdicts, docs, proof JSON and the WER-25 mechanism note |
+| `tools/tla_inv_scanner.sh` | gate: runs all ten configs, checks expected verdicts, docs, proof JSON and the WER-25 mechanism note |
 | `proof/tla_inv_scanner.json` | gate record |
 
 ## Run
@@ -101,5 +107,10 @@ Each mutant enables one scanner or oracle defect and is expected to violate `Inv
 - `MutBodyLaterBlocks` collects every standalone body comment after the brace
   instead of only the first contiguous block;
 - `MutIgnoreBody` skips the body id collection;
+- `MutNoDedup` drops the cross-field uniqueness check in `AppendAll`, so an id
+  repeated between the title, preceding block and body block is listed twice
+  and `NoDuplicateIds` fails;
+- `MutBodyInline` drops the standalone flag from the body block, so a trailing
+  comment on the test line after `{` is counted and `OracleAgreement` fails;
 - `MutWrongOracle` adds a bogus id to the independent oracle, breaking
   `OracleAgreement`.

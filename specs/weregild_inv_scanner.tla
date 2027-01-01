@@ -28,11 +28,14 @@
     letter, underscore, lower case, double hyphen, dot, embedded after
     underscore, empty). An abstract source file is a sequence of lines drawn
     from finite templates (blank, standalone comment, inline comment, code,
-    test line with its `{`). Line index is the physical line number; blank
-    lines still occupy a line. Sources enumerate boundary cases: title ids,
-    dedup, preceding comment block direct/blank-separated/inline/two-deep,
-    body comment block direct/after code/two blocks/after blank/inline, two
-    tests sharing a preceding comment, a comment-only decoy and empty body.
+    test line with its `{`, test line with a trailing inline comment after
+    its `{`). Line index is the physical line number; blank lines still
+    occupy a line. Sources enumerate boundary cases: title ids, dedup,
+    preceding comment block direct/blank-separated/inline/two-deep,
+    body comment block direct/after code/two blocks/after blank/inline,
+    a trailing inline comment on the test line, ids repeated across the
+    title/preceding/body fields and across comment lines, two tests sharing
+    a preceding comment, a comment-only decoy and empty body.
 
   Independent oracle:
     OracleTextIds is a label -> expected-id-set table defined independently of
@@ -41,9 +44,10 @@
     expected ids for a test line are its title-table ids, the ids of the
     contiguous standalone comment lines immediately above it, and the ids of
     the first contiguous comment block after the first non-blank line following
-    the test, then compare with the scanner's per-test result. MutWrongOracle
-    perturbs the oracle with an extra id, proving agreement is not an identity
-    copy.
+    the test (none when the test line itself carries a trailing comment, since
+    the body scan stops at that non-standalone token), then compare with the
+    scanner's per-test result. MutWrongOracle perturbs the oracle with an extra
+    id, proving agreement is not an identity copy.
 
   Main config checks:
     TypeOk                    : the cyclic cursor, current source and derived
@@ -74,6 +78,13 @@
                                comment after the brace, not just the first
                                contiguous block
     MutIgnoreBody            : the body ids are not collected
+    MutNoDedup               : ids collected from a second field (title,
+                               preceding block, body block) are appended
+                               without the cross-field uniqueness check, so a
+                               repeated id shows up twice in one test's list
+    MutBodyInline            : the body block drops the standalone flag and
+                               accepts a trailing non-standalone comment on
+                               the test line itself
     MutWrongOracle           : the independent oracle gains an extra bogus id
 *)
 EXTENDS Naturals, Sequences, FiniteSets
@@ -85,6 +96,8 @@ CONSTANTS
   MutInlinePreceding,
   MutBodyLaterBlocks,
   MutIgnoreBody,
+  MutNoDedup,
+  MutBodyInline,
   MutWrongOracle
 
 IdentStartChars ==
@@ -208,6 +221,7 @@ CodeLine == [kind |-> "code"]
 CommentLine(lbl) == [kind |-> "comment", label |-> lbl]
 InlineLine(lbl) == [kind |-> "inline", label |-> lbl]
 TestLine(lbl) == [kind |-> "test", label |-> lbl]
+TestTailLine(lbl, clbl) == [kind |-> "test", label |-> lbl, tail |-> clbl]
 
 TokensOfLine(l, ln) ==
   CASE l.kind = "blank" -> <<>>
@@ -223,12 +237,18 @@ TokensOfLine(l, ln) ==
          << [kind |-> "ident", text |-> <<"l","e","t">>,
              line |-> ln, standalone |-> FALSE] >>
     [] l.kind = "test" ->
-         << [kind |-> "ident", text |-> TestKw,
-             line |-> ln, standalone |-> FALSE],
-            [kind |-> "str", text |-> TextChars(l.label),
-             line |-> ln, standalone |-> FALSE],
-            [kind |-> "punct", text |-> <<"{">>,
-             line |-> ln, standalone |-> FALSE] >>
+         LET base ==
+               << [kind |-> "ident", text |-> TestKw,
+                   line |-> ln, standalone |-> FALSE],
+                  [kind |-> "str", text |-> TextChars(l.label),
+                   line |-> ln, standalone |-> FALSE],
+                  [kind |-> "punct", text |-> <<"{">>,
+                   line |-> ln, standalone |-> FALSE] >>
+         IN IF "tail" \in DOMAIN l
+            THEN Append(base,
+                        [kind |-> "comment", text |-> TextChars(l.tail),
+                         line |-> ln, standalone |-> FALSE])
+            ELSE base
     [] OTHER -> <<>>
 
 RECURSIVE TokensFrom(_, _, _)
@@ -241,7 +261,9 @@ TokensOf(src) == TokensFrom(src, 1, <<>>)
 RECURSIVE AppendAll(_, _)
 AppendAll(seq, extra) ==
   IF Len(extra) = 0 THEN seq
-  ELSE AppendAll(AppendUnique(seq, extra[1]), SubSeq(extra, 2, Len(extra)))
+  ELSE AppendAll(IF MutNoDedup THEN Append(seq, extra[1])
+                 ELSE AppendUnique(seq, extra[1]),
+                 SubSeq(extra, 2, Len(extra)))
 
 RECURSIVE PrecedingStep(_, _, _, _)
 PrecedingStep(toks, k, wantLine, invs) ==
@@ -262,7 +284,7 @@ FirstBrace(toks, b) ==
 RECURSIVE BodyCollect(_, _, _, _, _)
 BodyCollect(toks, c, first, lastLine, invs) ==
   IF c > Len(toks) THEN invs
-  ELSE IF (toks[c].kind = "comment" /\ toks[c].standalone
+  ELSE IF (toks[c].kind = "comment" /\ (MutBodyInline \/ toks[c].standalone)
            /\ (first \/ toks[c].line = lastLine + 1))
        THEN BodyCollect(toks, c + 1, FALSE, toks[c].line,
                         AppendAll(invs, CollectIds(toks[c].text)))
@@ -337,7 +359,15 @@ Sources == <<
   << CommentLine("valid_one"), TestLine("plain"), TestLine("plain") >>,
   << CommentLine("decoy") >>,
   << TestLine("plain"), Blank, Blank >>,
-  << CommentLine("valid_two"), Blank, CommentLine("valid_comment"), TestLine("plain") >>
+  << CommentLine("valid_two"), Blank, CommentLine("valid_comment"), TestLine("plain") >>,
+  << TestTailLine("plain", "valid_comment") >>,
+  << TestTailLine("valid_one", "valid_comment") >>,
+  << TestTailLine("plain", "valid_comment"), CommentLine("valid_two") >>,
+  << CommentLine("valid_one"), TestLine("valid_one") >>,
+  << TestLine("valid_one"), CommentLine("valid_one") >>,
+  << CommentLine("valid_one"), TestLine("plain"), CommentLine("valid_one") >>,
+  << TestLine("plain"), CommentLine("valid_one"), CommentLine("valid_one") >>,
+  << CommentLine("valid_one"), CommentLine("valid_one"), TestLine("plain") >>
 >>
 
 Total == Len(Sources)
@@ -372,10 +402,13 @@ BodyAcc(s, q, acc) ==
        ELSE acc
 
 BodyExpected(s, p) ==
-  LET q == FirstNonBlank(s, p + 1)
-  IN IF q = 0 THEN {}
-     ELSE IF s[q].kind = "comment" THEN BodyAcc(s, q, {})
-     ELSE {}
+  IF p >= 1 /\ p <= Len(s) /\ "tail" \in DOMAIN s[p] THEN
+    {}
+  ELSE
+    LET q == FirstNonBlank(s, p + 1)
+    IN IF q = 0 THEN {}
+       ELSE IF s[q].kind = "comment" THEN BodyAcc(s, q, {})
+       ELSE {}
 
 TitleExpected(s, p) ==
   IF p >= 1 /\ p <= Len(s) /\ s[p].kind = "test"

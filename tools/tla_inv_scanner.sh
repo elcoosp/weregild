@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tools/tla_inv_scanner.sh — TLC gate for specs/weregild_inv_scanner.tla.
 #
-# Runs eight configs with the pinned sTLA+ TLC (no JVM):
+# Runs ten configs with the pinned sTLA+ TLC (no JVM):
 #   main                             INV-id scanner (title, preceding comment
 #                                    block and first body comment block ids,
 #                                    dedup, near-miss rejection) against an
@@ -12,6 +12,10 @@
 #   mutant-inline-preceding          non-standalone comment counted as preceding: must fail;
 #   mutant-body-later-blocks         every standalone body comment collected: must fail;
 #   mutant-ignore-body               body ids not collected: must fail;
+#   mutant-no-dedup                  cross-field dedup dropped (title/preceding/
+#                                    body ids repeat in one list): must fail;
+#   mutant-body-inline               body block ignores the standalone flag and
+#                                    takes a trailing comment on the test line: must fail;
 #   mutant-oracle-non-identity       the independent oracle gains a bogus id: must fail.
 #
 # TLC binary: $TLC_SH, the vendored tools/tla/tlc.sh first, then tlc.sh on PATH,
@@ -150,8 +154,8 @@ selftest_guards
 
 shopt -s nullglob
 CONFIGS=("$CFG_DIR"/weregild_inv_scanner*.cfg)
-if [[ "${#CONFIGS[@]}" -lt 8 ]]; then
-  fail "expected at least 8 INV-id scanner configs, found ${#CONFIGS[@]} (zero work is a failure)"
+if [[ "${#CONFIGS[@]}" -lt 10 ]]; then
+  fail "expected at least 10 INV-id scanner configs, found ${#CONFIGS[@]} (zero work is a failure)"
 fi
 
 require_invariant "weregild_inv_scanner.cfg"
@@ -181,6 +185,8 @@ check_mutant "weregild_inv_scanner-mutant-preceding-across-blank.cfg" mutant_pre
 check_mutant "weregild_inv_scanner-mutant-inline-preceding.cfg" mutant_inline_preceding "mutant-inline-preceding"
 check_mutant "weregild_inv_scanner-mutant-body-later-blocks.cfg" mutant_body_later_blocks "mutant-body-later-blocks"
 check_mutant "weregild_inv_scanner-mutant-ignore-body.cfg" mutant_ignore_body "mutant-ignore-body"
+check_mutant "weregild_inv_scanner-mutant-no-dedup.cfg" mutant_no_dedup "mutant-no-dedup"
+check_mutant "weregild_inv_scanner-mutant-body-inline.cfg" mutant_body_inline "mutant-body-inline"
 check_mutant "weregild_inv_scanner-mutant-oracle-non-identity.cfg" mutant_oracle_non_identity "mutant-oracle-non-identity"
 
 # The other files must exist as well, not silently drop out of the gate.
@@ -192,9 +198,11 @@ for cfg in \
   weregild_inv_scanner-mutant-inline-preceding.cfg \
   weregild_inv_scanner-mutant-body-later-blocks.cfg \
   weregild_inv_scanner-mutant-ignore-body.cfg \
+  weregild_inv_scanner-mutant-no-dedup.cfg \
+  weregild_inv_scanner-mutant-body-inline.cfg \
   weregild_inv_scanner-mutant-oracle-non-identity.cfg; do
   [[ -f "$CFG_DIR/$cfg" ]] || fail "expected config $cfg is missing (zero work is a failure)"
   require_invariant "$cfg"
 done
 
-echo "tla gate: OK (8 configs, model $MODEL)"
+echo "tla gate: OK (10 configs, model $MODEL)"
