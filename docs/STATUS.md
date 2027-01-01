@@ -47,6 +47,7 @@ cancelled).
 | G-TLA-AGEING | TLA+ ageing buckets model: bucket partition, totals and boundaries (7 configs; `docs/TLA_AGEING.md`) | pass |
 | G-TLA-FEE | TLA+ payment-processor fee model: net bounds, rate/net rejection, single rounding, zero-rate identity with settle and settlement bounds against an independent oracle (8 configs; `docs/TLA_FEE.md`) | pass |
 | G-TLA-FX-SETTLE | TLA+ cross-currency settlement model: single-rounding conversion and settlement bounds against an independent oracle (8 configs; `docs/TLA_FX_SETTLE.md`) | pass |
+| G-TLA-RECON-JOURNAL | TLA+ reconciliation journal model: resume, prior validation and journal invariants (9 configs; `docs/TLA_RECON_JOURNAL.md`) | pass |
 
 ## Test totals
 
@@ -141,8 +142,8 @@ bash tools/ci.sh --db /tmp/wg-ci-db --with-bench --with-cli
 ```
 
 Last full run (2027-01-01, wave 82, Blood 0.0.29, `--with-cli`, bench compare skipped):
-`PASS: weregild release gate (27 steps)` — check, lint, 845 tests, G0 no-float (70 files),
-INV-id, API coverage 212/212, trap audit 188/188, doc counts, SMT 38/263, the fifteen TLA+
+`PASS: weregild release gate (28 steps)` — check, lint, 845 tests, G0 no-float (70 files),
+INV-id, API coverage 212/212, trap audit 188/188, doc counts, SMT 38/263, the sixteen TLA+
 gates (idempotency, credit ledger, settlement, billing run, refund, lifecycle, usage
 idempotency, audit chain, allocation, VAT table, proration, store lock, ageing, fee
 settlement, cross-currency settlement) and 67
