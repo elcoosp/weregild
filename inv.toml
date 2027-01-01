@@ -201,11 +201,12 @@ id = "WER-17"
 statement = "Totality: no public API traps on bad input; every failure is a declared error; no unchecked indexing or division by zero on a reachable path."
 tier = "T2"
 target = "T0"
-mechanism = "trap-site audit over the library (docs/TRAP_AUDIT.md) + exhaustive bad-input table + declared fails surfaces"
+mechanism = "trap-site audit over the library (docs/TRAP_AUDIT.md) + exhaustive bad-input table + declared fails surfaces; TLA+ totality model specs/weregild_totality.tla (gate tools/tla_totality.sh, 12 configs) checks over a finite boundary domain that no public API traps on bad input, every failure is a declared error, no unchecked indexing or division by zero sits on a reachable path and verdicts agree with an independent oracle, with divzero-guard, cast-unchecked, cycle-inverted-accepted, cycle-overflow-accepted, saturate-wrap, tiers-unchecked-index, usage-validate-weak, fx-custom-duplicate, fx-unwrap-none, einvoice-wrong-leap and oracle-non-identity mutants"
 artifact = "proof/wer17_trap_audit.json"
 artifact_hash = "sha256:c4f31b90426c11eadb2d7e47007c56fb6ca8cf2db9099358f98a2366b90a7251"
 gate = "G0"
 status = "modeled"
+extra_artifacts = ["proof/tla_totality.json"]
 
 [[inv]]
 id = "WER-18"

@@ -134,6 +134,7 @@ run_step "TLA+ reconciliation match model" bash tools/tla_reconcile_match.sh
 run_step "TLA+ Money scale model" bash tools/tla_money_scale.sh
 run_step "TLA+ single-rounding model" bash tools/tla_single_rounding.sh
 run_step "TLA+ invoice totals model" bash tools/tla_totals.sh
+run_step "TLA+ totality model" bash tools/tla_totality.sh
 run_step "TLA+ e-invoice XML model" bash tools/tla_einvoice.sh
 run_step "TLA+ locale parsing model" bash tools/tla_locale_parse.sh
 run_step "TLA+ money format model" bash tools/tla_money_format.sh
