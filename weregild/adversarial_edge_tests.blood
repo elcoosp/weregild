@@ -439,9 +439,9 @@ test "adv wire deeply nested arrays rejected without trap" {
     assert adv_money_rejects(deep_arrays)
     let deep_objects: str = "${adv_repeat("{\"a\":", 1000u64)}${adv_repeat("}", 1000u64)}"
     assert adv_money_rejects(deep_objects)
-    let nested_field: str = "{\"currency\":\"EUR\",\"amount\":\"12.34\",\"x\":${deep_arrays}}"
+    let nested_field: str = "{\"schema\":1,\"currency\":\"EUR\",\"amount\":\"12.34\",\"x\":${deep_arrays}}"
     assert adv_money_rejects(nested_field)
-    let valid: str = "{\"currency\":\"EUR\",\"amount\":\"12.34\"}"
+    let valid: str = "{\"schema\":1,\"currency\":\"EUR\",\"amount\":\"12.34\"}"
     let m = weregild.wire.decode_money(valid, move weregild.currency.EUR {}) ?? adv_eur(0i64)
     assert weregild.money.Money.format(m) == "EUR 12.34"
 }
@@ -453,11 +453,11 @@ test "adv wire 1MiB strings rejected by declared error" {
     assert garbage.len() == one_mib
     assert adv_money_rejects(garbage)
     let nines: str = adv_repeat("9", one_mib)
-    let huge_amount: str = "{\"currency\":\"EUR\",\"amount\":\"${nines}\"}"
+    let huge_amount: str = "{\"schema\":1,\"currency\":\"EUR\",\"amount\":\"${nines}\"}"
     assert adv_money_rejects(huge_amount)
     // A 1 MiB number in a line item (as the quantity) also fails a declared error
     // rather than trapping or silently rounding.
-    let huge_line: str = "{\"description\":\"x\",\"quantity\":\"${nines}\",\"unit_price\":{\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":2000}"
+    let huge_line: str = "{\"schema\":1,\"description\":\"x\",\"quantity\":\"${nines}\",\"unit_price\":{\"schema\":1,\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":2000}"
     try {
         let _ = weregild.wire.decode_line_item(huge_line, move weregild.currency.EUR {})?
         assert false

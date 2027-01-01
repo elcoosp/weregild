@@ -235,7 +235,7 @@ test "book adversarial decode_book duplicate currency missing journal and oversi
     assert wrong_currency
 
     let inv_json: str = weregild.wire.encode_invoice(ba_inv("INV-NO-JOURNAL"))
-    let missing_journal: str = "{\"current\":${inv_json},\"seq\":0}"
+    let missing_journal: str = "{\"schema\":1,\"current\":${inv_json},\"seq\":0}"
     let missing_is_bad: bool = try {
         let _ = weregild.wire.decode_book(missing_journal, move weregild.currency.EUR {})?
         false
@@ -259,7 +259,7 @@ test "book adversarial decode_book duplicate currency missing journal and oversi
 
     assert ba_decode_declared_error("")
     assert ba_decode_declared_error("${text} trailing")
-    assert ba_decode_declared_error("{\"current\":null}")
+    assert ba_decode_declared_error("{\"schema\":1,\"current\":null}")
     assert ba_decode_declared_error("[]")
 }
 

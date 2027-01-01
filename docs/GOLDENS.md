@@ -217,20 +217,21 @@ All strings are exact compact RFC 8259 JSON (field order fixed).
 
 | Value | Exact encoded string | Asserted by |
 |---|---|---|
-| EUR `12.34` | `{"currency":"EUR","amount":"12.34"}` | `weregild/wire_tests.blood` → `wire money golden encodings` |
-| JPY `1500` | `{"currency":"JPY","amount":"1500"}` | same test |
-| KWD `1.234` | `{"currency":"KWD","amount":"1.234"}` | same test |
-| EUR `-0.05` | `{"currency":"EUR","amount":"-0.05"}` | same test |
-| EUR `0.00` | `{"currency":"EUR","amount":"0.00"}` | same test |
-| Line item `Widget`, qty `2.5`, unit `EUR 10.00`, bps `2000` | `{"description":"Widget","quantity":"2.5","unit_price":{"currency":"EUR","amount":"10.00"},"vat_bps":2000}` | `weregild/wire_tests.blood` → `wire line item golden and round-trip` |
-| Totals `12.34 / 2.47 / 14.81` | `{"currency":"EUR","subtotal":"12.34","tax":"2.47","total":"14.81"}` | `weregild/wire_tests.blood` → `wire totals golden and round-trip` |
-| Draft invoice `INV-000001` with the Widget line | `{"number":"INV-000001","status":"Draft","currency":"EUR","lines":[{"description":"Widget","quantity":"2.5","unit_price":{"currency":"EUR","amount":"10.00"},"vat_bps":2000}]}` | `weregild/wire_tests.blood` → `wire invoice draft golden and round-trip` |
-| Usage event `evt-1`, `api_calls`, `3.50`, at `1700000000` | `{"id":"evt-1","metric":"api_calls","quantity":"3.50","at":1700000000}` | `weregild/wire_tests.blood` → `wire usage event golden and round-trip` |
-| Audit entry seq `7` with digests `ab…ab`, `cd…cd`, `ef…ef` | `{"seq":7,"prev":"abababababababababababababababababababababababababababababababab","hash":"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd","payload_hash":"efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef"}` | `weregild/wire_tests.blood` → `wire audit entry golden and round-trip` |
+| EUR `12.34` | `{"schema":1,"currency":"EUR","amount":"12.34"}` | `weregild/wire_tests.blood` → `wire money golden encodings` |
+| JPY `1500` | `{"schema":1,"currency":"JPY","amount":"1500"}` | same test |
+| KWD `1.234` | `{"schema":1,"currency":"KWD","amount":"1.234"}` | same test |
+| EUR `-0.05` | `{"schema":1,"currency":"EUR","amount":"-0.05"}` | same test |
+| EUR `0.00` | `{"schema":1,"currency":"EUR","amount":"0.00"}` | same test |
+| Line item `Widget`, qty `2.5`, unit `EUR 10.00`, bps `2000` | `{"schema":1,"description":"Widget","quantity":"2.5","unit_price":{"schema":1,"currency":"EUR","amount":"10.00"},"vat_bps":2000}` | `weregild/wire_tests.blood` → `wire line item golden and round-trip` |
+| Totals `12.34 / 2.47 / 14.81` | `{"schema":1,"currency":"EUR","subtotal":"12.34","tax":"2.47","total":"14.81"}` | `weregild/wire_tests.blood` → `wire totals golden and round-trip` |
+| Draft invoice `INV-000001` with the Widget line | `{"schema":1,"number":"INV-000001","status":"Draft","currency":"EUR","lines":[{"schema":1,"description":"Widget","quantity":"2.5","unit_price":{"schema":1,"currency":"EUR","amount":"10.00"},"vat_bps":2000}]}` | `weregild/wire_tests.blood` → `wire invoice draft golden and round-trip` |
+| Usage event `evt-1`, `api_calls`, `3.50`, at `1700000000` | `{"schema":1,"id":"evt-1","metric":"api_calls","quantity":"3.50","at":1700000000}` | `weregild/wire_tests.blood` → `wire usage event golden and round-trip` |
+| Audit entry seq `7` with digests `ab…ab`, `cd…cd`, `ef…ef` | `{"schema":1,"seq":7,"prev":"abababababababababababababababababababababababababababababababab","hash":"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd","payload_hash":"efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef"}` | `weregild/wire_tests.blood` → `wire audit entry golden and round-trip` |
 | Amount `"12.3"` into EUR | accepted, pads to `EUR 12.30` | `weregild/wire_tests.blood` → `wire money decode scale validation is exact` |
 | Amount `"1.234"` into EUR / `"1.5"` into JPY | fails `decimal.Inexact` (never rounded) | same test |
 | Currency mismatch / unknown status | `WireError.CurrencyMismatch` / `WireError.InvalidStatus` | `weregild/wire_tests.blood` → `wire money decode refuses wrong or unknown currency`; `wire invoice decode refuses unknown status and currency mismatch` |
 | Malformed JSON inputs (empty, `{`, `[]`, missing field, bare number, trailing text) | `std.json.Bad` | `weregild/wire_tests.blood` → `wire money decode invalid json fails std.json.Bad` |
+| Missing, non-integer (`"1"`) or unknown (`0`, `-1`, `2`) `schema` on any wire codec | `std.Malformed` | `weregild/wire_tests.blood` → `wire decode refuses a missing non-integer or unknown schema on every codec`; `weregild/credit_wire_tests.blood` → `wire credit codecs refuse a missing non-integer or unknown schema` |
 | Invalid digest hex (`"zz"`, `"00"`) | `merkle.Error.InvalidHex` | `weregild/wire_tests.blood` → `wire audit entry round-trips a real chain link` |
 | Escaping | encoded strings contain `\"`, `\\`, `\n`, `\t` and round-trip back to the original text | `weregild/wire_tests.blood` → `wire strings with quotes backslashes unicode escape and round-trip` |
 | Duplicate / unknown JSON fields | refused as a declared decode error (`deny_unknown_fields`); no silent field drop | `weregild/wire_adversarial_tests.blood` → `wire adversarial duplicate keys and unknown fields in invoice payloads fail` |

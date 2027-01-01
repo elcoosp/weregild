@@ -25,7 +25,7 @@ test "wire credit note encode decode round trip" {
     // INV-id: WER-15, WER-29
     let note: weregild.credit.CreditNote<weregild.currency.EUR> = cw_note("CN-000001", "INV-000001", "10.00")
     let text: str = weregild.wire.encode_credit_note(note)
-    assert text.starts_with("{\"number\":\"CN-000001\",\"invoice_number\":\"INV-000001\",\"status\":\"Issued\",\"currency\":\"EUR\",\"lines\":[")
+    assert text.starts_with("{\"schema\":1,\"number\":\"CN-000001\",\"invoice_number\":\"INV-000001\",\"status\":\"Issued\",\"currency\":\"EUR\",\"lines\":[")
     assert text.ends_with("]}")
     let back: weregild.credit.CreditNote<weregild.currency.EUR> = weregild.wire.decode_credit_note(text, move weregild.currency.EUR {}) ?? note
     assert back.number == "CN-000001"
@@ -54,7 +54,7 @@ test "wire credit note rejects mismatched currency and unknown status" {
         decimal.Inexact { .. } => false
     }
     assert wrong_cur
-    let bad: str = "{\"number\":\"CN-000001\",\"invoice_number\":\"INV-000001\",\"status\":\"Paid\",\"currency\":\"EUR\",\"lines\":[]}"
+    let bad: str = "{\"schema\":1,\"number\":\"CN-000001\",\"invoice_number\":\"INV-000001\",\"status\":\"Paid\",\"currency\":\"EUR\",\"lines\":[]}"
     let wrong_status: bool = try {
         let _ = weregild.wire.decode_credit_note(bad, move weregild.currency.EUR {})?
         false
@@ -80,7 +80,7 @@ test "wire credit ledger encode decode round trip" {
     let applied2: weregild.credit.CreditOutcome<weregild.currency.EUR> = ledger.apply(cw_key("k-2"), cw_eur("50.00"), second) ?? weregild.credit.CreditOutcome.Replayed { note: second, key: cw_key("k-2") }
     assert applied2.is_applied()
     let text: str = weregild.wire.encode_credit_ledger(ledger)
-    assert text.starts_with("{\"seq\":0,\"credited\":[")
+    assert text.starts_with("{\"schema\":1,\"seq\":0,\"credited\":[")
     let back: weregild.credit.CreditLedger<weregild.currency.EUR> = weregild.wire.decode_credit_ledger(text, move weregild.currency.EUR {}) ?? ledger
     assert back.note_count() == 2u64
     assert back.sequence() == 0u64
@@ -177,4 +177,61 @@ test "credit ledger from parts refuses a view that disagrees with its notes" {
         std.Malformed { .. } => true
     }
     assert negative_refused
+}
+
+priv fn cw_note_malformed_only(json: str) -> bool {
+    try {
+        let _ = weregild.wire.decode_credit_note(json, move weregild.currency.EUR {})?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+        std.json.Bad { .. } => false,
+        weregild.wire.WireError.CurrencyMismatch { .. } => false,
+        weregild.wire.WireError.InvalidStatus { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        decimal.Inexact { .. } => false,
+    }
+}
+
+priv fn cw_ledger_malformed_only(json: str) -> bool {
+    try {
+        let _ = weregild.wire.decode_credit_ledger(json, move weregild.currency.EUR {})?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+        std.json.Bad { .. } => false,
+        weregild.wire.WireError.CurrencyMismatch { .. } => false,
+        weregild.wire.WireError.InvalidStatus { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        decimal.Inexact { .. } => false,
+    }
+}
+
+test "wire credit codecs refuse a missing non-integer or unknown schema" {
+    // INV-id: WER-15, WER-29, WER-30
+    let note_bad: [str; 5] = [
+        "{\"number\":\"CN-1\",\"invoice_number\":\"INV-1\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[]}",
+        "{\"schema\":\"1\",\"number\":\"CN-1\",\"invoice_number\":\"INV-1\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[]}",
+        "{\"schema\":0,\"number\":\"CN-1\",\"invoice_number\":\"INV-1\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[]}",
+        "{\"schema\":-1,\"number\":\"CN-1\",\"invoice_number\":\"INV-1\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[]}",
+        "{\"schema\":2,\"number\":\"CN-1\",\"invoice_number\":\"INV-1\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[]}",
+    ]
+    for text in note_bad {
+        assert cw_note_malformed_only(text)
+    }
+    assert !cw_note_malformed_only("{\"schema\":1,\"number\":\"CN-1\",\"invoice_number\":\"INV-1\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[]}")
+
+    let ledger_bad: [str; 5] = [
+        "{\"seq\":0,\"credited\":[],\"journal\":[]}",
+        "{\"schema\":\"1\",\"seq\":0,\"credited\":[],\"journal\":[]}",
+        "{\"schema\":0,\"seq\":0,\"credited\":[],\"journal\":[]}",
+        "{\"schema\":-1,\"seq\":0,\"credited\":[],\"journal\":[]}",
+        "{\"schema\":2,\"seq\":0,\"credited\":[],\"journal\":[]}",
+    ]
+    for text in ledger_bad {
+        assert cw_ledger_malformed_only(text)
+    }
+    assert !cw_ledger_malformed_only("{\"schema\":1,\"seq\":0,\"credited\":[],\"journal\":[]}")
 }

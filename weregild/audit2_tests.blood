@@ -27,7 +27,7 @@ priv fn a2_kwd_minor(minor: i64) -> weregild.money.Money<weregild.currency.KWD> 
 }
 
 priv fn a2_eur_money_json(amount: str) -> str {
-    "{\"currency\":\"EUR\",\"amount\":\"${amount}\"}"
+    "{\"schema\":1,\"currency\":\"EUR\",\"amount\":\"${amount}\"}"
 }
 
 priv fn a2_eur_decode(amount: str) -> weregild.money.Money<weregild.currency.EUR> fails { std.json.Bad, weregild.wire.WireError, std.Malformed, std.Overflow, decimal.InvalidScale, decimal.Inexact } {
@@ -79,12 +79,12 @@ test "audit2 wire decode money accepts exact non-canonical decimals and re-encod
     assert a2_eur_decodes("1.000")
     let plus: weregild.money.Money<weregild.currency.EUR> = a2_eur_decode("+1.00") ?? a2_eur_minor(0i64)
     assert weregild.money.Money.format(plus) == "EUR 1.00"
-    assert weregild.wire.encode_money(plus) == "{\"currency\":\"EUR\",\"amount\":\"1.00\"}"
+    assert weregild.wire.encode_money(plus) == "{\"schema\":1,\"currency\":\"EUR\",\"amount\":\"1.00\"}"
     let lead: weregild.money.Money<weregild.currency.EUR> = a2_eur_decode("001.00") ?? a2_eur_minor(0i64)
     assert weregild.money.Money.format(lead) == "EUR 1.00"
     let sci: weregild.money.Money<weregild.currency.EUR> = a2_eur_decode("1e2") ?? a2_eur_minor(0i64)
     assert weregild.money.Money.format(sci) == "EUR 100.00"
-    assert weregild.wire.encode_money(sci) == "{\"currency\":\"EUR\",\"amount\":\"100.00\"}"
+    assert weregild.wire.encode_money(sci) == "{\"schema\":1,\"currency\":\"EUR\",\"amount\":\"100.00\"}"
     let dot: weregild.money.Money<weregild.currency.EUR> = a2_eur_decode("1.") ?? a2_eur_minor(0i64)
     assert weregild.money.Money.format(dot) == "EUR 1.00"
     let half: weregild.money.Money<weregild.currency.EUR> = a2_eur_decode(".5") ?? a2_eur_minor(0i64)
@@ -92,7 +92,7 @@ test "audit2 wire decode money accepts exact non-canonical decimals and re-encod
     let neg_zero: weregild.money.Money<weregild.currency.EUR> = a2_eur_decode("-0.00") ?? a2_eur_minor(1i64)
     assert weregild.money.Money.is_zero(neg_zero)
     assert !weregild.money.Money.is_negative(neg_zero)
-    assert weregild.wire.encode_money(neg_zero) == "{\"currency\":\"EUR\",\"amount\":\"0.00\"}"
+    assert weregild.wire.encode_money(neg_zero) == "{\"schema\":1,\"currency\":\"EUR\",\"amount\":\"0.00\"}"
     let trailing: weregild.money.Money<weregild.currency.EUR> = a2_eur_decode("1.000") ?? a2_eur_minor(0i64)
     assert weregild.money.Money.format(trailing) == "EUR 1.00"
 }
@@ -107,7 +107,7 @@ test "audit2 wire decode money rejects inexact and hostile numeric strings witho
     for text in bad {
         assert !a2_eur_decodes(text)
     }
-    let jpy_json_one: str = "{\"currency\":\"JPY\",\"amount\":\"1.5\"}"
+    let jpy_json_one: str = "{\"schema\":1,\"currency\":\"JPY\",\"amount\":\"1.5\"}"
     let jpy_rejected: bool = try {
         let _ = weregild.wire.decode_money(jpy_json_one, move weregild.currency.JPY {})?
         false
@@ -121,10 +121,10 @@ test "audit2 wire decode money rejects inexact and hostile numeric strings witho
         decimal.InvalidScale { .. } => false,
     }
     assert jpy_rejected
-    let jpy_zero_frac: str = "{\"currency\":\"JPY\",\"amount\":\"1.0\"}"
+    let jpy_zero_frac: str = "{\"schema\":1,\"currency\":\"JPY\",\"amount\":\"1.0\"}"
     let jpy_ok = weregild.wire.decode_money(jpy_zero_frac, move weregild.currency.JPY {}) ?? a2_jpy_minor(99i64)
     assert weregild.money.Money.format(jpy_ok) == "JPY 1"
-    let kwd_json: str = "{\"currency\":\"KWD\",\"amount\":\"1.2345\"}"
+    let kwd_json: str = "{\"schema\":1,\"currency\":\"KWD\",\"amount\":\"1.2345\"}"
     let kwd_rejected: bool = try {
         let _ = weregild.wire.decode_money(kwd_json, move weregild.currency.KWD {})?
         false
@@ -138,7 +138,7 @@ test "audit2 wire decode money rejects inexact and hostile numeric strings witho
         decimal.InvalidScale { .. } => false,
     }
     assert kwd_rejected
-    let kwd_ok = weregild.wire.decode_money("{\"currency\":\"KWD\",\"amount\":\"1.234\"}", move weregild.currency.KWD {}) ?? a2_kwd_minor(0i64)
+    let kwd_ok = weregild.wire.decode_money("{\"schema\":1,\"currency\":\"KWD\",\"amount\":\"1.234\"}", move weregild.currency.KWD {}) ?? a2_kwd_minor(0i64)
     assert weregild.money.Money.format(kwd_ok) == "KWD 1.234"
 }
 
@@ -162,17 +162,17 @@ test "audit2 wire money round trips extreme minor values across scales" {
     assert weregild.money.Money.exact_eq(j_max_back, j_max)
     assert weregild.money.Money.exact_eq(k_min_back, k_min)
     assert weregild.money.Money.exact_eq(k_max_back, k_max)
-    assert weregild.wire.encode_money(e_min) == "{\"currency\":\"EUR\",\"amount\":\"-92233720368547758.08\"}"
-    assert weregild.wire.encode_money(j_max) == "{\"currency\":\"JPY\",\"amount\":\"9223372036854775807\"}"
-    assert weregild.wire.encode_money(k_min) == "{\"currency\":\"KWD\",\"amount\":\"-9223372036854775.808\"}"
+    assert weregild.wire.encode_money(e_min) == "{\"schema\":1,\"currency\":\"EUR\",\"amount\":\"-92233720368547758.08\"}"
+    assert weregild.wire.encode_money(j_max) == "{\"schema\":1,\"currency\":\"JPY\",\"amount\":\"9223372036854775807\"}"
+    assert weregild.wire.encode_money(k_min) == "{\"schema\":1,\"currency\":\"KWD\",\"amount\":\"-9223372036854775.808\"}"
 }
 
 test "audit2 wire line item vat_bps boundary narrows only after range check" {
     // INV-id: WER-15, WER-17
-    let max_line: str = "{\"description\":\"x\",\"quantity\":\"1\",\"unit_price\":{\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":4294967295}"
-    let over_line: str = "{\"description\":\"x\",\"quantity\":\"1\",\"unit_price\":{\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":4294967296}"
-    let neg_line: str = "{\"description\":\"x\",\"quantity\":\"1\",\"unit_price\":{\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":-1}"
-    let zero_line: str = "{\"description\":\"x\",\"quantity\":\"1\",\"unit_price\":{\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":0}"
+    let max_line: str = "{\"schema\":1,\"description\":\"x\",\"quantity\":\"1\",\"unit_price\":{\"schema\":1,\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":4294967295}"
+    let over_line: str = "{\"schema\":1,\"description\":\"x\",\"quantity\":\"1\",\"unit_price\":{\"schema\":1,\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":4294967296}"
+    let neg_line: str = "{\"schema\":1,\"description\":\"x\",\"quantity\":\"1\",\"unit_price\":{\"schema\":1,\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":-1}"
+    let zero_line: str = "{\"schema\":1,\"description\":\"x\",\"quantity\":\"1\",\"unit_price\":{\"schema\":1,\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":0}"
     let hi = weregild.wire.decode_line_item(max_line, move weregild.currency.EUR {}) ?? weregild.invoice.LineItem.new("", decimal.Decimal.ONE, a2_eur_minor(0i64), 0u32)
     assert hi.vat_bps == 4294967295u32
     let lo = weregild.wire.decode_line_item(zero_line, move weregild.currency.EUR {}) ?? weregild.invoice.LineItem.new("", decimal.Decimal.ONE, a2_eur_minor(1i64), 1u32)
@@ -191,7 +191,7 @@ test "audit2 wire line item vat_bps boundary narrows only after range check" {
     }
     assert over_rejected
     assert !a2_line_decodes(neg_line)
-    let huge_bps: str = "{\"description\":\"x\",\"quantity\":\"1\",\"unit_price\":{\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":99999999999999999999999999999999}"
+    let huge_bps: str = "{\"schema\":1,\"description\":\"x\",\"quantity\":\"1\",\"unit_price\":{\"schema\":1,\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":99999999999999999999999999999999}"
     assert !a2_line_decodes(huge_bps)
 }
 
@@ -208,11 +208,11 @@ test "audit2 wire audit entry round trips a real digest and rejects bad hex" {
     assert back.hash.to_hex() == entry.hash.to_hex()
     assert back.payload_hash.to_hex() == entry.payload_hash.to_hex()
     let bad_hex: [str; 5] = [
-        "{\"seq\":0,\"prev\":\"00\",\"hash\":\"00\",\"payload_hash\":\"00\"}",
-        "{\"seq\":0,\"prev\":\"zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\",\"hash\":\"00\",\"payload_hash\":\"00\"}",
-        "{\"seq\":0,\"prev\":\"\",\"hash\":\"\",\"payload_hash\":\"\"}",
-        "{\"seq\":-1,\"prev\":\"00\",\"hash\":\"00\",\"payload_hash\":\"00\"}",
-        "{\"seq\":0,\"prev\":\"00\",\"hash\":\"00\"}",
+        "{\"schema\":1,\"seq\":0,\"prev\":\"00\",\"hash\":\"00\",\"payload_hash\":\"00\"}",
+        "{\"schema\":1,\"seq\":0,\"prev\":\"zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\",\"hash\":\"00\",\"payload_hash\":\"00\"}",
+        "{\"schema\":1,\"seq\":0,\"prev\":\"\",\"hash\":\"\",\"payload_hash\":\"\"}",
+        "{\"schema\":1,\"seq\":-1,\"prev\":\"00\",\"hash\":\"00\",\"payload_hash\":\"00\"}",
+        "{\"schema\":1,\"seq\":0,\"prev\":\"00\",\"hash\":\"00\"}",
     ]
     for bad in bad_hex {
         let rejected: bool = try {
@@ -258,7 +258,7 @@ test "audit2 wire invoice round trip preserves an empty line list and escapes te
         decimal.Inexact { .. } => false,
     }
     assert wrong_currency
-    let bad_status: str = "{\"number\":\"X\",\"status\":\"draft\",\"currency\":\"EUR\",\"lines\":[]}"
+    let bad_status: str = "{\"schema\":1,\"number\":\"X\",\"status\":\"draft\",\"currency\":\"EUR\",\"lines\":[]}"
     let bad_rejected: bool = try {
         let _ = weregild.wire.decode_invoice(bad_status, move weregild.currency.EUR {})?
         false

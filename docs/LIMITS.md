@@ -229,22 +229,23 @@ display names; format uses ISO codes, not symbols. Formatting is not locale-awar
 anything beyond currency (no plural rules, no date formatting). Custom currencies with
 `minor_units > 4` do not format correctly through the glotte fraction cap.
 
-## 12. Wire JSON: 4 MiB decode cap, unauthenticated, schema version 1 on the newest documents
+## 12. Wire JSON: 4 MiB decode cap, unauthenticated, schema version 1 on every document
 
 - Every public decoder rejects inputs larger than `weregild.wire.MAX_DECODE_BYTES`
   (4 MiB = 4,194,304 bytes) with `std.Malformed`.
 - `encode_*` is **uncapped**: a caller can encode a document that `decode_*` will refuse.
   Split or stream documents over 4 MiB at the application boundary.
-- The ageing report, reconciliation, settled journal and statement documents carry a
-  top-level `"schema":1` integer as their **first** key (`encode_aging_report`,
-  `encode_reconciliation`, `encode_settled_journal`, `encode_statement`), and their
-  decoders require it: a document without the field that would otherwise decode, a
-  non-integer schema (a string `"1"` included) and any unknown version (`0`, `-1`, `2`,
-  ...) fail `std.Malformed`. This is a **breaking wire change**: documents written before
-  the field existed are now refused, so re-encode them through the current encoders rather
-  than feeding them to the decoders. The remaining documents (money, line item, totals,
-  invoice, book, credit note, credit ledger, usage event, audit entry) are unchanged and
-  still carry no schema version.
+- Every wire document carries a top-level `"schema":1` integer as its **first** key
+  (`encode_money`, `encode_line_item`, `encode_totals`, `encode_invoice`, `encode_book`,
+  `encode_credit_note`, `encode_credit_ledger`, `encode_usage_event`,
+  `encode_audit_entry`, `encode_aging_report`, `encode_reconciliation`,
+  `encode_settled_journal`, `encode_statement`), and every decoder requires it: a document
+  without the field that would otherwise decode, a non-integer schema (a string `"1"`
+  included) and any unknown version (`0`, `-1`, `2`, ...) fail `std.Malformed`. Embedded
+  documents (an invoice in a book, a credit note in a ledger, a line item or money in a
+  larger record) carry and require their own schema field. This is a **breaking wire
+  change**: documents written before the field existed are now refused, so re-encode them
+  through the current encoders rather than feeding them to the decoders.
 - Wire JSON is syntactic, not authenticated or encrypted; it carries no signature/MAC even
   with the schema version, so an encoded document can be edited to any valid value of the
   same type. The version only pins the field set and order, not integrity or provenance.

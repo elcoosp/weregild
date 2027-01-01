@@ -175,6 +175,6 @@ test "wire book rejects wrong currency bad status duplicate key and malformed js
     assert dup_text != text
     assert wbp_book_rejects(dup_text)
     assert wbp_book_rejects("${text} trailing")
-    assert wbp_book_rejects("{\"current\":null}")
+    assert wbp_book_rejects("{\"schema\":1,\"current\":null}")
     assert wbp_book_rejects("")
 }

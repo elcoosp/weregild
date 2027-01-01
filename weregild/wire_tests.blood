@@ -42,15 +42,15 @@ priv fn w3b_digest_ef() -> merkle.Digest {
 test "wire money golden encodings" {
     // INV-id: WER-15
     let eur = w3b_eur(1234i64)
-    assert weregild.wire.encode_money(eur) == "{\"currency\":\"EUR\",\"amount\":\"12.34\"}"
+    assert weregild.wire.encode_money(eur) == "{\"schema\":1,\"currency\":\"EUR\",\"amount\":\"12.34\"}"
     let jpy = w3b_jpy(1500i64)
-    assert weregild.wire.encode_money(jpy) == "{\"currency\":\"JPY\",\"amount\":\"1500\"}"
+    assert weregild.wire.encode_money(jpy) == "{\"schema\":1,\"currency\":\"JPY\",\"amount\":\"1500\"}"
     let kwd = w3b_kwd(1234i64)
-    assert weregild.wire.encode_money(kwd) == "{\"currency\":\"KWD\",\"amount\":\"1.234\"}"
+    assert weregild.wire.encode_money(kwd) == "{\"schema\":1,\"currency\":\"KWD\",\"amount\":\"1.234\"}"
     let neg = w3b_eur(-5i64)
-    assert weregild.wire.encode_money(neg) == "{\"currency\":\"EUR\",\"amount\":\"-0.05\"}"
+    assert weregild.wire.encode_money(neg) == "{\"schema\":1,\"currency\":\"EUR\",\"amount\":\"-0.05\"}"
     let zero = w3b_eur_zero()
-    assert weregild.wire.encode_money(zero) == "{\"currency\":\"EUR\",\"amount\":\"0.00\"}"
+    assert weregild.wire.encode_money(zero) == "{\"schema\":1,\"currency\":\"EUR\",\"amount\":\"0.00\"}"
 }
 
 test "wire money decode round-trip across minor units" {
@@ -72,7 +72,7 @@ test "wire money decode round-trip across minor units" {
 
 test "wire money decode refuses wrong or unknown currency" {
     // INV-id: WER-15
-    let eur_json = "{\"currency\":\"EUR\",\"amount\":\"12.34\"}"
+    let eur_json = "{\"schema\":1,\"currency\":\"EUR\",\"amount\":\"12.34\"}"
     try {
         let _ = weregild.wire.decode_money(eur_json, move weregild.currency.USD {})?
         assert false
@@ -80,7 +80,7 @@ test "wire money decode refuses wrong or unknown currency" {
         weregild.wire.WireError.CurrencyMismatch { .. } => assert true
         _ => assert false
     }
-    let unknown_json = "{\"currency\":\"XXX\",\"amount\":\"12.34\"}"
+    let unknown_json = "{\"schema\":1,\"currency\":\"XXX\",\"amount\":\"12.34\"}"
     try {
         let _ = weregild.wire.decode_money(unknown_json, move weregild.currency.EUR {})?
         assert false
@@ -93,18 +93,18 @@ test "wire money decode refuses wrong or unknown currency" {
 test "wire money decode scale validation is exact" {
     // INV-id: WER-15
     // Fewer fractional digits pad exactly.
-    let short = weregild.wire.decode_money("{\"currency\":\"EUR\",\"amount\":\"12.3\"}", move weregild.currency.EUR {}) ?? w3b_eur_zero()
+    let short = weregild.wire.decode_money("{\"schema\":1,\"currency\":\"EUR\",\"amount\":\"12.3\"}", move weregild.currency.EUR {}) ?? w3b_eur_zero()
     assert weregild.money.Money.format(short) == "EUR 12.30"
     // Digits beyond the minor unit are refused, never rounded.
     try {
-        let _ = weregild.wire.decode_money("{\"currency\":\"EUR\",\"amount\":\"1.234\"}", move weregild.currency.EUR {})?
+        let _ = weregild.wire.decode_money("{\"schema\":1,\"currency\":\"EUR\",\"amount\":\"1.234\"}", move weregild.currency.EUR {})?
         assert false
     } catch {
         decimal.Inexact { .. } => assert true
         _ => assert false
     }
     try {
-        let _ = weregild.wire.decode_money("{\"currency\":\"JPY\",\"amount\":\"1.5\"}", move weregild.currency.JPY {})?
+        let _ = weregild.wire.decode_money("{\"schema\":1,\"currency\":\"JPY\",\"amount\":\"1.5\"}", move weregild.currency.JPY {})?
         assert false
     } catch {
         decimal.Inexact { .. } => assert true
@@ -112,14 +112,14 @@ test "wire money decode scale validation is exact" {
     }
     // Non-numeric and empty amounts are malformed.
     try {
-        let _ = weregild.wire.decode_money("{\"currency\":\"EUR\",\"amount\":\"abc\"}", move weregild.currency.EUR {})?
+        let _ = weregild.wire.decode_money("{\"schema\":1,\"currency\":\"EUR\",\"amount\":\"abc\"}", move weregild.currency.EUR {})?
         assert false
     } catch {
         std.Malformed { .. } => assert true
         _ => assert false
     }
     try {
-        let _ = weregild.wire.decode_money("{\"currency\":\"EUR\",\"amount\":\"\"}", move weregild.currency.EUR {})?
+        let _ = weregild.wire.decode_money("{\"schema\":1,\"currency\":\"EUR\",\"amount\":\"\"}", move weregild.currency.EUR {})?
         assert false
     } catch {
         std.Malformed { .. } => assert true
@@ -134,9 +134,9 @@ test "wire money decode invalid json fails std.json.Bad" {
         "{",
         "not json",
         "[]",
-        "{\"currency\":\"EUR\"}",
-        "{\"currency\":\"EUR\",\"amount\":12.34}",
-        "{\"currency\":\"EUR\",\"amount\":\"12.34\"} trailing",
+        "{\"schema\":1,\"currency\":\"EUR\"}",
+        "{\"schema\":1,\"currency\":\"EUR\",\"amount\":12.34}",
+        "{\"schema\":1,\"currency\":\"EUR\",\"amount\":\"12.34\"} trailing",
     ]
     for text in bad {
         try {
@@ -153,7 +153,7 @@ test "wire line item golden and round-trip" {
     // INV-id: WER-15
     let item = w3b_line()
     let json = weregild.wire.encode_line_item(item)
-    assert json == "{\"description\":\"Widget\",\"quantity\":\"2.5\",\"unit_price\":{\"currency\":\"EUR\",\"amount\":\"10.00\"},\"vat_bps\":2000}"
+    assert json == "{\"schema\":1,\"description\":\"Widget\",\"quantity\":\"2.5\",\"unit_price\":{\"schema\":1,\"currency\":\"EUR\",\"amount\":\"10.00\"},\"vat_bps\":2000}"
     let back = weregild.wire.decode_line_item(json, move weregild.currency.EUR {}) ?? item
     assert back.description == "Widget"
     assert back.vat_bps == 2000u32
@@ -169,7 +169,7 @@ test "wire totals golden and round-trip" {
         total: w3b_eur_parse("14.81"),
     }
     let json = weregild.wire.encode_totals(totals)
-    assert json == "{\"currency\":\"EUR\",\"subtotal\":\"12.34\",\"tax\":\"2.47\",\"total\":\"14.81\"}"
+    assert json == "{\"schema\":1,\"currency\":\"EUR\",\"subtotal\":\"12.34\",\"tax\":\"2.47\",\"total\":\"14.81\"}"
     let back = weregild.wire.decode_totals(json, move weregild.currency.EUR {}) ?? totals
     assert weregild.money.Money.exact_eq(back.subtotal, totals.subtotal)
     assert weregild.money.Money.exact_eq(back.tax, totals.tax)
@@ -188,7 +188,7 @@ test "wire invoice draft golden and round-trip" {
     let inv = weregild.invoice.Invoice.new("INV-000001", move weregild.currency.EUR {})
     let with_line = inv.add_line(w3b_line()) ?? inv
     let json = weregild.wire.encode_invoice(with_line)
-    assert json == "{\"number\":\"INV-000001\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[{\"description\":\"Widget\",\"quantity\":\"2.5\",\"unit_price\":{\"currency\":\"EUR\",\"amount\":\"10.00\"},\"vat_bps\":2000}]}"
+    assert json == "{\"schema\":1,\"number\":\"INV-000001\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[{\"schema\":1,\"description\":\"Widget\",\"quantity\":\"2.5\",\"unit_price\":{\"schema\":1,\"currency\":\"EUR\",\"amount\":\"10.00\"},\"vat_bps\":2000}]}"
     let back = weregild.wire.decode_invoice(json, move weregild.currency.EUR {}) ?? inv
     assert back.number == "INV-000001"
     assert back.status is .Draft
@@ -218,7 +218,7 @@ test "wire invoice issued round-trip multiple lines" {
 
 test "wire invoice decode refuses unknown status and currency mismatch" {
     // INV-id: WER-15
-    let bad_status = "{\"number\":\"INV-1\",\"status\":\"Bogus\",\"currency\":\"EUR\",\"lines\":[]}"
+    let bad_status = "{\"schema\":1,\"number\":\"INV-1\",\"status\":\"Bogus\",\"currency\":\"EUR\",\"lines\":[]}"
     try {
         let _ = weregild.wire.decode_invoice(bad_status, move weregild.currency.EUR {})?
         assert false
@@ -226,7 +226,7 @@ test "wire invoice decode refuses unknown status and currency mismatch" {
         weregild.wire.WireError.InvalidStatus { .. } => assert true
         _ => assert false
     }
-    let bad_currency = "{\"number\":\"INV-1\",\"status\":\"Draft\",\"currency\":\"USD\",\"lines\":[]}"
+    let bad_currency = "{\"schema\":1,\"number\":\"INV-1\",\"status\":\"Draft\",\"currency\":\"USD\",\"lines\":[]}"
     try {
         let _ = weregild.wire.decode_invoice(bad_currency, move weregild.currency.EUR {})?
         assert false
@@ -234,7 +234,7 @@ test "wire invoice decode refuses unknown status and currency mismatch" {
         weregild.wire.WireError.CurrencyMismatch { .. } => assert true
         _ => assert false
     }
-    let line_currency = "{\"number\":\"INV-1\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[{\"description\":\"x\",\"quantity\":\"1\",\"unit_price\":{\"currency\":\"USD\",\"amount\":\"1.00\"},\"vat_bps\":0}]}"
+    let line_currency = "{\"schema\":1,\"number\":\"INV-1\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[{\"schema\":1,\"description\":\"x\",\"quantity\":\"1\",\"unit_price\":{\"schema\":1,\"currency\":\"USD\",\"amount\":\"1.00\"},\"vat_bps\":0}]}"
     try {
         let _ = weregild.wire.decode_invoice(line_currency, move weregild.currency.EUR {})?
         assert false
@@ -254,7 +254,7 @@ test "wire usage event golden and round-trip" {
         at: 0u64,
     }
     let json = weregild.wire.encode_usage_event(ev)
-    assert json == "{\"id\":\"evt-1\",\"metric\":\"api_calls\",\"quantity\":\"3.50\",\"at\":1700000000}"
+    assert json == "{\"schema\":1,\"id\":\"evt-1\",\"metric\":\"api_calls\",\"quantity\":\"3.50\",\"at\":1700000000}"
     let back = weregild.wire.decode_usage_event(json) ?? ev
     assert back.id == "evt-1"
     assert back.metric == "api_calls"
@@ -264,7 +264,7 @@ test "wire usage event golden and round-trip" {
 
 test "wire usage event decode validates the event" {
     // INV-id: WER-15
-    let zero_qty = "{\"id\":\"evt-1\",\"metric\":\"api_calls\",\"quantity\":\"0\",\"at\":1}"
+    let zero_qty = "{\"schema\":1,\"id\":\"evt-1\",\"metric\":\"api_calls\",\"quantity\":\"0\",\"at\":1}"
     try {
         let _ = weregild.wire.decode_usage_event(zero_qty)?
         assert false
@@ -272,7 +272,7 @@ test "wire usage event decode validates the event" {
         weregild.usage.UsageError.NonPositiveQuantity { .. } => assert true
         _ => assert false
     }
-    let empty_id = "{\"id\":\"\",\"metric\":\"api_calls\",\"quantity\":\"1\",\"at\":1}"
+    let empty_id = "{\"schema\":1,\"id\":\"\",\"metric\":\"api_calls\",\"quantity\":\"1\",\"at\":1}"
     try {
         let _ = weregild.wire.decode_usage_event(empty_id)?
         assert false
@@ -280,7 +280,7 @@ test "wire usage event decode validates the event" {
         weregild.usage.UsageError.EmptyId { .. } => assert true
         _ => assert false
     }
-    let empty_metric = "{\"id\":\"evt-1\",\"metric\":\"\",\"quantity\":\"1\",\"at\":1}"
+    let empty_metric = "{\"schema\":1,\"id\":\"evt-1\",\"metric\":\"\",\"quantity\":\"1\",\"at\":1}"
     try {
         let _ = weregild.wire.decode_usage_event(empty_metric)?
         assert false
@@ -299,7 +299,7 @@ test "wire audit entry golden and round-trip" {
         payload_hash: w3b_digest_ef(),
     }
     let json = weregild.wire.encode_audit_entry(entry)
-    assert json == "{\"seq\":7,\"prev\":\"abababababababababababababababababababababababababababababababab\",\"hash\":\"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\",\"payload_hash\":\"efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef\"}"
+    assert json == "{\"schema\":1,\"seq\":7,\"prev\":\"abababababababababababababababababababababababababababababababab\",\"hash\":\"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\",\"payload_hash\":\"efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef\"}"
     let back = weregild.wire.decode_audit_entry(json) ?? entry
     assert back.seq == 7u64
     assert back.prev == entry.prev
@@ -324,7 +324,7 @@ test "wire audit entry round-trips a real chain link" {
     assert back1.hash == e1.hash
     // A truncated or non-hex digest is rejected.
     try {
-        let _ = weregild.wire.decode_audit_entry("{\"seq\":0,\"prev\":\"zz\",\"hash\":\"00\",\"payload_hash\":\"00\"}")?
+        let _ = weregild.wire.decode_audit_entry("{\"schema\":1,\"seq\":0,\"prev\":\"zz\",\"hash\":\"00\",\"payload_hash\":\"00\"}")?
         assert false
     } catch {
         merkle.Error.InvalidHex { .. } => assert true
@@ -516,4 +516,206 @@ priv fn w3b_usage_roundtrip(mut t: std.Tape) -> bool {
 test "fuzz wire usage event encode decode round-trip" (seed: u64, mut t: std.Tape) {
     // INV-id: WER-15
     assert w3b_usage_roundtrip(mut t)
+}
+
+priv fn w3b_money_malformed_only(json: str) -> bool {
+    try {
+        let _ = weregild.wire.decode_money(json, move weregild.currency.EUR {})?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+        std.json.Bad { .. } => false,
+        weregild.wire.WireError.CurrencyMismatch { .. } => false,
+        weregild.wire.WireError.InvalidStatus { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        decimal.Inexact { .. } => false,
+    }
+}
+
+priv fn w3b_line_malformed_only(json: str) -> bool {
+    try {
+        let _ = weregild.wire.decode_line_item(json, move weregild.currency.EUR {})?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+        std.json.Bad { .. } => false,
+        weregild.wire.WireError.CurrencyMismatch { .. } => false,
+        weregild.wire.WireError.InvalidStatus { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        decimal.Inexact { .. } => false,
+    }
+}
+
+priv fn w3b_totals_malformed_only(json: str) -> bool {
+    try {
+        let _ = weregild.wire.decode_totals(json, move weregild.currency.EUR {})?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+        std.json.Bad { .. } => false,
+        weregild.wire.WireError.CurrencyMismatch { .. } => false,
+        weregild.wire.WireError.InvalidStatus { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        decimal.Inexact { .. } => false,
+    }
+}
+
+priv fn w3b_invoice_malformed_only(json: str) -> bool {
+    try {
+        let _ = weregild.wire.decode_invoice(json, move weregild.currency.EUR {})?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+        std.json.Bad { .. } => false,
+        weregild.wire.WireError.CurrencyMismatch { .. } => false,
+        weregild.wire.WireError.InvalidStatus { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        decimal.Inexact { .. } => false,
+    }
+}
+
+priv fn w3b_book_malformed_only(json: str) -> bool {
+    try {
+        let _ = weregild.wire.decode_book(json, move weregild.currency.EUR {})?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+        std.json.Bad { .. } => false,
+        weregild.wire.WireError.CurrencyMismatch { .. } => false,
+        weregild.wire.WireError.InvalidStatus { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.InvalidScale { .. } => false,
+        decimal.Inexact { .. } => false,
+    }
+}
+
+priv fn w3b_usage_malformed_only(json: str) -> bool {
+    try {
+        let _ = weregild.wire.decode_usage_event(json)?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+        std.json.Bad { .. } => false,
+        std.Overflow { .. } => false,
+        decimal.Inexact { .. } => false,
+        weregild.usage.UsageError.EmptyId { .. } => false,
+        weregild.usage.UsageError.EmptyMetric { .. } => false,
+        weregild.usage.UsageError.NonPositiveQuantity { .. } => false,
+    }
+}
+
+priv fn w3b_audit_malformed_only(json: str) -> bool {
+    try {
+        let _ = weregild.wire.decode_audit_entry(json)?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+        std.json.Bad { .. } => false,
+        merkle.Error.InvalidHex { .. } => false,
+        merkle.Error.InvalidDigestLength { .. } => false,
+        merkle.Error.EmptyTree { .. } => false,
+        merkle.Error.IndexOutOfRange { .. } => false,
+        merkle.Error.InvalidProofLength { .. } => false,
+        merkle.Error.AlgorithmMismatch { .. } => false,
+        merkle.Error.TreeSizeMismatch { .. } => false,
+        merkle.Error.LeafIndexMismatch { .. } => false,
+        merkle.Error.RootMismatch { .. } => false,
+        merkle.Error.MalformedEncoding { .. } => false,
+    }
+}
+
+test "wire decode refuses a missing non-integer or unknown schema on every codec" {
+    // INV-id: WER-15
+    let money_bad: [str; 5] = [
+        "{\"currency\":\"EUR\",\"amount\":\"12.34\"}",
+        "{\"schema\":\"1\",\"currency\":\"EUR\",\"amount\":\"12.34\"}",
+        "{\"schema\":0,\"currency\":\"EUR\",\"amount\":\"12.34\"}",
+        "{\"schema\":-1,\"currency\":\"EUR\",\"amount\":\"12.34\"}",
+        "{\"schema\":2,\"currency\":\"EUR\",\"amount\":\"12.34\"}",
+    ]
+    for text in money_bad {
+        assert w3b_money_malformed_only(text)
+    }
+    assert !w3b_money_malformed_only("{\"schema\":1,\"currency\":\"EUR\",\"amount\":\"12.34\"}")
+
+    let line_bad: [str; 5] = [
+        "{\"description\":\"x\",\"quantity\":\"1\",\"unit_price\":{\"schema\":1,\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":0}",
+        "{\"schema\":\"1\",\"description\":\"x\",\"quantity\":\"1\",\"unit_price\":{\"schema\":1,\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":0}",
+        "{\"schema\":0,\"description\":\"x\",\"quantity\":\"1\",\"unit_price\":{\"schema\":1,\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":0}",
+        "{\"schema\":-1,\"description\":\"x\",\"quantity\":\"1\",\"unit_price\":{\"schema\":1,\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":0}",
+        "{\"schema\":2,\"description\":\"x\",\"quantity\":\"1\",\"unit_price\":{\"schema\":1,\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":0}",
+    ]
+    for text in line_bad {
+        assert w3b_line_malformed_only(text)
+    }
+    assert !w3b_line_malformed_only("{\"schema\":1,\"description\":\"x\",\"quantity\":\"1\",\"unit_price\":{\"schema\":1,\"currency\":\"EUR\",\"amount\":\"1.00\"},\"vat_bps\":0}")
+
+    let totals_bad: [str; 5] = [
+        "{\"currency\":\"EUR\",\"subtotal\":\"1.00\",\"tax\":\"0.20\",\"total\":\"1.20\"}",
+        "{\"schema\":\"1\",\"currency\":\"EUR\",\"subtotal\":\"1.00\",\"tax\":\"0.20\",\"total\":\"1.20\"}",
+        "{\"schema\":0,\"currency\":\"EUR\",\"subtotal\":\"1.00\",\"tax\":\"0.20\",\"total\":\"1.20\"}",
+        "{\"schema\":-1,\"currency\":\"EUR\",\"subtotal\":\"1.00\",\"tax\":\"0.20\",\"total\":\"1.20\"}",
+        "{\"schema\":2,\"currency\":\"EUR\",\"subtotal\":\"1.00\",\"tax\":\"0.20\",\"total\":\"1.20\"}",
+    ]
+    for text in totals_bad {
+        assert w3b_totals_malformed_only(text)
+    }
+    assert !w3b_totals_malformed_only("{\"schema\":1,\"currency\":\"EUR\",\"subtotal\":\"1.00\",\"tax\":\"0.20\",\"total\":\"1.20\"}")
+
+    let invoice_bad: [str; 5] = [
+        "{\"number\":\"INV-1\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[]}",
+        "{\"schema\":\"1\",\"number\":\"INV-1\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[]}",
+        "{\"schema\":0,\"number\":\"INV-1\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[]}",
+        "{\"schema\":-1,\"number\":\"INV-1\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[]}",
+        "{\"schema\":2,\"number\":\"INV-1\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[]}",
+    ]
+    for text in invoice_bad {
+        assert w3b_invoice_malformed_only(text)
+    }
+    assert !w3b_invoice_malformed_only("{\"schema\":1,\"number\":\"INV-1\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[]}")
+
+    let inv: str = "{\"schema\":1,\"number\":\"INV-1\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[]}"
+    let nested_inv: str = "{\"number\":\"INV-1\",\"status\":\"Draft\",\"currency\":\"EUR\",\"lines\":[]}"
+    let book_bad: [str; 5] = [
+        "{\"current\":${inv},\"seq\":0,\"journal\":[]}",
+        "{\"schema\":\"1\",\"current\":${inv},\"seq\":0,\"journal\":[]}",
+        "{\"schema\":0,\"current\":${inv},\"seq\":0,\"journal\":[]}",
+        "{\"schema\":-1,\"current\":${inv},\"seq\":0,\"journal\":[]}",
+        "{\"schema\":2,\"current\":${inv},\"seq\":0,\"journal\":[]}",
+    ]
+    for text in book_bad {
+        assert w3b_book_malformed_only(text)
+    }
+    assert !w3b_book_malformed_only("{\"schema\":1,\"current\":${inv},\"seq\":0,\"journal\":[]}")
+    // The embedded invoice document carries its own schema version too.
+    assert w3b_book_malformed_only("{\"schema\":1,\"current\":${nested_inv},\"seq\":0,\"journal\":[]}")
+
+    let usage_bad: [str; 5] = [
+        "{\"id\":\"e\",\"metric\":\"m\",\"quantity\":\"1\",\"at\":1}",
+        "{\"schema\":\"1\",\"id\":\"e\",\"metric\":\"m\",\"quantity\":\"1\",\"at\":1}",
+        "{\"schema\":0,\"id\":\"e\",\"metric\":\"m\",\"quantity\":\"1\",\"at\":1}",
+        "{\"schema\":-1,\"id\":\"e\",\"metric\":\"m\",\"quantity\":\"1\",\"at\":1}",
+        "{\"schema\":2,\"id\":\"e\",\"metric\":\"m\",\"quantity\":\"1\",\"at\":1}",
+    ]
+    for text in usage_bad {
+        assert w3b_usage_malformed_only(text)
+    }
+    assert !w3b_usage_malformed_only("{\"schema\":1,\"id\":\"e\",\"metric\":\"m\",\"quantity\":\"1\",\"at\":1}")
+
+    let hex: str = "0000000000000000000000000000000000000000000000000000000000000000"
+    let audit_bad: [str; 5] = [
+        "{\"seq\":0,\"prev\":\"${hex}\",\"hash\":\"${hex}\",\"payload_hash\":\"${hex}\"}",
+        "{\"schema\":\"1\",\"seq\":0,\"prev\":\"${hex}\",\"hash\":\"${hex}\",\"payload_hash\":\"${hex}\"}",
+        "{\"schema\":0,\"seq\":0,\"prev\":\"${hex}\",\"hash\":\"${hex}\",\"payload_hash\":\"${hex}\"}",
+        "{\"schema\":-1,\"seq\":0,\"prev\":\"${hex}\",\"hash\":\"${hex}\",\"payload_hash\":\"${hex}\"}",
+        "{\"schema\":2,\"seq\":0,\"prev\":\"${hex}\",\"hash\":\"${hex}\",\"payload_hash\":\"${hex}\"}",
+    ]
+    for text in audit_bad {
+        assert w3b_audit_malformed_only(text)
+    }
+    assert !w3b_audit_malformed_only("{\"schema\":1,\"seq\":0,\"prev\":\"${hex}\",\"hash\":\"${hex}\",\"payload_hash\":\"${hex}\"}")
 }
