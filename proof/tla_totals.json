@@ -1,0 +1,41 @@
+{
+  "gate": "TLA-TOTALS",
+  "content": "TLA+ model of weregild invoice totals conservation (WER-01) over a finite domain of 0..3-line invoices in integer minor units: subtotal = sum(line net), tax = sum(line tax), total = sum(line gross) = subtotal + tax exactly, with single half-even per-line net/tax rounding, no rounding or drift loss, and agreement with an independent rounding/totals oracle",
+  "date": "2027-01-01",
+  "toolchain": "0.0.29",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-01"],
+  "evidence": {
+    "gate": "tools/tla_totals.sh (exit 0; 7 configs)",
+    "model": "specs/weregild_totals.tla",
+    "configs": [
+      "specs/weregild_totals.cfg",
+      "specs/weregild_totals-mutant-double-rounding.cfg",
+      "specs/weregild_totals-mutant-total-drops-tax.cfg",
+      "specs/weregild_totals-mutant-subtotal-off-by-one.cfg",
+      "specs/weregild_totals-mutant-tax-floor.cfg",
+      "specs/weregild_totals-mutant-line-net-ceil.cfg",
+      "specs/weregild_totals-mutant-oracle-non-identity.cfg"
+    ],
+    "main": "No error has been found; 1886 states generated, 1885 distinct states found",
+    "mutants": "double-rounding, total-drops-tax, subtotal-off-by-one, tax-floor, line-net-ceil and oracle-non-identity all violate Inv (TLC exit 12)",
+    "oracle": "independent magnitude-candidate rounding oracle with multiplication bound checks and explicit distance/tie rules plus independent OracleTotals reconstruction of per-line nets, taxes, grosses and the three invoice totals; mutant-oracle-non-identity proves the oracle is not an identity copy",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
+    "docs": "docs/TLA_TOTALS.md",
+    "artifacts": [
+      "specs/weregild_totals.tla",
+      "specs/weregild_totals.cfg",
+      "specs/weregild_totals-mutant-double-rounding.cfg",
+      "specs/weregild_totals-mutant-total-drops-tax.cfg",
+      "specs/weregild_totals-mutant-subtotal-off-by-one.cfg",
+      "specs/weregild_totals-mutant-tax-floor.cfg",
+      "specs/weregild_totals-mutant-line-net-ceil.cfg",
+      "specs/weregild_totals-mutant-oracle-non-identity.cfg",
+      "tools/tla_totals.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_TOTALS.md"
+    ],
+    "fixed_defects": []
+  }
+}
