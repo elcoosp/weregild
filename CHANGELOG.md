@@ -1112,3 +1112,22 @@ Two parallel lanes, integrated:
 - TLA+ cross-currency settlement model merged (`WER-37`, 8 configs; `docs/TLA_FX_SETTLE.md`),
   and the STATUS TLA table rebuilt so each model appears once; the release gate is now 27
   steps with fifteen TLA+ models.
+
+## Wave 83 — customer statement document, converted-cascade SMT bound
+
+- **Statement** (`WER-34`, `WER-40`, `weregild.billing`): `StatementDoc { customer, as_of,
+  currency, lines, totals }`, `statement_doc(customer, recon, report, cur)`,
+  `statement_text(doc)` and `render_statement(doc)`. One line per settlement (invoice, gross,
+  paid, outstanding), a bucket section from the ageing report and the unreconciled amount;
+  customer and invoice text is escaped for the PDF text layer, control characters and
+  over-long fields fail `std.Malformed`, and a paginated PDF is produced through the new
+  `pdf.text_pages` (32 rows per page). 9 new tests.
+- **CLI `statement`**: `weregild statement --csv aging.csv --as-of DATE --customer NAME
+  [--out PATH]` prints the text or writes the PDF; 12 more adversarial CLI cases (100 total).
+- **SMT converted cascade** (`WER-37` with `WER-34`):
+  `proof/smt/wer37_converted_cascade.smt2` proves five obligations — applied never exceeds the
+  converted payments, `0 <= paid_i <= gross_i`, leftover = converted total − applied ≥ 0, a
+  zero-or-negative conversion credits nothing, and no rounding residue
+  (`sum(paid) + leftover = sum(P)`). Suite `files=39 checks=263 failed=0`.
+- Totals after the merge: 845 tests, 40 invariants (32 T3, 32 proven, 30 hashed artifacts),
+  API coverage 212/212, trap audit 188/188, SMT 39 files / 263 checks.
