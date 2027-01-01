@@ -1,7 +1,7 @@
 # weregild — release readiness checklist
 
 Release: **0.1.0** (2026-12-28). Toolchain: Blood `0.0.29`. This checklist is verified
-against the current tree (916 tests); every ticked line names the file or command that proves it. Unticked items are not present in the tree and are not claimed.
+against the current tree (917 tests); every ticked line names the file or command that proves it. Unticked items are not present in the tree and are not claimed.
 
 **Tag state.** The annotated tag `v0.1.0` was cut on 2026-12-28 at `6b95318` (28
 invariants, 683 tests and no TLA+ model); `main` is 247 commits ahead of it. Everything
@@ -29,7 +29,7 @@ below describes `main`, so shipping the current tree means a fresh tag (recommen
 - [x] `docs/FUZZING.md` — tape suite and coag campaign.
 - [x] `docs/SMT_PROOFS.md` — Z3 SMT-LIB2 machine-checked proofs.
 - [x] `docs/TRAP_AUDIT.md` — totality/trap audit (186 classified sites, 0 open; automated
-      trap-audit gate 259 sites, 259 allowlisted).
+      trap-audit gate 265 sites, 265 allowlisted).
 - [x] `docs/STORE.md` — durable store format and limitations.
 - [x] `docs/STATUS.md`, `docs/LEMMAS.md`, `docs/FORMATS.md`, `docs/CONTRACTS.md`.
 - [x] `docs/RELEASE.md` — versioning, gate list, readiness criteria, publish, rollback, pins.
@@ -48,10 +48,10 @@ below describes `main`, so shipping the current tree means a fresh tag (recommen
 - [x] Artifact hashes current: all 30 hashed artifacts in `inv.toml` match the SHA-256 of
       their `proof/` file (verified by recomputation; the `--doc-counts` gate recomputes
       the count as 30).
-- [x] `docs/TRAP_AUDIT.md` summary: 259 sites, 186 classified, 0 open caveats, 0 `assert`,
+- [x] `docs/TRAP_AUDIT.md` summary: 265 sites, 186 classified, 0 open caveats, 0 `assert`,
       0 native `/` in library source.
 - [x] `proof/TIER_AUDIT.md` and `proof/API_COVERAGE.md` present.
-- [x] `proof/INV_MAP.md` present (916 tests mapped, 0 missing INV-id).
+- [x] `proof/INV_MAP.md` present (917 tests mapped, 0 missing INV-id).
 - [x] `proof/z3_proofs.json` and `proof/smt/run.sh` present; 40 `.smt2` files (269
       checks) in `proof/smt/`.
 - [x] `proof/coag_campaign.json` present (9 targets; two-seed soak 294,912 executions at
@@ -63,13 +63,13 @@ below describes `main`, so shipping the current tree means a fresh tag (recommen
 
 - [x] `check` — 10 workspace members ok.
 - [x] `lint` — 0 findings.
-- [x] `test` — 916 tests passed, 0 failed; `bash tools/ci.sh --with-cli` runs 52 steps
+- [x] `test` — 917 tests passed, 0 failed; `bash tools/ci.sh --with-cli` runs 52 steps
       and prints `PASS: weregild release gate (52 steps)` on the `main` tree at `f24d6b2`
       (wave 92 run, log `/tmp/wg-ci-92b.log` on the build host).
-- [x] Trap-audit gate (`--trap-audit`) — 259 sites, 259 allowlisted, 0 unreviewed, 0 stale.
+- [x] Trap-audit gate (`--trap-audit`) — 265 sites, 265 allowlisted, 0 unreviewed, 0 stale.
 - [x] G0 no-float gate — `blood run weregild.gates.main -- weregild` green (73 files
       scanned).
-- [x] INV-id gate (`--inv-map` over all 9 members) — 916 tests scanned, 0 missing.
+- [x] INV-id gate (`--inv-map` over all 9 members) — 917 tests scanned, 0 missing.
 - [x] API-coverage gate (`--api-coverage weregild`) — 225/225 mapped, 0 uncovered,
       0 stale.
 - [x] TLA+ models — 40 gates (`tools/tla_*.sh`, all wired as `run_step` entries in

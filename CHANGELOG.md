@@ -1401,3 +1401,17 @@ Two parallel lanes, integrated:
   row`, `bad date`, `bad amount`) so the stderr message is unchanged for comma files.
 - 1 new test (915 → 916): semicolon, quoted and reordered-header ageing CSVs through the CLI
   helper. Docs: `docs/LIMITS.md`, CHANGELOG and the quoted counts.
+
+## Wave 100 — UBL 2.1 VAT breakdown per rate
+
+- `weregild.einvoice.to_ubl` now emits the EN 16931 VAT breakdown group inside the tax
+  total: one `cac:TaxSubtotal` per VAT rate in ascending rate order, each with
+  `cbc:TaxableAmount` (the summed line nets for that rate), `cbc:TaxAmount` (the summed
+  line VAT for that rate) and a `cac:TaxCategory` carrying `cbc:ID` `S` and the percent.
+  Every `cac:InvoiceLine` now also carries `<cbc:ID>S</cbc:ID>` in its
+  `cac:ClassifiedTaxCategory` — both were missing from the document the e-invoice export
+  produced, which is a conformance gap for EN 16931 (BG-23) and for UBL's mandatory
+  TaxCategory identifier.
+- 1 new test (916 → 917): the two-rate fixture asserts both subtotal rows, their counts and
+  ascending order, and the category id in both line categories. 6 allowlisted trap sites
+  (259 → 265); no new public API.

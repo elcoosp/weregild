@@ -353,7 +353,7 @@ See "Dependency trust".
   output path are caller-supplied CLI arguments.
 - `weregild.gates` is a read-only scanner edge (`caps: [.Fs, .Env, .Stdio, .Process]`). The
   G0 no-float scanner, the INV-id gate, the API-coverage gate and the WER-17 trap-audit
-  gate (`--trap-audit`, 259 sites, 259 allowlisted in `proof/trap_allowlist.txt`) are
+  gate (`--trap-audit`, 265 sites, 265 allowlisted in `proof/trap_allowlist.txt`) are
   token-level lexers (no regex) that skip comments and string literals; they never execute
   scanned source and never write files. The INV-id gate scans test declarations, preceding standalone comments and
   the first body comment block, and rejects near-miss tokens such as `WER-1x` or embedded

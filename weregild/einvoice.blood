@@ -139,7 +139,10 @@ priv fn push_party(mut out: str, p: Party) {
 
 /// Renders an issued invoice as a UBL 2.1 `Invoice` document (EN 16931 core fields):
 /// document id, issue date, currency, supplier and customer parties with their VAT scheme,
-/// tax total, legal monetary totals and one `cac:InvoiceLine` per invoice line.
+/// tax total with a `cac:TaxSubtotal` VAT breakdown row per rate (ascending rate order:
+/// taxable base, VAT amount, `cac:TaxCategory` id `S` and the percent), legal monetary
+/// totals and one `cac:InvoiceLine` per invoice line, each with `cbc:ID` `S` in its
+/// `cac:ClassifiedTaxCategory`.
 ///
 /// Amounts are the exact invoice arithmetic: the document total is `Invoice.totals()`,
 /// each line net is `LineItem.net`, each tax percent is `vat_bps / 100`. The output is
@@ -173,7 +176,59 @@ pub fn to_ubl<C: weregild.currency.Currency + std.Copy>(inv: weregild.invoice.In
     out.push(escape_xml(code))
     out.push("\">")
     out.push(price_text(totals.tax))
-    out.push("</cbc:TaxAmount></cac:TaxTotal><cac:LegalMonetaryTotal><cbc:LineExtensionAmount currencyID=\"")
+    out.push("</cbc:TaxAmount>")
+    let rates: Vec<u32> = Vec.new<u32>()
+    for item in inv.lines {
+        let known: bool = false
+        for r0 in rates {
+            if r0 == item.vat_bps {
+                known = true
+            }
+        }
+        if !known {
+            rates.push(item.vat_bps)
+        }
+    }
+    let i: u64 = 1u64
+    while i < rates.len() {
+        let key: u32 = rates[i]
+        let j: u64 = i
+        while j > 0u64 && rates[j - 1u64] > key {
+            rates[j] = rates[j - 1u64]
+            j -= 1u64
+        }
+        rates[j] = key
+        i += 1u64
+    }
+    let r: u64 = 0u64
+    while r < rates.len() {
+        let bps: u32 = rates[r]
+        let base_minor: i64 = 0i64
+        let tax_minor: i64 = 0i64
+        for item in inv.lines {
+            if item.vat_bps == bps {
+                let net: weregild.money.Money<C> = weregild.invoice.LineItem.net(item)?
+                let tax: weregild.money.Money<C> = weregild.invoice.LineItem.tax(item)?
+                base_minor += weregild.money.Money.minor(net)?
+                tax_minor += weregild.money.Money.minor(tax)?
+            }
+        }
+        let base_money: weregild.money.Money<C> = weregild.money.Money.from_minor(base_minor, inv.cur)?
+        let tax_money: weregild.money.Money<C> = weregild.money.Money.from_minor(tax_minor, inv.cur)?
+        out.push("<cac:TaxSubtotal><cbc:TaxableAmount currencyID=\"")
+        out.push(escape_xml(code))
+        out.push("\">")
+        out.push(price_text(base_money))
+        out.push("</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"")
+        out.push(escape_xml(code))
+        out.push("\">")
+        out.push(price_text(tax_money))
+        out.push("</cbc:TaxAmount><cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>")
+        out.push(vat_percent_text(bps))
+        out.push("</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>")
+        r += 1u64
+    }
+    out.push("</cac:TaxTotal><cac:LegalMonetaryTotal><cbc:LineExtensionAmount currencyID=\"")
     out.push(escape_xml(code))
     out.push("\">")
     out.push(price_text(totals.subtotal))
@@ -205,7 +260,7 @@ pub fn to_ubl<C: weregild.currency.Currency + std.Copy>(inv: weregild.invoice.In
         out.push(price_text(net))
         out.push("</cbc:LineExtensionAmount><cac:Item><cbc:Name>")
         out.push(escape_xml(item.description))
-        out.push("</cbc:Name><cac:ClassifiedTaxCategory><cbc:Percent>")
+        out.push("</cbc:Name><cac:ClassifiedTaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>")
         out.push(vat_percent_text(item.vat_bps))
         out.push("</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:ClassifiedTaxCategory></cac:Item><cac:Price><cbc:PriceAmount currencyID=\"")
         out.push(escape_xml(code))

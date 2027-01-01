@@ -274,3 +274,19 @@ test "einvoice ubl refuses control characters and blank fields" {
     }
     assert number_refused
 }
+
+test "einvoice ubl emits a VAT breakdown per rate in ascending order" {
+    // INV-id: WER-31
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = ei_invoice()
+    let xml: str = weregild.einvoice.to_ubl(inv, ei_seller(), ei_buyer(), "2026-12-31") ?? ""
+    let sub10: str = "<cac:TaxSubtotal><cbc:TaxableAmount currencyID=\"EUR\">10.00</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"EUR\">1.00</cbc:TaxAmount><cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>10.00</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>"
+    let sub20: str = "<cac:TaxSubtotal><cbc:TaxableAmount currencyID=\"EUR\">69.96</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"EUR\">13.99</cbc:TaxAmount><cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>20.00</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>"
+    assert xml.contains(sub10)
+    assert xml.contains(sub20)
+    assert (xml.split("<cac:TaxSubtotal>").len() - 1u64) == 2u64
+    let i10: u64 = xml.find(sub10) ?? 0u64
+    let i20: u64 = xml.find(sub20) ?? 0u64
+    assert i10 < i20
+    assert xml.contains("<cac:ClassifiedTaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>20.00</cbc:Percent>")
+    assert xml.contains("<cac:ClassifiedTaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>10.00</cbc:Percent>")
+}
