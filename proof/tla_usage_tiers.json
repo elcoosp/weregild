@@ -1,0 +1,41 @@
+{
+  "gate": "TLA-USAGE-TIERS",
+  "content": "TLA+ model of weregild usage aggregation and tier rating (WER-23) over five finite usage events, half-open [from, to) windows, four tier tables, both graduated and volume modes: exact window sum, half-open boundaries without double count, graduated slice pricing at each tier's own unit price, volume whole-quantity pricing at the reached tier, and agreement with an independent aggregation/rating oracle",
+  "date": "2027-01-01",
+  "toolchain": "0.0.29",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-23"],
+  "evidence": {
+    "gate": "tools/tla_usage_tiers.sh (exit 0; 7 configs)",
+    "model": "specs/weregild_usage_tiers.tla",
+    "configs": [
+      "specs/weregild_usage_tiers.cfg",
+      "specs/weregild_usage_tiers-mutant-double-count-boundary.cfg",
+      "specs/weregild_usage_tiers-mutant-missing-last-event.cfg",
+      "specs/weregild_usage_tiers-mutant-flat-rate.cfg",
+      "specs/weregild_usage_tiers-mutant-graduated-wrong-tier.cfg",
+      "specs/weregild_usage_tiers-mutant-volume-uses-graduated.cfg",
+      "specs/weregild_usage_tiers-mutant-oracle-non-identity.cfg"
+    ],
+    "main": "No error has been found; 201 states generated, 200 distinct states found",
+    "mutants": "double-count-boundary (1/1 initial state), missing-last-event (1/1 initial state), flat-rate (11/11), graduated-wrong-tier (6/6), volume-uses-graduated (111/111) and oracle-non-identity (1/1 initial state) all violate Inv (TLC exit 12)",
+    "oracle": "independent set-recursion OracleIndexSum over selected event indices, per-unit OracleTierAtUnit/OracleUnitSum graduated oracle and OracleVolumeScan/OracleVolumeTotal reached-tier oracle; none call the implementation predicates; mutant-oracle-non-identity proves the oracle is not an identity copy",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
+    "docs": "docs/TLA_USAGE_TIERS.md",
+    "artifacts": [
+      "specs/weregild_usage_tiers.tla",
+      "specs/weregild_usage_tiers.cfg",
+      "specs/weregild_usage_tiers-mutant-double-count-boundary.cfg",
+      "specs/weregild_usage_tiers-mutant-missing-last-event.cfg",
+      "specs/weregild_usage_tiers-mutant-flat-rate.cfg",
+      "specs/weregild_usage_tiers-mutant-graduated-wrong-tier.cfg",
+      "specs/weregild_usage_tiers-mutant-volume-uses-graduated.cfg",
+      "specs/weregild_usage_tiers-mutant-oracle-non-identity.cfg",
+      "tools/tla_usage_tiers.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_USAGE_TIERS.md"
+    ],
+    "fixed_defects": []
+  }
+}
