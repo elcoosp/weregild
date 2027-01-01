@@ -313,9 +313,10 @@ retention and secret handling are out of scope (`docs/SECURITY.md`).
 - **CSV ingest covers two fixed column sets and there is no general ledger**:
   `reconcile.parse_payments` (payments) and `reconcile.parse_aging_items` (ageing rows,
   `invoice,due_date,gross,paid`) share the same dialect rules — sniffed comma/semicolon/tab
-  separator, RFC 4180 quotes, header columns in any order. The ageing function is the
-  library mirror of what the `weregild aging` CLI reads; the CLI keeps its own
-  diagnostics. `reconcile.parse_payments`
+  separator, RFC 4180 quotes, header columns in any order. The ageing function is also what the
+  `weregild aging` and `weregild statement` CLI commands read, so both accept the same
+  dialects; the CLI re-reads a refused extract the plain comma way only to name the
+  diagnostic. `reconcile.parse_payments`
   reads three-column `date,amount,reference` rows — the separator is sniffed among comma,
   semicolon and tab, a field may be RFC 4180 double-quoted (`""` for a literal quote), and a
   header row naming the three columns in any order maps them, so a semicolon export with
