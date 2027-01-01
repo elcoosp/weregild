@@ -77,6 +77,8 @@ weregild/format.blood:uses_indian_grouping:fallback
 # invoice-table indexes bounded by the three parallel vectors' len(), and two
 # digit-byte narrowing casts on validated YYYY-MM-DD positions.
 weregild/reconcile.blood:parse_payments:index
+weregild/reconcile.blood:parse_aging_items:index
+weregild/reconcile.blood:rc_col4:index
 weregild/reconcile.blood:reconcile:index
 weregild/reconcile.blood:rc_trim:index
 weregild/reconcile.blood:rc_trim_cr:index

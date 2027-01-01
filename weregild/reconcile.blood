@@ -96,6 +96,87 @@ pub fn parse_payments<C: weregild.currency.Currency + std.Copy>(
     out
 }
 
+/// Parses an ageing extract as four-column rows `invoice,due_date,gross,paid` (LF or CRLF,
+/// blank rows ignored, fields trimmed). The separator is sniffed from the first non-blank
+/// row — comma, semicolon or tab, whichever splits it into four fields — a field may be
+/// RFC 4180 double-quoted with `""` for a literal quote, and a leading header row naming
+/// `invoice`, `due_date`, `gross` and `paid` in any order (case-insensitive) maps the
+/// columns; without such a header the row is read positionally.
+/// The amounts are read with `weregild.format.parse_money` under `locale_tag`; a blank
+/// invoice number, a malformed due date, a negative or unparseable amount, `paid` above
+/// `gross`, a stray or unterminated quote and a row with the wrong number of fields all
+/// fail the declared error instead of being skipped.
+pub fn parse_aging_items<C: weregild.currency.Currency + std.Copy>(
+    text: str,
+    locale_tag: str,
+    move cur: C
+) -> Vec<weregild.AgingItem> fails { std.Malformed, decimal.InvalidScale, decimal.Inexact, std.Overflow } {
+    let out: Vec<weregild.AgingItem> = Vec.new<weregild.AgingItem>()
+    let rows: Vec<str> = text.split("\n")
+    let head_pending: bool = true
+    let first_row: bool = true
+    let delim: u8 = 44u8
+    let invoice_col: u64 = 0u64
+    let due_col: u64 = 1u64
+    let gross_col: u64 = 2u64
+    let paid_col: u64 = 3u64
+    for raw in rows {
+        let raw_row: str = rc_trim_cr(raw)
+        let row: str = rc_strip_bom(raw_row)
+        if row.len() == 0u64 {
+            continue
+        }
+        if first_row {
+            first_row = false
+            delim = rc_pick_delim_n(row, 4u64)?
+        }
+        let fields: Vec<str> = rc_split_row(row, delim)?
+        if fields.len() != 4u64 {
+            fail std.Malformed { at: 0u64 }
+        }
+        if head_pending {
+            head_pending = false
+            let headers: Vec<str> = Vec.new<str>()
+            headers.push(rc_trim(fields[0u64]))
+            headers.push(rc_trim(fields[1u64]))
+            headers.push(rc_trim(fields[2u64]))
+            headers.push(rc_trim(fields[3u64]))
+            let ic: u64 = rc_col4(headers.view_of(), "invoice")
+            let dc: u64 = rc_col4(headers.view_of(), "due_date")
+            let gc: u64 = rc_col4(headers.view_of(), "gross")
+            let pc: u64 = rc_col4(headers.view_of(), "paid")
+            if ic < 4u64 && dc < 4u64 && gc < 4u64 && pc < 4u64 && ic != dc && ic != gc && ic != pc && dc != gc && dc != pc && gc != pc {
+                invoice_col = ic
+                due_col = dc
+                gross_col = gc
+                paid_col = pc
+                continue
+            }
+        }
+        let invoice: str = rc_trim(fields[invoice_col])
+        let due: str = rc_trim(fields[due_col])
+        let gross_text: str = rc_trim(fields[gross_col])
+        let paid_text: str = rc_trim(fields[paid_col])
+        if invoice.len() == 0u64 || !rc_date_ok(due) {
+            fail std.Malformed { at: 0u64 }
+        }
+        let gross: weregild.money.Money<C> = weregild.format.parse_money(gross_text, locale_tag, cur)?
+        let paid: weregild.money.Money<C> = weregild.format.parse_money(paid_text, locale_tag, cur)?
+        if weregild.money.Money.is_negative(gross) || weregild.money.Money.is_negative(paid) || weregild.money.Money.gt(paid, gross) {
+            fail std.Malformed { at: 0u64 }
+        }
+        let gross_minor: i64 = weregild.money.Money.minor(gross)?
+        let paid_minor: i64 = weregild.money.Money.minor(paid)?
+        out.push(weregild.AgingItem {
+            invoice_number: invoice.clone(),
+            due_date: due.clone(),
+            gross_minor: gross_minor,
+            paid_minor: paid_minor,
+        })
+    }
+    out
+}
+
 /// Reconciles `payments` against `invoices` in payment order, deterministically: first an
 /// unmatched `Issued` invoice whose number equals the payment reference and whose gross
 /// equals the payment amount, then — when neither matched — the single remaining unmatched
@@ -259,19 +340,38 @@ priv fn rc_leap(year: u64) -> bool {
 /// (a quote that the candidate's split reads as malformed) is only rejected, never
 /// propagated, so a quoted semicolon or tab row still reaches its own separator.
 priv fn rc_pick_delim(row: str) -> u8 fails { std.Malformed } {
+    rc_pick_delim_n(row, 3u64)?
+}
+
+/// The field separator of the first non-blank CSV row for a `fields`-column table: comma,
+/// semicolon or tab, whichever splits that row into exactly `fields` fields.
+priv fn rc_pick_delim_n(row: str, fields: u64) -> u8 fails { std.Malformed } {
     let as_comma: Vec<str> = rc_split_row(row, 44u8) catch { std.Malformed { .. } => Vec.new<str>() }
-    if as_comma.len() == 3u64 {
+    if as_comma.len() == fields {
         return 44u8
     }
     let as_semi: Vec<str> = rc_split_row(row, 59u8) catch { std.Malformed { .. } => Vec.new<str>() }
-    if as_semi.len() == 3u64 {
+    if as_semi.len() == fields {
         return 59u8
     }
     let as_tab: Vec<str> = rc_split_row(row, 9u8) catch { std.Malformed { .. } => Vec.new<str>() }
-    if as_tab.len() == 3u64 {
+    if as_tab.len() == fields {
         return 9u8
     }
     fail std.Malformed { at: 0u64 }
+}
+
+/// Position of `name` among the header fields (case-insensitive), or the field count when
+/// it is absent.
+priv fn rc_col4(headers: [str], name: str) -> u64 {
+    let i: u64 = 0u64
+    while i < headers.len() {
+        if rc_is_name(headers[i], name) {
+            return i
+        }
+        i += 1u64
+    }
+    headers.len()
 }
 
 /// Splits one statement row at `delim`, honouring RFC 4180 quoting: a field that starts

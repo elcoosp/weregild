@@ -1371,3 +1371,21 @@ Two parallel lanes, integrated:
   pagination fixture now carries a matching report. 1 allowlisted trap site (249 → 250).
 - Docs: `docs/API.md`, `docs/LIMITS.md` (Waves 80 and 83 notes), `proof/INV_MAP.md`,
   `docs/TRAP_AUDIT.md` and the quoted counts.
+
+## Wave 98 — ageing CSV ingest in the library
+
+- **`weregild.parse_aging_items(text, locale_tag, cur)`** (new, `WER-40`, `WER-33`): reads an
+  ageing extract as four-column `invoice,due_date,gross,paid` rows with the same dialect
+  rules as `parse_payments` — a separator sniffed from the first non-blank row (comma,
+  semicolon or tab), RFC 4180 double-quoted fields and a header naming the four columns in
+  any order (case-insensitive). Before this, the only ageing CSV reader lived privately in
+  the `weregild aging` CLI, so library callers had to rebuild `AgingItem` values by hand.
+  A blank invoice number, a malformed due date, a negative or unparseable amount, `paid`
+  above `gross`, a stray or unterminated quote and a wrong field count fail the declared
+  error.
+- 1 new test (914 → 915): header mapping, reordered `paid;gross;due_date;invoice` under
+  `fr-FR` with a quoted semicolon invoice, a tab row without a header, an empty and a
+  header-only file, and seven refused inputs. 1 API entry (224 → 225), 9 allowlisted trap
+  sites (250 → 259).
+- Docs: `docs/API.md`, `docs/LIMITS.md`, `proof/API_COVERAGE.md`, `docs/TRAP_AUDIT.md`,
+  `proof/INV_MAP.md` and the quoted counts.

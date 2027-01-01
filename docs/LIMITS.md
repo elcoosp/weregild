@@ -310,7 +310,12 @@ retention and secret handling are out of scope (`docs/SECURITY.md`).
   never emitted, and it formats `de-CH` with the `de-DE` separators (`1.234,56`), so
   Swiss apostrophe grouping is accepted as input but never produced by `format_money`.
   Each amount may use one grouping separator kind only.
-- **Statement ingest is minimal and there is no general ledger**: `reconcile.parse_payments`
+- **CSV ingest covers two fixed column sets and there is no general ledger**:
+  `reconcile.parse_payments` (payments) and `reconcile.parse_aging_items` (ageing rows,
+  `invoice,due_date,gross,paid`) share the same dialect rules — sniffed comma/semicolon/tab
+  separator, RFC 4180 quotes, header columns in any order. The ageing function is the
+  library mirror of what the `weregild aging` CLI reads; the CLI keeps its own
+  diagnostics. `reconcile.parse_payments`
   reads three-column `date,amount,reference` rows — the separator is sniffed among comma,
   semicolon and tab, a field may be RFC 4180 double-quoted (`""` for a literal quote), and a
   header row naming the three columns in any order maps them, so a semicolon export with

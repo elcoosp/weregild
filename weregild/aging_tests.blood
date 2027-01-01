@@ -271,3 +271,48 @@ test "aging WER-40 add_days and due_date refuse malformed dates and out-of-range
     assert ag_due_refused("2026-06-01", 3652059u64)
     assert ag_due_refused("2026-06-01", std.u64.MAX)
 }
+
+priv fn ag_csv_refused(text: str) -> bool {
+    try {
+        let _ = weregild.parse_aging_items(text, "en-US", move weregild.currency.EUR {})?
+        false
+    } catch {
+        std.Malformed { .. } => true
+        decimal.Inexact { .. } => true
+        decimal.InvalidScale { .. } => true,
+        std.Overflow { .. } => true,
+    }
+}
+
+test "aging WER-40 parse_aging_items reads the ageing CSV dialects, headers and refusals" {
+    // INV-id: WER-40, WER-33
+    let csv: str = "invoice,due_date,gross,paid\nINV-1,2026-06-01,100.00,40.00\nINV-2,2026-05-15,50.00,0\n"
+    let items = weregild.parse_aging_items(csv, "en-US", move weregild.currency.EUR {})?
+    assert items.len() == 2u64
+    assert items[0u64].invoice_number == "INV-1"
+    assert items[0u64].due_date == "2026-06-01"
+    assert items[0u64].gross_minor == 10000i64
+    assert items[0u64].paid_minor == 4000i64
+    assert items[1u64].paid_minor == 0i64
+    let reordered: str = "paid;gross;due_date;invoice\n40,00;100,00;2026-06-01;\"INV;1\"\n"
+    let rows = weregild.parse_aging_items(reordered, "fr-FR", move weregild.currency.EUR {})?
+    assert rows.len() == 1u64
+    assert rows[0u64].invoice_number == "INV;1"
+    assert rows[0u64].gross_minor == 10000i64
+    assert rows[0u64].paid_minor == 4000i64
+    let headerless: str = "INV-9\t2026-06-01\t10.00\t0.00\n"
+    let tabs = weregild.parse_aging_items(headerless, "en-US", move weregild.currency.EUR {})?
+    assert tabs.len() == 1u64
+    assert tabs[0u64].invoice_number == "INV-9"
+    let empty = weregild.parse_aging_items("", "en-US", move weregild.currency.EUR {})?
+    assert empty.len() == 0u64
+    let header_only = weregild.parse_aging_items("invoice,due_date,gross,paid\n", "en-US", move weregild.currency.EUR {})?
+    assert header_only.len() == 0u64
+    assert ag_csv_refused("INV-1,2026-06-01,100.00\n")
+    assert ag_csv_refused(",2026-06-01,100.00,0.00\n")
+    assert ag_csv_refused("INV-1,2026-02-29,100.00,0.00\n")
+    assert ag_csv_refused("INV-1,2026-06-01,-1.00,0.00\n")
+    assert ag_csv_refused("INV-1,2026-06-01,100.00,101.00\n")
+    assert ag_csv_refused("INV-1,2026-06-01,abc,0.00\n")
+    assert ag_csv_refused("INV-1,2026-06-01,100.00,0.00\n\nINV-1,2026-06-02,bad,0.00\n")
+}
