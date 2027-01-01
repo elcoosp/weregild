@@ -2,7 +2,8 @@ namespace weregild.cli
 
 // WER-34 / WER-40 — the `weregild statement` command helpers: the statement document built
 // from an ageing CSV (one settlement per row plus the ageing buckets), its plain-text form,
-// and the refusals for a malformed row, a bad date, a bad amount and a bad customer name.
+// its `--json` wire form, and the refusals for a malformed row, a bad date, a bad amount and
+// a bad customer name.
 
 priv fn cs_csv() -> str {
     "invoice,due_date,gross,paid\nINV-A,2026-06-01,100.00,0.00\nINV-B,2026-05-15,50.00,10.00\n"
@@ -13,6 +14,17 @@ priv fn cs_text(csv_text: str, as_of: str, customer: str) -> str {
         customer: "", as_of: "", currency: "", lines: Vec.new<str>(), totals: Vec.new<str>()
     }
     weregild.billing.statement_text(doc)
+}
+
+priv fn cs_args(csv_text: str, as_of: str, customer: str, out: str) -> StatementArgs {
+    StatementArgs { csv_text: csv_text.clone(), as_of: as_of.clone(), customer: customer.clone(), out: out.clone() }
+}
+
+priv fn cs_json(csv_text: str, as_of: str, customer: str) -> str {
+    let doc: weregild.billing.StatementDoc = statement_cli_doc(csv_text, as_of, customer) ?? weregild.billing.StatementDoc {
+        customer: "", as_of: "", currency: "", lines: Vec.new<str>(), totals: Vec.new<str>()
+    }
+    statement_cli_output(doc, true)
 }
 
 priv fn cs_err(csv_text: str, as_of: str, customer: str) -> str {
@@ -47,6 +59,71 @@ test "cli statement renders a pdf over one page" {
     assert raw.starts_with("%PDF-1.7")
     assert raw.ends_with("%%EOF")
     assert raw.contains("Total outstanding: EUR 140.00")
+}
+
+test "cli statement --json prints one wire line that decodes to the same document" {
+    // INV-id: WER-34, WER-40
+    let raw: str = cs_json(cs_csv(), "2026-06-01", "Acme GmbH")
+    assert raw.starts_with("{")
+    assert raw.ends_with("}\n")
+    let parts: Vec<str> = raw.split("\n")
+    assert parts.len() == 2u64
+    try {
+        let doc: weregild.billing.StatementDoc = weregild.billing.decode_statement(raw)?
+        assert doc.customer == "Acme GmbH"
+        assert doc.as_of == "2026-06-01"
+        assert doc.currency == "EUR"
+        assert doc.lines.len() == 2u64
+        assert doc.lines[0u64] == "INV-A gross=EUR 100.00 paid=EUR 0.00 outstanding=EUR 100.00"
+        assert doc.lines[1u64] == "INV-B gross=EUR 50.00 paid=EUR 10.00 outstanding=EUR 40.00"
+        assert doc.totals.len() == 7u64
+        assert doc.totals[0u64] == "current: EUR 100.00 (1)"
+        assert doc.totals[5u64] == "Total outstanding: EUR 140.00"
+        assert doc.totals[6u64] == "Unreconciled: EUR 0.00"
+    } catch {
+        _ => assert false
+    }
+}
+
+test "cli statement --json with --out writes the pdf and prints the confirmation" {
+    // INV-id: WER-40
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-cli-statement-json-out")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/statement.pdf"
+        let text: str = statement_cli_run(cs_args(cs_csv(), "2026-06-01", "Acme GmbH", path), true)?
+        assert text == "wrote statement PDF to ${path}\n"
+        assert std.sys.Fs.exists(path)?
+        let raw: str = std.sys.Fs.read_text(path)?
+        assert raw.starts_with("%PDF-1.7")
+        assert raw.ends_with("%%EOF")
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "cli statement --json refuses a bad as-of date before printing anything" {
+    // INV-id: WER-40
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    let outcome: str = try {
+        let _ = statement_cli_run(cs_args(cs_csv(), "2026-02-30", "Acme GmbH", ""), true)?
+        "ok"
+    } catch {
+        StatementCliError.BadRow => "bad-row",
+        StatementCliError.BadDate => "bad-date",
+        StatementCliError.BadAmount => "bad-amount",
+        StatementCliError.BadAsOf => "bad-as-of",
+        StatementCliError.Refused => "refused",
+        StatementCliError.BadField => "bad-field",
+        StatementCliError.InvalidScale => "invalid-scale",
+        StatementIoError.WriteFailed => "write-failed",
+        std.Overflow { .. } => "overflow",
+    }
+    assert outcome == "bad-as-of"
+    }
 }
 
 test "cli statement refuses a malformed csv and a bad field" {
