@@ -82,7 +82,7 @@ exact. Put helper functions on the type with method syntax
 | R6 pdf + audit + cli | `weregild/audit*.blood`, `weregild/audit_tests.blood`, `weregild.pdf/`, `weregild.cli/`, `docs/phases/R6.md` |
 
 Deps already locked in `weregild/package.blood`: `decimal`, `merkle` (both `.Blood`), and
-`glotte` (GitHub `elcoosp/glotte` tag `v0.4.0`, path `glotte`). Every dep is `caps: []`.
+`glotte` (GitHub `elcoosp/glotte` tag `v0.9.1`, path `glotte`). Every dep is `caps: []`.
 
 ## Claims format (for `docs/phases/R<n>.md`)
 

@@ -6,15 +6,15 @@ Toolchain: `export PATH="$HOME/.blood/bin:$PATH"` (Blood 0.0.29); z3 at `/opt/ho
 
 ## Where we are
 
-- HEAD: `main` at wave 70 (statement/reconciliation chain, CLI `weregild reconcile`, SMT
-  settlement bounds); working tree clean, pushed; tag `v0.1.0` (release 0.1.0, predates
-  waves 26–70). Ten workspace members: `weregild`, `weregild.model`, `weregild.bench`,
-  `weregild.gates`, `weregild.pdf`, `weregild.cli`, `weregild.billing`, `weregild.store`,
-  `weregild.fuzz`, `examples`.
+- HEAD: `main` at wave 90 (settled-journal wire codec, settlement-statement benchmark row,
+  cycle-geometry TLA+ model); working tree clean, pushed; tag `v0.1.0` (release 0.1.0,
+  predates waves 26–90). Ten workspace members: `weregild`, `weregild.model`,
+  `weregild.bench`, `weregild.gates`, `weregild.pdf`, `weregild.cli`, `weregild.billing`,
+  `weregild.store`, `weregild.fuzz`, `examples`.
 - Registry: `inv.toml` 40 invariants (WER-01..WER-40). 901 tests, 220/220 API coverage,
-  174 trap sites allowlisted, z3 SMT 40 files / 269 checks unsat, 48 bench rows.
+  232 trap sites allowlisted, z3 SMT 40 files / 269 checks unsat, 51 bench rows.
 
-## Gate (wave 80, `tools/ci.sh` runs the same steps; last full run: 37 steps PASS with `--with-cli`)
+## Gate (wave 90, `tools/ci.sh` runs the same steps; last full run: 37 steps PASS with `--with-cli`)
 
 ```
 blood check            -> ok
@@ -25,8 +25,8 @@ blood run weregild.gates.main -- --inv-map <9 members>        -> OK (901 tests s
 blood run weregild.gates.main -- --api-coverage weregild      -> OK (220/220)
 blood run weregild.gates.main -- --trap-audit                 -> OK (232 sites, 232 allowlisted)
 blood run weregild.gates.main -- --doc-counts                 -> OK (quoted counts match the tree)
-sh proof/smt/run.sh                                           -> files=36 checks=269 failed=0
-bash tools/cli_adversarial.sh <cli-binary>                    -> 67 passed, 0 failed
+sh proof/smt/run.sh                                           -> files=40 checks=269 failed=0
+bash tools/cli_adversarial.sh <cli-binary>                    -> 109 passed, 0 failed
 ```
 
 Use an isolated db dir per lane: `blood --db /tmp/wg-<lane>-db ...`.

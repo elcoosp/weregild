@@ -59,11 +59,11 @@ Read end to end and checked against their tests/claims:
   pagination), `weregild.cli/main.blood` (aorte CLI), `weregild.gates/main.blood` (G0
   no-float scanner and `--inv-map` entry), `weregild.gates/invmap.blood` (INV-id gate),
   `weregild.billing/billing.blood` (pure billing orchestrator),
-  `weregild.store/store.blood` (durable file adapter, `caps: [.Fs]`, including
+  `weregild.store/store.blood` (durable file adapter, `caps: [.Fs, .Clock]`, including
   `save_anchor`/`load_anchor`),
   `weregild.fuzz/main.blood` (coag campaign targets, `caps: [.Clock, .Env, .Fs, .Scheduler,
   .Stdio]`);
-- proof-first sources: `SPEC.md`, `inv.toml` (28 invariants, WER-01..WER-28), `PROOF_HOLES.md`,
+- proof-first sources: `SPEC.md`, `inv.toml` (40 invariants, WER-01..WER-40), `PROOF_HOLES.md`,
   `weregild.model/model.blood` (executable reference model), `proof/*.json`,
   `docs/TRAP_AUDIT.md`, `docs/LEMMAS.md`;
 - manifests and dependency pins: `weregild/package.blood`, `weregild.pdf/package.blood`,
@@ -171,7 +171,8 @@ See "Dependency trust".
   `Money.format`, so a bad tag cannot fail the caller. Formatting options are constructed
   programmatically (no format-string interpolation of untrusted data).
 - Money values never lose their exact minor-unit digits; KWD uses `max_fraction: 4` with
-  `min_fraction: 3` to work around a glotte 0.2.1 quirk, and `Money` guarantees scale 3.
+  `min_fraction: 3` to work around a glotte quirk (a `max_fraction` of 3 is its
+  locale-default sentinel), and `Money` guarantees scale 3.
 
 ### 8. Audit tamper evidence
 
@@ -239,9 +240,11 @@ See "Dependency trust".
 - `package.lock` pins every dependency to a Git ref, a 40-hex commit and a BLAKE3 content
   hash:
   - `decimal`, `merkle`, `pdf`, `config`, `toml`, `verify` from `anomalyco/blood` tag
-    `v0.0.25` (commit `427981f4d5a53da52eaa1f70b75170bd23c2de46`), Blood std packages;
-  - `glotte` (`elcoosp/glotte` tag `v0.4.0`) with `glotte.data`;
-  - `aorte` (`elcoosp/aorte` tag `v0.1.1`, commit `0bf98f17...`), with `config` and `verify`.
+    `v0.0.29` (commit `e81cbcb1b714fe58b5f7105029795fb684385674`), Blood std packages;
+  - `glotte` (`elcoosp/glotte` tag `v0.9.1`, commit `5ec2e3ab...`) with `glotte.data`;
+  - `aorte` (`elcoosp/aorte` tag `v0.1.2`, commit `67ac477b...`), with `config` and `verify`;
+  - `coag.campaign`, `coag.corpus`, `coag.cov`, `coag.fit`, `coag.report` (`elcoosp/coag`
+    tag `v0.2.5`, commit `2a5559d5...`), fuzz campaign edge only.
 - Capability grants are minimal: library deps are `caps: []`; `aorte` has
   `[.Env, .Fs, .Stdio, .Tty]`; `workspace.blood` grants `aorte -> config` only `.Env, .Fs`.
 - No runtime network or FFI; the library and PDF writer are pure.
@@ -293,13 +296,22 @@ See "Dependency trust".
 
 ### 14. Durable store (`weregild.store`)
 
-- Only this edge package declares `caps: [.Fs]`; the pure library stays `caps: []`.
-- Every write — `save_invoice`, `save_events`, `save_audit`, `append_audit` and
-  `save_invoice_with_audit` — goes through `std.sys.Fs.write_atomic`: an exclusive sibling
-  temporary file is written, closed and renamed over the target. A failure before the
-  rename unlinks the temp and leaves the previous file intact; no `.tmp`/`.blood-tmp-*`
-  file survives a successful save, and stale temp files are inert to loaders. WER-26 models
-  this with deterministic failure injection (`Fs.FailRename`) and stale-temp inputs.
+- This edge package declares `caps: [.Fs, .Clock]`; the pure library stays `caps: []`.
+- Every write — `save_invoice`, `save_book`, `save_credit_ledger`, `save_events`,
+  `save_audit`, `append_audit`, `save_invoice_with_audit`, `save_anchor`,
+  `save_reconciliation`, `save_refund_journal`, `save_settled_journal` and
+  `save_statement` — goes through a private `durable_write` that delegates to
+  `std.sys.Fs.write_durable` with `std.os.SyncMode.Stable`: an exclusive sibling temporary
+  file is written, the file is synced (`fsync` / `F_FULLFSYNC`), renamed over the target and
+  the containing directory is synced (`std.sys.Fs.sync_dir_os`). A failure before the rename
+  unlinks the temp and leaves the previous file intact; no `.tmp`/`.blood-tmp-*` file
+  survives a successful save, and stale temp files are inert to loaders. WER-26 models this
+  with deterministic failure injection (`Fs.FailRename`) and stale-temp inputs.
+- Every document writer has a `_locked` twin that takes the `<path>.lock` existence lock
+  around the write (`save_invoice_locked`, ..., `save_statement_locked`), and
+  `lock_exclusive(path)` takes a kernel-held `flock` on `<path>.oslock` that the kernel
+  releases on process death; `acquire_lock_ttl` steals a stale existence lock by recorded
+  age.
 - The on-disk format is deterministic line-based UTF-8 with tab-separated fields; text
   fields escape backslash, tab, newline and carriage return; decimals are exact decimal
   text. Loading is strict: a missing header, unknown/duplicate section, wrong row count,
@@ -312,9 +324,13 @@ See "Dependency trust".
   payloads through `weregild.AuditLog` and compare every field; a tampered payload, seq,
   link hash or entry hash fails `StoreError.Tampered`, while `verify_audit_file` returns
   `false`. A mounted tamper test edits the stored bytes and expects both outcomes.
-- Limits: `write_atomic` provides rename atomicity, not power-loss durability (no `fsync`),
-  and there is no lock between concurrent writers (last rename wins). A reader always sees
-  a complete old or new file. Whole-file parsing means the entire document is in memory.
+- Limits: the file and its directory are synced (`SyncMode.Stable`), so a crash before the
+  file sync keeps the old file and a crash after the directory sync keeps the new one; a
+  crash between the rename and the directory sync can lose the new directory entry on some
+  filesystems. There is no multi-file transaction, and a concurrent plain `save_*` can
+  still interleave with another (last rename wins) — use the `_locked` twins or
+  `lock_exclusive`. A reader always sees a complete old or new file. Whole-file parsing
+  means the entire document is in memory.
 - An attacker who can rewrite the whole audit file and recompute every hash can produce a
   self-consistent document; anchor the head/root externally, as with the in-memory chain.
   `save_anchor`/`load_anchor` persist a `weregild.Anchor` atomically in a bounded four-line
@@ -327,9 +343,9 @@ See "Dependency trust".
 ### 15. Fuzzing, campaign targets and gates (`weregild.fuzz`, `weregild.gates`)
 
 - `weregild.fuzz` is a campaign-time edge with `caps: [.Clock, .Env, .Fs, .Scheduler,
-  .Stdio]` (plus coag capabilities). Its eight targets (`MoneyParseTarget`,
+  .Stdio]` (plus coag capabilities). Its nine targets (`MoneyParseTarget`,
   `MoneyAddTarget`, `AllocateTarget`, `TaxTarget`, `WireRoundTripTarget`,
-  `InvoiceTotalsTarget`, `MoneyWireTarget`, `PdfTarget`) exercise
+  `InvoiceTotalsTarget`, `MoneyWireTarget`, `WireDecodeTarget`, `PdfTarget`) exercise
   WER-01/06/07/08/09/11/15/16/19 over seeded fixed tape inputs from outside the pure library; the
   library remains pure and no campaign code is reachable from the library API. The targets
   report failures through declared `verify.FailureId` tokens; a run writes a JSON evidence
@@ -337,14 +353,14 @@ See "Dependency trust".
   output path are caller-supplied CLI arguments.
 - `weregild.gates` is a read-only scanner edge (`caps: [.Fs, .Env, .Stdio, .Process]`). The
   G0 no-float scanner, the INV-id gate, the API-coverage gate and the WER-17 trap-audit
-  gate (`--trap-audit`, 56 sites, 56 allowlisted in `proof/trap_allowlist.txt`) are
+  gate (`--trap-audit`, 232 sites, 232 allowlisted in `proof/trap_allowlist.txt`) are
   token-level lexers (no regex) that skip comments and string literals; they never execute
   scanned source and never write files. The INV-id gate scans test declarations, preceding standalone comments and
   the first body comment block, and rejects near-miss tokens such as `WER-1x` or embedded
   identifiers (WER-25, covered by `weregild.gates/invmap_tests.blood`). The API-coverage
   gate (`--api-coverage weregild`) scans every non-test `pub fn` in package `weregild` and
   requires each to be mapped to at least one INV-id in a hardened string table
-  (`API_TABLE`, 163 rows; see `proof/API_COVERAGE.md`). Its output is advisory until a CI
+  (`API_TABLE`, 220 rows; see `proof/API_COVERAGE.md`). Its output is advisory until a CI
   step runs it; a missing INV-id or uncovered public function exits `1` and the finish gate
   is part of the repository workflow.
 - `weregild.model` is a pure reference model (`caps: []`) with no I/O and no dependency on
@@ -352,16 +368,16 @@ See "Dependency trust".
 
 ### 16. Proof-first discipline
 
-- `SPEC.md` is the frozen semantics and `inv.toml` is the invariant registry: 28 invariants
-  (WER-01..WER-28), each with a tier, target tier, mechanism, artifact and gate. Current
-  tier counts are reported in `docs/STATUS.md` (T0: 6, T2: 2, T3: 19, T4: 1) and audited
+- `SPEC.md` is the frozen semantics and `inv.toml` is the invariant registry: 40 invariants
+  (WER-01..WER-40), each with a tier, target tier, mechanism, artifact and gate. Current
+  tier counts are reported in `docs/STATUS.md` (T0: 6, T2: 1, T3: 32, T4: 1) and audited
   in `proof/TIER_AUDIT.md`; every T4 entry carries a `justification` (WER-21's third-party
   CLDR data is the only T4 entry).
 - Every claimed invariant is backed by at least one of: a compiler/type-level construction
   (currency type parameters, private `Money` fields, `linear OneShotKey`, typed invoice
   states), a T1 `ensures` contract (see `docs/CONTRACTS.md` and the signatures in
   `docs/API.md`), a bounded exhaustive/model-checked differential against
-  `weregild.model`, an unbounded SMT-LIB2 proof (`proof/smt/*.smt2`: 25 files / 188
+  `weregild.model`, an unbounded SMT-LIB2 proof (`proof/smt/*.smt2`: 40 files / 269
   obligations on the current tree, including `wer28_anchor.smt2`, all `unsat` under Z3
   `5.5.0 - 64 bit`, see
   `docs/SMT_PROOFS.md`), an external Python-decimal differential oracle
@@ -391,8 +407,8 @@ See "Dependency trust".
 |---|---|---|
 | **No signing keys yet** | The audit chain is an unkeyed SHA-256 hash chain. `charnel` (signing keys) is unpublished, so no signature/MAC/timestamp is attached to entries or roots. Anyone who can rewrite the stored log can recompute a valid chain. | Persist the log and anchor the head/root (`AuditLog.head`, `tree_head`, `digest_hex`) in a separate trusted store (e.g. periodic publication or an append-only external witness). Treat the chain as tamper-*evident* only against partial edits, not proof of authorship. Add signatures when charnel lands. |
 | **Pre-alpha crypto dependency** | `pkg/merkle` (and Blood crypto generally) is pre-alpha and unaudited. The chain relies on its SHA-256 `hash_leaf`/`hash_node` and Merkle inclusion proofs. | Do not treat the audit trail as a production-grade cryptographic commitment until merkle is audited; keep the design swappable. |
-| **In-memory model plus a local store, no database** | `AuditLog`, `InvoiceBook`, `UsageLedger` live in process memory; `weregild.store` can persist invoices, events and audit sections as whole local files, but it has no database, transaction, query or streaming API. Idempotency keys are remembered only inside the live `InvoiceBook` (the store does not persist journals), so a restart forgets them. | Own the request journal and recovery policy: persist what you need, restore on boot, and make the write + key record atomic in your store. The store edge gives rename atomicity for one file, not a multi-file transaction. |
-| **No concurrency control** | Mutable values (`mut InvoiceBook`, `mut UsageLedger`, `mut AuditLog`) are not synchronised; nothing prevents two processes from using the same book or number series. | Serialise access per book/log/ledger (single writer or your own locking); allocate number series from one owner. |
+| **In-memory model plus a local store, no database** | `AuditLog`, `InvoiceBook`, `UsageLedger` live in process memory; `weregild.store` persists invoices, books (`@book`), credit ledgers (`@credit`), events, audit sections, anchors, reconciliation and refund journals (`@recon`/`@refunds`), settled journals (`@settled`) and statements (`@statement`) as whole local files, so an `InvoiceBook`'s sequence counter and idempotency journal can be saved and restored; there is no database, transaction, query or streaming API. | Own your recovery policy: persist what you need, restore on boot, and make the write + key record atomic in your store. The store edge gives durable atomic replacement for one file, not a multi-file transaction. |
+| **Concurrency control is cooperative** | Mutable values (`mut InvoiceBook`, `mut UsageLedger`, `mut AuditLog`) are not synchronised; the store's locked writers take `<path>.lock` (or the caller takes the kernel-held `lock_exclusive` `flock`) and the plain `save_*` writers stay advisory. | Serialise access per book/log/ledger through the locked writers or `lock_exclusive` (single writer per path); allocate number series from one owner. |
 | **Idempotency scope** | Replay detection is per book and by exact key string; a key reused with a different command returns the recorded invoice rather than raising a misuse error. Keys have no expiry and no cryptographic binding to request content. | Use one key per logical request, never reuse keys, bound journal growth in your storage layer, and validate that a replay's returned invoice is the one the caller expects. |
 | **Not a PSP / no auth** | No payment capture, card data, caller authentication, authorisation, TLS or multi-tenant isolation. | Keep those responsibilities in the surrounding service; never expose the CLI or library directly to untrusted users without your own controls. |
 | **Static tax and FX data** | VAT table is a December 2026 snapshot (one reduced rate per member state; second reduced rates not represented) and FX rates are fixed compile-time literals labelled `2026-12-24`; `FxTable.from_date` can relabel the same rates with any date. | Treat rates as of the snapshot date; refresh them and your legal/tax review before real billing. Record the table date you actually used. |
@@ -404,7 +420,7 @@ See "Dependency trust".
 | **Third-party code not audited** | `glotte`, `aorte` and the Blood `decimal`/`merkle`/`pdf` packages were reviewed only at manifest and API-use level. Git tags are mutable; the lockfile commit + hash is the actual pin. | Keep `package.lock` committed and verify hashes on update; review upstream changes before bumping. Do not add network, FFI or crypto deps to the library package. |
 | **No secret material** | The library stores no secrets; hashes are of payloads that may themselves be sensitive (invoice data). | Avoid putting secrets in audit payloads; payloads are not encrypted. |
 | **Audit payload canonicalisation** | Payloads are opaque `str`; the chain does not define a canonical serialisation. | Serialise payloads deterministically before appending, so independent verifiers hash the same bytes. |
-| **Store atomicity and durability** | `weregild.store` writes through `write_atomic` (temp + rename) and leaves either the old or new file; documents are bounded (16 MiB file, 128 KiB line, 64 KiB escaped field, range-checked counts), but the loader still buffers the whole file with `read_text` before the size check, does not `fsync`, does not lock concurrent writers, and does not audit the target path; the caller supplies any path under `.Fs`. | Run one writer per path (or lock around it), check file metadata size at the embedding edge for untrusted files, use a durable write path when power loss matters, and anchor the stored audit head externally against whole-file rewrites. |
+| **Store atomicity and durability** | `weregild.store` writes through `durable_write` (`std.sys.Fs.write_durable`, `SyncMode.Stable`: temp + `fsync`/`F_FULLFSYNC` + rename + directory sync) and leaves either the old or new file; documents are bounded (16 MiB file, 128 KiB line, 64 KiB escaped field, range-checked counts), and the loader still buffers the whole file with `read_text` before the size check. Locked writers and `lock_exclusive` serialise cooperating writers only; the target path is not audited and the caller supplies any path under `.Fs`. | Use the `_locked` writers or `lock_exclusive` for cooperating writers, check file metadata size at the embedding edge for untrusted files, and anchor the stored audit head externally against whole-file rewrites. |
 | **Wire JSON is syntactic, not authenticated** | The wire codecs validate currency, status, scale and types and cap decoder input at `MAX_DECODE_BYTES` (4 MiB), but `encode_*` is uncapped (a caller can encode a document `decode_*` will refuse), JSON carries no signature/MAC or schema version, and a canonical encoder output can be edited to any valid value of the same type. | Split or stream documents larger than 4 MiB at the application boundary, authenticate/authorise transport at your service boundary, tag schema versions yourself if you evolve them, and verify business invariants (idempotency keys, totals) after decoding. |
 | **Billing DB-key derivation** | `billing.derive_key` is deterministic from customer name and period; two different runs for the same customer and period reuse the same key (by design, replay), and two customers with the same name share a key namespace. | Use explicit unique keys when the customer name/period is not unique, and never rely on the derived key as an authentication or uniqueness token. |
 | **Fuzzing is T4 residue** | The `weregild.fuzz` campaign and `fuzz_tests.blood` are seeded, bounded reproducible searches; they can miss inputs outside the generated domain and prove no unbounded property. | Keep the campaign in CI as a regression net, not a proof; treat T2 model differentials and T1 contracts as the machine-checked evidence. Do not run untrusted campaign arguments as a privileged process. |
@@ -446,7 +462,7 @@ Observed at the WAVE 14 snapshot (test count includes all nine workspace members
   it with `--inv-map --map`);
 - `weregild.gates.main -- --trap-audit`: `trap audit gate: OK (54 sites, 54 allowlisted,
   0 unreviewed, 0 stale)`;
-- `sh proof/smt/run.sh`: `files=25 checks=188 failed=0`, every obligation `unsat` under Z3
+- `sh proof/smt/run.sh`: `files=40 checks=269 failed=0`, every obligation `unsat` under Z3
   `5.5.0 - 64 bit`.
 
 The G0 scan, the INV-id gate, the API-coverage gate, the SMT runner and the per-mitigation
@@ -464,8 +480,9 @@ kernels, the audit chain and the local store detect partial edits, the external 
 anchor file are held outside the attacker's write scope, PDF text is escaped and paginated
 deterministically, and the fuzz/gates edges are token-level or seeded and reproducible. It
 is **not yet a production security boundary on its own**: the anchor's mac is a keyed
-digest rather than HMAC and there is no `charnel`-backed signing per entry, no concurrency
-control, no authentication, no `fsync` durability, and the Merkle dependency is pre-alpha.
+digest rather than HMAC and there is no `charnel`-backed signing per entry, no caller
+authentication, and the Merkle dependency is pre-alpha (the store's writes are durable and
+its writers can be serialised by the single-writer lock, but only cooperatively).
 Those gaps are integration responsibilities and are listed above so they are not mistaken
 for library guarantees.
 
@@ -738,7 +755,7 @@ blood --db /tmp/wg-D3-db run weregild.gates.main -- --inv-map \
   weregild.store weregild.fuzz weregild.bench weregild.gates
 ```
 
-Observed on the WAVE 21 tree: `sh proof/smt/run.sh` -> `files=25 checks=188 failed=0`
+Observed on the WAVE 21 tree: `sh proof/smt/run.sh` -> `files=40 checks=269 failed=0`
 (`wer28_anchor.smt2` 10 checks, all `unsat`); API coverage `OK (162/162 public functions
 mapped, 162 entries, 0 uncovered, 0 stale)`; INV-id gate `OK (678 tests scanned)`.
 

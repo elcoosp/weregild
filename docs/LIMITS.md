@@ -14,7 +14,7 @@ It is not a payment service provider and not a database.
 ## 1. T4 residue: external oracles and third-party data
 
 - **glotte locale data (WER-21, T4, status `stated`).** `weregild.format.format_money`
-  delegates currency formatting to `glotte` v0.4.0; the CLDR-derived number data is a
+  delegates currency formatting to `glotte` v0.9.1; the CLDR-derived number data is a
   third-party conformance oracle, not something weregild proves. The registry records the
   T4 justification: pin the version, golden-test its output, and keep the exact fallback
   (`Money.format` for an unparseable locale tag). The rationale is in `inv.toml` under
@@ -194,7 +194,7 @@ Store writes are serialised by the single-writer lock: each document writer has 
 `save_<thing>_locked` variant (`save_invoice_locked`, `save_book_locked`,
 `save_credit_ledger_locked`, `save_events_locked`, `save_audit_locked`,
 `append_audit_locked`, `save_invoice_with_audit_locked`, `save_anchor_locked`,
-`save_reconciliation_locked`, `save_refund_journal_locked`, `save_settled_journal_locked`) that acquires `<path>.lock` with an exclusive create (a held
+`save_reconciliation_locked`, `save_refund_journal_locked`, `save_settled_journal_locked`, `save_statement_locked`) that acquires `<path>.lock` with an exclusive create (a held
 lock fails `std.Malformed` without touching the document), runs the plain writer, and
 releases the lock on success and failure so a failed save never leaves it held. The plain
 `save_*` writers remain advisory. A stale lock left by a crashed writer is handled by
@@ -221,7 +221,7 @@ are lock-free and see complete old-or-new files, and two callers using only plai
 
 ## 11. Locale data: limited locales
 
-`format_money` delegates to glotte v0.4.0. Only the 15 locale rows bundled with glotte are
+`format_money` delegates to glotte v0.9.1. Only the 15 locale rows bundled with glotte are
 golden-tested (`en`, `fr`, `ar`, `ja`, `ru`, `de`, `es`, `it`, `pt`, `zh`, `ko`, `hi`, `pl`,
 `tr`, `id`); other locales resolve to glotte's root row or fall back to `Money.format`.
 There is no locale customisation hook, no accounting parentheses and no locale currency

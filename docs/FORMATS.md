@@ -1,6 +1,6 @@
 # weregild — locale money formats (WER-21)
 
-`weregild.format.format_money(m, locale_tag)` renders a `Money<C>` with glotte `v0.4.0`
+`weregild.format.format_money(m, locale_tag)` renders a `Money<C>` with glotte `v0.9.1`
 (15 bundled locales). The output is display text only: `Money.format(m)` (`"EUR 12.34"`) is
 still the canonical form used by wire, store and PDF paths.
 
@@ -16,7 +16,7 @@ still the canonical form used by wire, store and PDF paths.
 - `format_money` is total: it returns a `str` and never traps. Unparseable tags fall back to
   `format_money_fallback` and therefore to `Money.format`.
 
-## Locale data (glotte v0.4.0)
+## Locale data (glotte v0.9.1)
 
 The escape notation below matches the tests: `\u{a0}` NBSP, `\u{202f}` narrow NBSP,
 `\u{200f}` RLM, `\u{61c}` ALM, `\u{066b}` Arabic decimal separator, `\u{066c}` Arabic
@@ -88,9 +88,9 @@ contain punctuation. A *well-formed* tag whose language has no glotte row (for e
 data and the call still returns deterministic text (`EUR1,234.56` for EUR `1234.56`). This
 still satisfies the no-trap contract.
 
-## glotte v0.4.0 API decision
+## glotte v0.9.1 API decision
 
-glotte `v0.4.0` exposes `glotte.num.format_currency_minor(minor: i64, currency: str, loc,
+glotte `v0.9.1` exposes `glotte.num.format_currency_minor(minor: i64, currency: str, loc,
 style, out)`, which looks up CLDR currency digits and symbols. It is deliberately not used
 by `weregild.format`:
 
@@ -111,12 +111,12 @@ locales). For a 3-decimal currency the code therefore passes `max_fraction = 4` 
 
 ## Limitations
 
-- Only the 15 locale rows bundled with glotte v0.4.0 are golden-tested: `en`, `fr`, `ar`,
+- Only the 15 locale rows bundled with glotte v0.9.1 are golden-tested: `en`, `fr`, `ar`,
   `ja`, `ru`, `de`, `es`, `it`, `pt`, `zh`, `ko`, `hi`, `pl`, `tr`, `id`. Other locales
   resolve to glotte's root row or fall back; there is no locale extension/customisation hook.
 - The format uses ISO codes, not symbols, and does not support accounting parentheses or
   locale currency display names.
-- The goldens are pinned to glotte v0.4.0. Upgrading glotte requires re-running
+- The goldens are pinned to glotte v0.9.1. Upgrading glotte requires re-running
   `blood test weregild/format_tests.blood weregild/fx_edge_tests.blood weregild/fx_tests.blood`
   and updating this file and the proof artifact if any separator or placement changes.
 - No binary floating point is used anywhere in the format path; amounts remain exact

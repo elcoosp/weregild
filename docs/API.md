@@ -5,7 +5,7 @@ Source-derived reference for weregild `0.1.0` on Blood `0.0.29`. Everything list
 sets are copied from the source at the WAVE 21 snapshot (refreshed for the W9 API-coverage
 gate surface, the WAVE 13 wire/store/CLI hardening, WAVE 18 book persistence and the
 WAVE 20-21 audit anchor); `ensures` contracts are summarised
-(see [CONTRACTS.md](CONTRACTS.md) for the full clauses). The 179 public functions of
+(see [CONTRACTS.md](CONTRACTS.md) for the full clauses). The 220 public functions of
 package `weregild` are mapped to INV-ids in `proof/API_COVERAGE.md`.
 
 Conventions used below:
@@ -751,21 +751,23 @@ glotte-backed locale formatting for money amounts.
 |---|---|
 | `pub fn format_money<C>(m: weregild.money.Money<C>, locale_tag: str) -> str` | Formats `m` in the currency style of `locale_tag` (locale grouping, decimal separator, code placement, exact minor-unit fraction digits); an unparseable locale tag falls back to `format_money_fallback`. |
 | `pub fn format_money_fallback<C>(m: weregild.money.Money<C>) -> str` | Locale-free canonical format (`"EUR 12.34"`, delegates to `Money.format`). |
-| `pub fn parse_money<C>(text: str, locale_tag: str, move cur: C) -> weregild.money.Money<C> fails { std.Malformed, decimal.InvalidScale, decimal.Inexact, std.Overflow }` | Parses an amount written in `locale_tag`'s convention: the locale's decimal separator (probed from glotte) splits units from fraction digits, grouping separators are accepted in well-formed groups (first 1..3 digits, later groups exactly 3), then the normalised decimal is handed to `Money.parse`. |
+| `pub fn parse_money<C>(text: str, locale_tag: str, move cur: C) -> weregild.money.Money<C> fails { std.Malformed, decimal.InvalidScale, decimal.Inexact, std.Overflow }` | Parses an amount written in `locale_tag`'s convention: the locale's decimal separator (probed from glotte) splits units from fraction digits, the digits of the Arabic-Indic, Extended Arabic-Indic, Devanagari and fullwidth numbering systems and the Arabic decimal separator normalise to ASCII, one leading or trailing ISO code or currency symbol is stripped, grouping separators are accepted in well-formed Latin (first 1..3 digits, later groups exactly 3) or Indian (3-2-2) groups, then the normalised decimal is handed to `Money.parse`. |
 
 Both formatters are infallible. Unknown or malformed tags never fail; they fall back to the
-canonical format. Locale data (glotte) ships numeric data for en, fr, ar, ja and ru.
+canonical format. Locale data (glotte) ships numeric data for its 15 bundled locales (listed
+in [FORMATS.md](FORMATS.md)).
 
 `parse_money` is fallible by design: an empty, sign-only or non-numeric amount, a second
 decimal separator, a malformed group (a first group over three digits or a later group not
-exactly three) and an unparseable locale tag all fail `std.Malformed`; non-zero digits
-beyond the currency's minor unit fail `decimal.Inexact` rather than rounding (trailing
-zeros rescale exactly), and one separator kind per amount is enforced (`1,234'567.89` is
-refused). It accepts ASCII digits
-only — a locale that formats non-Latin digits falls back to the `.` decimal separator — and
-it does not accept a currency code or symbol, so `"EUR1,234.56"` must be trimmed by the
-caller. Values beyond `i64` minor units still parse exactly; `Money.minor` reports the
-overflow.
+exactly three in Latin grouping; a wrong group in an Indian-grouping locale), a currency
+code or symbol other than the currency's own and an unparseable locale tag all fail
+`std.Malformed`; non-zero digits beyond the currency's minor unit fail `decimal.Inexact`
+rather than rounding (trailing zeros rescale exactly), and one separator kind per amount is
+enforced (`1,234'567.89` is refused). The digits of the Arabic-Indic, Extended
+Arabic-Indic, Devanagari and fullwidth numbering systems and the Arabic decimal separator
+normalise to ASCII, and a single leading or trailing ISO code or currency symbol (with
+optional spaces, no-break spaces and bidi marks) is stripped before the numeric parse.
+Values beyond `i64` minor units still parse exactly; `Money.minor` reports the overflow.
 
 ---
 
@@ -828,7 +830,11 @@ use a dot-decimal locale tag. `reconcile` is all-or-nothing per payment; `settle
 partial-payment path and `resume` carries a previous settlement forward. A reconciliation
 journal (and its refund records, through `weregild.store.save_refund_journal` /
 `load_refund_journal`) persists through `weregild.store.save_reconciliation` / `load_reconciliation`
-(`@recon` section); currency conversion and payment-fee handling are out of scope.
+(`@recon` section); the converted settlements, payment fees and refund records above
+(`settle_converted`, `settle_converted_dated`, `settle_with_fee`, `settle_scheduled`,
+`settle_fees`, `refund_recorded`) and their `@settled`/`@refunds` journals are covered by the
+functions in this section. Budget envelopes, lock dates and SQL over postings are out of
+scope.
 
 ---
 
@@ -1178,7 +1184,8 @@ Anchor files use the same durable write path.
 
 aorte command edge in package `weregild.cli`. Declares capabilities
 `.Clock, .Env, .Fs, .Process, .Stdio, .Tty`; its dependencies are `weregild`, `weregild.pdf`,
-`decimal`, `aorte` and `weregild.store` (the last one declared with `.Fs, .Clock`).
+`weregild.billing`, `decimal`, `aorte` and `weregild.store` (the last one declared with
+`.Fs, .Clock`).
 
 ```blood
 @derive(cli.Command)
@@ -1188,6 +1195,14 @@ pub enum Command {
     Tax { net: str, country: str, category: str },
     Fx { amount: str, from: str, to: str },
     Invoice { out: str, number: str, total: str },
+    Einvoice { .. },
+    Credit { .. },
+    Reconcile { .. },
+    Refund { .. },
+    Journal { .. },
+    Aging { .. },
+    Statement { .. },
+    Settlement { .. },
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs }
@@ -1288,7 +1303,7 @@ pub struct ApiReport {
     pub errors: Vec<str>
 }
 
-pub const API_TABLE: [str; 163]
+pub const API_TABLE: [str; 220]
 
 pub fn is_inv_id(token: str) -> bool
 pub fn scan_public_fns(src: str) -> Vec<str>
@@ -1309,7 +1324,7 @@ pub fn run_api_coverage(roots: Vec<str>, table: [str]) -> u8 needs { std.sys.Fs,
 | `parse_api_table(rows)` | Parses `symbol|WER-xx[,WER-yy...]` rows into `ApiEntry` values and collects malformed-row errors. |
 | `check_api_coverage(table, public_fns)` | Checks the table against the scanned public functions and reports uncovered, stale, duplicate and empty mappings (`ApiReport`). |
 | `run_api_coverage(roots, table)` | Scans non-test `.blood` files under the roots, runs the check, prints diagnostics and `API coverage gate: OK (n/n public functions mapped, ...)` or `FAIL (...)`; returns `0`/`1`. |
-| `API_TABLE` | The declared mapping for the 163 public functions of package `weregild`; see `proof/API_COVERAGE.md`. |
+| `API_TABLE` | The declared mapping for the 220 public functions of package `weregild`; see `proof/API_COVERAGE.md`. |
 
 Trap-audit types and functions (`trap_audit.blood`):
 

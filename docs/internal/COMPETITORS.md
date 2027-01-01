@@ -78,7 +78,7 @@ loop is ~1.5x slower because `Money.add` is a checked `fails` call.
    `bench_money_parse` and `bench_money_write`, so the comparison above is repeatable from
    this repo alone.
 3. Considered and declined: locale comma/point amount parsing with thousands-group
-   validation (blood-money `read_number`; glotte 0.4.0 exposes formatting but no number
+   validation (blood-money `read_number`; glotte 0.9.1 exposes formatting but no number
    parser, and invoice amounts are machine-generated), budget envelopes / lock dates / CSV
    import / reconcile / `--json` / built-in guide (ledger-CLI surface, outside the invoicing
    library scope), and `Num.plain` canonical keys (weregild amounts already have a fixed

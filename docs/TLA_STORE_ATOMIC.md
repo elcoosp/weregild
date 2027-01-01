@@ -5,7 +5,8 @@ temporary file, syncs it, and atomically renames it over the target, so a crash 
 point leaves the target holding either the old image or the new image, never a torn file,
 and a successful save leaves no temporary file behind.
 
-`specs/weregild_store_atomic.tla` models weregild's save path (`std.sys.Fs.write_atomic`):
+`specs/weregild_store_atomic.tla` models weregild's save path (`std.sys.Fs.write_durable`
+with `std.os.SyncMode.Stable`):
 
 - the target bytes are a raw header slot (`ok` / `missing`) and a body slot (`old` / `new` /
   `partial`), the sibling temporary file is `absent` / `partial` / `complete` / `synced`,

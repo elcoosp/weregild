@@ -39,7 +39,7 @@ weregild/
   subscription/  # proration
   usage/         # event ingestion
   fx/            # ECB rates
-  pdf/           # pkg/pdf write path
+  pdf/           # PDF 1.7 writer (pkg/pdf validates in tests)
   audit/         # hash chain
   cli/           # aorte
 ```
@@ -51,7 +51,7 @@ weregild/
 - Idempotency by construction.
 - Hash-chained audit trail.
 - Locale formats via **glotte**, diagnostics via **thrombin**.
-- PDF export via `pkg/pdf` (**write path to add — risk shared with cruor**).
+- PDF export via a from-scratch PDF 1.7 writer (`weregild.pdf`; `pkg/pdf` is the test validator).
 
 ## 4. Roadmap (60 days, ≈3 months)
 

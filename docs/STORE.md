@@ -1,16 +1,28 @@
 # weregild — durable store (`weregild.store`)
 
-`weregild.store/store.blood` persists invoices, usage events and the hash-chained audit log
-as deterministic, line-based UTF-8 documents. It is the only package that touches the file
-system (`caps: [.Fs]`); the pure library stays `caps: []`.
+`weregild.store/store.blood` persists invoices, books, credit ledgers, usage events, the
+hash-chained audit log, anchors, reconciliation and refund journals, settled journals and
+customer statements as deterministic, line-based UTF-8 documents. It is the durable file
+adapter edge (`caps: [.Fs, .Clock]`); the pure library stays `caps: []` (the CLI, fuzz and
+gates edges also declare `.Fs` for their own read-only or output paths).
 
 Public API:
 
 - `save_invoice` / `load_invoice`
+- `save_book` / `load_book`
+- `save_credit_ledger` / `load_credit_ledger`
 - `save_events` / `load_events`
 - `save_audit` / `append_audit` / `load_audit` / `load_audit_payloads` /
   `load_audit_checked` / `verify_audit_file`
 - `save_invoice_with_audit`
+- `save_reconciliation` / `load_reconciliation`
+- `save_refund_journal` / `load_refund_journal`
+- `save_settled_journal` / `load_settled_journal`
+- `save_statement` / `load_statement`
+- `save_anchor` / `load_anchor`
+- `acquire_lock` / `acquire_lock_ttl` / `release_lock` / `lock_is_held`,
+  `lock_exclusive` / `unlock_exclusive`
+- every document writer above has a `_locked` twin
 
 ## On-disk format
 
@@ -31,6 +43,27 @@ NUMBER<TAB><escaped text>
 STATUS<TAB>Draft|Issued|Paid|Void
 LINES<TAB><count u64>
 LINE<TAB><escaped description><TAB><quantity decimal><TAB><unit amount decimal><TAB><vat bps u32>
+```
+
+```
+@book
+CUR<TAB><ISO 4217 code>
+SEQ<TAB><sequence u64>
+JOURNAL<TAB><count u64>
+ENTRY<TAB><escaped key>
+<invoice body rows, as in @invoice>
+CURRENT
+<invoice body rows>
+```
+
+```
+@credit
+CUR<TAB><ISO 4217 code>
+SEQ<TAB><sequence u64>
+CREDITED<TAB><count u64>
+VIEW<TAB><escaped invoice number><TAB><gross decimal><TAB><credited decimal>
+JOURNAL<TAB><count u64>
+<credit journal entries>
 ```
 
 ```
@@ -84,6 +117,8 @@ Which writer emits which section:
 | Function | Sections written |
 |---|---|
 | `save_invoice` | `@invoice` |
+| `save_book` | `@book` |
+| `save_credit_ledger` | `@credit` |
 | `save_events` | `@events` |
 | `save_audit`, `append_audit` | `@audit` |
 | `save_invoice_with_audit` | `@invoice`, then `@audit` |
@@ -181,7 +216,7 @@ entry (a diverging log fails `std.Malformed` and the file is not rewritten).
   has a locked variant — `save_invoice_locked`, `save_book_locked`,
   `save_credit_ledger_locked`, `save_events_locked`, `save_audit_locked`,
   `append_audit_locked`, `save_invoice_with_audit_locked`, `save_anchor_locked`,
-  `save_reconciliation_locked`, `save_refund_journal_locked` and `save_settled_journal_locked`: it acquires `<path>.lock` first (a held lock fails
+  `save_reconciliation_locked`, `save_refund_journal_locked`, `save_settled_journal_locked` and `save_statement_locked`: it acquires `<path>.lock` first (a held lock fails
   `std.Malformed` without touching the document), runs the plain writer, and releases the
   lock on success and on failure (a release error during unwinding never masks the writer's
   failure), so a failed save never leaves the lock held. The plain `save_*` writers stay

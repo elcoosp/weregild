@@ -279,7 +279,7 @@ saturating-literal behaviour is covered by the non-negativity and
 
 Lane D1 adds one SMT-LIB2 file (10 obligations), all `unsat` under Z3
 `5.5.0 - 64 bit`; `proof/smt/results_D1.json` records the per-file count and
-`sh proof/smt/run.sh` reports `files=25 checks=188 failed=0`.
+`sh proof/smt/run.sh` reports `files=40 checks=269 failed=0`.
 
 | INV | file | checks | statement |
 |---|---|---:|---|
