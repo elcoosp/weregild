@@ -599,3 +599,49 @@ test "billing invoice and credit note documents carry the VAT breakdown rows" {
     let raw: str = weregild.pdf.bytes_to_str(bytes.view_of()) ?? ""
     assert raw.contains("VAT 20.00%: base EUR 100.00, tax EUR 20.00")
 }
+
+test "billing a packed invoice with a VAT breakdown paginates instead of overflowing the page" {
+    // INV-id: WER-16
+    let lines: Vec<str> = Vec.new<str>()
+    let i: u64 = 0u64
+    while i < 32u64 {
+        lines.push("Service row ${i} 1 x EUR 10.00 = EUR 10.00")
+        i += 1u64
+    }
+    let vat_rows: Vec<str> = Vec.new<str>()
+    vat_rows.push("VAT 0.00%: base EUR 10.00, tax EUR 0.00")
+    vat_rows.push("VAT 5.50%: base EUR 10.00, tax EUR 0.55")
+    vat_rows.push("VAT 10.00%: base EUR 10.00, tax EUR 1.00")
+    vat_rows.push("VAT 20.00%: base EUR 10.00, tax EUR 2.00")
+    vat_rows.push("VAT 21.00%: base EUR 10.00, tax EUR 2.10")
+    vat_rows.push("VAT 7.00%: base EUR 10.00, tax EUR 0.70")
+    let doc: weregild.pdf.InvoiceDoc = weregild.pdf.InvoiceDoc {
+        number: "INV-PACKED",
+        seller: "Weregild SARL",
+        buyer: "Client GmbH",
+        currency: "EUR",
+        lines: lines,
+        subtotal: "EUR 320.00",
+        tax: "EUR 20.35",
+        total: "EUR 340.35",
+        vat_rows: vat_rows
+    }
+    let pages: Vec<str> = weregild.pdf.layout_invoice(doc)
+    assert pages.len() == 2u64
+    let last: str = pages[1u64]
+    assert last.contains("VAT 20.00%: base EUR 10.00, tax EUR 2.00")
+    assert last.contains("Total: EUR 340.35")
+    let bytes: Vec<u8> = weregild.pdf.render_invoice(doc)
+    assert (weregild.pdf.bytes_to_str(bytes.view_of()) ?? "").starts_with("%PDF-1.7")
+    let no_vat: weregild.pdf.InvoiceDoc = weregild.pdf.InvoiceDoc {
+        number: "INV-PACKED",
+        seller: "Weregild SARL",
+        buyer: "Client GmbH",
+        currency: "EUR",
+        lines: Vec.new<str>(),
+        subtotal: "EUR 0.00",
+        tax: "EUR 0.00",
+        total: "EUR 0.00"
+    }
+    let _ = no_vat
+}

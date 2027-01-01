@@ -105,6 +105,16 @@ pub fn page_count_for_rows(row_count: u64) -> u64 {
     }
 }
 
+/// Row slots the VAT breakdown block occupies on the final page: one per rate, capped at
+/// `ROWS_PER_PAGE - 1` so a page always keeps room for at least one line and the totals.
+priv fn vat_slot_count(invoice: InvoiceDoc) -> u64 {
+    if invoice.vat_rows.len() < ROWS_PER_PAGE {
+        invoice.vat_rows.len()
+    } else {
+        ROWS_PER_PAGE - 1u64
+    }
+}
+
 priv fn row_count(invoice: InvoiceDoc) -> u64 {
     if invoice.items.len() > 0u64 {
         invoice.items.len()
@@ -224,7 +234,13 @@ priv fn render_page(invoice: InvoiceDoc, page_index: u64, total_pages: u64, tota
 
     let first_row = page_index * ROWS_PER_PAGE
     let remaining = if total_rows > first_row { total_rows - first_row } else { 0u64 }
-    let count = if remaining > ROWS_PER_PAGE { ROWS_PER_PAGE } else { remaining }
+    let on_last_page: bool = page_index + 1u64 == total_pages
+    let slot_cap: u64 = if on_last_page {
+        ROWS_PER_PAGE - vat_slot_count(invoice)
+    } else {
+        ROWS_PER_PAGE
+    }
+    let count = if remaining > slot_cap { slot_cap } else { remaining }
     for i in 0..count {
         let y = rows_start - i * ROW_STEP
         push_row(mut out, invoice, first_row + i, y)
@@ -250,7 +266,7 @@ priv fn render_page(invoice: InvoiceDoc, page_index: u64, total_pages: u64, tota
             10u64,
             "Tax: ${clip_text(invoice.tax, TOTAL_VALUE_MAX_CHARS)}",
         )
-        let vat_count: u64 = invoice.vat_rows.len()
+        let vat_count: u64 = vat_slot_count(invoice)
         let vat_index: u64 = 0u64
         while vat_index < vat_count {
             push_right(
@@ -282,7 +298,7 @@ priv fn render_page(invoice: InvoiceDoc, page_index: u64, total_pages: u64, tota
 /// Lays out a whole invoice into one PDF content stream per page.
 pub fn layout_invoice(invoice: InvoiceDoc) -> Vec<str> {
     let rows = row_count(invoice)
-    let pages = page_count_for_rows(rows)
+    let pages = page_count_for_rows(rows + vat_slot_count(invoice))
     let out: Vec<str> = Vec.with_capacity(pages)
     for page_index in 0..pages {
         out.push(render_page(invoice, page_index, pages, rows))
