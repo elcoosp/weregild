@@ -68,6 +68,7 @@ cancelled).
 | G-TLA-CREDIT-NUMBER | TLA+ credit numbering and idempotency model: gap-free numbering, key replay and journal conservation (7 configs; `docs/TLA_CREDIT_NUMBER.md`) | pass |
 | G-TLA-EINVOICE | TLA+ e-invoice XML model: UBL element structure, escaping and amount agreement (15 configs; `docs/TLA_EINVOICE.md`) | pass |
 | G-TLA-TOTALS | TLA+ invoice totals conservation model: subtotal = sum(line net), tax = sum(line tax), total = sum(line gross) = subtotal + tax exactly in minor units, single per-line rounding and no drift loss against an independent oracle (7 configs; `docs/TLA_TOTALS.md`) | pass |
+| G-TLA-ANCHOR | TLA+ external audit anchor model: verify iff root+size+keyed mac match, rollback/extension/rewrite/wrong-key rejected against an independent oracle (9 configs; `docs/TLA_ANCHOR.md`) | pass |
 
 ## Test totals
 
