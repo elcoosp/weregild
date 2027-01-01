@@ -54,7 +54,7 @@ Everything below rests on a dependency or toolchain assumption (see `PROOF_HOLES
 
 ## 3. SMT model-to-kernel refinement
 
-The SMT-LIB2 files (`proof/smt/*.smt2`, 37 files / 252 checks, all `unsat` under Z3
+The SMT-LIB2 files (`proof/smt/*.smt2`, 38 files / 258 checks, all `unsat` under Z3
 `5.5.0 - 64 bit`) prove statements about **manual integer encodings** of the kernel logic
 (transition tables, journal rules, hash structure, rounding/allocation, wire shape), not
 about the Blood code itself. The model-to-kernel link is the T2 differential/FSM/exhaustive
