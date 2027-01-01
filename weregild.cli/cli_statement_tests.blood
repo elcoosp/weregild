@@ -1,0 +1,60 @@
+namespace weregild.cli
+
+// WER-34 / WER-40 — the `weregild statement` command helpers: the statement document built
+// from an ageing CSV (one settlement per row plus the ageing buckets), its plain-text form,
+// and the refusals for a malformed row, a bad date, a bad amount and a bad customer name.
+
+priv fn cs_csv() -> str {
+    "invoice,due_date,gross,paid\nINV-A,2026-06-01,100.00,0.00\nINV-B,2026-05-15,50.00,10.00\n"
+}
+
+priv fn cs_text(csv_text: str, as_of: str, customer: str) -> str {
+    let doc: weregild.billing.StatementDoc = statement_cli_doc(csv_text, as_of, customer) ?? weregild.billing.StatementDoc {
+        customer: "", as_of: "", currency: "", lines: Vec.new<str>(), totals: Vec.new<str>()
+    }
+    weregild.billing.statement_text(doc)
+}
+
+priv fn cs_err(csv_text: str, as_of: str, customer: str) -> str {
+    try {
+        let _ = statement_cli_doc(csv_text, as_of, customer)?
+        "ok"
+    } catch {
+        StatementCliError.BadRow => "bad-row",
+        StatementCliError.BadDate => "bad-date",
+        StatementCliError.BadAmount => "bad-amount",
+        StatementCliError.BadAsOf => "bad-as-of",
+        StatementCliError.Refused => "refused",
+        StatementCliError.BadField => "bad-field",
+        StatementCliError.InvalidScale => "invalid-scale",
+        std.Overflow { .. } => "overflow",
+    }
+}
+
+test "cli statement prints one line per settlement and the ageing total" {
+    // INV-id: WER-34, WER-40
+    let text: str = cs_text(cs_csv(), "2026-06-01", "Acme GmbH")
+    assert text == "STATEMENT\nCustomer: Acme GmbH\nAs of: 2026-06-01\nCurrency: EUR\nINV-A gross=EUR 100.00 paid=EUR 0.00 outstanding=EUR 100.00\nINV-B gross=EUR 50.00 paid=EUR 10.00 outstanding=EUR 40.00\ncurrent: EUR 100.00 (1)\n1-30: EUR 40.00 (1)\n31-60: EUR 0.00 (0)\n61-90: EUR 0.00 (0)\n90+: EUR 0.00 (0)\nTotal outstanding: EUR 140.00\nUnreconciled: EUR 0.00\n"
+}
+
+test "cli statement renders a pdf over one page" {
+    // INV-id: WER-40
+    let doc: weregild.billing.StatementDoc = statement_cli_doc(cs_csv(), "2026-06-01", "Acme GmbH") ?? weregild.billing.StatementDoc {
+        customer: "", as_of: "", currency: "", lines: Vec.new<str>(), totals: Vec.new<str>()
+    }
+    let bytes: Vec<u8> = weregild.billing.render_statement(doc)
+    let raw: str = weregild.pdf.bytes_to_str(bytes.view_of()) ?? ""
+    assert raw.starts_with("%PDF-1.7")
+    assert raw.ends_with("%%EOF")
+    assert raw.contains("Total outstanding: EUR 140.00")
+}
+
+test "cli statement refuses a malformed csv and a bad field" {
+    // INV-id: WER-40
+    assert cs_err("INV-1,2026-06-01,100.00\n", "2026-06-01", "Acme GmbH") == "bad-row"
+    assert cs_err("INV-1,2026-06-01,abc,0.00\n", "2026-06-01", "Acme GmbH") == "bad-amount"
+    assert cs_err("INV-1,2026-02-29,100.00,0.00\n", "2026-06-01", "Acme GmbH") == "bad-date"
+    assert cs_err(cs_csv(), "2026-02-30", "Acme GmbH") == "bad-as-of"
+    assert cs_err(cs_csv(), "2026-06-01", "Acme\nGmbH") == "bad-field"
+    assert cs_err(cs_csv(), "2026-06-01", "") == "bad-field"
+}

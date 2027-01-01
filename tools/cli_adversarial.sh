@@ -232,6 +232,19 @@ check "aging refuses a bad amount" 1 "aging error:" aging --csv "$WORK/aging-amo
 check "aging refuses a bad as-of date" 1 "aging error:" aging --csv "$WORK/aging.csv" --as-of 2026-02-30
 check "aging refuses a missing csv" 1 "aging error:" aging --as-of 2026-06-01
 
+check "statement prints the customer header" 0 "Customer: Acme GmbH" statement --csv "$WORK/aging.csv" --as-of 2026-06-01 --customer "Acme GmbH"
+check "statement prints one line per settlement" 0 "INV-A gross=EUR 100.00 paid=EUR 0.00 outstanding=EUR 100.00" statement --csv "$WORK/aging.csv" --as-of 2026-06-01 --customer "Acme GmbH"
+check "statement prints the ageing total" 0 "Total outstanding: EUR 140.00" statement --csv "$WORK/aging.csv" --as-of 2026-06-01 --customer "Acme GmbH"
+check "statement writes the statement pdf" 0 "wrote statement PDF" statement --csv "$WORK/aging.csv" --as-of 2026-06-01 --customer "Acme GmbH" --out "$WORK/statement.pdf"
+check_pdf_file "statement PDF trailer" "$WORK/statement.pdf"
+check "statement refuses a missing csv" 1 "statement error:" statement --as-of 2026-06-01 --customer "Acme GmbH"
+check "statement refuses a malformed row" 1 "statement error:" statement --csv "$WORK/aging-row.csv" --as-of 2026-06-01 --customer "Acme GmbH"
+check "statement refuses a bad due date" 1 "statement error:" statement --csv "$WORK/aging-date.csv" --as-of 2026-06-01 --customer "Acme GmbH"
+check "statement refuses a bad amount" 1 "statement error:" statement --csv "$WORK/aging-amount.csv" --as-of 2026-06-01 --customer "Acme GmbH"
+check "statement refuses a bad as-of date" 1 "statement error:" statement --csv "$WORK/aging.csv" --as-of 2026-02-30 --customer "Acme GmbH"
+check "statement refuses a blank customer" 1 "statement error:" statement --csv "$WORK/aging.csv" --as-of 2026-06-01 --customer ""
+check "statement refuses a control character in the customer" 1 "statement error:" statement --csv "$WORK/aging.csv" --as-of 2026-06-01 --customer "$(printf 'Acme\tGmbH')"
+
 echo "cli adversarial: ${PASS} passed, ${FAIL} failed"
 
 if [ "$FAIL" -ne 0 ]; then

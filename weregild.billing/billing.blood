@@ -200,6 +200,173 @@ pub fn credit_note_doc<C: weregild.currency.Currency + std.Copy>(
     }
 }
 
+/// A customer statement rendered from a settlement journal and an ageing report as of one
+/// date: the customer name, the date and currency headers, one text row per settlement
+/// (`NUMBER gross=... paid=... outstanding=...`) and the totals section built from the
+/// ageing buckets and the unreconciled amount. Free-text fields are already escaped for the
+/// PDF text layer.
+pub struct StatementDoc {
+    pub customer: str,
+    pub as_of: str,
+    pub currency: str,
+    pub lines: Vec<str>,
+    pub totals: Vec<str>
+}
+
+const STATEMENT_CUSTOMER_MAX: u64 = 200u64
+const STATEMENT_NUMBER_MAX: u64 = 64u64
+const STATEMENT_LABEL_MAX: u64 = 32u64
+
+priv fn statement_text_ok(text: str, max_bytes: u64) -> bool {
+    if text.len() == 0u64 || text.len() > max_bytes {
+        return false
+    }
+    for i in 0..text.len() {
+        let c: u8 = text.byte(i)
+        if c < 32u8 || c == 127u8 {
+            return false
+        }
+    }
+    true
+}
+
+priv fn statement_money<C: weregild.currency.Currency + std.Copy>(
+    minor: i64,
+    move cur: C
+) -> str fails { decimal.InvalidScale } {
+    let m: weregild.money.Money<C> = weregild.money.Money.from_minor(minor, move cur)?
+    weregild.money.Money.format(m)
+}
+
+/// Builds the customer statement for `customer` as of the ageing report's date: one text
+/// row per settlement (escaped invoice number, gross, paid and outstanding in the currency's
+/// minor-unit format), then one row per ageing bucket, the ageing total and the
+/// unreconciled amount. A control character, an empty or over-long free-text field
+/// (customer, invoice number, bucket label), a malformed `as_of` date and an ageing report
+/// whose buckets do not sum to its `total_minor` fail `std.Malformed`.
+pub fn statement_doc<C: weregild.currency.Currency + std.Copy>(
+    customer: str,
+    recon: weregild.Reconciliation,
+    report: weregild.AgingReport,
+    move cur: C
+) -> StatementDoc fails { std.Malformed, decimal.InvalidScale } {
+    if !statement_text_ok(customer, STATEMENT_CUSTOMER_MAX) {
+        fail std.Malformed { at: 0u64 }
+    }
+    let date_probe: i64 = weregild.days_past_due(report.as_of, report.as_of) catch {
+        std.Malformed { .. } => fail std.Malformed { at: 0u64 },
+    }
+    let _ = date_probe
+    let lines: Vec<str> = Vec.new<str>()
+    let n: u64 = recon.settlements.len()
+    let i: u64 = 0u64
+    while i < n {
+        let st: weregild.Settlement = recon.settlements[i]
+        if !statement_text_ok(st.number, STATEMENT_NUMBER_MAX) {
+            fail std.Malformed { at: 0u64 }
+        }
+        let row = std.bytes.Bytes.new()
+        row.push_str(weregild.pdf.escape_pdf_text(st.number))
+        row.push_str(" gross=")
+        row.push_str(statement_money(st.gross_minor, cur)?)
+        row.push_str(" paid=")
+        row.push_str(statement_money(st.paid_minor, cur)?)
+        row.push_str(" outstanding=")
+        row.push_str(statement_money(st.outstanding_minor, cur)?)
+        lines.push(row.to_str() ?? "")
+        i += 1u64
+    }
+    let totals: Vec<str> = Vec.new<str>()
+    let nb: u64 = report.buckets.len()
+    let j: u64 = 0u64
+    let bucket_sum: i64 = 0i64
+    while j < nb {
+        let b: weregild.AgingBucket = report.buckets[j]
+        if !statement_text_ok(b.label, STATEMENT_LABEL_MAX) {
+            fail std.Malformed { at: 0u64 }
+        }
+        bucket_sum += b.outstanding_minor
+        let row = std.bytes.Bytes.new()
+        row.push_str(weregild.pdf.escape_pdf_text(b.label))
+        row.push_str(": ")
+        row.push_str(statement_money(b.outstanding_minor, cur)?)
+        row.push_str(" (")
+        row.push_u64(b.count)
+        row.push_str(")")
+        totals.push(row.to_str() ?? "")
+        j += 1u64
+    }
+    if bucket_sum != report.total_minor {
+        fail std.Malformed { at: 0u64 }
+    }
+    totals.push("Total outstanding: ${statement_money(report.total_minor, cur)?}")
+    totals.push("Unreconciled: ${statement_money(recon.unapplied_minor, cur)?}")
+    StatementDoc {
+        customer: weregild.pdf.escape_pdf_text(customer),
+        as_of: report.as_of.clone(),
+        currency: cur.code(),
+        lines: lines,
+        totals: totals
+    }
+}
+
+priv fn statement_rows(doc: StatementDoc) -> Vec<str> {
+    let rows: Vec<str> = Vec.new<str>()
+    rows.push("STATEMENT")
+    rows.push("Customer: ${doc.customer}")
+    rows.push("As of: ${doc.as_of}")
+    rows.push("Currency: ${doc.currency}")
+    let n: u64 = doc.lines.len()
+    let i: u64 = 0u64
+    while i < n {
+        rows.push(doc.lines[i].clone())
+        i += 1u64
+    }
+    let m: u64 = doc.totals.len()
+    let j: u64 = 0u64
+    while j < m {
+        rows.push(doc.totals[j].clone())
+        j += 1u64
+    }
+    rows
+}
+
+/// Renders a `StatementDoc` as a valid PDF 1.7, paginating the header, settlement rows and
+/// totals at `weregild.pdf.ROWS_PER_PAGE` text lines per A4 page through
+/// `weregild.pdf.text_pages`.
+pub fn render_statement(doc: StatementDoc) -> Vec<u8> {
+    let rows: Vec<str> = statement_rows(doc)
+    let page_count: u64 = weregild.pdf.page_count_for_rows(rows.len())
+    let pages: Vec<Vec<str>> = Vec.with_capacity(page_count)
+    let p: u64 = 0u64
+    while p < page_count {
+        let start: u64 = p * weregild.pdf.ROWS_PER_PAGE
+        let limit: u64 = start + weregild.pdf.ROWS_PER_PAGE
+        let end: u64 = if limit < rows.len() { limit } else { rows.len() }
+        let page: Vec<str> = Vec.new<str>()
+        let k: u64 = start
+        while k < end {
+            page.push(rows[k].clone())
+            k += 1u64
+        }
+        pages.push(page)
+        p += 1u64
+    }
+    weregild.pdf.text_pages(pages)
+}
+
+/// The plain-text form of a statement: the header, one line per settlement and the totals
+/// section, each line ending in `\n`.
+pub fn statement_text(doc: StatementDoc) -> str {
+    let rows: Vec<str> = statement_rows(doc)
+    let out: str = ""
+    for row in rows {
+        out.push(row)
+        out.push("\n")
+    }
+    out
+}
+
 /// Stable PDF buyer label derived from the recorded invoice alone. The booking journal
 /// carries only the recorded invoice (number, status, lines, currency), not the original
 /// request's customer name, so the invoice number is the deterministic buyer identity.

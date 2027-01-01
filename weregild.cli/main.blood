@@ -114,6 +114,17 @@ pub enum Command {
         @cli.Command(long: "json", help: "Print the report as wire JSON")
         json: bool = false,
     },
+    @cli.Command(help: "Render a customer statement from an ageing CSV as of a date")
+    Statement {
+        @cli.Command(long: "csv", help: "Path to an invoice,due_date,gross,paid CSV file", default: "")
+        csv: str,
+        @cli.Command(long: "as-of", help: "Statement date YYYY-MM-DD")
+        as_of: str,
+        @cli.Command(long: "customer", help: "Customer name printed on the statement", default: "")
+        customer: str,
+        @cli.Command(long: "out", help: "Write the statement PDF to this path; omit to print the text", default: "")
+        out: str,
+    },
 }
 
 priv struct CliInvoice {
@@ -1116,6 +1127,114 @@ priv fn dispatch(cmd: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails {
             std.sys.Stdio.write_out(out)?
             0u8
         },
+        .Statement { csv, as_of, customer, out } => {
+            if csv.len() == 0u64 {
+                std.sys.Stdio.eprintln("statement error: --csv is required")
+                return 1u8
+            }
+            let text: str = std.sys.Fs.read_text(csv) catch {
+                _ => {
+                    std.sys.Stdio.eprintln("statement error: cannot read CSV '${echo_arg(csv)}'")
+                    return 1u8
+                },
+            }
+            let doc: weregild.billing.StatementDoc = try {
+                statement_cli_doc(text, as_of, customer)?
+            } catch {
+                StatementCliError.BadRow => {
+                    std.sys.Stdio.eprintln("statement error: malformed CSV row (expected invoice,due_date,gross,paid)")
+                    return 1u8
+                },
+                StatementCliError.BadDate => {
+                    std.sys.Stdio.eprintln("statement error: invalid due date (expected a real YYYY-MM-DD date)")
+                    return 1u8
+                },
+                StatementCliError.BadAmount => {
+                    std.sys.Stdio.eprintln("statement error: invalid amount (expected a non-negative decimal with paid not above gross)")
+                    return 1u8
+                },
+                StatementCliError.BadAsOf => {
+                    std.sys.Stdio.eprintln("statement error: invalid --as-of date '${echo_arg(as_of)}' (expected a real YYYY-MM-DD date)")
+                    return 1u8
+                },
+                StatementCliError.Refused => {
+                    std.sys.Stdio.eprintln("statement error: the ageing report was refused")
+                    return 1u8
+                },
+                StatementCliError.BadField => {
+                    std.sys.Stdio.eprintln("statement error: customer name must be 1 to 200 bytes with no control characters")
+                    return 1u8
+                },
+                StatementCliError.InvalidScale => {
+                    std.sys.Stdio.eprintln("statement error: invalid decimal scale")
+                    return 1u8
+                },
+                std.Overflow { .. } => {
+                    std.sys.Stdio.eprintln("statement error: amount out of range")
+                    return 1u8
+                },
+            }
+            if out.len() > 0u64 {
+                let bytes: Vec<u8> = weregild.billing.render_statement(doc)
+                std.sys.Fs.write_atomic(out, bytes)?
+                std.sys.Stdio.write_out("wrote statement PDF to ${echo_arg(out)}\n")?
+            } else {
+                std.sys.Stdio.write_out(weregild.billing.statement_text(doc))?
+            }
+            0u8
+        },
+    }
+}
+
+/// Why a `statement` invocation was refused; each variant carries its own stderr diagnostic.
+@derive(Copy, Eq, Show)
+priv enum StatementCliError {
+    BadRow
+    BadDate
+    BadAmount
+    BadAsOf
+    Refused
+    BadField
+    InvalidScale
+}
+
+/// Builds the statement document from an ageing CSV: the ageing report as of `as_of` and a
+/// settlement journal with one settlement per CSV row (that row's paid amount applied to its
+/// gross). The ageing refusals of `aging_cli_report` become `StatementCliError` variants, and
+/// a customer name refused by `weregild.billing.statement_doc` fails `BadField`.
+priv fn statement_cli_doc(csv_text: str, as_of: str, customer: str) -> weregild.billing.StatementDoc fails { StatementCliError, std.Overflow } {
+    let report: weregild.AgingReport = aging_cli_report(csv_text, as_of) catch {
+        AgingCliError.BadRow => fail StatementCliError.BadRow,
+        AgingCliError.BadDate => fail StatementCliError.BadDate,
+        AgingCliError.BadAmount => fail StatementCliError.BadAmount,
+        AgingCliError.BadAsOf => fail StatementCliError.BadAsOf,
+        AgingCliError.Refused => fail StatementCliError.Refused,
+        std.Overflow { .. } => fail std.Overflow {},
+    }
+    let items: Vec<weregild.AgingItem> = aging_csv_items(csv_text) catch {
+        AgingCliError.BadRow => fail StatementCliError.BadRow,
+        AgingCliError.BadDate => fail StatementCliError.BadDate,
+        AgingCliError.BadAmount => fail StatementCliError.BadAmount,
+        AgingCliError.BadAsOf => fail StatementCliError.BadAsOf,
+        AgingCliError.Refused => fail StatementCliError.Refused,
+        std.Overflow { .. } => fail std.Overflow {},
+    }
+    let settlements: Vec<weregild.Settlement> = Vec.new<weregild.Settlement>()
+    let i: u64 = 0u64
+    while i < items.len() {
+        let item: weregild.AgingItem = items[i]
+        settlements.push(weregild.Settlement {
+            number: item.invoice_number.clone(),
+            gross_minor: item.gross_minor,
+            paid_minor: item.paid_minor,
+            outstanding_minor: item.gross_minor - item.paid_minor
+        })
+        i += 1u64
+    }
+    let recon: weregild.Reconciliation = weregild.Reconciliation { settlements: settlements, unapplied_minor: 0i64 }
+    weregild.billing.statement_doc(customer, recon, report, move weregild.currency.EUR {}) catch {
+        std.Malformed { .. } => fail StatementCliError.BadField,
+        decimal.InvalidScale { .. } => fail StatementCliError.InvalidScale,
     }
 }
 

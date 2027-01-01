@@ -380,6 +380,7 @@ Infallible: `encode_money`, `encode_line_item`, `encode_totals`, `encode_invoice
 |---|---|---|
 | `draft_invoice` | `{ weregild.invoice.InvoiceError }` | Refused `add_line` while building the Draft (only possible if internal invariants were violated) — every added line is legal on a fresh Draft. |
 | `invoice_doc` | `{ decimal.InvalidScale, std.Overflow }` | Totals and line nets overflow/scale. |
+| `statement_doc` | `{ std.Malformed, decimal.InvalidScale }` | A control character (< 0x20 or 0x7F), an empty field or a field over its byte budget (customer 200, invoice number 64, bucket label 32), a malformed `as_of` date, or an ageing report whose buckets do not sum to `total_minor`; `decimal.InvalidScale` only for a custom currency whose minor units exceed 28. |
 | `run` | `{ weregild.invoice.InvoiceError, decimal.InvalidScale, std.Overflow }` | `EmptyInvoice` (no lines), `MissingNumber` (empty number), or arithmetic overflow while issuing/totalling the invoice. A failed run records nothing in the book. |
 
 Infallible: `derive_key`.
@@ -413,7 +414,7 @@ All store functions `needs { std.sys.Fs }`.
 |---|---|---|
 | `bytes_to_str` | `{ std.Malformed }` | Bytes are not valid UTF-8. |
 
-Infallible: `escape_pdf_text`, `text_page`, `render_invoice`, `text_width`, `clip_text`,
+Infallible: `escape_pdf_text`, `text_page`, `text_pages`, `render_invoice`, `text_width`, `clip_text`,
 `page_count_for_rows`, `layout_invoice`, and the `InvoiceDoc`/`InvoiceLine` constructors.
 
 ### `weregild.gates`

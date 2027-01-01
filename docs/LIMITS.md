@@ -350,3 +350,15 @@ bucket labels are fixed and conventional: `1-30` covers 1..30 days past due, and
 or more days past due (day 90 itself falls in `61-90`). Duplicate `invoice_number` values are
 not detected — every item is aged and counted on its own — and the bucket sums use checked
 integer arithmetic, so outstanding totals that add up past `i64::MAX` fail instead of wrapping.
+
+## Wave 83 — the customer statement is a rendering, not a collections process
+
+`weregild.billing.statement_doc` / `render_statement` / `statement_text` and the `weregild
+statement` command are a rendering of the given settlement journal and ageing report as of
+one `as_of` date: one row per settlement (gross, paid, outstanding), the ageing buckets and
+the unreconciled amount, with free-text fields escaped for the PDF text layer (customer
+1..200 bytes, invoice number 1..64 bytes, bucket label 1..32 bytes, no control characters).
+It computes no dunning, no interest or late fees, no due dates and no reminder schedule, and
+it does not check that the settlements and the ageing report describe the same invoices —
+the caller supplies both. A report whose buckets do not sum to its `total_minor` is refused
+`std.Malformed`.

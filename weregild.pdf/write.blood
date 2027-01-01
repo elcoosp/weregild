@@ -219,8 +219,9 @@ priv fn build_pdf(content: str) -> Vec<u8> {
     build_pages(contents)
 }
 
-/// Produces a valid one-page PDF 1.7 with one text line per entry of `lines`.
-pub fn text_page(lines: [str]) -> Vec<u8> {
+/// Lays out `lines` as the content stream of one text page: one 12pt Helvetica line per
+/// entry, starting at y=780 and stepping down 16pt until the bottom margin at y=40.
+priv fn text_content(lines: [str]) -> str {
     let content = std.bytes.Bytes.new()
     let y: u64 = 780u64
     let step: u64 = 16u64
@@ -229,8 +230,25 @@ pub fn text_page(lines: [str]) -> Vec<u8> {
         push_text(mut content, 50u64, current, 12u64, line)
         current = if current > step + 40u64 { current - step } else { 40u64 }
     }
-    let text = content.to_str() ?? ""
-    build_pdf(text)
+    content.to_str() ?? ""
+}
+
+/// Produces a valid one-page PDF 1.7 with one text line per entry of `lines`.
+pub fn text_page(lines: [str]) -> Vec<u8> {
+    build_pdf(text_content(lines))
+}
+
+/// Produces a valid multi-page PDF 1.7 with one page per entry of `pages`, each page
+/// carrying one text line per entry of that page's slice.
+pub fn text_pages(pages: Vec<Vec<str>>) -> Vec<u8> {
+    let contents: Vec<str> = Vec.with_capacity(pages.len())
+    let n: u64 = pages.len()
+    let i: u64 = 0u64
+    while i < n {
+        contents.push(text_content(pages[i].view_of()))
+        i += 1u64
+    }
+    build_pages(contents)
 }
 
 /// Renders an `InvoiceDoc` as a laid-out PDF 1.7 invoice, paginating at
