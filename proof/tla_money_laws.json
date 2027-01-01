@@ -1,0 +1,43 @@
+{
+  "gate": "TLA-MONEY-LAWS",
+  "content": "TLA+ model of the weregild Money addition laws (WER-27) over finite amounts near the signed boundaries and the JPY/EUR/KWD currencies: addition is commutative and associative when both parenthesizations are defined, zero is the identity, out-of-range sums fail std.Overflow, cross-currency adds fail std.Malformed, in-range sums are exact, and every verdict agrees with an independent exact-addition oracle",
+  "date": "2027-01-01",
+  "toolchain": "0.0.29",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-27"],
+  "evidence": {
+    "gate": "tools/tla_money_laws.sh (exit 0; 8 configs)",
+    "model": "specs/weregild_money_laws.tla",
+    "configs": [
+      "specs/weregild_money_laws.cfg",
+      "specs/weregild_money_laws-mutant-comm-fails.cfg",
+      "specs/weregild_money_laws-mutant-assoc-fails.cfg",
+      "specs/weregild_money_laws-mutant-wrap-accepted.cfg",
+      "specs/weregild_money_laws-mutant-wrong-zero.cfg",
+      "specs/weregild_money_laws-mutant-boundary-off-by-one.cfg",
+      "specs/weregild_money_laws-mutant-oracle-non-identity.cfg",
+      "specs/weregild_money_laws-mutant-currency-mismatch-accepted.cfg"
+    ],
+    "main": "No error has been found; 19684 states generated, 19683 distinct states found",
+    "mutants": "comm-fails (1/1), assoc-fails (16/16), wrap-accepted (1/1), wrong-zero (1/1), boundary-off-by-one (10/10), oracle-non-identity (13/13) and currency-mismatch-accepted (2/2) all violate Inv (TLC exit 12)",
+    "oracle": "independent range bounds computed from 2^15, a separate OracleInRange predicate, and OracleAdd/OracleZero computing the exact sum and its own Overflow/Malformed decision without calling the implementation predicates; mutant-oracle-non-identity proves the oracle is not an identity copy",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
+    "docs": "docs/TLA_MONEY_LAWS.md",
+    "artifacts": [
+      "specs/weregild_money_laws.tla",
+      "specs/weregild_money_laws.cfg",
+      "specs/weregild_money_laws-mutant-comm-fails.cfg",
+      "specs/weregild_money_laws-mutant-assoc-fails.cfg",
+      "specs/weregild_money_laws-mutant-wrap-accepted.cfg",
+      "specs/weregild_money_laws-mutant-wrong-zero.cfg",
+      "specs/weregild_money_laws-mutant-boundary-off-by-one.cfg",
+      "specs/weregild_money_laws-mutant-oracle-non-identity.cfg",
+      "specs/weregild_money_laws-mutant-currency-mismatch-accepted.cfg",
+      "tools/tla_money_laws.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_MONEY_LAWS.md"
+    ],
+    "fixed_defects": []
+  }
+}
