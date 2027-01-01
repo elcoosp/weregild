@@ -314,3 +314,64 @@ test "einvoice ubl refuses a VAT-breakdown sum that overflows instead of trappin
     }
     assert overflowed
 }
+
+priv fn ei_note() -> weregild.credit.CreditNote<weregild.currency.EUR> {
+    let note: weregild.credit.CreditNote<weregild.currency.EUR> = weregild.credit.CreditNote.new("CN-000001", "INV-000001", move weregild.currency.EUR {})
+    let a: weregild.credit.CreditNote<weregild.currency.EUR> = note.add_line(ei_line("Hosting refund", "1", "19.99", 2000u32)) ?? note
+    a.add_line(ei_line("Support refund", "1", "10.00", 1000u32)) ?? a
+}
+
+test "einvoice ubl credit note renders the referencing document with its VAT breakdown" {
+    // INV-id: WER-31
+    let note: weregild.credit.CreditNote<weregild.currency.EUR> = ei_note()
+    let xml: str = weregild.einvoice.to_ubl_credit_note(note, ei_seller(), ei_buyer(), "2026-12-31") ?? ""
+    assert xml.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?><CreditNote xmlns=\"urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2\"")
+    assert xml.ends_with("</CreditNote>")
+    assert xml.contains("<cbc:ID>CN-000001</cbc:ID>")
+    assert xml.contains("<cac:BillingReference><cac:InvoiceDocumentReference><cbc:ID>INV-000001</cbc:ID></cac:InvoiceDocumentReference></cac:BillingReference>")
+    assert xml.contains("<cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>")
+    assert xml.contains("<cbc:TaxAmount currencyID=\"EUR\">5.00</cbc:TaxAmount>")
+    assert xml.contains("<cac:TaxSubtotal><cbc:TaxableAmount currencyID=\"EUR\">10.00</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"EUR\">1.00</cbc:TaxAmount><cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>10.00</cbc:Percent>")
+    assert xml.contains("<cac:TaxSubtotal><cbc:TaxableAmount currencyID=\"EUR\">19.99</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"EUR\">4.00</cbc:TaxAmount><cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>20.00</cbc:Percent>")
+    assert xml.contains("<cbc:PayableAmount currencyID=\"EUR\">34.99</cbc:PayableAmount>")
+    assert xml.contains("<cac:CreditNoteLine><cbc:ID>1</cbc:ID><cbc:CreditedQuantity unitCode=\"C62\">1</cbc:CreditedQuantity>")
+    assert xml.contains("<cbc:Name>Hosting refund</cbc:Name><cac:ClassifiedTaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>20.00</cbc:Percent>")
+    assert (xml.split("<cac:CreditNoteLine>").len() - 1u64) == 2u64
+    let again: str = weregild.einvoice.to_ubl_credit_note(ei_note(), ei_seller(), ei_buyer(), "2026-12-31") ?? ""
+    assert again == xml
+}
+
+test "einvoice ubl credit note refuses an empty note and a malformed issue date" {
+    // INV-id: WER-31
+    let empty: weregild.credit.CreditNote<weregild.currency.EUR> = weregild.credit.CreditNote.new("CN-EMPTY", "INV-000001", move weregild.currency.EUR {})
+    let refused: bool = try {
+        let _ = weregild.einvoice.to_ubl_credit_note(empty, ei_seller(), ei_buyer(), "2026-12-31")?
+        false
+    } catch {
+        weregild.einvoice.EinvoiceError.EmptyInvoice => true
+        decimal.InvalidScale { .. } => false
+        std.Overflow { .. } => false
+        weregild.einvoice.EinvoiceError.MissingNumber => false
+        weregild.einvoice.EinvoiceError.InvalidCharacter => false
+        weregild.einvoice.EinvoiceError.MissingPartyName => false
+        weregild.einvoice.EinvoiceError.MissingPartyVat => false
+        weregild.einvoice.EinvoiceError.MissingPartyCountry => false
+        weregild.einvoice.EinvoiceError.BadIssueDate => false
+    }
+    assert refused
+    let bad_date: bool = try {
+        let _ = weregild.einvoice.to_ubl_credit_note(ei_note(), ei_seller(), ei_buyer(), "2026-02-30")?
+        false
+    } catch {
+        weregild.einvoice.EinvoiceError.BadIssueDate => true
+        decimal.InvalidScale { .. } => false
+        std.Overflow { .. } => false
+        weregild.einvoice.EinvoiceError.EmptyInvoice => false
+        weregild.einvoice.EinvoiceError.MissingNumber => false
+        weregild.einvoice.EinvoiceError.InvalidCharacter => false
+        weregild.einvoice.EinvoiceError.MissingPartyName => false
+        weregild.einvoice.EinvoiceError.MissingPartyVat => false
+        weregild.einvoice.EinvoiceError.MissingPartyCountry => false
+    }
+    assert bad_date
+}

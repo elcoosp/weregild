@@ -173,7 +173,7 @@ pub fn check_api_coverage(table: [str], public_fns: [str]) -> ApiReport {
 }
 
 /// The declared mapping table for the public API of package `weregild`.
-pub const API_TABLE: [str; 225] = [
+pub const API_TABLE: [str; 226] = [
     "AuditLog.new|WER-05",
     "AuditLog.append|WER-05",
     "AuditLog.len|WER-05",
@@ -268,6 +268,7 @@ pub const API_TABLE: [str; 225] = [
     "valid_issue_date|WER-31",
     "xml_text_ok|WER-31",
     "to_ubl|WER-31,WER-01,WER-06",
+    "to_ubl_credit_note|WER-31",
     "IdempotencyKey.from|WER-02",
     "IdempotencyKey.value|WER-02",
     "IdempotencyKey.is_empty|WER-02",

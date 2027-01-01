@@ -1,10 +1,10 @@
 # weregild — API-invariant coverage
 
-Generated from `API_TABLE` in `weregild.gates/api_coverage.blood` (refreshed for wave 98,
+Generated from `API_TABLE` in `weregild.gates/api_coverage.blood` (refreshed for wave 101,
 2027-01-01, Blood 0.0.29). Doctrine: every public API must have at least one invariant
 from `inv.toml`.
 
-Scope: every public function the static scan finds: **225 public functions**, all mapped
+Scope: every public function the static scan finds: **226 public functions**, all mapped
 (0 uncovered, 0 stale).
 
 ## Gate command
@@ -12,10 +12,10 @@ Scope: every public function the static scan finds: **225 public functions**, al
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 blood --db /tmp/wg-api-db run weregild.gates.main -- --api-coverage weregild
-# API coverage gate: OK (225/225 public functions mapped, 225 entries, 0 uncovered, 0 stale)
+# API coverage gate: OK (226/226 public functions mapped, 226 entries, 0 uncovered, 0 stale)
 ```
 
-## Full mapping (225 symbols)
+## Full mapping (226 symbols)
 
 | Public symbol | INV-id(s) |
 |---|---|
@@ -103,6 +103,7 @@ blood --db /tmp/wg-api-db run weregild.gates.main -- --api-coverage weregild
 | `valid_issue_date` | WER-31 |
 | `xml_text_ok` | WER-31 |
 | `to_ubl` | WER-31,WER-01,WER-06 |
+| `to_ubl_credit_note` | WER-31 |
 | `IdempotencyKey.from` | WER-02 |
 | `IdempotencyKey.value` | WER-02 |
 | `IdempotencyKey.is_empty` | WER-02 |

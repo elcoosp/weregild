@@ -46,7 +46,7 @@ blood --db "$DB" check
 # 2. Lint (expect: ok: 0 lint findings)
 blood --db "$DB" lint
 
-# 3. Full deterministic test suite (expect: 918 passed, 0 failed)
+# 3. Full deterministic test suite (expect: 920 passed, 0 failed)
 blood --db "$DB" test
 
 # 4. G0 no-float gate over the library source
@@ -63,7 +63,7 @@ blood --db "$DB" run weregild.gates.main -- --trap-audit
 # 6b. Doc-count gate: quoted counts in README/CLAIMS/STATUS vs the tree
 blood --db "$DB" run weregild.gates.main -- --doc-counts
 
-# 7. API-coverage gate: every public function is mapped to an INV-id (225/225)
+# 7. API-coverage gate: every public function is mapped to an INV-id (226/226)
 blood --db "$DB" run weregild.gates.main -- --api-coverage weregild
 
 # 8. Machine-checked SMT proofs (expect: files=40 checks=269 failed=0)

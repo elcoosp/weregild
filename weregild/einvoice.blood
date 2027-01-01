@@ -177,63 +177,7 @@ pub fn to_ubl<C: weregild.currency.Currency + std.Copy>(inv: weregild.invoice.In
     out.push("\">")
     out.push(price_text(totals.tax))
     out.push("</cbc:TaxAmount>")
-    let rates: Vec<u32> = Vec.new<u32>()
-    for item in inv.lines {
-        let known: bool = false
-        for r0 in rates {
-            if r0 == item.vat_bps {
-                known = true
-            }
-        }
-        if !known {
-            rates.push(item.vat_bps)
-        }
-    }
-    let i: u64 = 1u64
-    while i < rates.len() {
-        let key: u32 = rates[i]
-        let j: u64 = i
-        while j > 0u64 && rates[j - 1u64] > key {
-            rates[j] = rates[j - 1u64]
-            j -= 1u64
-        }
-        rates[j] = key
-        i += 1u64
-    }
-    let r: u64 = 0u64
-    while r < rates.len() {
-        let bps: u32 = rates[r]
-        let base_minor: i64 = 0i64
-        let tax_minor: i64 = 0i64
-        for item in inv.lines {
-            if item.vat_bps == bps {
-                let net: weregild.money.Money<C> = weregild.invoice.LineItem.net(item)?
-                let tax: weregild.money.Money<C> = weregild.invoice.LineItem.tax(item)?
-                let net_minor: i64 = weregild.money.Money.minor(net)?
-                let line_tax_minor: i64 = weregild.money.Money.minor(tax)?
-                base_minor = base_minor.checked_add(net_minor) catch {
-                    std.Overflow { .. } => fail std.Overflow {},
-                }
-                tax_minor = tax_minor.checked_add(line_tax_minor) catch {
-                    std.Overflow { .. } => fail std.Overflow {},
-                }
-            }
-        }
-        let base_money: weregild.money.Money<C> = weregild.money.Money.from_minor(base_minor, inv.cur)?
-        let tax_money: weregild.money.Money<C> = weregild.money.Money.from_minor(tax_minor, inv.cur)?
-        out.push("<cac:TaxSubtotal><cbc:TaxableAmount currencyID=\"")
-        out.push(escape_xml(code))
-        out.push("\">")
-        out.push(price_text(base_money))
-        out.push("</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"")
-        out.push(escape_xml(code))
-        out.push("\">")
-        out.push(price_text(tax_money))
-        out.push("</cbc:TaxAmount><cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>")
-        out.push(vat_percent_text(bps))
-        out.push("</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>")
-        r += 1u64
-    }
+    push_vat_subtotals(mut out, inv.lines.clone(), code, inv.cur)?
     out.push("</cac:TaxTotal><cac:LegalMonetaryTotal><cbc:LineExtensionAmount currencyID=\"")
     out.push(escape_xml(code))
     out.push("\">")
@@ -275,6 +219,158 @@ pub fn to_ubl<C: weregild.currency.Currency + std.Copy>(inv: weregild.invoice.In
         out.push("</cbc:PriceAmount></cac:Price></cac:InvoiceLine>")
     }
     out.push("</Invoice>")
+    out
+}
+
+/// Pushes the VAT breakdown rows of `lines`: one `cac:TaxSubtotal` per distinct VAT rate in
+/// ascending rate order, with the summed line nets as the taxable amount and the summed line
+/// VAT as the tax amount; both sums fail `std.Overflow` instead of trapping.
+priv fn push_vat_subtotals<C: weregild.currency.Currency + std.Copy>(
+    mut out: str,
+    lines: Vec<weregild.invoice.LineItem<C>>,
+    code: str,
+    move cur: C
+) fails { decimal.InvalidScale, std.Overflow } {
+    let rates: Vec<u32> = Vec.new<u32>()
+    for item in lines {
+        let known: bool = false
+        for r0 in rates {
+            if r0 == item.vat_bps {
+                known = true
+            }
+        }
+        if !known {
+            rates.push(item.vat_bps)
+        }
+    }
+    let i: u64 = 1u64
+    while i < rates.len() {
+        let key: u32 = rates[i]
+        let j: u64 = i
+        while j > 0u64 && rates[j - 1u64] > key {
+            rates[j] = rates[j - 1u64]
+            j -= 1u64
+        }
+        rates[j] = key
+        i += 1u64
+    }
+    let r: u64 = 0u64
+    while r < rates.len() {
+        let bps: u32 = rates[r]
+        let base_minor: i64 = 0i64
+        let tax_minor: i64 = 0i64
+        for item in lines.clone() {
+            if item.vat_bps == bps {
+                let net: weregild.money.Money<C> = weregild.invoice.LineItem.net(item)?
+                let tax: weregild.money.Money<C> = weregild.invoice.LineItem.tax(item)?
+                let net_minor: i64 = weregild.money.Money.minor(net)?
+                let line_tax_minor: i64 = weregild.money.Money.minor(tax)?
+                base_minor = base_minor.checked_add(net_minor) catch {
+                    std.Overflow { .. } => fail std.Overflow {},
+                }
+                tax_minor = tax_minor.checked_add(line_tax_minor) catch {
+                    std.Overflow { .. } => fail std.Overflow {},
+                }
+            }
+        }
+        let base_money: weregild.money.Money<C> = weregild.money.Money.from_minor(base_minor, cur)?
+        let tax_money: weregild.money.Money<C> = weregild.money.Money.from_minor(tax_minor, cur)?
+        out.push("<cac:TaxSubtotal><cbc:TaxableAmount currencyID=\"")
+        out.push(escape_xml(code))
+        out.push("\">")
+        out.push(price_text(base_money))
+        out.push("</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"")
+        out.push(escape_xml(code))
+        out.push("\">")
+        out.push(price_text(tax_money))
+        out.push("</cbc:TaxAmount><cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>")
+        out.push(vat_percent_text(bps))
+        out.push("</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>")
+        r += 1u64
+    }
+}
+
+/// Renders a credit note as a UBL 2.1 `CreditNote` document (EN 16931 core fields): document
+/// id, issue date, currency, the invoice the credit note references
+/// (`cac:BillingReference`), supplier and customer parties, the tax total with one
+/// `cac:TaxSubtotal` VAT breakdown row per rate in ascending order, legal monetary totals
+/// and one `cac:CreditNoteLine` per credited line (with `<cbc:ID>S</cbc:ID>` in its
+/// `cac:ClassifiedTaxCategory`). The amounts are the exact credit-note arithmetic
+/// (`CreditNote.totals`, `LineItem.net`); an empty or voided credit note, an empty or
+/// non-XML-safe number or referenced invoice, an incomplete party or a malformed issue date
+/// fails a declared `EinvoiceError` (WER-31).
+pub fn to_ubl_credit_note<C: weregild.currency.Currency + std.Copy>(note: weregild.credit.CreditNote<C>, seller: Party, buyer: Party, issue_date: str) -> str fails { EinvoiceError, decimal.InvalidScale, std.Overflow } {
+    if note.status == weregild.credit.CreditStatus.Void { fail EinvoiceError.EmptyInvoice }
+    if note.lines.len() == 0u64 { fail EinvoiceError.EmptyInvoice }
+    if text_is_blank(note.number) || text_is_blank(note.invoice_number) { fail EinvoiceError.MissingNumber }
+    if !xml_text_ok(note.number) || !xml_text_ok(note.invoice_number) { fail EinvoiceError.InvalidCharacter }
+    let s: Party = party_checked(seller)?
+    let b: Party = party_checked(buyer)?
+    if !valid_issue_date(issue_date) { fail EinvoiceError.BadIssueDate }
+    let totals: weregild.invoice.Totals<C> = note.totals()?
+    let code: str = note.cur.code()
+    let out: str = ""
+    out.push("<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
+    out.push("<CreditNote xmlns=\"urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2\" xmlns:cac=\"urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2\" xmlns:cbc=\"urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2\">")
+    out.push("<cbc:ID>")
+    out.push(escape_xml(note.number))
+    out.push("</cbc:ID><cbc:IssueDate>")
+    out.push(escape_xml(issue_date))
+    out.push("</cbc:IssueDate><cbc:DocumentCurrencyCode>")
+    out.push(escape_xml(code))
+    out.push("</cbc:DocumentCurrencyCode><cac:BillingReference><cac:InvoiceDocumentReference><cbc:ID>")
+    out.push(escape_xml(note.invoice_number))
+    out.push("</cbc:ID></cac:InvoiceDocumentReference></cac:BillingReference><cac:AccountingSupplierParty>")
+    push_party(mut out, s)
+    out.push("</cac:AccountingSupplierParty><cac:AccountingCustomerParty>")
+    push_party(mut out, b)
+    out.push("</cac:AccountingCustomerParty><cac:TaxTotal><cbc:TaxAmount currencyID=\"")
+    out.push(escape_xml(code))
+    out.push("\">")
+    out.push(price_text(totals.tax))
+    out.push("</cbc:TaxAmount>")
+    push_vat_subtotals(mut out, note.lines.clone(), code, note.cur)?
+    out.push("</cac:TaxTotal><cac:LegalMonetaryTotal><cbc:LineExtensionAmount currencyID=\"")
+    out.push(escape_xml(code))
+    out.push("\">")
+    out.push(price_text(totals.subtotal))
+    out.push("</cbc:LineExtensionAmount><cbc:TaxExclusiveAmount currencyID=\"")
+    out.push(escape_xml(code))
+    out.push("\">")
+    out.push(price_text(totals.subtotal))
+    out.push("</cbc:TaxExclusiveAmount><cbc:TaxInclusiveAmount currencyID=\"")
+    out.push(escape_xml(code))
+    out.push("\">")
+    out.push(price_text(totals.total))
+    out.push("</cbc:TaxInclusiveAmount><cbc:PayableAmount currencyID=\"")
+    out.push(escape_xml(code))
+    out.push("\">")
+    out.push(price_text(totals.total))
+    out.push("</cbc:PayableAmount></cac:LegalMonetaryTotal>")
+    let idx: u64 = 0u64
+    for item in note.lines {
+        if !xml_text_ok(item.description) { fail EinvoiceError.InvalidCharacter }
+        let net: weregild.money.Money<C> = weregild.invoice.LineItem.net(item)?
+        idx += 1u64
+        out.push("<cac:CreditNoteLine><cbc:ID>")
+        std.text.push_u64(mut out, idx)
+        out.push("</cbc:ID><cbc:CreditedQuantity unitCode=\"C62\">")
+        out.push(decimal.Decimal.to_str(item.quantity))
+        out.push("</cbc:CreditedQuantity><cbc:LineExtensionAmount currencyID=\"")
+        out.push(escape_xml(code))
+        out.push("\">")
+        out.push(price_text(net))
+        out.push("</cbc:LineExtensionAmount><cac:Item><cbc:Name>")
+        out.push(escape_xml(item.description))
+        out.push("</cbc:Name><cac:ClassifiedTaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>")
+        out.push(vat_percent_text(item.vat_bps))
+        out.push("</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:ClassifiedTaxCategory></cac:Item><cac:Price><cbc:PriceAmount currencyID=\"")
+        out.push(escape_xml(code))
+        out.push("\">")
+        out.push(price_text(item.unit_price))
+        out.push("</cbc:PriceAmount></cac:Price></cac:CreditNoteLine>")
+    }
+    out.push("</CreditNote>")
     out
 }
 

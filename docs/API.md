@@ -525,6 +525,7 @@ pub enum EinvoiceError {
 | `pub fn valid_issue_date(text: str) -> bool` | True for a `YYYY-MM-DD` date: year 0001..9999, month 01..12, day valid for that month and year (leap years included). |
 | `pub fn xml_text_ok(text: str) -> bool` | True when `text` contains no character XML 1.0 forbids (no C0 control except tab/LF/CR, no U+FFFE/U+FFFF). |
 | `pub fn to_ubl<C>(inv: Invoice<C>, seller: Party, buyer: Party, issue_date: str) -> str fails { EinvoiceError, decimal.InvalidScale, std.Overflow }` | Renders the UBL 2.1 invoice: id, issue date, currency, supplier/customer parties, tax total with one `cac:TaxSubtotal` VAT breakdown row per rate in ascending rate order (`cbc:TaxableAmount`, `cbc:TaxAmount`, `cac:TaxCategory` id `S` and the percent), legal monetary totals and one `cac:InvoiceLine` per line, each carrying `<cbc:ID>S</cbc:ID>` in its `cac:ClassifiedTaxCategory`. Refuses an empty or voided invoice, an empty number, an incomplete party and a malformed date. |
+| `pub fn to_ubl_credit_note<C>(note: weregild.credit.CreditNote<C>, seller: Party, buyer: Party, issue_date: str) -> str fails { EinvoiceError, decimal.InvalidScale, std.Overflow }` | Renders a UBL 2.1 `CreditNote`: id, issue date, currency, the referenced invoice in `cac:BillingReference`, the parties, the tax total with one `cac:TaxSubtotal` per VAT rate, legal monetary totals and one `cac:CreditNoteLine` per credited line (`cbc:CreditedQuantity`). Refuses an empty or voided note, an empty or non-XML-safe number or referenced invoice, an incomplete party and a malformed date. |
 
 ---
 

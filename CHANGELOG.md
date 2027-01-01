@@ -1415,3 +1415,19 @@ Two parallel lanes, integrated:
 - 1 new test (916 → 917): the two-rate fixture asserts both subtotal rows, their counts and
   ascending order, and the category id in both line categories. 6 allowlisted trap sites
   (259 → 265); no new public API.
+
+## Wave 101 — UBL 2.1 CreditNote export
+
+- **`weregild.einvoice.to_ubl_credit_note(note, seller, buyer, issue_date)`** (new, `WER-31`):
+  renders a credit note as the UBL 2.1 `CreditNote` document EN 16931 expects — document id,
+  issue date, currency, the referenced invoice in `cac:BillingReference`, the supplier and
+  customer parties, the tax total with one `cac:TaxSubtotal` per VAT rate in ascending
+  order, legal monetary totals and one `cac:CreditNoteLine` per credited line
+  (`cbc:CreditedQuantity`, `cbc:ID` `S` in its tax category). Before this the e-invoice
+  export only handled invoices.
+- The VAT-breakdown emitter is shared with `to_ubl` (`push_vat_subtotals`), so both
+  documents carry the same checked per-rate sums.
+- 2 new tests (918 → 920): the credit note document, its VAT breakdown and replay
+  determinism, plus the empty-note and malformed-date refusals. 1 API entry
+  (225 → 226).
+- Docs: `docs/API.md`, `proof/API_COVERAGE.md`, `proof/INV_MAP.md` and the quoted counts.
