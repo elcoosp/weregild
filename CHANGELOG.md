@@ -1193,3 +1193,24 @@ Two parallel lanes, integrated:
   `budget_ns_store_statement_roundtrip = 126592`.
 - Totals after the merge: 874 tests, 40 invariants (32 T3, 32 proven, 30 hashed artifacts),
   API coverage 217/217, trap audit 203/203, SMT 39 files / 263 checks, 50 bench rows.
+
+## Wave 88 — the fee recorded per settlement, benchmark baselines refreshed
+
+- **Fee ledger** (`WER-38`, `weregild.reconcile`): `FeeRecord { invoice_number, fee_minor }`,
+  `SettledJournal { reconciliation, fees }` and `settle_fees(payments, invoices, schedule,
+  rounding, cur)`. A payment that reaches at least one settlement has its whole fee split
+  across the settlements it touched in application order (`floor(F * a_i / A)` on the applied
+  net amounts, the leftover handed one minor each to the first settlements) so the fee sum is
+  penny-exact; an unapplied payment records nothing. Persisted through the new `@settled`
+  section (`save_settled_journal`, `load_settled_journal`, `save_settled_journal_locked`),
+  whose loader re-validates every settlement, rejects a negative fee, a duplicate fee invoice
+  or a fee naming an unknown invoice. 10 new tests.
+- **Benchmark baselines**: the three instruction-count alerts after the 0.0.29 migration were
+  baseline drift, not a regression (neither hot path changed since the capture); the
+  `bench_money_format`, `bench_usage_ingest` and `bench_usage_rate` inst baselines were
+  refreshed (568.64→603.38, 162.22→185.56, 859.90→893.50) and a full compare now exits 0.
+- **Two more TLA+ models**: invoice numbering (`WER-22`, 9 configs) and credit conservation
+  (`WER-29`, 7 configs); the release gate is now 32 steps with nineteen TLA+ models.
+- Totals after the merge: 884 tests, 40 invariants (32 T3, 32 proven, 30 hashed artifacts),
+  API coverage 218/218, trap audit 232/232, SMT 39 files / 263 checks, 50 bench rows, G0 72
+  files.

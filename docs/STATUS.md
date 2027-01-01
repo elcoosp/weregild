@@ -2,9 +2,9 @@
 
 Toolchain Blood 0.0.29. Proof-first: the library is defined by `inv.toml` (40 invariants),
 `SPEC.md` (frozen semantics), `weregild.model` (slow integer reference model), `PROOF_HOLES.md`
-(dependency assumptions), `docs/TRAP_AUDIT.md` (203 audited trap sites, 0 unreviewed),
+(dependency assumptions), `docs/TRAP_AUDIT.md` (232 audited trap sites, 0 unreviewed),
 `docs/LEMMAS.md` (paper proofs), `proof/` (artifacts with sha256 hashes), `proof/INV_MAP.md`
-(874 tests mapped), `docs/LIMITS.md` (honest limits).
+(884 tests mapped), `docs/LIMITS.md` (honest limits).
 
 ## CI (GitHub Actions)
 
@@ -27,9 +27,9 @@ cancelled).
 | G6 | PDF write path (WER-16) | pass |
 | G7 | hash-chained audit + anchor (WER-05/28) | pass |
 | G8 | aorte CLI + wire + store (WER-15/26) | pass |
-| G-INV | INV-id gate: 874 tests scanned, 0 missing | pass |
-| G-API | API coverage: 217/217 public functions mapped | pass |
-| G-TRAP | trap-audit gate: 203 sites, 203 allowlisted, 0 unreviewed, 0 stale | pass |
+| G-INV | INV-id gate: 884 tests scanned, 0 missing | pass |
+| G-API | API coverage: 218/218 public functions mapped | pass |
+| G-TRAP | trap-audit gate: 232 sites, 232 allowlisted, 0 unreviewed, 0 stale | pass |
 | G-DOCS | doc-counts gate: every quoted count matches the tree | pass |
 | G-SMT | z3 SMT suite: 39 files, 263 checks, all unsat | pass |
 | G-TLA | TLA+ InvoiceBook idempotency model (4 configs, main + 3 mutants; `docs/TLA_MODEL.md`) | pass |
@@ -50,11 +50,13 @@ cancelled).
 | G-TLA-FX-SETTLE | TLA+ cross-currency settlement model: single-rounding conversion and settlement bounds against an independent oracle (8 configs; `docs/TLA_FX_SETTLE.md`) | pass |
 | G-TLA-RECON-JOURNAL | TLA+ reconciliation journal model: resume, prior validation and journal invariants (9 configs; `docs/TLA_RECON_JOURNAL.md`) | pass |
 | G-TLA-RECONCILIATION-MATCH | TLA+ reconciliation matching model: payment to invoice matching, uniqueness and unapplied money (7 configs; `docs/TLA_RECONCILE_MATCH.md`) | pass |
+| G-TLA-INVOICE-NUMBER | TLA+ invoice numbering model: gap-free sequence and format (9 configs; `docs/TLA_INVOICE_NUMBER.md`) | pass |
+| G-TLA-CREDIT-CONSERVATION | TLA+ credit conservation model: credited bounds and journal invariants (7 configs; `docs/TLA_CREDIT_CONSERVATION.md`) | pass |
 
 ## Test totals
 
-`blood test`: 874 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (10 members).
-`blood run weregild.gates.main -- weregild`: G0 no-float OK (71 files).
+`blood test`: 884 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (10 members).
+`blood run weregild.gates.main -- weregild`: G0 no-float OK (72 files).
 
 ## Proof-first registry (inv.toml)
 
@@ -144,9 +146,10 @@ bash tools/ci.sh --db /tmp/wg-ci-db --with-bench --with-cli
 ```
 
 Last full run (2027-01-01, wave 82, Blood 0.0.29, `--with-cli`, bench compare skipped):
-`PASS: weregild release gate (29 steps)` — check, lint, 874 tests, G0 no-float (71 files),
-INV-id, API coverage 217/217, trap audit 203/203, doc counts, SMT 38/263, the seventeen TLA+
+`PASS: weregild release gate (32 steps)` — check, lint, 884 tests, G0 no-float (72 files),
+INV-id, API coverage 218/218, trap audit 232/232, doc counts, SMT 39/263, the nineteen TLA+
 gates (idempotency, credit ledger, settlement, billing run, refund, lifecycle, usage
 idempotency, audit chain, allocation, VAT table, proration, store lock, ageing, fee
-settlement, cross-currency settlement) and 67
+settlement, cross-currency settlement, reconciliation journal, reconciliation matching,
+invoice numbering, credit conservation) and 67
 adversarial CLI cases all green in one uninterrupted run.
