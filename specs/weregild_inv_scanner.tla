@@ -35,19 +35,25 @@
     body comment block direct/after code/two blocks/after blank/inline,
     a trailing inline comment on the test line, ids repeated across the
     title/preceding/body fields and across comment lines, two tests sharing
-    a preceding comment, a comment-only decoy and empty body.
+    a preceding comment, a comment-only decoy and empty body. Fixtures also
+    pin the first-seen precedence across all three fields and across two body
+    comment lines.
 
   Independent oracle:
-    OracleTextIds is a label -> expected-id-set table defined independently of
-    the character scanner. OracleScan works from the line structure (line kind
-    and line adjacency) rather than the token stream and line-number walk: the
-    expected ids for a test line are its title-table ids, the ids of the
-    contiguous standalone comment lines immediately above it, and the ids of
-    the first contiguous comment block after the first non-blank line following
-    the test (none when the test line itself carries a trailing comment, since
-    the body scan stops at that non-standalone token), then compare with the
-    scanner's per-test result. MutWrongOracle perturbs the oracle with an extra
-    id, proving agreement is not an identity copy.
+    OracleTextIdsSeq is a label -> expected-id-sequence table defined
+    independently of the character scanner (it never calls CollectIds, the
+    tokenizer, TextChars or any other scanner helper). OracleScan works from
+    the line structure (line kind and line adjacency) rather than the token
+    stream and line-number walk: the expected ids for a test line are its
+    title-table ids, the ids of the contiguous standalone comment lines above
+    it (nearest first), and the ids of the first contiguous comment block
+    after the first non-blank line following the test (none when the test line
+    itself carries a trailing comment, since the body scan stops at that
+    non-standalone token). OracleAgreement compares the exact ordered id
+    sequence, not just the id set, so a field-order or first-seen-order
+    defect is caught only by agreement with the oracle. MutWrongOracle
+    perturbs the oracle with an extra id, proving agreement is not an
+    identity copy.
 
   Main config checks:
     TypeOk                    : the cyclic cursor, current source and derived
@@ -61,8 +67,9 @@
                                 comment block in the test body is found
     NearMissRejected          : no near-miss text yields any id token
     NoDuplicateIds            : a test's id list has no duplicates
-    OracleAgreement           : per-test scanner ids equal the independent
-                                oracle (line and id set) on every fixture
+    OracleAgreement           : per-test scanner id sequence equals the
+                                independent ordered oracle (line and ordered
+                                id sequence) on every fixture
     Inv                       : conjunction of the above
 
   Mutants flip one scanner/oracle defect at a time and must fail:
@@ -85,6 +92,10 @@
     MutBodyInline            : the body block drops the standalone flag and
                                accepts a trailing non-standalone comment on
                                the test line itself
+    MutFieldOrder            : the scanner collects the body field first, then
+                               the preceding block, then the title, so the id
+                               set stays right but the first-seen order flips
+                               (only ordered OracleAgreement catches it)
     MutWrongOracle           : the independent oracle gains an extra bogus id
 *)
 EXTENDS Naturals, Sequences, FiniteSets
@@ -98,6 +109,7 @@ CONSTANTS
   MutIgnoreBody,
   MutNoDedup,
   MutBodyInline,
+  MutFieldOrder,
   MutWrongOracle
 
 IdentStartChars ==
@@ -150,20 +162,6 @@ TextChars(lbl) ==
     [] lbl = "nm_dot" -> <<"W","E","R",".","0","6">>
     [] lbl = "nm_empty" -> <<>>
     [] OTHER -> <<>>
-
-OracleTextIds(lbl) ==
-  CASE lbl = "valid_one" -> {Id06}
-    [] lbl = "valid_two" -> {Id01, Id11}
-    [] lbl = "valid_dup" -> {Id10, Id01}
-    [] lbl = "valid_punct" -> {Id02}
-    [] lbl = "valid_comment" -> {Id04}
-    [] lbl = "valid_zero" -> {Id0}
-    [] lbl = "valid_mixed" -> {Id07}
-    [] lbl = "valid_suffix" -> {Id17}
-    [] lbl = "decoy" -> {Id01}
-    [] lbl = "plain" -> {}
-    [] lbl = "plain2" -> {}
-    [] OTHER -> {}
 
 NearMissLabels ==
   << "nm_bare", "nm_trail", "nm_prefix", "nm_embed", "nm_underscore",
@@ -311,10 +309,15 @@ ScanFrom(toks, i, acc) ==
   ELSE IF (toks[i].kind = "ident" /\ toks[i].text = TestKw
            /\ i + 1 <= Len(toks) /\ toks[i+1].kind = "str")
        THEN LET title == toks[i+1].text
-                invs0 == IF MutIgnoreTitle THEN <<>> ELSE CollectIds(title)
-                invs1 == PrecedingStep(toks, i - 1, toks[i].line, invs0)
-                invs2 == BodyIds(toks, i, invs1)
-                info == [title |-> title, line |-> toks[i].line, invs |-> invs2]
+                titleIds == IF MutIgnoreTitle THEN <<>> ELSE CollectIds(title)
+                invs1 == IF MutFieldOrder
+                        THEN BodyIds(toks, i, <<>>)
+                        ELSE PrecedingStep(toks, i - 1, toks[i].line, titleIds)
+                invs2 == IF MutFieldOrder
+                        THEN PrecedingStep(toks, i - 1, toks[i].line, invs1)
+                        ELSE BodyIds(toks, i, invs1)
+                invs3 == IF MutFieldOrder THEN AppendAll(invs2, titleIds) ELSE invs2
+                info == [title |-> title, line |-> toks[i].line, invs |-> invs3]
             IN ScanFrom(toks, i + 2, Append(acc, info))
        ELSE ScanFrom(toks, i + 1, acc)
 
@@ -367,7 +370,9 @@ Sources == <<
   << TestLine("valid_one"), CommentLine("valid_one") >>,
   << CommentLine("valid_one"), TestLine("plain"), CommentLine("valid_one") >>,
   << TestLine("plain"), CommentLine("valid_one"), CommentLine("valid_one") >>,
-  << CommentLine("valid_one"), CommentLine("valid_one"), TestLine("plain") >>
+  << CommentLine("valid_one"), CommentLine("valid_one"), TestLine("plain") >>,
+  << CommentLine("valid_one"), TestLine("valid_comment"), CommentLine("valid_two") >>,
+  << TestLine("plain"), CommentLine("valid_comment"), CommentLine("valid_two") >>
 >>
 
 Total == Len(Sources)
@@ -375,18 +380,44 @@ SourceAt(i) == Sources[i + 1]
 
 (* ---------------- independent line-level oracle ---------------- *)
 
+(* ORACLE-BEGIN *)
+(* Oracle-owned ordered id table, helpers and line-kind scan; by construction
+   this block calls no implementation predicate or fixture character table. *)
+
+OracleTextIdsSeq(lbl) ==
+  CASE lbl = "valid_one" -> <<Id06>>
+    [] lbl = "valid_two" -> <<Id01, Id11>>
+    [] lbl = "valid_dup" -> <<Id10, Id01>>
+    [] lbl = "valid_punct" -> <<Id02>>
+    [] lbl = "valid_comment" -> <<Id04>>
+    [] lbl = "valid_zero" -> <<Id0>>
+    [] lbl = "valid_mixed" -> <<Id07>>
+    [] lbl = "valid_suffix" -> <<Id17>>
+    [] lbl = "decoy" -> <<Id01>>
+    [] OTHER -> <<>>
+
 SetOf(s) == { s[i] : i \in 1..Len(s) }
 
 NoDup(s) == Len(s) = Cardinality(SetOf(s))
+
+OAppendUnique(seq, id) ==
+  IF id \in SetOf(seq) THEN seq ELSE Append(seq, id)
+
+RECURSIVE OAppendAll(_, _)
+OAppendAll(seq, extra) ==
+  IF Len(extra) = 0 THEN seq
+  ELSE OAppendAll(OAppendUnique(seq, extra[1]),
+                  SubSeq(extra, 2, Len(extra)))
 
 RECURSIVE PrecAcc(_, _, _)
 PrecAcc(s, q, acc) ==
   IF q < 1 THEN acc
   ELSE IF s[q].kind = "comment"
-       THEN PrecAcc(s, q - 1, OracleTextIds(s[q].label) \cup acc)
+       THEN PrecAcc(s, q - 1,
+                    OAppendAll(acc, OracleTextIdsSeq(s[q].label)))
        ELSE acc
 
-PrecedingExpected(s, p) == PrecAcc(s, p - 1, {})
+PrecedingExpected(s, p) == PrecAcc(s, p - 1, <<>>)
 
 RECURSIVE FirstNonBlank(_, _)
 FirstNonBlank(s, q) ==
@@ -398,34 +429,34 @@ RECURSIVE BodyAcc(_, _, _)
 BodyAcc(s, q, acc) ==
   IF q > Len(s) THEN acc
   ELSE IF s[q].kind = "comment"
-       THEN BodyAcc(s, q + 1, OracleTextIds(s[q].label) \cup acc)
+       THEN BodyAcc(s, q + 1,
+                    OAppendAll(acc, OracleTextIdsSeq(s[q].label)))
        ELSE acc
 
 BodyExpected(s, p) ==
   IF p >= 1 /\ p <= Len(s) /\ "tail" \in DOMAIN s[p] THEN
-    {}
+    <<>>
   ELSE
     LET q == FirstNonBlank(s, p + 1)
-    IN IF q = 0 THEN {}
-       ELSE IF s[q].kind = "comment" THEN BodyAcc(s, q, {})
-       ELSE {}
+    IN IF q = 0 THEN <<>>
+       ELSE IF s[q].kind = "comment" THEN BodyAcc(s, q, <<>>)
+       ELSE <<>>
 
 TitleExpected(s, p) ==
   IF p >= 1 /\ p <= Len(s) /\ s[p].kind = "test"
-  THEN OracleTextIds(s[p].label)
-  ELSE {}
+  THEN OracleTextIdsSeq(s[p].label)
+  ELSE <<>>
 
 ExpectedIds(s, p) ==
-  TitleExpected(s, p)
-  \cup PrecedingExpected(s, p)
-  \cup BodyExpected(s, p)
+  OAppendAll(OAppendAll(TitleExpected(s, p), PrecedingExpected(s, p)),
+             BodyExpected(s, p))
 
 RECURSIVE OracleFrom(_, _, _)
 OracleFrom(s, p, acc) ==
   IF p > Len(s) THEN acc
   ELSE IF s[p].kind = "test"
        THEN LET ids == IF MutWrongOracle
-                       THEN ExpectedIds(s, p) \cup {Id99}
+                       THEN Append(ExpectedIds(s, p), Id99)
                        ELSE ExpectedIds(s, p)
             IN OracleFrom(s, p + 1, Append(acc, [line |-> p, ids |-> ids]))
        ELSE OracleFrom(s, p + 1, acc)
@@ -433,6 +464,7 @@ OracleFrom(s, p, acc) ==
 OracleScan(s) == OracleFrom(s, 1, <<>>)
 
 TestLineCount(s) == Cardinality({ i \in 1..Len(s) : s[i].kind = "test" })
+(* ORACLE-END *)
 
 (* ---------------- state machine over the fixture table ---------------- *)
 
@@ -472,15 +504,15 @@ TestDetection ==
 
 TitleIdCounted ==
   \A k \in 1..Len(tests) :
-    TitleExpected(src, tests[k].line) \subseteq SetOf(tests[k].invs)
+    SetOf(TitleExpected(src, tests[k].line)) \subseteq SetOf(tests[k].invs)
 
 PrecedingCommentIdCounted ==
   \A k \in 1..Len(tests) :
-    PrecedingExpected(src, tests[k].line) \subseteq SetOf(tests[k].invs)
+    SetOf(PrecedingExpected(src, tests[k].line)) \subseteq SetOf(tests[k].invs)
 
 BodyCommentIdCounted ==
   \A k \in 1..Len(tests) :
-    BodyExpected(src, tests[k].line) \subseteq SetOf(tests[k].invs)
+    SetOf(BodyExpected(src, tests[k].line)) \subseteq SetOf(tests[k].invs)
 
 NearMissRejected ==
   \A i \in 1..Len(NearMissLabels) :
@@ -494,7 +526,7 @@ OracleAgreement ==
   IN /\ Len(tests) = Len(os)
      /\ \A k \in 1..Len(tests) :
           /\ tests[k].line = os[k].line
-          /\ SetOf(tests[k].invs) = os[k].ids
+          /\ tests[k].invs = os[k].ids
 
 Inv ==
   /\ TypeOk
@@ -504,5 +536,6 @@ Inv ==
   /\ BodyCommentIdCounted
   /\ NearMissRejected
   /\ NoDuplicateIds
+  (* oracle-load-bearing-clause *)
   /\ OracleAgreement
 ==============================================================================

@@ -1,6 +1,6 @@
 {
   "gate": "TLA-INV-SCANNER",
-  "content": "TLA+ model of the weregild INV-id gate scanner (WER-25): test titles, contiguous standalone preceding comments and the first contiguous standalone body comment block are counted and deduplicated, near-miss tokens are rejected, and the result matches an independent line-level oracle across 45 finite source fixtures",
+  "content": "TLA+ model of the weregild INV-id gate scanner (WER-25): test titles, contiguous standalone preceding comments and the first contiguous standalone body comment block are counted and deduplicated, near-miss tokens are rejected, and the result matches an independent ordered line-level oracle across 47 finite source fixtures",
   "date": "2027-01-01",
   "toolchain": "0.0.29",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
@@ -9,7 +9,7 @@
     "WER-25"
   ],
   "evidence": {
-    "gate": "tools/tla_inv_scanner.sh (exit 0; 10 configs)",
+    "gate": "tools/tla_inv_scanner.sh (exit 0; 11 configs)",
     "model": "specs/weregild_inv_scanner.tla",
     "configs": [
       "specs/weregild_inv_scanner.cfg",
@@ -21,12 +21,13 @@
       "specs/weregild_inv_scanner-mutant-ignore-body.cfg",
       "specs/weregild_inv_scanner-mutant-no-dedup.cfg",
       "specs/weregild_inv_scanner-mutant-body-inline.cfg",
+      "specs/weregild_inv_scanner-mutant-field-order.cfg",
       "specs/weregild_inv_scanner-mutant-oracle-non-identity.cfg"
     ],
-    "main": "No error has been found; 46 states generated, 45 distinct states found",
-    "mutants": "accept-near-miss (1/1 initial state), ignore-title (2/2), preceding-across-blank (19/19), inline-preceding (20/20), body-later-blocks (26/26), ignore-body (24/24), no-dedup (41/41), body-inline (38/38) and oracle-non-identity (2/2) all violate Inv (TLC exit 12)",
-    "oracle": "independent OracleTextIds table and OracleScan line-kind/adjacency scan re-derive expected ids without reusing CollectIds, tokenize or scan_tests; mutant-oracle-non-identity adds a bogus id and proves agreement is not an identity copy",
-    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
+    "main": "No error has been found; 48 states generated, 47 distinct states found",
+    "mutants": "accept-near-miss (1/1 initial state), ignore-title (2/2), preceding-across-blank (19/19), inline-preceding (20/20), body-later-blocks (26/26), ignore-body (24/24), no-dedup (41/41), body-inline (38/38), field-order (31/31) and oracle-non-identity (2/2) all violate Inv (TLC exit 12); field-order flips first-seen field order while leaving the other invariants true, so only ordered OracleAgreement catches it",
+    "oracle": "the ORACLE-BEGIN/ORACLE-END block owns OracleTextIdsSeq and its own dedup helpers and OracleScan line-kind/adjacency scan, re-deriving the exact first-seen ordered id sequence without calling CollectIds, the tokenizer, ScanTests or the TextChars fixture table; mutant-oracle-non-identity adds a bogus id and proves agreement is not an identity copy; the gate statically checks oracle independence and self-tests the check against a leaking oracle",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail; oracle self-test verifies the field-order mutant fails only via OracleAgreement and escapes when the clause is removed from Inv",
     "docs": "docs/TLA_INV_SCANNER.md",
     "artifacts": [
       "specs/weregild_inv_scanner.tla",
@@ -39,6 +40,7 @@
       "specs/weregild_inv_scanner-mutant-ignore-body.cfg",
       "specs/weregild_inv_scanner-mutant-no-dedup.cfg",
       "specs/weregild_inv_scanner-mutant-body-inline.cfg",
+      "specs/weregild_inv_scanner-mutant-field-order.cfg",
       "specs/weregild_inv_scanner-mutant-oracle-non-identity.cfg",
       "tools/tla_inv_scanner.sh",
       "tools/tla/tlc.sh",

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tools/tla_inv_scanner.sh — TLC gate for specs/weregild_inv_scanner.tla.
 #
-# Runs ten configs with the pinned sTLA+ TLC (no JVM):
+# Runs eleven configs with the pinned sTLA+ TLC (no JVM):
 #   main                             INV-id scanner (title, preceding comment
 #                                    block and first body comment block ids,
 #                                    dedup, near-miss rejection) against an
@@ -16,15 +16,21 @@
 #                                    body ids repeat in one list): must fail;
 #   mutant-body-inline               body block ignores the standalone flag and
 #                                    takes a trailing comment on the test line: must fail;
+#   mutant-field-order               scanner collects the body field first, then
+#                                    preceding, then title, so the id set matches
+#                                    but the first-seen order flips: must fail;
 #   mutant-oracle-non-identity       the independent oracle gains a bogus id: must fail.
 #
 # TLC binary: $TLC_SH, the vendored tools/tla/tlc.sh first, then tlc.sh on PATH,
 #   or ~/.capy/artifacts/captain-bloody/scripts/tlc.sh (pinned sTLA+ v1.14.0).
 # TLC exits 12 on an invariant violation. The gate fails on zero work (no configs
 # or no generated states), requires INVARIANT Inv in every config, self-tests the
-# zero-work and missing-INVARIANT guards, and requires docs/TLA_INV_SCANNER.md,
-# proof/tla_inv_scanner.json and the inv.toml WER-25 mechanism note citing
-# this model and this gate.
+# zero-work and missing-INVARIANT guards, checks that the ORACLE block calls no
+# scanner symbol (and that the check rejects a leaking oracle), and self-tests
+# that OracleAgreement is load-bearing: the field-order mutant fails with the
+# clause and escapes when the clause is removed from Inv. It also requires
+# docs/TLA_INV_SCANNER.md, proof/tla_inv_scanner.json and the inv.toml WER-25
+# mechanism note citing this model and this gate.
 #
 # Usage: tools/tla_inv_scanner.sh    # exit 0 when expected verdicts all match
 set -euo pipefail
@@ -138,6 +144,85 @@ require_artifacts() {
     || fail "inv.toml WER-25 mechanism note does not cite tools/tla_inv_scanner.sh"
 }
 
+run_tlc_model() { # <model> <cfg> <name> -> writes $WORK/<name>.log, sets TLC_RC
+  local model="$1" cfg="$2" name="$3"
+  local dir="$WORK/model-$name" specname
+  specname="$(basename "$MODEL")"
+  mkdir -p "$dir"
+  cp "$model" "$dir/$specname"
+  cp "$CFG_DIR/$cfg" "$dir/$cfg"
+  TLC_RC=0
+  if [[ -n "$TLC_SH" ]]; then
+    (cd "$dir" && "$TLC_SH" "$specname" "$cfg" -- -metadir "$dir/meta" -workers 4 > "$WORK/$name.log" 2>&1) || TLC_RC=$?
+  else
+    (cd "$dir" && "$STLA_BIN" tlc -config "$cfg" -metadir "$dir/meta" -workers 4 "$specname" > "$WORK/$name.log" 2>&1) || TLC_RC=$?
+  fi
+}
+
+ORACLE_FORBIDDEN="CollectIds CollectFrom AcceptInvToken IdentRunEnd DigitRunEnd SeqContains AppendUnique AppendAll TokensOf TokensFrom TokensOfLine TokensFromLine ScanTests ScanFrom PrecedingStep BodyCollect BodyAllStandalone BodyIds TextChars MutAcceptNearMiss MutIgnoreTitle MutPrecedingAcrossBlank MutInlinePreceding MutBodyLaterBlocks MutIgnoreBody MutNoDedup MutBodyInline MutFieldOrder"
+
+oracle_block() { # <model file>
+  awk '/ORACLE-BEGIN/{f=1;next} /ORACLE-END/{f=0} f' "$1"
+}
+
+oracle_block_code() { # <model file> -> comment-stripped oracle code
+  oracle_block "$1" | perl -0777 -pe 's/\(\*.*?\*\)//gs'
+}
+
+check_oracle_independence() { # <model file> <label>
+  local model="$1" label="$2" body sym
+  body="$(oracle_block_code "$model")"
+  [[ -n "$body" ]] || fail "$label has no ORACLE-BEGIN/ORACLE-END block"
+  for sym in $ORACLE_FORBIDDEN; do
+    if printf '%s\n' "$body" | grep -qw "$sym"; then
+      fail "$label oracle is not structurally independent: calls $sym"
+    fi
+  done
+  printf '%s\n' "$body" | grep -q 'OracleTextIdsSeq' \
+    || fail "$label oracle lacks its own OracleTextIdsSeq table"
+  printf '%s\n' "$body" | grep -q 'OracleScan' \
+    || fail "$label oracle lacks OracleScan"
+}
+
+selftest_oracle() {
+  check_oracle_independence "$MODEL" model
+  {
+    echo 'ORACLE-BEGIN'
+    echo 'Leak == CollectIds(<<"x">>)'
+    echo 'ORACLE-END'
+  } > "$WORK/oracle-leak.tla"
+  if ( check_oracle_independence "$WORK/oracle-leak.tla" leak ) >/dev/null 2>&1; then
+    fail "oracle-independence guard did not fail on an oracle that calls the scanner"
+  fi
+
+  # An oracle-only scanner mutation fails with OracleAgreement present.
+  run_tlc "weregild_inv_scanner-mutant-field-order.cfg" selftest_oracle_only
+  nonzero_work "$WORK/selftest_oracle_only.log" selftest_oracle_only >/dev/null
+  if [[ "$TLC_RC" -ne 12 ]] \
+    || ! grep -q "Error: Invariant Inv is violated" "$WORK/selftest_oracle_only.log"; then
+    fail "oracle-only field-order mutant did not fail (oracle clause not load-bearing)" \
+      "$WORK/selftest_oracle_only.log"
+  fi
+
+  # Removing OracleAgreement from Inv must lose that sensitivity.
+  grep -q 'oracle-load-bearing-clause' "$MODEL" \
+    || fail "model lacks the oracle-load-bearing-clause marker"
+  awk '/oracle-load-bearing-clause/{getline; next} {print}' "$MODEL" \
+    > "$WORK/oracle-less.tla"
+  if grep -qE '^[[:space:]]*/\\ OracleAgreement[[:space:]]*$' "$WORK/oracle-less.tla"; then
+    fail "failed to remove the OracleAgreement clause from Inv"
+  fi
+  run_tlc_model "$WORK/oracle-less.tla" \
+    "weregild_inv_scanner-mutant-field-order.cfg" selftest_oracle_less
+  nonzero_work "$WORK/selftest_oracle_less.log" selftest_oracle_less >/dev/null
+  if [[ "$TLC_RC" -ne 0 ]] \
+    || ! grep -q "No error has been found" "$WORK/selftest_oracle_less.log"; then
+    fail "removing the OracleAgreement clause did not lose sensitivity" \
+      "$WORK/selftest_oracle_less.log"
+  fi
+  echo "tla gate: self-test oracle independence and load-bearing PASS"
+}
+
 selftest_guards() {
   : > "$WORK/zero.log"
   if ( nonzero_work "$WORK/zero.log" selftest ) >/dev/null 2>&1; then
@@ -154,11 +239,12 @@ selftest_guards
 
 shopt -s nullglob
 CONFIGS=("$CFG_DIR"/weregild_inv_scanner*.cfg)
-if [[ "${#CONFIGS[@]}" -lt 10 ]]; then
-  fail "expected at least 10 INV-id scanner configs, found ${#CONFIGS[@]} (zero work is a failure)"
+if [[ "${#CONFIGS[@]}" -lt 11 ]]; then
+  fail "expected at least 11 INV-id scanner configs, found ${#CONFIGS[@]} (zero work is a failure)"
 fi
 
 require_invariant "weregild_inv_scanner.cfg"
+selftest_oracle
 run_tlc "weregild_inv_scanner.cfg" main
 main_counts="$(nonzero_work "$WORK/main.log" main)"
 [[ "$TLC_RC" -eq 0 ]] \
@@ -187,6 +273,7 @@ check_mutant "weregild_inv_scanner-mutant-body-later-blocks.cfg" mutant_body_lat
 check_mutant "weregild_inv_scanner-mutant-ignore-body.cfg" mutant_ignore_body "mutant-ignore-body"
 check_mutant "weregild_inv_scanner-mutant-no-dedup.cfg" mutant_no_dedup "mutant-no-dedup"
 check_mutant "weregild_inv_scanner-mutant-body-inline.cfg" mutant_body_inline "mutant-body-inline"
+check_mutant "weregild_inv_scanner-mutant-field-order.cfg" mutant_field_order "mutant-field-order"
 check_mutant "weregild_inv_scanner-mutant-oracle-non-identity.cfg" mutant_oracle_non_identity "mutant-oracle-non-identity"
 
 # The other files must exist as well, not silently drop out of the gate.
@@ -200,9 +287,10 @@ for cfg in \
   weregild_inv_scanner-mutant-ignore-body.cfg \
   weregild_inv_scanner-mutant-no-dedup.cfg \
   weregild_inv_scanner-mutant-body-inline.cfg \
+  weregild_inv_scanner-mutant-field-order.cfg \
   weregild_inv_scanner-mutant-oracle-non-identity.cfg; do
   [[ -f "$CFG_DIR/$cfg" ]] || fail "expected config $cfg is missing (zero work is a failure)"
   require_invariant "$cfg"
 done
 
-echo "tla gate: OK (10 configs, model $MODEL)"
+echo "tla gate: OK (11 configs, model $MODEL)"
