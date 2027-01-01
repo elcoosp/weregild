@@ -36,13 +36,20 @@ tree. `ParseXml` scans the emitted document string left to right, splitting
 the declaration, root open tag, leaf open tags with attributes, leaf text and
 closing tags, and reports a parse failure on any malformed structure.
 `OracleLeaves` re-derives the expected element sequence from the scenario with
-its own right-to-left escaper, its own days-in-month leap table and its own
-both-party blank checks. `SafeEntityText` checks that every parsed text leaf
-carries no raw `<` or `>` and that every `&` begins one of the five predefined
-entities. `OracleOk` compares the parsed document with `OracleLeaves` and the
-refusal outcome with `OracleStatus`. `WrongOracle` perturbs the oracle's tax
-total expectation, proving `OracleAgreement` is not an identity copy of the
-implementation predicates.
+its own right-to-left escaper (`OEscChar`), its own digit writer, padding and
+minor-unit formatter (`OInt`, `OPriceText`, `OPercentText`, `OQuantityText`),
+its own half-even rounding and totals (`ORound`, `OLineNet`, `OSubtotal`,
+`OTaxTotal`, `OTotal`), its own attribute literal (`OAttr`), its own blank
+check (`OBlank`), its own leap rule and month-length table (`OLeapOf`,
+`ONum`, `OracleValidDate`) and its own declaration/root literals
+(`ODecl`, `ORootOpen`, `ORootClose`) — no implementation helper is shared.
+`SafeEntityText` checks that every parsed text leaf carries no raw `<` or `>`
+and that every `&` begins one of the five predefined entities. `OracleOk`
+compares the parsed document with `OracleLeaves` and the refusal outcome with
+`OracleStatus`. `WrongOracle` perturbs the oracle's tax total expectation, and
+the seven helper-sensitivity mutants perturb only implementation helpers while
+the oracle stays independent, proving `OracleAgreement` is not an identity copy
+of the implementation predicates.
 
 | File | Role |
 | --- | --- |
@@ -55,7 +62,14 @@ implementation predicates.
 | `specs/weregild_einvoice-mutant-empty-number-accepted.cfg` | mutant: a blank invoice number is accepted — must fail |
 | `specs/weregild_einvoice-mutant-nondeterministic-output.cfg` | mutant: the document carries the render call index — must fail |
 | `specs/weregild_einvoice-mutant-oracle-non-identity.cfg` | mutant: oracle expects `TaxAmount` one minor unit high — must fail |
-| `tools/tla_einvoice.sh` | gate: runs all eight configs, checks expected verdicts (TLC exit 12), self-tests the zero-work and missing-INVARIANT guards, and checks docs, proof JSON and the WER-31 mechanism note |
+| `specs/weregild_einvoice-mutant-wrong-escape-map.cfg` | mutant: implementation escapes `<` as `&LT;` — must fail |
+| `specs/weregild_einvoice-mutant-wrong-price-format.cfg` | mutant: implementation formats amounts with a comma — must fail |
+| `specs/weregild_einvoice-mutant-wrong-quantity-format.cfg` | mutant: implementation prints raw quantity tenths — must fail |
+| `specs/weregild_einvoice-mutant-wrong-rounding.cfg` | mutant: implementation truncates instead of half-even — must fail |
+| `specs/weregild_einvoice-mutant-wrong-blank.cfg` | mutant: implementation treats only empty string as blank — must fail |
+| `specs/weregild_einvoice-mutant-wrong-leap.cfg` | mutant: implementation never accepts a leap day — must fail |
+| `specs/weregild_einvoice-mutant-wrong-attr.cfg` | mutant: implementation spells `currencyId` lower-case — must fail |
+| `tools/tla_einvoice.sh` | gate: runs all fifteen configs, checks expected verdicts (TLC exit 12), self-tests the zero-work and missing-INVARIANT guards, and checks docs, proof JSON and the WER-31 mechanism note |
 | `proof/tla_einvoice.json` | gate record |
 
 ## Run
@@ -102,6 +116,13 @@ zero-work and missing-INVARIANT guards fail.
 | `weregild_einvoice-mutant-empty-number-accepted.cfg` | `Inv` violated (case 7) | 7 / 7 |
 | `weregild_einvoice-mutant-nondeterministic-output.cfg` | `Inv` violated (initial state) | 1 / 1 |
 | `weregild_einvoice-mutant-oracle-non-identity.cfg` | `Inv` violated (initial state) | 1 / 1 |
+| `weregild_einvoice-mutant-wrong-escape-map.cfg` | `Inv` violated (case 2) | 2 / 2 |
+| `weregild_einvoice-mutant-wrong-price-format.cfg` | `Inv` violated (initial state) | 1 / 1 |
+| `weregild_einvoice-mutant-wrong-quantity-format.cfg` | `Inv` violated (initial state) | 1 / 1 |
+| `weregild_einvoice-mutant-wrong-rounding.cfg` | `Inv` violated (case 4) | 4 / 4 |
+| `weregild_einvoice-mutant-wrong-blank.cfg` | `Inv` violated (case 7) | 7 / 7 |
+| `weregild_einvoice-mutant-wrong-leap.cfg` | `Inv` violated (case 2) | 2 / 2 |
+| `weregild_einvoice-mutant-wrong-attr.cfg` | `Inv` violated (initial state) | 1 / 1 |
 
 ## Scope and caveats
 

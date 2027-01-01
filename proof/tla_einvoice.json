@@ -1,13 +1,13 @@
 {
   "gate": "TLA-EINVOICE",
-  "content": "TLA+ model of weregild UBL 2.1 / EN 16931 e-invoice XML (WER-31) over 15 finite invoice scenarios: deterministic document renders, tax total and legal monetary totals equal to the invoice arithmetic, per-line nets, XML-escaped text with no raw < > and every & an entity, typed refusals (EmptyInvoice, MissingNumber, MissingPartyName/Vat/Country, BadIssueDate), an independent XML parser and validator oracle; unescaped-ampersand, totals-mismatch, missing-line-net, wrong-total, empty-number-accepted, nondeterministic-output and oracle-non-identity mutants each violate Inv",
+  "content": "TLA+ model of weregild UBL 2.1 / EN 16931 e-invoice XML (WER-31) over 15 finite invoice scenarios: deterministic document renders, tax total and legal monetary totals equal to the invoice arithmetic, per-line nets, XML-escaped text with no raw < > and every & an entity, typed refusals (EmptyInvoice, MissingNumber, MissingPartyName/Vat/Country, BadIssueDate), an independent XML parser and validator oracle; unescaped-ampersand, totals-mismatch, missing-line-net, wrong-total, empty-number-accepted, nondeterministic-output, oracle-non-identity and helper-sensitivity mutants (wrong-escape-map, wrong-price-format, wrong-quantity-format, wrong-rounding, wrong-blank, wrong-leap, wrong-attr) each violate Inv",
   "date": "2027-01-01",
   "toolchain": "0.0.29",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
   "status": "green",
   "inv_ids": ["WER-31"],
   "evidence": {
-    "gate": "tools/tla_einvoice.sh (exit 0; 8 configs)",
+    "gate": "tools/tla_einvoice.sh (exit 0; 15 configs)",
     "model": "specs/weregild_einvoice.tla",
     "configs": [
       "specs/weregild_einvoice.cfg",
@@ -17,10 +17,17 @@
       "specs/weregild_einvoice-mutant-wrong-total.cfg",
       "specs/weregild_einvoice-mutant-empty-number-accepted.cfg",
       "specs/weregild_einvoice-mutant-nondeterministic-output.cfg",
-      "specs/weregild_einvoice-mutant-oracle-non-identity.cfg"
+      "specs/weregild_einvoice-mutant-oracle-non-identity.cfg",
+      "specs/weregild_einvoice-mutant-wrong-escape-map.cfg",
+      "specs/weregild_einvoice-mutant-wrong-price-format.cfg",
+      "specs/weregild_einvoice-mutant-wrong-quantity-format.cfg",
+      "specs/weregild_einvoice-mutant-wrong-rounding.cfg",
+      "specs/weregild_einvoice-mutant-wrong-blank.cfg",
+      "specs/weregild_einvoice-mutant-wrong-leap.cfg",
+      "specs/weregild_einvoice-mutant-wrong-attr.cfg"
     ],
     "main": "No error has been found; 16 states generated, 15 distinct states found",
-    "mutants": "unescaped-ampersand violates Inv at case 2, empty-number-accepted violates Inv at case 7, totals-mismatch, missing-line-net, wrong-total, nondeterministic-output and oracle-non-identity violate Inv in the initial state",
+    "mutants": "unescaped-ampersand, wrong-escape-map and wrong-leap violate Inv at case 2, empty-number-accepted and wrong-blank at case 7, wrong-rounding at case 4; totals-mismatch, missing-line-net, wrong-total, nondeterministic-output, oracle-non-identity, wrong-price-format, wrong-quantity-format and wrong-attr violate Inv in the initial state",
     "docs": "docs/TLA_EINVOICE.md",
     "artifacts": [
       "specs/weregild_einvoice.tla",
@@ -32,6 +39,13 @@
       "specs/weregild_einvoice-mutant-empty-number-accepted.cfg",
       "specs/weregild_einvoice-mutant-nondeterministic-output.cfg",
       "specs/weregild_einvoice-mutant-oracle-non-identity.cfg",
+      "specs/weregild_einvoice-mutant-wrong-escape-map.cfg",
+      "specs/weregild_einvoice-mutant-wrong-price-format.cfg",
+      "specs/weregild_einvoice-mutant-wrong-quantity-format.cfg",
+      "specs/weregild_einvoice-mutant-wrong-rounding.cfg",
+      "specs/weregild_einvoice-mutant-wrong-blank.cfg",
+      "specs/weregild_einvoice-mutant-wrong-leap.cfg",
+      "specs/weregild_einvoice-mutant-wrong-attr.cfg",
       "tools/tla_einvoice.sh",
       "tools/tla/tlc.sh",
       "docs/TLA_EINVOICE.md"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tools/tla_einvoice.sh — TLC gate for specs/weregild_einvoice.tla.
 #
-# Runs eight configs with the pinned sTLA+ TLC (no JVM):
+# Runs fifteen configs with the pinned sTLA+ TLC (no JVM):
 #   main                              WER-31 UBL 2.1 / EN 16931 e-invoice:
 #                                     deterministic XML, tax total and legal
 #                                     monetary totals equal the invoice
@@ -14,7 +14,14 @@
 #   mutant-wrong-total                PayableAmount is one minor unit too high: must fail;
 #   mutant-empty-number-accepted      a blank invoice number is accepted: must fail;
 #   mutant-nondeterministic-output    the document carries the render call index: must fail;
-#   mutant-oracle-non-identity        the oracle expects TaxAmount one minor unit high: must fail.
+#   mutant-oracle-non-identity        the oracle expects TaxAmount one minor unit high: must fail;
+#   mutant-wrong-escape-map           implementation escapes '<' as &LT;: must fail;
+#   mutant-wrong-price-format         implementation formats amounts with a comma: must fail;
+#   mutant-wrong-quantity-format      implementation prints raw quantity tenths: must fail;
+#   mutant-wrong-rounding             implementation truncates instead of half-even: must fail;
+#   mutant-wrong-blank                implementation treats only '' as blank: must fail;
+#   mutant-wrong-leap                 implementation never accepts a leap day: must fail;
+#   mutant-wrong-attr                 implementation spells currencyId lower-case: must fail.
 #
 # TLC binary: $TLC_SH, the vendored tools/tla/tlc.sh first, then tlc.sh on PATH,
 #   or ~/.capy/artifacts/captain-bloody/scripts/tlc.sh (pinned sTLA+ v1.14.0).
@@ -152,8 +159,8 @@ selftest_guards
 
 shopt -s nullglob
 CONFIGS=("$CFG_DIR"/weregild_einvoice*.cfg)
-if [[ "${#CONFIGS[@]}" -lt 8 ]]; then
-  fail "expected at least 8 e-invoice configs, found ${#CONFIGS[@]} (zero work is a failure)"
+if [[ "${#CONFIGS[@]}" -lt 15 ]]; then
+  fail "expected at least 15 e-invoice configs, found ${#CONFIGS[@]} (zero work is a failure)"
 fi
 
 require_invariant "weregild_einvoice.cfg"
@@ -184,5 +191,12 @@ check_mutant "weregild_einvoice-mutant-wrong-total.cfg" mutant_wrong_total "muta
 check_mutant "weregild_einvoice-mutant-empty-number-accepted.cfg" mutant_empty_number_accepted "mutant-empty-number-accepted"
 check_mutant "weregild_einvoice-mutant-nondeterministic-output.cfg" mutant_nondeterministic_output "mutant-nondeterministic-output"
 check_mutant "weregild_einvoice-mutant-oracle-non-identity.cfg" mutant_oracle_non_identity "mutant-oracle-non-identity"
+check_mutant "weregild_einvoice-mutant-wrong-escape-map.cfg" mutant_wrong_escape_map "mutant-wrong-escape-map"
+check_mutant "weregild_einvoice-mutant-wrong-price-format.cfg" mutant_wrong_price_format "mutant-wrong-price-format"
+check_mutant "weregild_einvoice-mutant-wrong-quantity-format.cfg" mutant_wrong_quantity_format "mutant-wrong-quantity-format"
+check_mutant "weregild_einvoice-mutant-wrong-rounding.cfg" mutant_wrong_rounding "mutant-wrong-rounding"
+check_mutant "weregild_einvoice-mutant-wrong-blank.cfg" mutant_wrong_blank "mutant-wrong-blank"
+check_mutant "weregild_einvoice-mutant-wrong-leap.cfg" mutant_wrong_leap "mutant-wrong-leap"
+check_mutant "weregild_einvoice-mutant-wrong-attr.cfg" mutant_wrong_attr "mutant-wrong-attr"
 
-echo "tla gate: OK (8 configs, model $MODEL)"
+echo "tla gate: OK (15 configs, model $MODEL)"

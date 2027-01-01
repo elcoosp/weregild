@@ -63,6 +63,13 @@
     EmptyNumberAccepted    : a blank invoice number is accepted
     NondeterministicOutput : the document carries the render call index
     WrongOracle            : the oracle expects TaxAmount one minor unit high
+    WrongEscapeMap         : the implementation escapes '<' as &LT;
+    WrongPriceFormat       : the implementation formats amounts with a comma
+    WrongQuantityFormat    : the implementation prints raw quantity tenths
+    WrongRounding          : the implementation truncates instead of half-even
+    WrongBlank             : the implementation treats only '' as blank
+    WrongLeap              : the implementation never accepts a leap day
+    WrongAttr              : the implementation spells currencyId lower-case
 *)
 EXTENDS Naturals, Integers, Sequences, FiniteSets
 
@@ -73,7 +80,14 @@ CONSTANTS
   WrongTotal,
   EmptyNumberAccepted,
   NondeterministicOutput,
-  WrongOracle
+  WrongOracle,
+  WrongEscapeMap,
+  WrongPriceFormat,
+  WrongQuantityFormat,
+  WrongRounding,
+  WrongBlank,
+  WrongLeap,
+  WrongAttr
 
 VARIABLES
   idx,
@@ -129,7 +143,10 @@ IsBlankRec(s, i) ==
        THEN IsBlankRec(s, i + 1)
        ELSE FALSE
 
-IsBlank(s) == IsBlankRec(s, 1)
+IsBlank(s) == IF WrongBlank THEN Len(s) = 0 ELSE IsBlankRec(s, 1)
+
+OBlank(s) == \A i \in 1..Len(s):
+               SubSeq(s, i, i) \in {" ", "\t", "\n", "\r"}
 
 DigitSet == {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9"}
 
@@ -155,7 +172,8 @@ NumAt(s, i, w) ==
   ELSE DigitVal(SubSeq(s, i, i)) * 10
        + DigitVal(SubSeq(s, i + 1, i + 1))
 
-LeapOf(y) == (y % 4 = 0 /\ y % 100 # 0) \/ y % 400 = 0
+LeapOf(y) == IF WrongLeap THEN FALSE
+             ELSE (y % 4 = 0 /\ y % 100 # 0) \/ y % 400 = 0
 
 DaysIn(m, y) ==
   IF m = 2 THEN (IF LeapOf(y) THEN 29 ELSE 28)
@@ -172,25 +190,40 @@ ValidDate(s) ==
            d == NumAt(s, 9, 2)
        IN y >= 1 /\ m >= 1 /\ m <= 12 /\ d >= 1 /\ d <= DaysIn(m, y)
 
-(* Oracle date validator: month-length table instead of branch ladder. *)
-MonthDays == <<31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31>>
+(* Independent oracle date validator: its own leap rule, own digit parse and
+   month-length table rather than the implementation branch ladder. *)
+OLeapOf(y) == IF y % 400 = 0 THEN TRUE
+              ELSE IF y % 100 = 0 THEN FALSE
+              ELSE y % 4 = 0
+
+OMonthDays == <<31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31>>
+
+RECURSIVE Pow10(_)
+Pow10(n) == IF n <= 0 THEN 1 ELSE 10 * Pow10(n - 1)
+
+RECURSIVE ONum(_, _, _)
+ONum(s, i, n) ==
+  IF n = 0 THEN 0
+  ELSE DigitVal(SubSeq(s, i, i)) * Pow10(n - 1) + ONum(s, i + 1, n - 1)
 
 OracleValidDate(s) ==
   IF Len(s) # 10 THEN FALSE
   ELSE IF SubSeq(s, 5, 5) # "-" \/ SubSeq(s, 8, 8) # "-" THEN FALSE
   ELSE IF \E i \in {1, 2, 3, 4, 6, 7, 9, 10} : SubSeq(s, i, i) \notin DigitSet
   THEN FALSE
-  ELSE LET y == NumAt(s, 1, 4)
-           m == NumAt(s, 6, 2)
-           d == NumAt(s, 9, 2)
+  ELSE LET y == ONum(s, 1, 4)
+           m == ONum(s, 6, 2)
+           d == ONum(s, 9, 2)
        IN IF y < 1 \/ m < 1 \/ m > 12 THEN FALSE
-          ELSE LET lim == MonthDays[m] + (IF m = 2 /\ LeapOf(y) THEN 1 ELSE 0)
+          ELSE LET lim == OMonthDays[m]
+                          + (IF m = 2 /\ OLeapOf(y) THEN 1 ELSE 0)
                IN d >= 1 /\ d <= lim
 
 (* ---------------- XML escaping ---------------- *)
 
 MapChar(c) ==
-  CASE c = "&" -> "&amp;"
+  IF WrongEscapeMap /\ c = "<" THEN "&LT;"
+  ELSE CASE c = "&" -> "&amp;"
     [] c = "<" -> "&lt;"
     [] c = ">" -> "&gt;"
     [] c = "\"" -> "&quot;"
@@ -198,6 +231,14 @@ MapChar(c) ==
     [] OTHER -> c
 
 ImplChar(c) == IF UnescapedAmpersand /\ c = "&" THEN "&" ELSE MapChar(c)
+
+OEscChar(c) ==
+  IF c = "&" THEN "&amp;"
+  ELSE IF c = "<" THEN "&lt;"
+  ELSE IF c = ">" THEN "&gt;"
+  ELSE IF c = "\"" THEN "&quot;"
+  ELSE IF c = "'" THEN "&apos;"
+  ELSE c
 
 RECURSIVE EscRec(_, _)
 EscRec(s, i) ==
@@ -209,7 +250,7 @@ EscapeXml(s) == EscRec(s, 1)
 RECURSIVE OracleEscUpTo(_, _)
 OracleEscUpTo(s, i) ==
   IF i = 0 THEN ""
-  ELSE OracleEscUpTo(s, i - 1) \o MapChar(SubSeq(s, i, i))
+  ELSE OracleEscUpTo(s, i - 1) \o OEscChar(SubSeq(s, i, i))
 
 OracleEsc(s) == OracleEscUpTo(s, Len(s))
 
@@ -234,11 +275,19 @@ SafeEntityText(s) == SafeAt(s, 1)
 (* ---------------- rounding and amount text ---------------- *)
 
 RoundHalfEven(num, den) ==
+  IF WrongRounding THEN num \div den
+  ELSE LET q == num \div den
+           r == num % den
+       IN IF 2 * r > den THEN q + 1
+          ELSE IF 2 * r < den THEN q
+          ELSE IF q % 2 = 0 THEN q ELSE q + 1
+
+ORound(num, den) ==
   LET q == num \div den
-      r == num % den
-  IN IF 2 * r > den THEN q + 1
-     ELSE IF 2 * r < den THEN q
-     ELSE IF q % 2 = 0 THEN q ELSE q + 1
+      twice == 2 * (num % den)
+  IN IF twice > den THEN q + 1
+     ELSE IF twice < den THEN q
+     ELSE q + (q % 2)
 
 MinorOf(code) ==
   CASE code = "EUR" -> 2
@@ -247,7 +296,9 @@ MinorOf(code) ==
     [] OTHER -> 2
 
 PriceText(minor, code) ==
-  CASE MinorOf(code) = 0 -> NatToStr(minor)
+  IF WrongPriceFormat
+  THEN NatToStr(minor \div 100) \o "," \o Pad2(minor % 100)
+  ELSE CASE MinorOf(code) = 0 -> NatToStr(minor)
     [] MinorOf(code) = 2 ->
          NatToStr(minor \div 100) \o "." \o Pad2(minor % 100)
     [] OTHER ->
@@ -256,8 +307,64 @@ PriceText(minor, code) ==
 PercentText(bps) == NatToStr(bps \div 100) \o "." \o Pad2(bps % 100)
 
 QuantityText(qtyTenths) ==
-  IF qtyTenths % 10 = 0 THEN NatToStr(qtyTenths \div 10)
+  IF WrongQuantityFormat THEN NatToStr(qtyTenths)
+  ELSE IF qtyTenths % 10 = 0 THEN NatToStr(qtyTenths \div 10)
   ELSE NatToStr(qtyTenths \div 10) \o "." \o NatToStr(qtyTenths % 10)
+
+(* Independent oracle formatting: own digit writer, padding and minor table. *)
+
+ODigit(d) ==
+  IF d = 0 THEN "0"
+  ELSE IF d = 1 THEN "1"
+  ELSE IF d = 2 THEN "2"
+  ELSE IF d = 3 THEN "3"
+  ELSE IF d = 4 THEN "4"
+  ELSE IF d = 5 THEN "5"
+  ELSE IF d = 6 THEN "6"
+  ELSE IF d = 7 THEN "7"
+  ELSE IF d = 8 THEN "8"
+  ELSE IF d = 9 THEN "9"
+  ELSE "?"
+
+RECURSIVE OInt(_)
+OInt(n) == IF n < 10 THEN ODigit(n) ELSE OInt(n \div 10) \o ODigit(n % 10)
+
+OPad2(n) == IF n < 10 THEN "0" \o OInt(n) ELSE OInt(n)
+OPad3(n) == IF n < 10 THEN "00" \o OInt(n)
+           ELSE IF n < 100 THEN "0" \o OInt(n)
+           ELSE OInt(n)
+
+OMinorOf(code) ==
+  IF code = "JPY" THEN 0 ELSE IF code = "KWD" THEN 3 ELSE 2
+
+OPriceText(minor, code) ==
+  CASE OMinorOf(code) = 0 -> OInt(minor)
+    [] OMinorOf(code) = 2 ->
+         OInt(minor \div 100) \o "." \o OPad2(minor % 100)
+    [] OTHER ->
+         OInt(minor \div 1000) \o "." \o OPad3(minor % 1000)
+
+OPercentText(bps) == OInt(bps \div 100) \o "." \o OPad2(bps % 100)
+
+OQuantityText(qtyTenths) ==
+  IF qtyTenths % 10 = 0 THEN OInt(qtyTenths \div 10)
+  ELSE OInt(qtyTenths \div 10) \o "." \o OInt(qtyTenths % 10)
+
+(* Independent oracle invoice arithmetic. *)
+
+OLineNet(l) == ORound(l.price * l.qty, 10)
+OLineTax(l) == ORound(OLineNet(l) * l.bps, 10000)
+
+RECURSIVE OSum(_, _)
+OSum(seq, i) ==
+  IF i > Len(seq) THEN 0 ELSE seq[i] + OSum(seq, i + 1)
+
+ONets(sc) == [i \in 1..Len(sc.lines) |-> OLineNet(sc.lines[i])]
+OTaxes(sc) == [i \in 1..Len(sc.lines) |-> OLineTax(sc.lines[i])]
+
+OSubtotal(sc) == OSum(ONets(sc), 1)
+OTaxTotal(sc) == OSum(OTaxes(sc), 1)
+OTotal(sc) == OSubtotal(sc) + OTaxTotal(sc)
 
 (* ---------------- finite invoice scenarios ---------------- *)
 
@@ -367,10 +474,10 @@ ImplErr(sc) ==
 
 OracleStatus(sc) ==
   IF sc.status = "Void" \/ Len(sc.lines) = 0 THEN "EmptyInvoice"
-  ELSE IF IsBlank(sc.number) THEN "MissingNumber"
-  ELSE IF IsBlank(sc.seller.name) \/ IsBlank(sc.buyer.name) THEN "MissingPartyName"
-  ELSE IF IsBlank(sc.seller.vat) \/ IsBlank(sc.buyer.vat) THEN "MissingPartyVat"
-  ELSE IF IsBlank(sc.seller.country) \/ IsBlank(sc.buyer.country) THEN "MissingPartyCountry"
+  ELSE IF OBlank(sc.number) THEN "MissingNumber"
+  ELSE IF OBlank(sc.seller.name) \/ OBlank(sc.buyer.name) THEN "MissingPartyName"
+  ELSE IF OBlank(sc.seller.vat) \/ OBlank(sc.buyer.vat) THEN "MissingPartyVat"
+  ELSE IF OBlank(sc.seller.country) \/ OBlank(sc.buyer.country) THEN "MissingPartyCountry"
   ELSE IF OracleValidDate(sc.date) THEN "OK"
   ELSE "BadIssueDate"
 
@@ -381,10 +488,18 @@ RootOpen ==
   "<Invoice xmlns=\"urn:oasis:names:specification:ubl:schema:xsd:Invoice-2\" xmlns:cac=\"urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2\" xmlns:cbc=\"urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2\">"
 RootClose == "</Invoice>"
 
+ODecl == "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+ORootOpen ==
+  "<Invoice xmlns=\"urn:oasis:names:specification:ubl:schema:xsd:Invoice-2\" xmlns:cac=\"urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2\" xmlns:cbc=\"urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2\">"
+ORootClose == "</Invoice>"
+
 Leaf(slot, tag, attrs, raw) ==
   [slot |-> slot, tag |-> tag, attrs |-> attrs, raw |-> raw]
 
-Attr(code) == "currencyID=\"" \o code \o "\""
+Attr(code) == IF WrongAttr THEN "currencyId=\"" \o code \o "\""
+              ELSE "currencyID=\"" \o code \o "\""
+
+OAttr(code) == "currencyID=\"" \o code \o "\""
 
 PartyLeaves(prefix, p) ==
   << Leaf(prefix \o ".name", "cbc:Name", "", p.name),
@@ -496,11 +611,14 @@ ParseLeaves(s, i, stop, acc) ==
                                                  text |-> text]))
 
 ParseXml(xml) ==
-  LET pre == Decl \o RootOpen
-  IN IF ~StartsWith(xml, pre) \/ ~EndsWith(xml, RootClose)
+  LET pre == ODecl \o ORootOpen
+      n == Len(xml)
+  IN IF n < Len(pre) + Len(ORootClose)
+        \/ SubSeq(xml, 1, Len(pre)) # pre
+        \/ SubSeq(xml, n - Len(ORootClose) + 1, n) # ORootClose
      THEN [ok |-> FALSE, leaves |-> << >>]
      ELSE ParseLeaves(xml, Len(pre) + 1,
-                      Len(xml) - Len(RootClose), << >>)
+                      n - Len(ORootClose), << >>)
 
 OracleLeaf(tag, attrs, raw) ==
   [tag |-> tag, attrs |-> attrs, text |-> OracleEsc(raw)]
@@ -512,15 +630,15 @@ OracleParty(prefix, p) ==
 
 OracleLine(sc, k) ==
   LET l == sc.lines[k]
-  IN << OracleLeaf("cbc:ID", "", NatToStr(k)),
+  IN << OracleLeaf("cbc:ID", "", OInt(k)),
         OracleLeaf("cbc:InvoicedQuantity", "unitCode=\"C62\"",
-                   QuantityText(l.qty)),
-        OracleLeaf("cbc:LineExtensionAmount", Attr(sc.cur),
-                   PriceText(LineNet(l), sc.cur)),
+                   OQuantityText(l.qty)),
+        OracleLeaf("cbc:LineExtensionAmount", OAttr(sc.cur),
+                   OPriceText(OLineNet(l), sc.cur)),
         OracleLeaf("cbc:Name", "", l.desc),
-        OracleLeaf("cbc:Percent", "", PercentText(l.bps)),
-        OracleLeaf("cbc:PriceAmount", Attr(sc.cur),
-                   PriceText(l.price, sc.cur)) >>
+        OracleLeaf("cbc:Percent", "", OPercentText(l.bps)),
+        OracleLeaf("cbc:PriceAmount", OAttr(sc.cur),
+                   OPriceText(l.price, sc.cur)) >>
 
 RECURSIVE OracleLinesRec(_, _, _)
 OracleLinesRec(sc, k, acc) ==
@@ -534,17 +652,17 @@ OracleLeaves(sc) ==
      OracleLeaf("cbc:DocumentCurrencyCode", "", sc.cur) >>
   \o OracleParty("seller", sc.seller)
   \o OracleParty("buyer", sc.buyer)
-  \o << OracleLeaf("cbc:TaxAmount", Attr(sc.cur),
-                   PriceText(TaxTotal(sc) + (IF WrongOracle THEN 1 ELSE 0),
-                             sc.cur)),
-        OracleLeaf("cbc:LineExtensionAmount", Attr(sc.cur),
-                   PriceText(Subtotal(sc), sc.cur)),
-        OracleLeaf("cbc:TaxExclusiveAmount", Attr(sc.cur),
-                   PriceText(Subtotal(sc), sc.cur)),
-        OracleLeaf("cbc:TaxInclusiveAmount", Attr(sc.cur),
-                   PriceText(Total(sc), sc.cur)),
-        OracleLeaf("cbc:PayableAmount", Attr(sc.cur),
-                   PriceText(Total(sc), sc.cur)) >>
+  \o << OracleLeaf("cbc:TaxAmount", OAttr(sc.cur),
+                   OPriceText(OTaxTotal(sc)
+                              + (IF WrongOracle THEN 1 ELSE 0), sc.cur)),
+        OracleLeaf("cbc:LineExtensionAmount", OAttr(sc.cur),
+                   OPriceText(OSubtotal(sc), sc.cur)),
+        OracleLeaf("cbc:TaxExclusiveAmount", OAttr(sc.cur),
+                   OPriceText(OSubtotal(sc), sc.cur)),
+        OracleLeaf("cbc:TaxInclusiveAmount", OAttr(sc.cur),
+                   OPriceText(OTotal(sc), sc.cur)),
+        OracleLeaf("cbc:PayableAmount", OAttr(sc.cur),
+                   OPriceText(OTotal(sc), sc.cur)) >>
   \o OracleLinesRec(sc, 1, << >>)
 
 CompareLeaves(actual, expected) ==
