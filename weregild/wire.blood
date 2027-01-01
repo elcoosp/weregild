@@ -702,7 +702,7 @@ pub fn decode_reconciliation(json: str) -> weregild.Reconciliation fails { std.j
         fail std.Malformed { at: 0u64 }
     }
     let settlements: Vec<weregild.Settlement> = Vec.with_capacity<weregild.Settlement>(parsed.settlements.len())
-    let seen: Vec<str> = Vec.new<str>()
+    let seen: std.Set<str> = std.Set.new<str>()
     for sj in parsed.settlements {
         let owned: SettlementJson = sj.clone()
         if owned.number.len() == 0u64 {
@@ -714,12 +714,9 @@ pub fn decode_reconciliation(json: str) -> weregild.Reconciliation fails { std.j
         if owned.outstanding_minor != owned.gross_minor - owned.paid_minor {
             fail std.Malformed { at: 0u64 }
         }
-        for prev in seen {
-            if prev == owned.number {
-                fail std.Malformed { at: 0u64 }
-            }
+        if !seen.insert(owned.number.clone()) {
+            fail std.Malformed { at: 0u64 }
         }
-        seen.push(owned.number.clone())
         settlements.push(weregild.Settlement {
             number: owned.number,
             gross_minor: owned.gross_minor,

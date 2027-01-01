@@ -119,3 +119,23 @@ test "reconciliation wire decode accepts a fully paid and an over-free journal" 
     assert wr_recorded("{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":0,\"paid_minor\":0,\"outstanding_minor\":0}],\"unapplied_minor\":0}")
     assert wr_recorded("{\"settlements\":[],\"unapplied_minor\":12345}")
 }
+
+test "reconciliation wire decodes a large journal in linear time and still refuses a duplicate" {
+    // INV-id: WER-34
+    let n: u64 = 20000u64
+    let text: str = "{\"settlements\":["
+    let i: u64 = 0u64
+    while i < n {
+        if i > 0u64 {
+            text = "${text},"
+        }
+        text = "${text}{\"number\":\"INV-${i}\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}"
+        i += 1u64
+    }
+    let json: str = "${text}],\"unapplied_minor\":0}"
+    let back = weregild.wire.decode_reconciliation(json) ?? weregild.Reconciliation { settlements: Vec.new<weregild.Settlement>(), unapplied_minor: -1i64 }
+    assert back.settlements.len() == n
+    assert back.settlements[n - 1u64].number == "INV-19999"
+    let dup: str = "{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100},{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0}"
+    assert wr_refused(dup)
+}
