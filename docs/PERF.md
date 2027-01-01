@@ -792,3 +792,27 @@ two-invoice `StatementDoc` built once outside the timed loop, returning the load
 `--samples 8 --warmup-ms 50 --min-ms 50` run at 1-minute load 75-78, so the observed median
 (42,197 ns/iter) is a loaded observation, not a publishable timing; the budget
 `budget_ns_store_statement_roundtrip = 126592` is ceil(3 x that median).
+
+## Wave 88: three drifted insts rows refreshed
+
+A full `blood bench weregild.bench --compare bench/baseline.json` exited 2 on three
+`BENCH_REGRESSION` insts alerts (`bench_money_format` +6.06%, `bench_usage_ingest` +14.63%,
+`bench_usage_rate` +4.25%). Only the `insts` field of those three rows was refreshed, from a
+full-suite `--samples 8 --warmup-ms 50 --min-ms 50` run at 1-minute load 68-98 (the
+`median_ns` / `p95_ns` / `batch_ns` fields stay the loaded historical captures; instruction
+counts are the load-independent signal, bench-abba §5):
+
+| Benchmark | wave-51 baseline insts | wave-88 baseline insts | Change |
+|---|---:|---:|---:|
+| `bench_money_format` | 568.6 | 603.4 | +6.1% |
+| `bench_usage_ingest` | 162.2 | 185.6 | +14.4% |
+| `bench_usage_rate` | 859.9 | 893.5 | +3.9% |
+
+Neither hot path changed since the wave-46/51 capture (`weregild/money.blood` last touched
+wave 32, `weregild/usage.blood` waves 5-6), and the wave-85 currency-table commit only adds
+`known_code` / `minor_units_of` used by billing and the CLI, not by these three. The drift
+tracks the Blood 0.0.29 toolchain migration (`ecf409a`, glotte v0.9.1) rather than a library
+change, so it is baseline drift, not a regression. Two notes: instr/iter is only reproducible
+for a given bench compile mode — a single-entry `-k` pass of `bench_money_format` reports about
+501 versus 603.4 for the full suite — so the baseline is refreshed from the full-suite command
+CI runs; and two full-suite runs of the same tree agreed to ~0.5% (603.1 vs 603.4).
