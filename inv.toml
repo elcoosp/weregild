@@ -246,13 +246,13 @@ id = "WER-21"
 statement = "Locale money formatting delegates to glotte with the currency's exact minor-unit digits and falls back to Money.format for an unparseable locale tag."
 tier = "T4"
 target = "T2"
-mechanism = "glotte v0.4.0 currency-style goldens (15 locales) (en/fr/ru/ja) + adversarial tag tests + deterministic fallback test"
+mechanism = "glotte v0.4.0 currency-style goldens (15 locales) (en/fr/ru/ja) + adversarial tag tests + deterministic fallback test; TLA+ model specs/weregild_money_format.tla (gate tools/tla_money_format.sh, 7 configs) checks exact minor-unit fraction digits (0/2/3), locale grouping and decimal placement, determinism, fallback to Money.format on an unparseable tag, no rounding and output re-parse against an independent oracle over finite locales, three currencies and eight amounts, with wrong-digits, bad-grouping, no-fallback, rounding-format, wrong-currency-symbol and oracle-non-identity mutants"
 artifact = ""
 artifact_hash = ""
 gate = "G5"
 status = "stated"
 justification = "External CLDR-derived data in glotte v0.4.0 is a conformance oracle; the library cannot prove a third-party dataset's correctness, only pin its version and test its golden output. Fallback path is exact and covered."
-extra_artifacts = ["proof/wer21_format.json"]
+extra_artifacts = ["proof/wer21_format.json", "proof/tla_money_format.json"]
 
 [[inv]]
 id = "WER-22"
