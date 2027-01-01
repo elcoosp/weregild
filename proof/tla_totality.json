@@ -1,0 +1,51 @@
+{
+  "gate": "TLA-TOTALITY",
+  "content": "TLA+ model of weregild totality (WER-17) over a finite boundary domain of public API calls (Money.div, Money.minor, proration.prorate, Cycle.new/days/overlap, UsageEvent.validate, usage empty-tier guards, FxTable.custom, FxTable.lookup/to_target, einvoice.valid_issue_date): no public API traps on bad input, every failure is a declared error, and no unchecked indexing or division by zero sits on a reachable path, with an independent oracle",
+  "date": "2027-01-01",
+  "toolchain": "0.0.29",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-17"],
+  "evidence": {
+    "gate": "tools/tla_totality.sh (exit 0; 12 configs)",
+    "model": "specs/weregild_totality.tla",
+    "configs": [
+      "specs/weregild_totality.cfg",
+      "specs/weregild_totality-mutant-divzero-guard.cfg",
+      "specs/weregild_totality-mutant-cast-unchecked.cfg",
+      "specs/weregild_totality-mutant-cycle-inverted-accepted.cfg",
+      "specs/weregild_totality-mutant-cycle-overflow-accepted.cfg",
+      "specs/weregild_totality-mutant-saturate-wrap.cfg",
+      "specs/weregild_totality-mutant-tiers-unchecked-index.cfg",
+      "specs/weregild_totality-mutant-usage-validate-weak.cfg",
+      "specs/weregild_totality-mutant-fx-custom-duplicate.cfg",
+      "specs/weregild_totality-mutant-fx-unwrap-none.cfg",
+      "specs/weregild_totality-mutant-einvoice-wrong-leap.cfg",
+      "specs/weregild_totality-mutant-oracle-non-identity.cfg"
+    ],
+    "main": "No error has been found; 435 states generated, 434 distinct states found",
+    "mutants": "divzero-guard, cast-unchecked, cycle-inverted-accepted, cycle-overflow-accepted, saturate-wrap, tiers-unchecked-index, usage-validate-weak, fx-custom-duplicate, fx-unwrap-none, einvoice-wrong-leap and oracle-non-identity all violate Inv (TLC exit 12)",
+    "oracle": "independent OracleDecision for every operation plus an independent month-length sequence and leap-year arrangement for valid_issue_date; mutant-oracle-non-identity proves the oracle is not an identity copy",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
+    "docs": "docs/TLA_TOTALITY.md",
+    "artifacts": [
+      "specs/weregild_totality.tla",
+      "specs/weregild_totality.cfg",
+      "specs/weregild_totality-mutant-divzero-guard.cfg",
+      "specs/weregild_totality-mutant-cast-unchecked.cfg",
+      "specs/weregild_totality-mutant-cycle-inverted-accepted.cfg",
+      "specs/weregild_totality-mutant-cycle-overflow-accepted.cfg",
+      "specs/weregild_totality-mutant-saturate-wrap.cfg",
+      "specs/weregild_totality-mutant-tiers-unchecked-index.cfg",
+      "specs/weregild_totality-mutant-usage-validate-weak.cfg",
+      "specs/weregild_totality-mutant-fx-custom-duplicate.cfg",
+      "specs/weregild_totality-mutant-fx-unwrap-none.cfg",
+      "specs/weregild_totality-mutant-einvoice-wrong-leap.cfg",
+      "specs/weregild_totality-mutant-oracle-non-identity.cfg",
+      "tools/tla_totality.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_TOTALITY.md"
+    ],
+    "fixed_defects": []
+  }
+}
