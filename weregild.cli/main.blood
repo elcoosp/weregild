@@ -1176,7 +1176,14 @@ priv fn dispatch(cmd: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails {
             }
             if out.len() > 0u64 {
                 let bytes: Vec<u8> = weregild.billing.render_statement(doc)
-                std.sys.Fs.write_atomic(out, bytes)?
+                try {
+                    std.sys.Fs.write_atomic(out, bytes)?
+                } catch {
+                    std.sys.IoError { .. } => {
+                        std.sys.Stdio.eprintln("statement error: cannot write statement PDF '${echo_arg(out)}'")
+                        return 1u8
+                    },
+                }
                 std.sys.Stdio.write_out("wrote statement PDF to ${echo_arg(out)}\n")?
             } else {
                 std.sys.Stdio.write_out(weregild.billing.statement_text(doc))?
