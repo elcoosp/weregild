@@ -1,0 +1,49 @@
+{
+  "gate": "TLA-ALLOC-FREE",
+  "content": "TLA+ model of the weregild allocation-free hot path (WER-20) over finite currencies, boundary amounts, quantity/divisor grids and VAT rates: money add/sub/mul/div/compare and tax_on perform zero heap allocations, return exact rounded results, refuse overflow and DivByZero, and agree with an independent hot-path oracle",
+  "date": "2027-01-01",
+  "toolchain": "0.0.29",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-20"],
+  "evidence": {
+    "gate": "tools/tla_alloc_free.sh (exit 0; 11 configs)",
+    "model": "specs/weregild_alloc_free.tla",
+    "configs": [
+      "specs/weregild_alloc_free.cfg",
+      "specs/weregild_alloc_free-mutant-add-alloc.cfg",
+      "specs/weregild_alloc_free-mutant-sub-alloc.cfg",
+      "specs/weregild_alloc_free-mutant-mul-alloc.cfg",
+      "specs/weregild_alloc_free-mutant-div-alloc.cfg",
+      "specs/weregild_alloc_free-mutant-cmp-alloc.cfg",
+      "specs/weregild_alloc_free-mutant-tax-alloc.cfg",
+      "specs/weregild_alloc_free-mutant-mul-tie-wrong.cfg",
+      "specs/weregild_alloc_free-mutant-tax-scale-wrong.cfg",
+      "specs/weregild_alloc_free-mutant-divzero-accepted.cfg",
+      "specs/weregild_alloc_free-mutant-oracle-non-identity.cfg"
+    ],
+    "main": "No error has been found; 1189 states generated, 1188 distinct states found",
+    "mutants": "add-alloc (49/49), sub-alloc (13/13), mul-alloc (550/550), div-alloc (487/487), cmp-alloc (1/1), tax-alloc (1/1), mul-tie-wrong (550/550), tax-scale-wrong (1081/1081), divzero-accepted (487/487) and oracle-non-identity (1/1) all violate Inv (TLC exit 12)",
+    "oracle": "independent OracleMin/OracleMax computed from 2^15, a separate OracleRound half-even magnitude rounding, and OracleAdd/Sub/Mul/Div/Cmp/Tax with their own ok/value/reason tables and OracleAllocs returning 0 for the hot path; mutant-oracle-non-identity proves the oracle is not an identity copy",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
+    "docs": "docs/TLA_ALLOC_FREE.md",
+    "artifacts": [
+      "specs/weregild_alloc_free.tla",
+      "specs/weregild_alloc_free.cfg",
+      "specs/weregild_alloc_free-mutant-add-alloc.cfg",
+      "specs/weregild_alloc_free-mutant-sub-alloc.cfg",
+      "specs/weregild_alloc_free-mutant-mul-alloc.cfg",
+      "specs/weregild_alloc_free-mutant-div-alloc.cfg",
+      "specs/weregild_alloc_free-mutant-cmp-alloc.cfg",
+      "specs/weregild_alloc_free-mutant-tax-alloc.cfg",
+      "specs/weregild_alloc_free-mutant-mul-tie-wrong.cfg",
+      "specs/weregild_alloc_free-mutant-tax-scale-wrong.cfg",
+      "specs/weregild_alloc_free-mutant-divzero-accepted.cfg",
+      "specs/weregild_alloc_free-mutant-oracle-non-identity.cfg",
+      "tools/tla_alloc_free.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_ALLOC_FREE.md"
+    ],
+    "fixed_defects": []
+  }
+}

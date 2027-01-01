@@ -148,6 +148,7 @@ run_step "TLA+ Money addition laws model" bash tools/tla_money_laws.sh
 run_step "TLA+ audit anchor model" bash tools/tla_anchor.sh
 run_step "TLA+ INV-id scanner model" bash tools/tla_inv_scanner.sh
 run_step "TLA+ no-float scanner model" bash tools/tla_no_float.sh
+run_step "TLA+ allocation-free hot-path model" bash tools/tla_alloc_free.sh
 if [ "$WITH_BENCH" -eq 1 ]; then
     run_step "benchmark compare" "${BLOOD[@]}" bench weregild.bench \
         --samples 8 --warmup-ms 50 --min-ms 50 --compare bench/baseline.json

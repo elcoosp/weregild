@@ -73,6 +73,7 @@ cancelled).
 | G-TLA-ANCHOR | TLA+ external audit anchor model: verify iff root+size+keyed mac match, rollback/extension/rewrite/wrong-key rejected against an independent oracle (9 configs; `docs/TLA_ANCHOR.md`) | pass |
 | G-TLA-INV-SCANNER | TLA+ INV-id scanner model: title/preceding/body id counting, dedup and near-miss rejection against an independent line-level oracle (8 configs; `docs/TLA_INV_SCANNER.md`) | pass |
 | G-TLA-NO-FLOAT | TLA+ no-float scanner model: forbidden token occurrence counting and order, comment/string/raw-string skipping, near-miss rejection and exact identifier decision against an independent fixture oracle (10 configs; `docs/TLA_NO_FLOAT.md`) | pass |
+| G-TLA-ALLOC-FREE | TLA+ allocation-free hot-path model: money add/sub/mul/div/compare and tax_on report zero heap allocations, exact half-even rounded values, overflow and DivByZero refusal and an independent hot-path oracle (11 configs; `docs/TLA_ALLOC_FREE.md`) | pass |
 
 ## Test totals
 
