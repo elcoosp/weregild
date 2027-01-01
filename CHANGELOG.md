@@ -1214,3 +1214,22 @@ Two parallel lanes, integrated:
 - Totals after the merge: 884 tests, 40 invariants (32 T3, 32 proven, 30 hashed artifacts),
   API coverage 218/218, trap audit 232/232, SMT 39 files / 263 checks, 50 bench rows, G0 72
   files.
+
+## Wave 89 — settlement statement with a fee column, and the fee-split SMT proof
+
+- **Settlement statement** (`WER-38`, `WER-34`, `weregild.billing`):
+  `settlement_statement_text(journal)` prints one line per settlement with invoice, gross,
+  paid, outstanding and the fee recorded for it (zero when none), then totals and the
+  unapplied amount; running totals saturate at the `i64` bounds instead of trapping. CLI
+  `weregild settlement --journal PATH [--out PATH]` loads the `@settled` journal and prints
+  or writes the statement, exiting 1 with `settlement error:` on a missing or corrupt file.
+  9 new tests, 7 more adversarial CLI cases (109 total).
+- **SMT fee-split proof** (`WER-38`): `proof/smt/wer38_fee_split.smt2` (QF_NIA) proves six
+  obligations — shares never exceed the fee, the leftover is at most two minor units with
+  `A·L = r1+r2+r3` and the first-L top-up closes the sum exactly, zero amounts get zero
+  shares, the rule forces `A > 0`, and a one-minor fee lands on the first settlement only.
+  Suite `files=40 checks=269 failed=0`.
+- **TLA+ money-scale model** (`WER-18`, from `tla/weregild-money-scale`): 7 configs; the
+  release gate is now 33 steps with twenty-one TLA+ models.
+- Totals after the merge: 893 tests, 40 invariants (32 T3, 32 proven, 30 hashed artifacts),
+  API coverage 218/218, trap audit 232/232, SMT 40 files / 269 checks, 50 bench rows.
