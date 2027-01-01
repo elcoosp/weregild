@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tools/tla_credit_ledger.sh — TLC gate for specs/weregild_settlement.tla.
+# tools/tla_settlement.sh — TLC gate for specs/weregild_settlement.tla.
 #
 # Runs three configs with the pinned sTLA+ TLC (no JVM):
 #   main                   settlement and refund guards, balance bounds: no error;
