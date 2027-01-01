@@ -299,6 +299,15 @@ pub fn statement_doc<C: weregild.currency.Currency + std.Copy>(
     if bucket_sum != report.total_minor {
         fail std.Malformed { at: 0u64 }
     }
+    let settled_outstanding: i64 = 0i64
+    let s1: u64 = 0u64
+    while s1 < recon.settlements.len() {
+        settled_outstanding += recon.settlements[s1].outstanding_minor
+        s1 += 1u64
+    }
+    if settled_outstanding != report.total_minor {
+        fail std.Malformed { at: 0u64 }
+    }
     totals.push("Total outstanding: ${statement_money(report.total_minor, cur)?}")
     totals.push("Unreconciled: ${statement_money(recon.unapplied_minor, cur)?}")
     StatementDoc {

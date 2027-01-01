@@ -237,8 +237,8 @@ Allowlist format (`proof/trap_allowlist.txt`): one entry per line as
 authorizes every site of that kind in that function; a function with several
 sites of one kind needs only one row. Blank lines and `#` comments are ignored.
 
-Current snapshot (2027-01-01, Blood 0.0.29 on the wave-96 tree): **249 sites found,
-249 allowlisted, 0 unreviewed, 0 stale** (live output of `--trap-audit`; the 15 sites added by
+Current snapshot (2027-01-01, Blood 0.0.29 on the wave-97 tree): **250 sites found,
+250 allowlisted, 0 unreviewed, 0 stale** (live output of `--trap-audit`; the 15 sites added by
 wave 76 are the loop-bounded index sites of `reconcile.refund_recorded` and
 `reconcile.settle_converted_dated`, the 14 added by wave 80 are the loop-bounded index
 sites of `aging.days_past_due` and `aging.aging`, the 11 added by wave 85 are the
@@ -251,7 +251,8 @@ fallbacks of `reconcile.rc_split_row`, and the 6 added by wave 95 are the loop-b
 index sites of `fx.FxTable.custom`, `fx.FxTable.lookup` and `fx.fx_code_ok` over a
 validated 1..=64 rate table and a 3-byte code, and the 6 added by wave 96 are the
 loop-bounded index sites of `fx.FxTable.as_of` and `reconcile.settle_converted_as_of` over
-the same bounded table list and payment vector). Every site
+the same bounded table list and payment vector, and the single site added by wave 97 is the
+loop-bounded index of the duplicate-invoice-number scan in `aging.aging`). Every site
 is the guarded / unreachable / checked site described above: indexing is bounded
 by a dominating check or early return (including the five `vat.table_valid` sites
 bounded by `0..table.len()` loops), narrowing casts are widening (`u32 -> u64`,

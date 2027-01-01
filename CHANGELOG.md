@@ -1357,3 +1357,17 @@ Two parallel lanes, integrated:
   2 API entries (222 → 224), 6 allowlisted trap sites (243 → 249).
 - Docs: `docs/API.md`, `docs/LIMITS.md` §16, `proof/API_COVERAGE.md`, `docs/TRAP_AUDIT.md`
   and the quoted counts.
+
+## Wave 97 — the statement and the ageing report must agree, and one invoice ages once
+
+- **Statement consistency** (`WER-34`, `WER-40`): `statement_doc` now refuses with
+  `std.Malformed` when the settlements' outstanding total differs from the ageing report's
+  `total_minor`, closing the documented gap where a statement could print settlement rows
+  and ageing buckets that disagree on the balance.
+- **One invoice ages once** (`WER-40`): `aging` refuses a duplicate `invoice_number` instead
+  of ageing the same invoice twice.
+- 1 new test (913 → 914): the statement refuses an under- and an over-stated report and
+  accepts the matching pair; the ageing refusal test gained the duplicate case; the
+  pagination fixture now carries a matching report. 1 allowlisted trap site (249 → 250).
+- Docs: `docs/API.md`, `docs/LIMITS.md` (Waves 80 and 83 notes), `proof/INV_MAP.md`,
+  `docs/TRAP_AUDIT.md` and the quoted counts.

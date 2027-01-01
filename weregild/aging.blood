@@ -67,7 +67,8 @@ pub fn due_date(issue_date: str, terms_days: u64) -> str fails { std.Malformed }
 
 /// Ages `items` as of `as_of` into the five fixed buckets. Each item's outstanding amount is
 /// `gross_minor - paid_minor`; a negative gross or paid amount, `paid_minor > gross_minor`
-/// (negative outstanding) and a malformed due date or `as_of` fail `std.Malformed`. An item
+/// (negative outstanding), a duplicate `invoice_number` and a malformed due date or `as_of`
+/// fail `std.Malformed`. An item
 /// is placed by `days_past_due(due_date, as_of)`: `current` when not yet due or due today
 /// (days <= 0, including a due date after `as_of`), `1-30` for 1..30, `31-60` for 31..60,
 /// `61-90` for 61..90 and `90+` for 91 or more days past due. A fully paid invoice still
@@ -87,10 +88,19 @@ pub fn aging(items: Vec<AgingItem>, as_of: str) -> AgingReport fails { std.Malfo
     let t3: i64 = 0i64
     let c4: u64 = 0u64
     let t4: i64 = 0i64
+    let seen: Vec<str> = Vec.new<str>()
     for item in items {
         if !ag_date_ok(item.due_date) || item.gross_minor < 0i64 || item.paid_minor < 0i64 || item.paid_minor > item.gross_minor {
             fail std.Malformed { at: 0u64 }
         }
+        let dup: u64 = 0u64
+        while dup < seen.len() {
+            if seen[dup] == item.invoice_number {
+                fail std.Malformed { at: 0u64 }
+            }
+            dup += 1u64
+        }
+        seen.push(item.invoice_number.clone())
         let outstanding: i64 = item.gross_minor - item.paid_minor
         let days: i64 = ag_day_number(as_of) - ag_day_number(item.due_date)
         if days <= 0i64 {

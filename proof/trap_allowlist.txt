@@ -116,3 +116,4 @@ weregild/aging.blood:ag_date_from_day:div
 weregild/aging.blood:ag_pad2:cast
 weregild/aging.blood:ag_pad4:cast
 weregild/aging.blood:due_date:cast
+weregild/aging.blood:aging:index

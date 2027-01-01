@@ -117,7 +117,13 @@ test "statement more than one page is valid and deterministic" {
         i += 1u64
     }
     let recon: weregild.Reconciliation = weregild.Reconciliation { settlements: settlements, unapplied_minor: 0i64 }
-    let report: weregild.AgingReport = weregild.aging(Vec.new<weregild.AgingItem>(), "2026-06-01") ?? stmt_empty_report()
+    let report_items: Vec<weregild.AgingItem> = Vec.new<weregild.AgingItem>()
+    let k: u64 = 0u64
+    while k < 30u64 {
+        report_items.push(weregild.AgingItem { invoice_number: "INV-ROW-${k}", due_date: "2026-06-01", gross_minor: 1000i64, paid_minor: 0i64 })
+        k += 1u64
+    }
+    let report: weregild.AgingReport = weregild.aging(report_items, "2026-06-01") ?? stmt_empty_report()
     let doc: weregild.billing.StatementDoc = stmt_doc_for("Acme GmbH", recon, report)
     let bytes: Vec<u8> = weregild.billing.render_statement(doc)
     let raw: str = weregild.pdf.bytes_to_str(bytes.view_of()) ?? ""
@@ -180,4 +186,19 @@ test "statement empty journal still renders" {
     let parsed = pdf.parse_doc(bytes.view_of())?
     let summary = pdf.check_doc(bytes.view_of(), mut parsed)?
     assert summary.pages == 1u64
+}
+
+test "statement refuses a journal and an ageing report that do not describe the same balance" {
+    // INV-id: WER-34, WER-40
+    let items: Vec<weregild.AgingItem> = Vec.new<weregild.AgingItem>()
+    items.push(weregild.AgingItem { invoice_number: "INV-1", due_date: "2026-06-01", gross_minor: 10000i64, paid_minor: 4000i64 })
+    let under: weregild.AgingReport = weregild.aging(items, "2026-06-01") ?? stmt_empty_report()
+    assert stmt_refused("Acme GmbH", stmt_recon(), under)
+    let items2: Vec<weregild.AgingItem> = Vec.new<weregild.AgingItem>()
+    items2.push(weregild.AgingItem { invoice_number: "INV-1", due_date: "2026-06-01", gross_minor: 10000i64, paid_minor: 4000i64 })
+    items2.push(weregild.AgingItem { invoice_number: "INV-2", due_date: "2026-05-15", gross_minor: 5000i64, paid_minor: 1000i64 })
+    items2.push(weregild.AgingItem { invoice_number: "INV-3", due_date: "2026-05-15", gross_minor: 2500i64, paid_minor: 0i64 })
+    let over: weregild.AgingReport = weregild.aging(items2, "2026-06-01") ?? stmt_empty_report()
+    assert stmt_refused("Acme GmbH", stmt_recon(), over)
+    assert !stmt_refused("Acme GmbH", stmt_recon(), stmt_report())
 }

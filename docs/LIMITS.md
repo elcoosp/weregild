@@ -395,7 +395,7 @@ amounts. It computes no interest or late fees, and keeps no dunning or notificat
 in days instead of supplying it directly, but interest and dunning remain absent. The
 bucket labels are fixed and conventional: `1-30` covers 1..30 days past due, and `90+` covers 91
 or more days past due (day 90 itself falls in `61-90`). Duplicate `invoice_number` values are
-not detected — every item is aged and counted on its own — and the bucket sums use checked
+refused `std.Malformed` (one invoice ages once), and the bucket sums use checked
 integer arithmetic, so outstanding totals that add up past `i64::MAX` fail instead of wrapping.
 
 ## Wave 83 — the customer statement is a rendering, not a collections process
@@ -406,8 +406,10 @@ one `as_of` date: one row per settlement (gross, paid, outstanding), the ageing 
 the unreconciled amount, with free-text fields escaped for the PDF text layer (customer
 1..200 bytes, invoice number 1..64 bytes, bucket label 1..32 bytes, no control characters).
 It computes no dunning, no interest or late fees, no due dates and no reminder schedule, and
-it does not check that the settlements and the ageing report describe the same invoices —
-the caller supplies both. A report whose buckets do not sum to its `total_minor` is refused
+it does check that the two inputs agree on the balance: the settlements' outstanding sum
+must equal the ageing report's `total_minor`, and a mismatch fails `std.Malformed`
+(invoice-number-level agreement is still the caller's to keep — the ageing report carries
+totals, not a per-invoice ledger). A report whose buckets do not sum to its `total_minor` is refused
 `std.Malformed`.
 
 ## Wave 89 — the settlement statement reads the journal as given
