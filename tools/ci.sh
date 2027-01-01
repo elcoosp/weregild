@@ -115,6 +115,7 @@ run_step "TLA+ billing-run model" bash tools/tla_billing_run.sh
 run_step "TLA+ refund model" bash tools/tla_refund.sh
 run_step "TLA+ lifecycle model" bash tools/tla_lifecycle.sh
 run_step "TLA+ invoice numbering model" bash tools/tla_invoice_number.sh
+run_step "TLA+ store atomic model" bash tools/tla_store_atomic.sh
 run_step "TLA+ usage idempotency model" bash tools/tla_usage_idempotency.sh
 run_step "TLA+ audit chain model" bash tools/tla_audit_chain.sh
 run_step "TLA+ allocation model" bash tools/tla_allocation.sh

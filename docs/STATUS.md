@@ -52,6 +52,7 @@ cancelled).
 | G-TLA-RECONCILIATION-MATCH | TLA+ reconciliation matching model: payment to invoice matching, uniqueness and unapplied money (7 configs; `docs/TLA_RECONCILE_MATCH.md`) | pass |
 | G-TLA-INVOICE-NUMBER | TLA+ invoice numbering model: gap-free sequence and format (9 configs; `docs/TLA_INVOICE_NUMBER.md`) | pass |
 | G-TLA-CREDIT-CONSERVATION | TLA+ credit conservation model: credited bounds and journal invariants (7 configs; `docs/TLA_CREDIT_CONSERVATION.md`) | pass |
+| G-TLA-STORE-ATOMIC | TLA+ store atomic save model: write-then-rename atomicity and crash points (7 configs; `docs/TLA_STORE_ATOMIC.md`) | pass |
 
 ## Test totals
 
@@ -145,9 +146,9 @@ export PATH="$HOME/.blood/bin:$PATH"
 bash tools/ci.sh --db /tmp/wg-ci-db --with-bench --with-cli
 ```
 
-Last full run (2027-01-01, wave 82, Blood 0.0.29, `--with-cli`, bench compare skipped):
-`PASS: weregild release gate (31 steps)` — check, lint, 884 tests, G0 no-float (72 files),
-INV-id, API coverage 218/218, trap audit 232/232, doc counts, SMT 39/263, the nineteen TLA+
+Last full run (2027-01-01, wave 88, Blood 0.0.29, `--with-cli`, bench compare skipped):
+`PASS: weregild release gate (32 steps)` — check, lint, 884 tests, G0 no-float (72 files),
+INV-id, API coverage 218/218, trap audit 232/232, doc counts, SMT 39/263, the twenty TLA+
 gates (idempotency, credit ledger, settlement, billing run, refund, lifecycle, usage
 idempotency, audit chain, allocation, VAT table, proration, store lock, ageing, fee
 settlement, cross-currency settlement, reconciliation journal, reconciliation matching,
