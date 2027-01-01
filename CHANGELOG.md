@@ -1082,3 +1082,24 @@ Two parallel lanes, integrated:
 - **TLA+ proration bounds model** (`WER-12`, from `tla/weregild-proration`): 7 configs,
   `tools/tla_proration.sh`, `docs/TLA_PRORATION.md`, `proof/tla_proration.json`; the release
   gate is now 23 steps with eleven TLA+ models.
+
+## Wave 82 — settlement journal wire format, fee-bound SMT, store-lock and trace TLA
+
+- **Reconciliation wire JSON** (`WER-34`, `WER-38`, `WER-15`):
+  `wire.encode_reconciliation` / `wire.decode_reconciliation` with the shape
+  `{"settlements":[{"number","gross_minor","paid_minor","outstanding_minor"}],"unapplied_minor"}`
+  (`fails { std.json.Bad, std.Malformed }`). The decoder refuses an empty or duplicate
+  invoice number, a negative gross, paid or unapplied amount, `paid > gross`, an
+  `outstanding` that is not `gross - paid`, a missing or extra field, a wrong type and a
+  document over 4 MiB. 6 new tests (`wire_recon_tests.blood`).
+- **SMT fee bound** (`WER-38`): `proof/smt/wer38_fee_bound.smt2` (QF_NIA because `bps * A` is
+  a symbolic product) proves six obligations — `0 <= F <= A`, net + fee = payment, `net > 0`
+  iff `F < A`, a rate above 10 000 bps cannot keep the net positive, a zero rate is the
+  identity and the rounded fee is monotone in the rate across the common roundings. Suite
+  `files=38 checks=258 failed=0`.
+- **TLA+ store-lock model** (`WER-39`, 7 configs) and the **trace-replay kit**
+  (`specs/trace.map` plus `tools/tla/trace.sh` and `trace2blood.py`); the release gate is now
+  24 steps with twelve TLA+ models. The WER-34 registry entry now lists
+  `specs/weregild_settlement.tla` alongside its proof artifact.
+- Totals after the merge: 835 tests, 40 invariants (32 T3, 32 proven, 30 hashed artifacts),
+  API coverage 212/212, trap audit 188/188, SMT 38 files / 258 checks, G0 70 files.

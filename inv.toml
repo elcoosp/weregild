@@ -409,7 +409,7 @@ artifact = "proof/wer34_settlement.json"
 artifact_hash = "sha256:a4806706e94faf40352e4bc2821c913d7eb18c94e6a09447aa351c0de26debee"
 gate = "G6"
 status = "proven"
-extra_artifacts = ["proof/smt/wer34_cascade_bound.smt2", "proof/tla_settlement.json"]
+extra_artifacts = ["proof/smt/wer34_cascade_bound.smt2", "proof/tla_settlement.json", "specs/weregild_settlement.tla"]
 
 [[inv]]
 id = "WER-35"
