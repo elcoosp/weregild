@@ -1131,3 +1131,5 @@ Two parallel lanes, integrated:
   (`sum(paid) + leftover = sum(P)`). Suite `files=39 checks=263 failed=0`.
 - Totals after the merge: 845 tests, 40 invariants (32 T3, 32 proven, 30 hashed artifacts),
   API coverage 212/212, trap audit 188/188, SMT 39 files / 263 checks.
+- TLA+ models merged: reconciliation journal (`WER-35`, 9 configs) and reconciliation matching
+  (`WER-33`, 7 configs); the release gate is now 29 steps with seventeen TLA+ models.
