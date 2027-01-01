@@ -1,0 +1,123 @@
+namespace weregild.cli
+
+// WER-38 / WER-34 — the `weregild settlement` command helpers: the statement text read
+// from a saved @settled journal (fee per invoice), the `--out` write and the refusals for
+// a missing and for a corrupt journal.
+
+priv fn cst_journal() -> weregild.SettledJournal {
+    let settlements: Vec<weregild.Settlement> = Vec.new<weregild.Settlement>()
+    settlements.push(weregild.Settlement { number: "INV-A", gross_minor: 10000i64, paid_minor: 9710i64, outstanding_minor: 290i64 })
+    settlements.push(weregild.Settlement { number: "INV-B", gross_minor: 5000i64, paid_minor: 5000i64, outstanding_minor: 0i64 })
+    let fees: Vec<weregild.FeeRecord> = Vec.new<weregild.FeeRecord>()
+    fees.push(weregild.FeeRecord { invoice_number: "INV-A", fee_minor: 290i64 })
+    weregild.SettledJournal {
+        reconciliation: weregild.Reconciliation { settlements: settlements, unapplied_minor: 0i64 },
+        fees: fees
+    }
+}
+
+priv fn cst_expected() -> str {
+    "SETTLEMENT STATEMENT\nCurrency: EUR\nINV-A gross=EUR 100.00 paid=EUR 97.10 outstanding=EUR 2.90 fee=EUR 2.90\nINV-B gross=EUR 50.00 paid=EUR 50.00 outstanding=EUR 0.00 fee=EUR 0.00\nTotals: gross=EUR 150.00 paid=EUR 147.10 outstanding=EUR 2.90 fees=EUR 2.90\nUnapplied: EUR 0.00\n"
+}
+
+test "cli settlement prints the settlement statement text" {
+    // INV-id: WER-38, WER-34
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-cli-settlement")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/settled.wg"
+        weregild.store.save_settled_journal(path, cst_journal(), move weregild.currency.EUR {})?
+        let text: str = settlement_cli_text(path)?
+        assert text == cst_expected()
+        let printed: str = settlement_cli_run(path, "")?
+        assert printed == cst_expected()
+        assert printed.contains("INV-A gross=EUR 100.00 paid=EUR 97.10 outstanding=EUR 2.90 fee=EUR 2.90\n")
+        assert printed.contains("INV-B gross=EUR 50.00 paid=EUR 50.00 outstanding=EUR 0.00 fee=EUR 0.00\n")
+        assert printed.ends_with("Unapplied: EUR 0.00\n")
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "cli settlement --out writes the statement text to the file" {
+    // INV-id: WER-38, WER-34
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-cli-settlement-out")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/settled.wg"
+        let out_path = "${dir}/statement.txt"
+        weregild.store.save_settled_journal(path, cst_journal(), move weregild.currency.EUR {})?
+        let printed: str = settlement_cli_run(path, out_path)?
+        assert printed == "wrote settlement statement to ${out_path}\n"
+        assert std.sys.Fs.exists(out_path)?
+        let written: str = std.sys.Fs.read_text(out_path)?
+        assert written == cst_expected()
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "cli settlement refuses a missing journal" {
+    // INV-id: WER-38, WER-34
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-cli-settlement-missing")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/no-such-journal.wg"
+        let outcome: str = try {
+            let _ = settlement_cli_run(path, "")?
+            "ok"
+        } catch {
+            SettlementCliError.Unreadable => "unreadable",
+            SettlementCliError.Corrupt => "corrupt",
+            SettlementCliError.WriteFailed => "write-failed",
+        }
+        assert outcome == "unreadable"
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "cli settlement refuses a corrupt journal" {
+    // INV-id: WER-38, WER-34
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-cli-settlement-corrupt")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/settled-corrupt.wg"
+        std.sys.write_text(path, "not a settled journal\n")?
+        let outcome: str = try {
+            let _ = settlement_cli_run(path, "")?
+            "ok"
+        } catch {
+            SettlementCliError.Unreadable => "unreadable",
+            SettlementCliError.Corrupt => "corrupt",
+            SettlementCliError.WriteFailed => "write-failed",
+        }
+        assert outcome == "corrupt"
+        let usd: str = "WEREGILD-STORE\t1\n@settled\nCUR\tUSD\nUNAPPLIED\t0\nSETTLES\t0\nFEES\t0\n"
+        let usd_path = "${dir}/settled-usd.wg"
+        std.sys.write_text(usd_path, usd)?
+        let usd_outcome: str = try {
+            let _ = settlement_cli_run(usd_path, "")?
+            "ok"
+        } catch {
+            SettlementCliError.Unreadable => "unreadable",
+            SettlementCliError.Corrupt => "corrupt",
+            SettlementCliError.WriteFailed => "write-failed",
+        }
+        assert usd_outcome == "corrupt"
+    } catch {
+        _ => assert false
+    }
+    }
+}

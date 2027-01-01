@@ -386,9 +386,10 @@ Infallible: `encode_money`, `encode_line_item`, `encode_totals`, `encode_invoice
 | `invoice_doc` | `{ decimal.InvalidScale, std.Overflow }` | Totals and line nets overflow/scale. |
 | `statement_doc` | `{ std.Malformed, decimal.InvalidScale }` | A control character (< 0x20 or 0x7F), an empty field or a field over its byte budget (customer 200, invoice number 64, bucket label 32), a malformed `as_of` date, or an ageing report whose buckets do not sum to `total_minor`; `decimal.InvalidScale` only for a custom currency whose minor units exceed 28. |
 | `decode_statement` | `{ std.json.Bad, std.Malformed }` | JSON syntax/type error, a missing or extra field or a wrong field type is `std.json.Bad`; an input over 4 MiB, an empty or over-200-byte customer, a control character (< 0x20 or 0x7F) in the customer or any line, a malformed `as_of` date or an unknown currency code is `std.Malformed`. |
+| `settlement_statement_text` | none | Infallible: a settlement statement is a rendering of the journal's `Settlement` and `FeeRecord` rows with the EUR money format, a settlement with no fee record prints `0.00`, and the running totals saturate at the `i64` bounds instead of trapping. |
 | `run` | `{ weregild.invoice.InvoiceError, decimal.InvalidScale, std.Overflow }` | `EmptyInvoice` (no lines), `MissingNumber` (empty number), or arithmetic overflow while issuing/totalling the invoice. A failed run records nothing in the book. |
 
-Infallible: `derive_key`, `encode_statement` (which carries a `{ ... }` `ensures`).
+Infallible: `derive_key`, `encode_statement` (which carries a `{ ... }` `ensures`), `settlement_statement_text`.
 
 ### `weregild.store` (credit ledger)
 
@@ -602,6 +603,10 @@ the echo is truncated to 64 characters plus `...`.
 | `fx` | `std.DivByZero` | `fx error: zero exchange rate` |
 | `fx` | `std.Overflow` | `fx error: amount out of range '<amount>'` |
 | `invoice` | `std.sys.IoError` (e.g. unwritable `--out`; write is atomic) | process exits `1` |
+| `settlement` | missing or unreadable `--journal` file | `settlement error: cannot read settled journal '<path>'` |
+| `settlement` | journal the loader refuses (`std.Malformed`: corrupt, truncated, foreign currency) | `settlement error: corrupt settled journal '<path>'` |
+| `settlement` | `--out` write failed (`std.sys.IoError`; write is atomic) | `settlement error: cannot write settlement statement '<path>'` |
+| `settlement` | no `--journal` given | aorte usage error, exit `2` |
 
 Example handling from a shell caller: check the process exit status first; on failure the
 `tax error:`/`fx error:` line on stdout names the input that was rejected.

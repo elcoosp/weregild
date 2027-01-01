@@ -1,0 +1,103 @@
+namespace weregild.billing
+
+// WER-38 / WER-34 — the settlement statement that reads the @settled journal: one line per
+// settlement with gross, paid, outstanding and the fee recorded for it (0.00 when the
+// settlement has no FeeRecord), the totals line and the unapplied amount.
+
+priv fn sst_journal(move settlements: Vec<weregild.Settlement>, move fees: Vec<weregild.FeeRecord>, unapplied_minor: i64) -> weregild.SettledJournal {
+    weregild.SettledJournal {
+        reconciliation: weregild.Reconciliation { settlements: settlements, unapplied_minor: unapplied_minor },
+        fees: fees
+    }
+}
+
+priv fn sst_settlement(number: str, gross_minor: i64, paid_minor: i64) -> weregild.Settlement {
+    weregild.Settlement {
+        number: number.clone(),
+        gross_minor: gross_minor,
+        paid_minor: paid_minor,
+        outstanding_minor: gross_minor - paid_minor
+    }
+}
+
+// INV-A (100.00 gross, 97.10 paid) carries the 2.90 fee of a 2.90% processor; INV-B
+// (50.00 gross, paid in full) carries a 1.45 fee of its own.
+priv fn sst_fee_journal() -> weregild.SettledJournal {
+    let settlements: Vec<weregild.Settlement> = Vec.new<weregild.Settlement>()
+    settlements.push(sst_settlement("INV-A", 10000i64, 9710i64))
+    settlements.push(sst_settlement("INV-B", 5000i64, 5000i64))
+    let fees: Vec<weregild.FeeRecord> = Vec.new<weregild.FeeRecord>()
+    fees.push(weregild.FeeRecord { invoice_number: "INV-A", fee_minor: 290i64 })
+    fees.push(weregild.FeeRecord { invoice_number: "INV-B", fee_minor: 145i64 })
+    sst_journal(move settlements, move fees, 0i64)
+}
+
+test "settlement statement prints the fee column for a journal with fees" {
+    // INV-id: WER-38, WER-34
+    let text: str = weregild.billing.settlement_statement_text(sst_fee_journal())
+    assert text == "SETTLEMENT STATEMENT\nCurrency: EUR\nINV-A gross=EUR 100.00 paid=EUR 97.10 outstanding=EUR 2.90 fee=EUR 2.90\nINV-B gross=EUR 50.00 paid=EUR 50.00 outstanding=EUR 0.00 fee=EUR 1.45\nTotals: gross=EUR 150.00 paid=EUR 147.10 outstanding=EUR 2.90 fees=EUR 4.35\nUnapplied: EUR 0.00\n"
+    assert text.contains("INV-A gross=EUR 100.00 paid=EUR 97.10 outstanding=EUR 2.90 fee=EUR 2.90")
+    assert text.contains("INV-B gross=EUR 50.00 paid=EUR 50.00 outstanding=EUR 0.00 fee=EUR 1.45")
+    assert text.ends_with("Unapplied: EUR 0.00\n")
+}
+
+test "settlement statement shows 0.00 for a settlement with no fee record" {
+    // INV-id: WER-38, WER-34
+    let settlements: Vec<weregild.Settlement> = Vec.new<weregild.Settlement>()
+    settlements.push(sst_settlement("INV-A", 10000i64, 9710i64))
+    settlements.push(sst_settlement("INV-B", 5000i64, 5000i64))
+    let fees: Vec<weregild.FeeRecord> = Vec.new<weregild.FeeRecord>()
+    fees.push(weregild.FeeRecord { invoice_number: "INV-A", fee_minor: 290i64 })
+    let text: str = weregild.billing.settlement_statement_text(sst_journal(move settlements, move fees, 0i64))
+    assert text.contains("INV-A gross=EUR 100.00 paid=EUR 97.10 outstanding=EUR 2.90 fee=EUR 2.90\n")
+    assert text.contains("INV-B gross=EUR 50.00 paid=EUR 50.00 outstanding=EUR 0.00 fee=EUR 0.00\n")
+    assert text.contains("fees=EUR 2.90\n")
+    assert text == "SETTLEMENT STATEMENT\nCurrency: EUR\nINV-A gross=EUR 100.00 paid=EUR 97.10 outstanding=EUR 2.90 fee=EUR 2.90\nINV-B gross=EUR 50.00 paid=EUR 50.00 outstanding=EUR 0.00 fee=EUR 0.00\nTotals: gross=EUR 150.00 paid=EUR 147.10 outstanding=EUR 2.90 fees=EUR 2.90\nUnapplied: EUR 0.00\n"
+}
+
+test "settlement statement totals add up over the settlements" {
+    // INV-id: WER-38, WER-34
+    let journal: weregild.SettledJournal = sst_fee_journal()
+    let text: str = weregild.billing.settlement_statement_text(journal)
+    let gross: i64 = 10000i64 + 5000i64
+    let paid: i64 = 9710i64 + 5000i64
+    let outstanding: i64 = 290i64 + 0i64
+    let fees: i64 = 290i64 + 145i64
+    assert gross == 15000i64
+    assert paid == 14710i64
+    assert outstanding == 290i64
+    assert fees == 435i64
+    let again: str = weregild.billing.settlement_statement_text(journal)
+    assert again == text
+    let eur: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.from_minor(gross, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+    let paid_m: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.from_minor(paid, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+    let out_m: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.from_minor(outstanding, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+    let fee_m: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.from_minor(fees, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+    assert text.contains("Totals: gross=${weregild.money.Money.format(eur)} paid=${weregild.money.Money.format(paid_m)} outstanding=${weregild.money.Money.format(out_m)} fees=${weregild.money.Money.format(fee_m)}\n")
+    let unapplied: Vec<weregild.Settlement> = Vec.new<weregild.Settlement>()
+    unapplied.push(sst_settlement("INV-A", 10000i64, 9710i64))
+    let no_fees: Vec<weregild.FeeRecord> = Vec.new<weregild.FeeRecord>()
+    let extra: str = weregild.billing.settlement_statement_text(sst_journal(move unapplied, move no_fees, 364i64))
+    assert extra.ends_with("Totals: gross=EUR 100.00 paid=EUR 97.10 outstanding=EUR 2.90 fees=EUR 0.00\nUnapplied: EUR 3.64\n")
+}
+
+test "settlement statement totals saturate instead of trapping at the i64 ceiling" {
+    // INV-id: WER-38, WER-34
+    let settlements: Vec<weregild.Settlement> = Vec.new<weregild.Settlement>()
+    settlements.push(sst_settlement("INV-MAX", 9223372036854775807i64, 0i64))
+    settlements.push(sst_settlement("INV-MAX-2", 9223372036854775807i64, 0i64))
+    let fees: Vec<weregild.FeeRecord> = Vec.new<weregild.FeeRecord>()
+    fees.push(weregild.FeeRecord { invoice_number: "INV-MAX", fee_minor: 9223372036854775807i64 })
+    let text: str = weregild.billing.settlement_statement_text(sst_journal(move settlements, move fees, 0i64))
+    let eur_max: weregild.money.Money<weregild.currency.EUR> = weregild.money.Money.from_minor(9223372036854775807i64, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+    let top: str = weregild.money.Money.format(eur_max)
+    assert text.ends_with("Totals: gross=${top} paid=EUR 0.00 outstanding=${top} fees=${top}\nUnapplied: EUR 0.00\n")
+}
+
+test "settlement statement empty journal prints the header and zeros" {
+    // INV-id: WER-38, WER-34
+    let settlements: Vec<weregild.Settlement> = Vec.new<weregild.Settlement>()
+    let fees: Vec<weregild.FeeRecord> = Vec.new<weregild.FeeRecord>()
+    let text: str = weregild.billing.settlement_statement_text(sst_journal(move settlements, move fees, 0i64))
+    assert text == "SETTLEMENT STATEMENT\nCurrency: EUR\nTotals: gross=EUR 0.00 paid=EUR 0.00 outstanding=EUR 0.00 fees=EUR 0.00\nUnapplied: EUR 0.00\n"
+}

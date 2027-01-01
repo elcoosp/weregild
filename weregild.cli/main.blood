@@ -127,6 +127,13 @@ pub enum Command {
         @cli.Command(long: "json", help: "Print the statement as wire JSON; --out takes precedence")
         json: bool = false,
     },
+    @cli.Command(help: "Print the settlement statement of a settled journal with the fee per invoice")
+    Settlement {
+        @cli.Command(long: "journal", help: "Path to the settled journal file to read")
+        journal: str,
+        @cli.Command(long: "out", help: "Write the statement text to this path; omit to print it", default: "")
+        out: str,
+    },
 }
 
 priv struct CliInvoice {
@@ -1180,6 +1187,30 @@ priv fn dispatch(cmd: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails {
             std.sys.Stdio.write_out(printed)?
             0u8
         },
+        .Settlement { journal, out } => {
+            if journal.len() == 0u64 {
+                std.sys.Stdio.eprintln("settlement error: --journal is required")
+                return 1u8
+            }
+            let printed: str = try {
+                settlement_cli_run(journal, out)?
+            } catch {
+                SettlementCliError.Unreadable => {
+                    std.sys.Stdio.eprintln("settlement error: cannot read settled journal '${echo_arg(journal)}'")
+                    return 1u8
+                },
+                SettlementCliError.Corrupt => {
+                    std.sys.Stdio.eprintln("settlement error: corrupt settled journal '${echo_arg(journal)}'")
+                    return 1u8
+                },
+                SettlementCliError.WriteFailed => {
+                    std.sys.Stdio.eprintln("settlement error: cannot write settlement statement '${echo_arg(out)}'")
+                    return 1u8
+                },
+            }
+            std.sys.Stdio.write_out(printed)?
+            0u8
+        },
     }
 }
 
@@ -1505,6 +1536,48 @@ priv fn journal_cli_text(path: str) -> str needs { std.sys.Fs } fails { RefundIo
     }
     out.push("journal records: ${journal.refunds.len()}\n")
     out
+}
+
+/// Why a `settlement` invocation was refused; each variant carries its own stderr
+/// diagnostic. `Unreadable` is a missing or unreadable journal, `Corrupt` a journal the
+/// loader refuses and `WriteFailed` a `--out` write that could not land.
+@derive(Copy, Eq, Show)
+priv enum SettlementCliError {
+    Unreadable
+    Corrupt
+    WriteFailed
+}
+
+/// Reads the settled journal at `path` (EUR) and returns its settlement statement text
+/// (`weregild.billing.settlement_statement_text`): one `NUMBER gross=... paid=...
+/// outstanding=... fee=...` line per settlement, the `Totals:` line and the `Unapplied:`
+/// line. A missing or unreadable file fails `Unreadable`, a journal the loader refuses
+/// fails `Corrupt`.
+priv fn settlement_cli_text(path: str) -> str needs { std.sys.Fs } fails { SettlementCliError } {
+    let journal: weregild.SettledJournal = try {
+        weregild.store.load_settled_journal(path, move weregild.currency.EUR {})?
+    } catch {
+        std.sys.IoError { .. } => fail SettlementCliError.Unreadable,
+        std.Malformed { .. } => fail SettlementCliError.Corrupt,
+    }
+    weregild.billing.settlement_statement_text(journal)
+}
+
+/// Runs a `settlement` invocation and returns the text it prints. Without `out` that is
+/// the settlement statement text; with `out` the text is written atomically there and the
+/// `wrote settlement statement to` confirmation line is returned instead. A failed write
+/// fails `WriteFailed`.
+priv fn settlement_cli_run(path: str, out: str) -> str needs { std.sys.Fs } fails { SettlementCliError } {
+    let text: str = settlement_cli_text(path)?
+    if out.len() == 0u64 {
+        return text
+    }
+    try {
+        std.sys.Fs.write_atomic(out, std.bytes.of_str(text))?
+    } catch {
+        std.sys.IoError { .. } => fail SettlementCliError.WriteFailed,
+    }
+    "wrote settlement statement to ${path_text(out)}\n"
 }
 
 /// Sanitises a path for a diagnostic line: control characters become `?`, no truncation.

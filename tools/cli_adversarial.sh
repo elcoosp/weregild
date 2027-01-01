@@ -247,6 +247,16 @@ check "statement refuses a bad as-of date" 1 "statement error:" statement --csv 
 check "statement refuses a blank customer" 1 "statement error:" statement --csv "$WORK/aging.csv" --as-of 2026-06-01 --customer ""
 check "statement refuses a control character in the customer" 1 "statement error:" statement --csv "$WORK/aging.csv" --as-of 2026-06-01 --customer "$(printf 'Acme\tGmbH')"
 
+printf 'WEREGILD-STORE\t1\n@settled\nCUR\tEUR\nUNAPPLIED\t364\nSETTLES\t2\nSETTLE\tINV-A\t10000\t9710\t290\nSETTLE\tINV-B\t5000\t5000\t0\nFEES\t1\nFEE\tINV-A\t290\n' > "$WORK/settled.wg"
+printf 'not a settled journal\n' > "$WORK/settled-corrupt.wg"
+check "settlement prints one line per settlement with its fee" 0 "INV-A gross=EUR 100.00 paid=EUR 97.10 outstanding=EUR 2.90 fee=EUR 2.90" settlement --journal "$WORK/settled.wg"
+check "settlement prints the unapplied amount" 0 "Unapplied: EUR 3.64" settlement --journal "$WORK/settled.wg"
+check "settlement --out writes the statement text" 0 "wrote settlement statement to $WORK/settled.txt" settlement --journal "$WORK/settled.wg" --out "$WORK/settled.txt"
+check_text_file "settlement text file carries the zero fee row" "INV-B gross=EUR 50.00 paid=EUR 50.00 outstanding=EUR 0.00 fee=EUR 0.00" "$WORK/settled.txt"
+check "settlement refuses a missing journal" 1 "settlement error:" settlement --journal "$WORK/no-such-settled.wg"
+check "settlement refuses a corrupt journal" 1 "settlement error:" settlement --journal "$WORK/settled-corrupt.wg"
+check "settlement without --journal is a usage error" 2 "required arguments" settlement
+
 echo "cli adversarial: ${PASS} passed, ${FAIL} failed"
 
 if [ "$FAIL" -ne 0 ]; then

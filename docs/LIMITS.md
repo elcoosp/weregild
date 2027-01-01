@@ -380,3 +380,15 @@ It computes no dunning, no interest or late fees, no due dates and no reminder s
 it does not check that the settlements and the ageing report describe the same invoices —
 the caller supplies both. A report whose buckets do not sum to its `total_minor` is refused
 `std.Malformed`.
+
+## Wave 89 — the settlement statement reads the journal as given
+
+`weregild.billing.settlement_statement_text` and the `weregild settlement` command render
+the journal's `Settlement` rows and `FeeRecord` rows as text: the fee column is the fee
+recorded for that invoice, `0.00` when the settlement has no `FeeRecord`, and the
+`Totals:` line sums gross, paid, outstanding and fees over the settlements (the running
+totals saturate at the `i64` bounds rather than trapping). It is EUR only, it does not
+re-derive the fee from a rate or check it against the payments, it prints the invoice
+numbers verbatim (the loader already refuses control bytes and tabs) and it has no
+customer, date or ageing sections — the customer statement (`WER-34`, `WER-40`) carries
+those from an ageing CSV instead. The statement is a rendering, not a reconciliation.

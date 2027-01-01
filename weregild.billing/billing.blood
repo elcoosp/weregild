@@ -367,6 +367,70 @@ pub fn statement_text(doc: StatementDoc) -> str {
     out
 }
 
+/// The EUR minor-unit money format of the settlement statement:
+/// `weregild.money.Money.format`, the same formatting the customer statement uses.
+/// EUR has two minor digits, so `statement_money` cannot refuse; the zero fallback keeps
+/// the function total.
+priv fn settlement_money(minor: i64) -> str {
+    statement_money(minor, move weregild.currency.EUR {}) catch {
+        decimal.InvalidScale { .. } => "EUR 0.00"
+    }
+}
+
+/// A total that never traps: `a + b`, saturated at the `i64` bounds, so summing a journal
+/// whose rows each fit `i64` cannot overflow the statement.
+priv fn settlement_add(a: i64, b: i64) -> i64 {
+    if b > 0i64 && a > 9223372036854775807i64 - b {
+        return 9223372036854775807i64
+    }
+    if b < 0i64 && a < -9223372036854775807i64 - 1i64 - b {
+        return -9223372036854775807i64 - 1i64
+    }
+    a + b
+}
+
+/// The fee recorded for `number`: the total of the `FeeRecord`s naming that invoice, zero
+/// when the settlement carries no fee record.
+priv fn settlement_fee(fees: [weregild.FeeRecord], number: str) -> i64 {
+    let total: i64 = 0i64
+    for rec in fees {
+        if rec.invoice_number == number {
+            total = settlement_add(total, rec.fee_minor)
+        }
+    }
+    total
+}
+
+/// The settlement statement of a `SettledJournal` (`WER-38`, `WER-34`): a `SETTLEMENT
+/// STATEMENT` banner and `Currency: EUR` header, one line per settlement (`NUMBER
+/// gross=... paid=... outstanding=... fee=...`, the fee being the `FeeRecord` recorded for
+/// that invoice and `0.00` when the settlement has none), a `Totals:` line summing gross,
+/// paid, outstanding and fees over every settlement, and the `Unapplied:` line. Every amount
+/// is rendered with the statement's EUR money format, every line ends in `\n`, the result
+/// depends only on the journal and nothing is refused because the types are already
+/// validated. The running totals saturate at the `i64` bounds instead of trapping. An empty
+/// journal prints the header, zero totals and the unapplied amount.
+pub fn settlement_statement_text(journal: weregild.SettledJournal) -> str {
+    let weregild.SettledJournal { reconciliation, fees } = journal
+    let out: str = "SETTLEMENT STATEMENT\nCurrency: EUR\n"
+    let gross_total: i64 = 0i64
+    let paid_total: i64 = 0i64
+    let outstanding_total: i64 = 0i64
+    let fee_total: i64 = 0i64
+    let fee_rows: [weregild.FeeRecord] = fees.view_of()
+    for st in reconciliation.settlements {
+        let fee: i64 = settlement_fee(fee_rows, st.number)
+        gross_total = settlement_add(gross_total, st.gross_minor)
+        paid_total = settlement_add(paid_total, st.paid_minor)
+        outstanding_total = settlement_add(outstanding_total, st.outstanding_minor)
+        fee_total = settlement_add(fee_total, fee)
+        out.push("${st.number} gross=${settlement_money(st.gross_minor)} paid=${settlement_money(st.paid_minor)} outstanding=${settlement_money(st.outstanding_minor)} fee=${settlement_money(fee)}\n")
+    }
+    out.push("Totals: gross=${settlement_money(gross_total)} paid=${settlement_money(paid_total)} outstanding=${settlement_money(outstanding_total)} fees=${settlement_money(fee_total)}\n")
+    out.push("Unapplied: ${settlement_money(reconciliation.unapplied_minor)}\n")
+    out
+}
+
 /// JSON wire form of a statement (`WER-34`, `WER-40`): the same five fields as
 /// `StatementDoc`, in fixed order, with escaped strings carried verbatim.
 @derive(std.Json)
