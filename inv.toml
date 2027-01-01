@@ -71,11 +71,12 @@ id = "WER-06"
 statement = "Single rounding: every money operation rounds once directly into the currency's minor unit with the declared Rounding mode; ties and half-cases are exact; parse is exact (no silent rounding)."
 tier = "T3"
 target = "T3"
-mechanism = "pkg/decimal mul_rounded/div_rounded + exhaustive small-domain differential against weregild.model integer rounding; z3 SMT-LIB2 unbounded QF_NIA proof of half-even ties/error bound and monotonicity (proof/smt/, docs/SMT_PROOFS.md) + bounded differential against pkg/decimal"
+mechanism = "pkg/decimal mul_rounded/div_rounded + exhaustive small-domain differential against weregild.model integer rounding; z3 SMT-LIB2 unbounded QF_NIA proof of half-even ties/error bound and monotonicity (proof/smt/, docs/SMT_PROOFS.md) + bounded differential against pkg/decimal; TLA+ single-rounding money model specs/weregild_single_rounding.tla (gate tools/tla_single_rounding.sh, 7 configs) checks direct single rounding of rescale/mul/div, exact tie direction, parse rejecting excess digits without rounding, output scale and format digits equal to the currency minor units and determinism against an independent rounding/parse oracle, with double-rounding, tie-wrong-direction, wrong-scale, parse-rounds, ceil-floor-swapped and oracle-non-identity mutants"
 artifact = "proof/wer06_rounding.json"
 artifact_hash = "sha256:9e1100970c47b4974f690a2c3a8b3692dc993ff16d41dcebc0bec72d4ba8ef70"
 gate = "G0"
 status = "proven"
+extra_artifacts = ["proof/tla_single_rounding.json"]
 extra_artifacts = ["proof/smt/wer06_rounding_half_even.smt2", "proof/smt/wer06_rounding_monotonic.smt2"]
 
 [[inv]]

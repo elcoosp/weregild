@@ -58,6 +58,7 @@ cancelled).
 | G-TLA-USAGE-TIERS | TLA+ usage aggregation and tier rating model: half-open window sums, graduated slice pricing, volume reached-tier pricing and boundary mutants against an independent oracle (7 configs; `docs/TLA_USAGE_TIERS.md`) | pass |
 | G-TLA-OVERFLOW | TLA+ arithmetic overflow model: checked-add bounds and boundary behaviour (7 configs; `docs/TLA_OVERFLOW.md`) | pass |
 | G-TLA-PDF | TLA+ PDF well-formedness model: %PDF-1.7 header, %%EOF, byte-accurate xref offsets and pointers, /Count, /Kids, /Contents refs, /Length, exact subtotal/tax/total lines, determinism and independently re-derived validator oracles (15 configs; `docs/TLA_PDF.md`) | pass |
+| G-TLA-SINGLE-ROUNDING | TLA+ single-rounding money model: one direct rounding into minor units, exact ties, exact parse without silent rounding, output scale equals currency and output determinism against an independent oracle (7 configs; `docs/TLA_SINGLE_ROUNDING.md`) | pass |
 
 ## Test totals
 
