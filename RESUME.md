@@ -1,14 +1,13 @@
 # weregild — RESUME (read this first after the machine is back)
 
 Local project at `~/Documents/Repos/weregild`, remote `origin` =
-`https://github.com/elcoosp/weregild` (PRIVATE; no PRs, no issues, Louis pushes himself).
+`https://github.com/elcoosp/weregild` (PUBLIC since 2027-01-01; still no PRs or issues — Louis pushes).
 Toolchain: `export PATH="$HOME/.blood/bin:$PATH"` (Blood 0.0.29); z3 at `/opt/homebrew/bin/z3`.
 
 ## Where we are
 
-- HEAD: `main` at wave 90 (settled-journal wire codec, settlement-statement benchmark row,
-  cycle-geometry TLA+ model); working tree clean, pushed; tag `v0.1.0` (release 0.1.0,
-  predates waves 26–90). Ten workspace members: `weregild`, `weregild.model`,
+- HEAD: `main` at wave 102 + release 0.1.1; tag `v0.1.1` at `47ba53c`, repository
+  **public** since 2027-01-01, GitHub release v0.1.1 published. Ten workspace members: `weregild`, `weregild.model`,
   `weregild.bench`, `weregild.gates`, `weregild.pdf`, `weregild.cli`, `weregild.billing`,
   `weregild.store`, `weregild.fuzz`, `examples`.
 - Registry: `inv.toml` 40 invariants (WER-01..WER-40). 922 tests, 226/226 API coverage,

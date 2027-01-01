@@ -84,14 +84,13 @@ against the current tree (922 tests); every ticked line names the file or comman
 
 ## Publish state
 
-- [x] Repository `elcoosp/weregild` exists and is **private**; `main` and the tag
-      `v0.1.0` are pushed.
-- [ ] **A tag on the shipping tree.** `v0.1.0` is 247 commits behind `main`; the release
-      of the current tree needs a new tag (`v0.1.1`) and a version bump in
-      `weregild/weregild.blood` plus the top `CHANGELOG.md` entry.
-- [ ] **A GitHub release object** for that tag (`gh release create`); notes can be the
-      `CHANGELOG.md` section.
-- [ ] **Visibility** — the repository is private; making it public is a held decision.
+- [x] **0.1.1 shipped** (2027-01-01, on Louis's ruling): version bumped in every package
+      and `VERSION` constant, `CHANGELOG.md` 0.1.1 heading with the documented limits, the
+      README limits section, the 53-step gate green at `47ba53c`, tag `v0.1.1` pushed.
+- [x] **GitHub release** `v0.1.1` — https://github.com/elcoosp/weregild/releases/tag/v0.1.1
+      — notes carry the changelog section and the verification line.
+- [x] **Visibility**: `elcoosp/weregild` is **public** (verified: the API and the raw
+      README answer 200 unauthenticated); `main` and both tags are pushed.
 - [ ] **GitHub Actions** — runs are created and every job fails to start on account
       billing (checked 2027-01-01, run 53107637988, 3 s, 0 steps). The local
       `tools/ci.sh --with-cli` run is the record of truth until that is restored.
