@@ -85,7 +85,7 @@ test "statement wire golden shape and exact round trip" {
     // INV-id: WER-34, WER-40
     let doc: weregild.billing.StatementDoc = sw_doc()
     let json: str = weregild.billing.encode_statement(doc)
-    assert json == "{\"customer\":\"Acme GmbH\",\"as_of\":\"2026-06-01\",\"currency\":\"EUR\",\"lines\":[\"INV-1 gross=EUR 100.00 paid=EUR 40.00 outstanding=EUR 60.00\"],\"totals\":[\"current: EUR 60.00 (1)\",\"Total outstanding: EUR 60.00\",\"Unreconciled: EUR 2.50\"]}"
+    assert json == "{\"schema\":1,\"customer\":\"Acme GmbH\",\"as_of\":\"2026-06-01\",\"currency\":\"EUR\",\"lines\":[\"INV-1 gross=EUR 100.00 paid=EUR 40.00 outstanding=EUR 60.00\"],\"totals\":[\"current: EUR 60.00 (1)\",\"Total outstanding: EUR 60.00\",\"Unreconciled: EUR 2.50\"]}"
     let back: weregild.billing.StatementDoc = weregild.billing.decode_statement(json) ?? sw_empty_doc()
     assert sw_same(doc, back)
     assert weregild.billing.statement_text(back) == weregild.billing.statement_text(doc)
@@ -116,74 +116,99 @@ test "statement wire escaped free text survives round trip" {
 
 test "statement wire refuses empty and over-long customer" {
     // INV-id: WER-34, WER-40
-    let empty: str = "{\"customer\":\"\",\"as_of\":\"2026-06-01\",\"currency\":\"EUR\",\"lines\":[],\"totals\":[]}"
+    let empty: str = "{\"schema\":1,\"customer\":\"\",\"as_of\":\"2026-06-01\",\"currency\":\"EUR\",\"lines\":[],\"totals\":[]}"
     assert sw_rejects(empty)
     let long_name: str = sw_repeat("x", 201u64)
-    let over: str = "{\"customer\":\"${long_name}\",\"as_of\":\"2026-06-01\",\"currency\":\"EUR\",\"lines\":[],\"totals\":[]}"
+    let over: str = "{\"schema\":1,\"customer\":\"${long_name}\",\"as_of\":\"2026-06-01\",\"currency\":\"EUR\",\"lines\":[],\"totals\":[]}"
     assert sw_rejects(over)
-    let exact: str = "{\"customer\":\"${sw_repeat("x", 200u64)}\",\"as_of\":\"2026-06-01\",\"currency\":\"EUR\",\"lines\":[],\"totals\":[]}"
+    let exact: str = "{\"schema\":1,\"customer\":\"${sw_repeat("x", 200u64)}\",\"as_of\":\"2026-06-01\",\"currency\":\"EUR\",\"lines\":[],\"totals\":[]}"
     let ok: weregild.billing.StatementDoc = weregild.billing.decode_statement(exact) ?? sw_empty_doc()
     assert ok.customer.len() == 200u64
 }
 
 test "statement wire refuses a control character in customer or line" {
     // INV-id: WER-34, WER-40
-    let bad_customer: str = "{\"customer\":\"Acme\\nGmbH\",\"as_of\":\"2026-06-01\",\"currency\":\"EUR\",\"lines\":[],\"totals\":[]}"
+    let bad_customer: str = "{\"schema\":1,\"customer\":\"Acme\\nGmbH\",\"as_of\":\"2026-06-01\",\"currency\":\"EUR\",\"lines\":[],\"totals\":[]}"
     assert sw_rejects(bad_customer)
-    let bad_line: str = "{\"customer\":\"Acme GmbH\",\"as_of\":\"2026-06-01\",\"currency\":\"EUR\",\"lines\":[\"bad\\tline\"],\"totals\":[]}"
+    let bad_line: str = "{\"schema\":1,\"customer\":\"Acme GmbH\",\"as_of\":\"2026-06-01\",\"currency\":\"EUR\",\"lines\":[\"bad\\tline\"],\"totals\":[]}"
     assert sw_rejects(bad_line)
-    let bad_total: str = "{\"customer\":\"Acme GmbH\",\"as_of\":\"2026-06-01\",\"currency\":\"EUR\",\"lines\":[],\"totals\":[\"bad\\u0001total\"]}"
+    let bad_total: str = "{\"schema\":1,\"customer\":\"Acme GmbH\",\"as_of\":\"2026-06-01\",\"currency\":\"EUR\",\"lines\":[],\"totals\":[\"bad\\u0001total\"]}"
     assert sw_rejects(bad_total)
 }
 
 test "statement wire refuses a malformed as_of date" {
     // INV-id: WER-34, WER-40
-    let feb30: str = "{\"customer\":\"Acme GmbH\",\"as_of\":\"2026-02-30\",\"currency\":\"EUR\",\"lines\":[],\"totals\":[]}"
+    let feb30: str = "{\"schema\":1,\"customer\":\"Acme GmbH\",\"as_of\":\"2026-02-30\",\"currency\":\"EUR\",\"lines\":[],\"totals\":[]}"
     assert sw_rejects(feb30)
-    let short: str = "{\"customer\":\"Acme GmbH\",\"as_of\":\"2026-6-1\",\"currency\":\"EUR\",\"lines\":[],\"totals\":[]}"
+    let short: str = "{\"schema\":1,\"customer\":\"Acme GmbH\",\"as_of\":\"2026-6-1\",\"currency\":\"EUR\",\"lines\":[],\"totals\":[]}"
     assert sw_rejects(short)
-    let empty: str = "{\"customer\":\"Acme GmbH\",\"as_of\":\"\",\"currency\":\"EUR\",\"lines\":[],\"totals\":[]}"
+    let empty: str = "{\"schema\":1,\"customer\":\"Acme GmbH\",\"as_of\":\"\",\"currency\":\"EUR\",\"lines\":[],\"totals\":[]}"
     assert sw_rejects(empty)
 }
 
 test "statement wire refuses an unknown currency code" {
     // INV-id: WER-34, WER-40
-    let unknown: str = "{\"customer\":\"Acme GmbH\",\"as_of\":\"2026-06-01\",\"currency\":\"XYZ\",\"lines\":[],\"totals\":[]}"
+    let unknown: str = "{\"schema\":1,\"customer\":\"Acme GmbH\",\"as_of\":\"2026-06-01\",\"currency\":\"XYZ\",\"lines\":[],\"totals\":[]}"
     assert sw_rejects(unknown)
-    let none: str = "{\"customer\":\"Acme GmbH\",\"as_of\":\"2026-06-01\",\"currency\":\"\",\"lines\":[],\"totals\":[]}"
+    let none: str = "{\"schema\":1,\"customer\":\"Acme GmbH\",\"as_of\":\"2026-06-01\",\"currency\":\"\",\"lines\":[],\"totals\":[]}"
     assert sw_rejects(none)
-    let jpy: str = "{\"customer\":\"Acme GmbH\",\"as_of\":\"2026-06-01\",\"currency\":\"JPY\",\"lines\":[],\"totals\":[]}"
+    let jpy: str = "{\"schema\":1,\"customer\":\"Acme GmbH\",\"as_of\":\"2026-06-01\",\"currency\":\"JPY\",\"lines\":[],\"totals\":[]}"
     let ok: weregild.billing.StatementDoc = weregild.billing.decode_statement(jpy) ?? sw_empty_doc()
     assert ok.currency == "JPY"
 }
 
 test "statement wire refuses missing and extra fields" {
     // INV-id: WER-34, WER-40
-    let missing: str = "{\"customer\":\"Acme GmbH\",\"as_of\":\"2026-06-01\",\"currency\":\"EUR\",\"lines\":[]}"
+    let missing: str = "{\"schema\":1,\"customer\":\"Acme GmbH\",\"as_of\":\"2026-06-01\",\"currency\":\"EUR\",\"lines\":[]}"
     assert sw_rejects(missing)
-    let extra: str = "{\"customer\":\"Acme GmbH\",\"as_of\":\"2026-06-01\",\"currency\":\"EUR\",\"lines\":[],\"totals\":[],\"extra\":\"x\"}"
+    let extra: str = "{\"schema\":1,\"customer\":\"Acme GmbH\",\"as_of\":\"2026-06-01\",\"currency\":\"EUR\",\"lines\":[],\"totals\":[],\"extra\":\"x\"}"
     assert sw_rejects(extra)
 }
 
 test "statement wire refuses a wrong field type" {
     // INV-id: WER-34, WER-40
-    let number_customer: str = "{\"customer\":5,\"as_of\":\"2026-06-01\",\"currency\":\"EUR\",\"lines\":[],\"totals\":[]}"
+    let number_customer: str = "{\"schema\":1,\"customer\":5,\"as_of\":\"2026-06-01\",\"currency\":\"EUR\",\"lines\":[],\"totals\":[]}"
     assert sw_rejects(number_customer)
-    let string_lines: str = "{\"customer\":\"Acme GmbH\",\"as_of\":\"2026-06-01\",\"currency\":\"EUR\",\"lines\":\"none\",\"totals\":[]}"
+    let string_lines: str = "{\"schema\":1,\"customer\":\"Acme GmbH\",\"as_of\":\"2026-06-01\",\"currency\":\"EUR\",\"lines\":\"none\",\"totals\":[]}"
     assert sw_rejects(string_lines)
-    let object_totals: str = "{\"customer\":\"Acme GmbH\",\"as_of\":\"2026-06-01\",\"currency\":\"EUR\",\"lines\":[],\"totals\":{}}"
+    let object_totals: str = "{\"schema\":1,\"customer\":\"Acme GmbH\",\"as_of\":\"2026-06-01\",\"currency\":\"EUR\",\"lines\":[],\"totals\":{}}"
     assert sw_rejects(object_totals)
 }
 
 test "statement wire refuses a document over four MiB" {
     // INV-id: WER-34, WER-40
     let huge: str = sw_repeat("A", 4194304u64)
-    let over: str = "{\"customer\":\"Acme GmbH\",\"as_of\":\"2026-06-01\",\"currency\":\"EUR\",\"lines\":[\"${huge}\"],\"totals\":[]}"
+    let over: str = "{\"schema\":1,\"customer\":\"Acme GmbH\",\"as_of\":\"2026-06-01\",\"currency\":\"EUR\",\"lines\":[\"${huge}\"],\"totals\":[]}"
     assert over.len() > 4194304u64
     assert sw_rejects(over)
-    let at_cap: str = "{\"customer\":\"Acme GmbH\",\"as_of\":\"2026-06-01\",\"currency\":\"EUR\",\"lines\":[\"${sw_repeat("A", 4000000u64)}\"],\"totals\":[]}"
+    let at_cap: str = "{\"schema\":1,\"customer\":\"Acme GmbH\",\"as_of\":\"2026-06-01\",\"currency\":\"EUR\",\"lines\":[\"${sw_repeat("A", 4000000u64)}\"],\"totals\":[]}"
     assert at_cap.len() < 4194304u64
     let ok: weregild.billing.StatementDoc = weregild.billing.decode_statement(at_cap) ?? sw_empty_doc()
     assert ok.lines.len() == 1u64
     assert ok.lines[0u64].len() == 4000000u64
+}
+
+priv fn sw_version_malformed(json: str) -> bool {
+    try {
+        let _ = weregild.billing.decode_statement(json)?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+        std.json.Bad { .. } => false,
+    }
+}
+
+test "statement wire refuses a missing non-integer or unknown schema version" {
+    // INV-id: WER-34, WER-40
+    let tail = "\"customer\":\"Acme GmbH\",\"as_of\":\"2026-06-01\",\"currency\":\"EUR\",\"lines\":[],\"totals\":[]}"
+    // Missing schema in a document that otherwise decodes.
+    assert sw_version_malformed("{${tail}")
+    // A string schema is not the integer version.
+    assert sw_version_malformed("{\"schema\":\"1\",${tail}")
+    // Unknown versions: one below, zero, one above.
+    assert sw_version_malformed("{\"schema\":-1,${tail}")
+    assert sw_version_malformed("{\"schema\":0,${tail}")
+    assert sw_version_malformed("{\"schema\":2,${tail}")
+    // Version 1 is the only accepted schema.
+    assert !sw_rejects("{\"schema\":1,${tail}")
 }
