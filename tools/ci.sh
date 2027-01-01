@@ -9,7 +9,7 @@
 #
 # Requires Blood 0.0.29 on PATH (or in $HOME/.blood/bin), z3 for proof/smt/run.sh and
 # tools/tla_idempotency.sh, tools/tla_credit_ledger.sh, tools/tla_settlement.sh,
-# tools/tla_billing_run.sh, tools/tla_refund.sh, tools/tla_lifecycle.sh, tools/tla_usage_idempotency.sh, tools/tla_audit_chain.sh, tools/tla_allocation.sh, tools/tla_vat.sh (sTLA+ TLC pinned by the Captain).
+# tools/tla_billing_run.sh, tools/tla_refund.sh, tools/tla_lifecycle.sh, tools/tla_usage_idempotency.sh, tools/tla_audit_chain.sh, tools/tla_allocation.sh, tools/tla_vat.sh, tools/tla_store_lock.sh (sTLA+ TLC pinned by the Captain).
 
 set -euo pipefail
 
@@ -116,6 +116,7 @@ run_step "TLA+ usage idempotency model" bash tools/tla_usage_idempotency.sh
 run_step "TLA+ audit chain model" bash tools/tla_audit_chain.sh
 run_step "TLA+ allocation model" bash tools/tla_allocation.sh
 run_step "TLA+ VAT table model" bash tools/tla_vat.sh
+run_step "TLA+ store lock model" bash tools/tla_store_lock.sh
 
 if [ "$WITH_BENCH" -eq 1 ]; then
     run_step "benchmark compare" "${BLOOD[@]}" bench weregild.bench \

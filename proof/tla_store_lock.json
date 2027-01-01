@@ -1,0 +1,41 @@
+{
+  "gate": "TLA-STORE-LOCK",
+  "content": "TLA+ model of weregild store single-writer lock (WER-39) over two holder identities, a lock existence bit, a holder set, the lock_is_held observation and an independent holder-count oracle: at most one holder, lock/holder consistency, accurate reporting, failed-acquire no-mutation, idempotent release and oracle agreement",
+  "date": "2027-01-01",
+  "toolchain": "0.0.29",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-39"],
+  "evidence": {
+    "gate": "tools/tla_store_lock.sh (exit 0; 7 configs)",
+    "model": "specs/weregild_store_lock.tla",
+    "configs": [
+      "specs/weregild_store_lock.cfg",
+      "specs/weregild_store_lock-mutant-two-holders.cfg",
+      "specs/weregild_store_lock-mutant-second-acquire.cfg",
+      "specs/weregild_store_lock-mutant-release-while-held.cfg",
+      "specs/weregild_store_lock-mutant-release-not-idempotent.cfg",
+      "specs/weregild_store_lock-mutant-report-false.cfg",
+      "specs/weregild_store_lock-mutant-oracle-non-identity.cfg"
+    ],
+    "main": "No error has been found; 25 states generated, 8 distinct states found",
+    "mutants": "two-holders (2/2), second-acquire (6/6), release-while-held (7/6), release-not-idempotent (4/4), report-false (2/2) and oracle-non-identity (2/2) all violate Inv (TLC exit 12)",
+    "oracle": "independent holder-count oracle over Holders -> 0..2 with the holder set derived as {h : oracleCount[h] > 0}; mutant-oracle-non-identity proves the oracle is not an identity copy",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
+    "docs": "docs/TLA_STORE_LOCK.md",
+    "artifacts": [
+      "specs/weregild_store_lock.tla",
+      "specs/weregild_store_lock.cfg",
+      "specs/weregild_store_lock-mutant-two-holders.cfg",
+      "specs/weregild_store_lock-mutant-second-acquire.cfg",
+      "specs/weregild_store_lock-mutant-release-while-held.cfg",
+      "specs/weregild_store_lock-mutant-release-not-idempotent.cfg",
+      "specs/weregild_store_lock-mutant-report-false.cfg",
+      "specs/weregild_store_lock-mutant-oracle-non-identity.cfg",
+      "tools/tla_store_lock.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_STORE_LOCK.md"
+    ],
+    "fixed_defects": []
+  }
+}

@@ -464,12 +464,12 @@ id = "WER-39"
 statement = "Single-writer mutual exclusion for the durable store: acquire_lock(path) creates the sibling lock file <path>.lock with an exclusive create (O_CREAT|O_EXCL) and fails std.Malformed when the lock already exists, release_lock(path) removes it idempotently, and lock_is_held(path) reports its presence; the lock is advisory and the existing save_* writers never take it."
 tier = "T3"
 target = "T2"
-mechanism = "exclusive lock-file creation in weregild.store/store.blood through std.sys.OpenHow.ReadWriteCreateNew with a holder token from std.sys.Fs.temp_seed and idempotent removal; 17 assertions in weregild.store/store_lock_tests.blood covering acquisition, second-holder refusal, release and reacquisition, state reporting, idempotent release, and save_invoice/save_reconciliation under a held lock"
+mechanism = "exclusive lock-file creation in weregild.store/store.blood through std.sys.OpenHow.ReadWriteCreateNew with a holder token from std.sys.Fs.temp_seed and idempotent removal; 17 assertions in weregild.store/store_lock_tests.blood covering acquisition, second-holder refusal, release and reacquisition, state reporting, idempotent release, and save_invoice/save_reconciliation under a held lock; TLA+ store single-writer lock model specs/weregild_store_lock.tla (gate tools/tla_store_lock.sh, 7 configs) checks at most one holder, lock/holder consistency, accurate lock_is_held reporting, failed-acquire no-mutation, idempotent release and agreement with an independent holder-set oracle, with two-holders, second-acquire, release-while-held, release-not-idempotent, report-false and non-identity-oracle mutants"
 artifact = "proof/wer39_store_lock.json"
 artifact_hash = "sha256:40d6c9125b0fadedcd86c8687820f103bdada601f70f8af93cacf83133485414"
 gate = "G6"
 status = "proven"
-extra_artifacts = []
+extra_artifacts = ["proof/tla_store_lock.json"]
 
 [[inv]]
 id = "WER-40"
