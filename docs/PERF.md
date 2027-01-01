@@ -772,3 +772,13 @@ Two more full-suite passes (`--samples 5`, 1-minute load 31-36) merged into
 `bench/baseline.json` by lowest `insts` per row: no row moved by more than 4% against the wave-46
 file, so the baseline is stable across the wave-47 to wave-50 correctness fixes (none of which
 touched a hot path). The file stays at 48 rows.
+
+## Wave 84: statement render row added
+
+`bench_billing_render_statement` (weregild.billing) times
+`weregild.billing.render_statement` end to end on a two-invoice `StatementDoc` built once
+outside the timed loop with `weregild.settle`, `weregild.aging` and
+`weregild.billing.statement_doc`. `bench/baseline.json` gains this single row (48 -> 49
+rows) from a `--samples 8 --warmup-ms 50 --min-ms 50` run at 1-minute load 56-58, so the
+observed median (9,189 ns/iter) is a loaded observation, not a publishable timing; the
+budget `budget_ns_billing_render_statement = 27568` is ceil(3 x that median).
