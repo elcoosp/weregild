@@ -9,14 +9,13 @@
     - a finite invoice scenario is a row count in
       {0, 1, 5, 31, 32, 33, 64, 65} and one of five amount shapes
       (positive EUR, negative EUR, zero EUR, JPY, KWD);
-    - the layout emits body(v) = if rows = 0 then 1
-      else ceil(rows / 32) pages; page p carries its rows, the
-      "Page p of M" label, and the final page carries the exact
-      Subtotal: / Tax: / Total: lines;
+    - the layout emits body(rows) = 1 when rows = 0 else ceil(rows / 32)
+      pages; page p carries its rows, the "Page p of M" label, and the
+      final page carries the exact Subtotal: / Tax: / Total: lines;
     - the PDF object layout is one Catalog (1), one Pages (2), for each
       page p a Page object (2p+1) and a Contents stream (2p+2), and one
-      shared Helvetica Font object (3 + 2*body) whose /Count, /Kids and
-      /Length entries are exact;
+      shared Helvetica Font object (3 + 2*body) whose /Count, /Kids,
+      /Contents references and /Length entries are exact;
     - byte offsets are accumulated in object order: header prefix length
       plus the lengths of the preceding "id 0 obj ... endobj" blocks;
       the xref table records entry 0 (free) and one entry per object,
@@ -25,21 +24,25 @@
 
   Independent validator oracle (never calls the emitter accumulators):
     OracleWalk recomputes each object offset from the emitted object bodies
-    with its own block-length arithmetic, OracleXrefOk checks the written
-    xref entries, count, startxref and trailer pointer against that walk,
-    OracleHeaderOk / OracleFooterOk check the byte framing, OraclePagesOk
-    counts the emitted /Type /Page objects and compares them with the
-    expected page count for the row count, and OracleTotalsOk checks the
-    extracted lines carry the exact subtotal, tax and total. WrongOracle
-    shifts the oracle offsets by one so the mutant proves OracleAgreement
-    is not an identity copy of the implementation predicates.
+    with its own block-length arithmetic and checks the written xref
+    entries, count, startxref and trailer pointer against that walk.
+    OracleHeaderOk splits the header at its first newline and compares the
+    first line; OracleFooterOk splits the footer into lines and checks the
+    last line. OraclePagesOk parses the declared /Count and /Kids list out
+    of the emitted Pages body and checks they agree with the emitted page
+    objects. OracleTotalsOk scans the extracted lines for the prefixes and
+    compares the parsed suffixes with the shape amounts. WrongOracle* flags
+    perturb each oracle leg (xref, header, footer, pages, totals) so the
+    mutants prove OracleAgreement is not an identity copy of the
+    implementation predicates.
 
-  Main config checks against the oracle:
+  Main config checks:
     TypeOk                   : state domains and document shape
     ObjectLayoutOk           : object count 3 + 2*pages, fixed object order
                                and sequential object ids
     HeaderOk                 : the emitted document starts with %PDF-1.7
     FooterOk                 : the emitted document ends with %%EOF
+    TrailerSizeOk            : trailer /Size equals object count + 1
     XrefCountOk              : k+1 xref entries with the free entry first
     XrefEntryMatchesActual   : every written xref offset equals its object's
                                actual byte offset in the emitted layout
@@ -48,6 +51,10 @@
     XrefSpansObjects         : offsets are strictly increasing and inside
                                [0, xrefOffset)
     ActualPagesOk            : emitted Page objects = ceil(rows/32) min 1
+    PagesCountOk             : emitted Pages /Count equals the page count
+    KidsOk                   : emitted /Kids lists every page object in order
+    ContentsRefsOk           : each Page /Contents points to its content object
+    ContentLengthsOk         : each Contents /Length equals its stream length
     PageLabelsPresent        : every page carries its "Page p of M" label
     TotalsPresent            : Subtotal: / Tax: / Total: lines are present
                                with the exact shape amounts
@@ -61,7 +68,15 @@
     WrongXrefOffset            : xref entries are all one byte too high
     MissingTotals              : the totals block is omitted
     NonDeterministicTimestamp  : a /CreationDate differs between renders
-    WrongOracle                : the independent oracle offsets are off by one
+    WrongOracleXref            : oracle xref offsets are off by one
+    WrongOracleHeader          : oracle expects %PDF-1.6
+    WrongOracleFooter          : oracle expects a different last line
+    WrongOraclePages           : oracle expects /Count = page count + 1
+    WrongOracleTotals          : oracle expects a different subtotal/tax/total
+    PageCountOff               : emitted /Count is page count + 1
+    DropKid                    : emitted /Kids drops the first page object
+    WrongContentsRef           : a Page /Contents points to the wrong object
+    WrongContentLength         : a Contents /Length is one byte too high
 *)
 EXTENDS Naturals, Integers, Sequences, FiniteSets
 
@@ -71,14 +86,21 @@ CONSTANTS
   WrongXrefOffset,
   MissingTotals,
   NonDeterministicTimestamp,
-  WrongOracle
+  WrongOracleXref,
+  WrongOracleHeader,
+  WrongOracleFooter,
+  WrongOraclePages,
+  WrongOracleTotals,
+  PageCountOff,
+  DropKid,
+  WrongContentsRef,
+  WrongContentLength
 
 VARIABLES
   idx,
   pdf
 
 vars == <<idx, pdf>>
-
 
 RowsDomain == <<0, 1, 5, 31, 32, 33, 64, 65>>
 
@@ -99,8 +121,6 @@ CaseAt(i) ==
 
 ROWS_PER_PAGE == 32
 
-HeaderText == IF WrongHeader THEN "%PDF-1.6\n" ELSE "%PDF-1.7\n"
-
 PagesOf(rows) ==
   IF rows = 0 THEN 1 ELSE (rows - 1) \div ROWS_PER_PAGE + 1
 
@@ -113,6 +133,10 @@ RowsOnPage(rows, p) ==
   ELSE IF p < PagesOf(rows)
        THEN ROWS_PER_PAGE
        ELSE rows - (PagesOf(rows) - 1) * ROWS_PER_PAGE
+
+HeaderText == IF WrongHeader THEN "%PDF-1.6\n" ELSE "%PDF-1.7\n"
+
+ExpectedHeader == "%PDF-1.7\n"
 
 (* ---------------- tiny string helpers ---------------- *)
 
@@ -133,6 +157,95 @@ RECURSIVE NatToStr(_)
 NatToStr(n) ==
   IF n < 10 THEN DigitStr(n)
   ELSE NatToStr(n \div 10) \o DigitStr(n % 10)
+
+RECURSIVE FindFrom(_, _, _)
+FindFrom(s, sub, i) ==
+  IF i + Len(sub) - 1 > Len(s)
+  THEN 0
+  ELSE IF SubSeq(s, i, i + Len(sub) - 1) = sub
+       THEN i
+       ELSE FindFrom(s, sub, i + 1)
+
+Find(s, sub) == FindFrom(s, sub, 1)
+
+TailFrom(s, i) == IF i > Len(s) THEN "" ELSE SubSeq(s, i, Len(s))
+
+StartsWith(s, pre) ==
+  Len(s) >= Len(pre) /\ SubSeq(s, 1, Len(pre)) = pre
+
+EndsWith(s, suf) ==
+  Len(s) >= Len(suf) /\ SubSeq(s, Len(s) - Len(suf) + 1, Len(s)) = suf
+
+FirstLine(s) ==
+  LET i == Find(s, "\n") IN
+  IF i = 0 THEN s ELSE SubSeq(s, 1, i - 1)
+
+RECURSIVE SplitLinesRec(_, _, _, _)
+SplitLinesRec(s, i, start, acc) ==
+  IF i > Len(s)
+  THEN Append(acc, IF start > Len(s) THEN "" ELSE SubSeq(s, start, Len(s)))
+  ELSE IF SubSeq(s, i, i) = "\n"
+       THEN SplitLinesRec(s, i + 1, i + 1,
+              Append(acc,
+                     IF start > i - 1 THEN ""
+                     ELSE SubSeq(s, start, i - 1)))
+       ELSE SplitLinesRec(s, i + 1, start, acc)
+
+SplitLines(s) == SplitLinesRec(s, 1, 1, <<>>)
+
+LastLine(s) == LET ls == SplitLines(s) IN ls[Len(ls)]
+
+DigitSet == {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9"}
+
+DigitVal(c) ==
+  CASE c = "0" -> 0
+    [] c = "1" -> 1
+    [] c = "2" -> 2
+    [] c = "3" -> 3
+    [] c = "4" -> 4
+    [] c = "5" -> 5
+    [] c = "6" -> 6
+    [] c = "7" -> 7
+    [] c = "8" -> 8
+    [] c = "9" -> 9
+    [] OTHER -> 0
+
+RECURSIVE ParseDigitsRec(_, _, _)
+ParseDigitsRec(s, i, acc) ==
+  IF i > Len(s)
+  THEN acc
+  ELSE IF SubSeq(s, i, i) \in DigitSet
+       THEN ParseDigitsRec(s, i + 1,
+                           acc * 10 + DigitVal(SubSeq(s, i, i)))
+       ELSE acc
+
+ParseNatAt(s, i) == ParseDigitsRec(s, i, 0)
+
+PrefixNat(s, pre) ==
+  LET i == Find(s, pre) IN
+  IF i = 0 THEN 0 ELSE ParseNatAt(s, i + Len(pre))
+
+RECURSIVE ScanKidsRec(_, _, _, _)
+ScanKidsRec(s, i, cur, acc) ==
+  IF i > Len(s)
+  THEN IF cur > 0 THEN Append(acc, cur) ELSE acc
+  ELSE IF SubSeq(s, i, i) = "]"
+       THEN IF cur > 0 THEN Append(acc, cur) ELSE acc
+       ELSE IF SubSeq(s, i, i) \in DigitSet
+            THEN ScanKidsRec(s, i + 1,
+                             cur * 10 + DigitVal(SubSeq(s, i, i)), acc)
+            ELSE IF cur > 0
+                 THEN ScanKidsRec(s, i + 1, 0, Append(acc, cur))
+                 ELSE ScanKidsRec(s, i + 1, 0, acc)
+
+KidsList(body) ==
+  LET i == Find(body, "/Kids [") IN
+  IF i = 0 THEN <<>> ELSE ScanKidsRec(body, i + 7, 0, <<>>)
+
+StreamLen(body) ==
+  LET a == Find(body, "stream\n")
+      b == Find(body, "endstream")
+  IN IF a = 0 \/ b = 0 THEN -1 ELSE b - (a + 7)
 
 RECURSIVE Repeat(_, _)
 Repeat(s, n) ==
@@ -159,12 +272,6 @@ PageLinesRec(rows, shape, p, pages, acc) ==
 TextLines(rows, shape) ==
   PageLinesRec(rows, shape, 1, PagesOf(rows), <<>>)
 
-StartsWith(s, pre) ==
-  Len(s) >= Len(pre) /\ SubSeq(s, 1, Len(pre)) = pre
-
-EndsWith(s, suf) ==
-  Len(s) >= Len(suf) /\ SubSeq(s, Len(s) - Len(suf) + 1, Len(s)) = suf
-
 (* ---------------- implementation: content streams and objects -------- *)
 
 RowText == "BT /F1 12 Tf 50 780 Td (Row line) Tj ET\n"
@@ -189,21 +296,24 @@ RECURSIVE KidsRec(_, _)
 KidsRec(pages, i) ==
   IF i > pages
   THEN ""
-  ELSE (IF i = 1 THEN "" ELSE " ") \o NatToStr(3 + 2 * (i - 1))
-       \o " 0 R" \o KidsRec(pages, i + 1)
+  ELSE IF DropKid /\ i = 1
+       THEN KidsRec(pages, i + 1)
+       ELSE (IF i = 1 THEN "" ELSE " ") \o NatToStr(3 + 2 * (i - 1))
+            \o " 0 R" \o KidsRec(pages, i + 1)
 
 PagesBody(pages) ==
   "<< /Type /Pages /Kids [" \o KidsRec(pages, 1) \o "] /Count "
-  \o NatToStr(pages) \o " >>"
+  \o NatToStr(pages + (IF PageCountOff THEN 1 ELSE 0)) \o " >>"
 
 PageBody(p, pages) ==
   "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 "
   \o NatToStr(3 + 2 * pages) \o " 0 R >> >> /Contents "
-  \o NatToStr(4 + 2 * (p - 1)) \o " 0 R >>"
+  \o NatToStr(4 + 2 * (p - 1) + (IF WrongContentsRef THEN 1 ELSE 0))
+  \o " 0 R >>"
 
 ContentBody(content) ==
-  "<< /Length " \o NatToStr(Len(content)) \o " >>\nstream\n"
-  \o content \o "endstream"
+  "<< /Length " \o NatToStr(Len(content) + (IF WrongContentLength THEN 1 ELSE 0))
+  \o " >>\nstream\n" \o content \o "endstream"
 
 RECURSIVE PageObjs(_, _, _, _)
 PageObjs(rows, shape, p, pages) ==
@@ -280,14 +390,12 @@ Emit(rows, shape, call) ==
 
 (* ---------------- independent validator oracle ---------------- *)
 
-ExpectedHeader == "%PDF-1.7\n"
-
 RECURSIVE OracleWalk(_, _, _, _)
 OracleWalk(objs, i, acc, outs) ==
   IF i > Len(objs)
   THEN [offs |-> outs, end |-> acc]
   ELSE LET step == Len(NatToStr(objs[i].id)) + 7 + Len(objs[i].body) + 8
-           written == acc + (IF WrongOracle THEN 1 ELSE 0)
+           written == acc + (IF WrongOracleXref THEN 1 ELSE 0)
        IN OracleWalk(objs, i + 1, acc + step, Append(outs, written))
 
 OracleXrefOk(d) ==
@@ -300,36 +408,47 @@ OracleXrefOk(d) ==
           /\ d.xref[i + 1].off = r.offs[i]
      /\ d.startxref = r.end
      /\ d.xrefOffset = r.end
+     /\ PrefixNat(d.trailer, "/Size ") = Len(d.objects) + 1
 
-OracleHeaderOk(d) == StartsWith(d.header, "%PDF-1.7")
+OracleHeaderOk(d) ==
+  FirstLine(d.header)
+  = (IF WrongOracleHeader THEN "%PDF-1.6" ELSE "%PDF-1.7")
 
-OracleFooterOk(d) == EndsWith(d.footer, "%%EOF")
+OracleFooterOk(d) ==
+  LastLine(d.footer)
+  = (IF WrongOracleFooter THEN "%%END" ELSE "%%EOF")
 
-OraclePageCount(d) ==
-  Cardinality({i \in 1..Len(d.objects): d.objects[i].kind = "page"})
-
-OraclePagesOk(d) == OraclePageCount(d) = ExpectedPages(d.rows)
+OraclePagesOk(d) ==
+  LET declared == PrefixNat(d.objects[2].body, "/Count ")
+      actual == Cardinality({i \in 1..Len(d.objects):
+                              d.objects[i].kind = "page"})
+      kids == Len(KidsList(d.objects[2].body))
+  IN /\ declared = actual + (IF WrongOraclePages THEN 1 ELSE 0)
+     /\ kids = actual
 
 OracleTotalsOk(d) ==
-  LET ls == {d.lines[i] : i \in 1..Len(d.lines)}
-  IN /\ ("Subtotal: " \o d.shape.sub) \in ls
-     /\ ("Tax: " \o d.shape.tax) \in ls
-     /\ ("Total: " \o d.shape.tot) \in ls
-
-OracleReport(d) ==
-  [ headerOk |-> OracleHeaderOk(d),
-    footerOk |-> OracleFooterOk(d),
-    xrefOk |-> OracleXrefOk(d),
-    pagesOk |-> OraclePagesOk(d),
-    totalsOk |-> OracleTotalsOk(d) ]
+  LET esub == IF WrongOracleTotals THEN "999.99" ELSE d.shape.sub
+      etax == IF WrongOracleTotals THEN "999.99" ELSE d.shape.tax
+      etot == IF WrongOracleTotals THEN "999.99" ELSE d.shape.tot
+  IN /\ \E i \in 1..Len(d.lines):
+          StartsWith(d.lines[i], "Subtotal: ")
+          /\ TailFrom(d.lines[i], 11) = esub
+     /\ \E i \in 1..Len(d.lines):
+          StartsWith(d.lines[i], "Tax: ")
+          /\ TailFrom(d.lines[i], 6) = etax
+     /\ \E i \in 1..Len(d.lines):
+          StartsWith(d.lines[i], "Total: ")
+          /\ TailFrom(d.lines[i], 8) = etot
 
 (* ---------------- implementation predicates and invariants ------- *)
 
 LineSet == {pdf.lines[i] : i \in 1..Len(pdf.lines)}
 
-HeaderOk == StartsWith(pdf.header, "%PDF-1.7")
+HeaderOk == pdf.header = "%PDF-1.7\n"
 
 FooterOk == EndsWith(pdf.footer, "%%EOF")
+
+TrailerSizeOk == PrefixNat(pdf.trailer, "/Size ") = Len(pdf.objects) + 1
 
 ObjectLayoutOk ==
   LET objs == pdf.objects
@@ -367,9 +486,44 @@ XrefSpansObjects ==
      /\ \A i \in 1..Len(pdf.objects) - 1:
           offs[i] < offs[i + 1]
 
+XrefWellFormed ==
+  /\ XrefCountOk
+  /\ XrefEntryMatchesActual
+  /\ XrefPointerMatchesActual
+  /\ XrefSpansObjects
+
 ActualPagesOk ==
   Cardinality({i \in 1..Len(pdf.objects): pdf.objects[i].kind = "page"})
   = ExpectedPages(pdf.rows)
+
+PagesCountOk ==
+  PrefixNat(pdf.objects[2].body, "/Count ") = ExpectedPages(pdf.rows)
+
+KidsOk ==
+  KidsList(pdf.objects[2].body)
+  = [k \in 1..ExpectedPages(pdf.rows) |-> 3 + 2 * (k - 1)]
+
+ContentsRefsOk ==
+  \A k \in 1..ExpectedPages(pdf.rows):
+    LET pageObj == pdf.objects[2 * k + 1]
+        cid == 4 + 2 * (k - 1)
+    IN /\ pageObj.kind = "page"
+       /\ PrefixNat(pageObj.body, "/Contents ") = cid
+       /\ pdf.objects[cid].kind = "content"
+       /\ pdf.objects[cid].id = cid
+
+ContentLengthsOk ==
+  \A i \in 1..Len(pdf.objects):
+    pdf.objects[i].kind = "content"
+    => PrefixNat(pdf.objects[i].body, "/Length ")
+       = StreamLen(pdf.objects[i].body)
+
+PagesStructureOk ==
+  /\ ActualPagesOk
+  /\ PagesCountOk
+  /\ KidsOk
+  /\ ContentsRefsOk
+  /\ ContentLengthsOk
 
 PageLabelsPresent ==
   \A p \in 1..ExpectedPages(pdf.rows):
@@ -386,10 +540,8 @@ Deterministic == Emit(pdf.rows, pdf.shape, 1) = Emit(pdf.rows, pdf.shape, 2)
 OracleAgreement ==
   /\ OracleHeaderOk(pdf) = HeaderOk
   /\ OracleFooterOk(pdf) = FooterOk
-  /\ OracleXrefOk(pdf)
-     = (XrefCountOk /\ XrefEntryMatchesActual
-        /\ XrefPointerMatchesActual /\ XrefSpansObjects)
-  /\ OraclePagesOk(pdf) = (ActualPagesOk /\ PageLabelsPresent)
+  /\ OracleXrefOk(pdf) = XrefWellFormed
+  /\ OraclePagesOk(pdf) = PagesStructureOk
   /\ OracleTotalsOk(pdf) = TotalsPresent
 
 TypeOk ==
@@ -409,11 +561,16 @@ Inv ==
   /\ ObjectLayoutOk
   /\ HeaderOk
   /\ FooterOk
+  /\ TrailerSizeOk
   /\ XrefCountOk
   /\ XrefEntryMatchesActual
   /\ XrefPointerMatchesActual
   /\ XrefSpansObjects
   /\ ActualPagesOk
+  /\ PagesCountOk
+  /\ KidsOk
+  /\ ContentsRefsOk
+  /\ ContentLengthsOk
   /\ PageLabelsPresent
   /\ TotalsPresent
   /\ Deterministic

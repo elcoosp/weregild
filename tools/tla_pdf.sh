@@ -1,19 +1,28 @@
 #!/usr/bin/env bash
 # tools/tla_pdf.sh — TLC gate for specs/weregild_pdf.tla.
 #
-# Runs seven configs with the pinned sTLA+ TLC (no JVM):
+# Runs fifteen configs with the pinned sTLA+ TLC (no JVM):
 #   main                             WER-16 PDF well-formedness: header
 #                                    %PDF-1.7, trailing %%EOF, byte-accurate
-#                                    xref offsets and pointers, expected
-#                                    page count, exact subtotal/tax/total
-#                                    lines, deterministic renders and an
-#                                    independent validator oracle: no error;
+#                                    xref offsets and pointers, page count,
+#                                    /Kids, /Contents refs, /Length, exact
+#                                    subtotal/tax/total lines, deterministic
+#                                    renders and an independent validator
+#                                    oracle: no error;
 #   mutant-wrong-header              header is %PDF-1.6: must fail;
 #   mutant-missing-eof               trailing %%EOF is missing: must fail;
 #   mutant-wrong-xref-offset         xref entries are one byte high: must fail;
 #   mutant-missing-totals            the totals block is omitted: must fail;
 #   mutant-nondeterministic-timestamp /CreationDate differs between renders: must fail;
-#   mutant-oracle-non-identity       the independent oracle is off by one: must fail.
+#   mutant-oracle-xref               oracle xref offsets are off by one: must fail;
+#   mutant-oracle-header             oracle expects %PDF-1.6: must fail;
+#   mutant-oracle-footer             oracle expects a different last line: must fail;
+#   mutant-oracle-pages              oracle expects /Count = pages + 1: must fail;
+#   mutant-oracle-totals             oracle expects different amounts: must fail;
+#   mutant-page-count-off            emitted /Count is pages + 1: must fail;
+#   mutant-drop-kid                  emitted /Kids drops the first page: must fail;
+#   mutant-wrong-contents-ref        a Page /Contents points to the wrong object: must fail;
+#   mutant-wrong-content-length      a Contents /Length is one byte high: must fail.
 #
 # TLC binary: $TLC_SH, the vendored tools/tla/tlc.sh first, then tlc.sh on PATH,
 #   or ~/.capy/artifacts/captain-bloody/scripts/tlc.sh (pinned sTLA+ v1.14.0).
@@ -151,8 +160,8 @@ selftest_guards
 
 shopt -s nullglob
 CONFIGS=("$CFG_DIR"/weregild_pdf*.cfg)
-if [[ "${#CONFIGS[@]}" -lt 7 ]]; then
-  fail "expected at least 7 PDF configs, found ${#CONFIGS[@]} (zero work is a failure)"
+if [[ "${#CONFIGS[@]}" -lt 15 ]]; then
+  fail "expected at least 15 PDF configs, found ${#CONFIGS[@]} (zero work is a failure)"
 fi
 
 require_invariant "weregild_pdf.cfg"
@@ -181,6 +190,14 @@ check_mutant "weregild_pdf-mutant-missing-eof.cfg" mutant_missing_eof "mutant-mi
 check_mutant "weregild_pdf-mutant-wrong-xref-offset.cfg" mutant_wrong_xref_offset "mutant-wrong-xref-offset"
 check_mutant "weregild_pdf-mutant-missing-totals.cfg" mutant_missing_totals "mutant-missing-totals"
 check_mutant "weregild_pdf-mutant-nondeterministic-timestamp.cfg" mutant_nondeterministic_timestamp "mutant-nondeterministic-timestamp"
-check_mutant "weregild_pdf-mutant-oracle-non-identity.cfg" mutant_oracle_non_identity "mutant-oracle-non-identity"
+check_mutant "weregild_pdf-mutant-oracle-xref.cfg" mutant_oracle_xref "mutant-oracle-xref"
+check_mutant "weregild_pdf-mutant-oracle-header.cfg" mutant_oracle_header "mutant-oracle-header"
+check_mutant "weregild_pdf-mutant-oracle-footer.cfg" mutant_oracle_footer "mutant-oracle-footer"
+check_mutant "weregild_pdf-mutant-oracle-pages.cfg" mutant_oracle_pages "mutant-oracle-pages"
+check_mutant "weregild_pdf-mutant-oracle-totals.cfg" mutant_oracle_totals "mutant-oracle-totals"
+check_mutant "weregild_pdf-mutant-page-count-off.cfg" mutant_page_count_off "mutant-page-count-off"
+check_mutant "weregild_pdf-mutant-drop-kid.cfg" mutant_drop_kid "mutant-drop-kid"
+check_mutant "weregild_pdf-mutant-wrong-contents-ref.cfg" mutant_wrong_contents_ref "mutant-wrong-contents-ref"
+check_mutant "weregild_pdf-mutant-wrong-content-length.cfg" mutant_wrong_content_length "mutant-wrong-content-length"
 
-echo "tla gate: OK (7 configs, model $MODEL)"
+echo "tla gate: OK (15 configs, model $MODEL)"
