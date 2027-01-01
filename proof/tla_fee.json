@@ -1,0 +1,43 @@
+{
+  "gate": "TLA-FEE",
+  "content": "TLA+ model of weregild payment-processor fees at settlement (WER-38) over finite payment amounts, fee_bps rates, rounding modes, invoice grosses, single-rounding fee and net, rejection guards, zero-rate identity with settle, single-invoice settlement bounds and an independent fee/net oracle",
+  "date": "2027-01-01",
+  "toolchain": "0.0.29",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-38"],
+  "evidence": {
+    "gate": "tools/tla_fee.sh (exit 0; 8 configs)",
+    "model": "specs/weregild_fee.tla",
+    "configs": [
+      "specs/weregild_fee.cfg",
+      "specs/weregild_fee-mutant-negative-net-accepted.cfg",
+      "specs/weregild_fee-mutant-over-10000-bps-accepted.cfg",
+      "specs/weregild_fee-mutant-double-rounding.cfg",
+      "specs/weregild_fee-mutant-zero-rate-identity-broken.cfg",
+      "specs/weregild_fee-mutant-fee-added-to-net.cfg",
+      "specs/weregild_fee-mutant-oracle-non-identity.cfg",
+      "specs/weregild_fee-mutant-over-settle.cfg"
+    ],
+    "main": "No error has been found; 19279 states generated, 19278 distinct states found",
+    "mutants": "negative-net-accepted (1/1 initial state), over-10000-bps-accepted (344/344), double-rounding (653/653), zero-rate-identity-broken (1/1 initial state), fee-added-to-net (250/250), oracle-non-identity (239/239) and over-settle (358/358) all violate Inv (TLC exit 12)",
+    "oracle": "independent candidate-scan fee oracle over the two integers around floor(gross*bps/10000) with multiplication and distance comparisons and per-mode tie rules; OracleNet(gross,bps,mode) = gross - OracleFee; mutant-oracle-non-identity proves the oracle is not an identity copy",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
+    "docs": "docs/TLA_FEE.md",
+    "artifacts": [
+      "specs/weregild_fee.tla",
+      "specs/weregild_fee.cfg",
+      "specs/weregild_fee-mutant-negative-net-accepted.cfg",
+      "specs/weregild_fee-mutant-over-10000-bps-accepted.cfg",
+      "specs/weregild_fee-mutant-double-rounding.cfg",
+      "specs/weregild_fee-mutant-zero-rate-identity-broken.cfg",
+      "specs/weregild_fee-mutant-fee-added-to-net.cfg",
+      "specs/weregild_fee-mutant-oracle-non-identity.cfg",
+      "specs/weregild_fee-mutant-over-settle.cfg",
+      "tools/tla_fee.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_FEE.md"
+    ],
+    "fixed_defects": []
+  }
+}

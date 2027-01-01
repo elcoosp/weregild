@@ -452,12 +452,12 @@ id = "WER-38"
 statement = "Payment-processor fees at settlement: reconcile.settle_with_fee deducts fee_bps basis points of each payment, rounded once into the currency's minor unit with the caller's rounding, and applies only the net amount with the WER-34 settlement rules; a rate above 10000 basis points and a payment whose net is not positive fail std.Malformed, and a zero rate settles exactly like settle."
 tier = "T3"
 target = "T2"
-mechanism = "single-rounding decimal fee computation in weregild/reconcile.blood feeding the exact minor-unit settlement core of WER-34; 27 assertions in weregild/fee_tests.blood covering the zero-rate identity, a 2.90 percent fee, a 2.5-cent tie under half-even (2) and half-away-from-zero (3), a 10000 bps fee, an impossible 10001 bps rate, a fully absorbed payment and a two-invoice cascade; z3 SMT-LIB2 proof of the settlement and refund bounds (proof/smt/wer38_settle_bound.smt2, 5 checks)"
+mechanism = "single-rounding decimal fee computation in weregild/reconcile.blood feeding the exact minor-unit settlement core of WER-34; 27 assertions in weregild/fee_tests.blood covering the zero-rate identity, a 2.90 percent fee, a 2.5-cent tie under half-even (2) and half-away-from-zero (3), a 10000 bps fee, an impossible 10001 bps rate, a fully absorbed payment and a two-invoice cascade; z3 SMT-LIB2 proof of the settlement and refund bounds (proof/smt/wer38_settle_bound.smt2, 5 checks); TLA+ payment-processor fee model specs/weregild_fee.tla (gate tools/tla_fee.sh, 8 configs) checks 0 <= net <= gross, fee_bps > 10000 and net <= 0 rejection, single rounding, the zero-rate identity with settle and settlement bounds against an independent fee/net oracle, with negative-net-accepted, over-10000-bps-accepted, double-rounding, zero-rate-identity-broken, fee-added-to-net and non-identity-oracle mutants"
 artifact = "proof/wer38_fees.json"
 artifact_hash = "sha256:fcd6a1d30c0ed9873b99d2064b988c7c0690e0bca2a27ad682f34ab137ce4c7f"
 gate = "G6"
 status = "proven"
-extra_artifacts = ["proof/smt/wer38_settle_bound.smt2", "proof/smt/wer38_fee_bound.smt2"]
+extra_artifacts = ["proof/smt/wer38_settle_bound.smt2", "proof/smt/wer38_fee_bound.smt2", "proof/tla_fee.json"]
 
 [[inv]]
 id = "WER-39"
