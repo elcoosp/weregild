@@ -178,7 +178,7 @@ sh proof/smt/run.sh                                             # 40 files / 269
 - Toolchain: Blood 0.0.29 (`workspace.blood`), macOS arm64 in CI.
 - Tests: 905 passing, 0 failing; API coverage 220/220; trap audit 232/232 allowlisted; G0 no-float 73 files; SMT
   40 files / 269 checks unsat; benchmarks 51 rows with `slo.toml` budgets.
-- Honest limits are listed in [docs/LIMITS.md](docs/LIMITS.md) (no `fsync`, keyed digest not
+- Honest limits are listed in [docs/LIMITS.md](docs/LIMITS.md) (keyed digest not
   HMAC for the anchor, allocation proof for n = 2..4 only, locale decimal parsing for ASCII digits
   without a currency symbol, no database or multi-tenant service).
 

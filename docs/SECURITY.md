@@ -567,7 +567,7 @@ Adversarial tests live in `weregild/wire_adversarial_tests.blood` and
   memory. Use a size check on file metadata at the embedding edge if files are untrusted.
 - **Store audit is still self-consistent under whole-file rewrite:** an attacker who can
   rewrite payloads and recompute the chain produces a valid file; anchor the head/root
-  externally. `write_atomic` still has no `fsync` and no cross-writer lock.
+  externally. `write_durable` now syncs the file and directory before the rename and no cross-writer lock.
 - **CLI is still a trusted local tool:** `--out PATH` writes to any path the caller can
   write (now atomically), and `--number`/`--total` are unvalidated free text echoed into
   the sample PDF. Do not expose the CLI directly to untrusted users.
