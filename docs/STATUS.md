@@ -56,6 +56,7 @@ cancelled).
 | G-TLA-MONEY-SCALE | TLA+ Money minor-unit scale model: stored scale equals currency minor units, exact parse/format/arithmetic and mismatch rejection against an independent oracle (7 configs; `docs/TLA_MONEY_SCALE.md`) | pass |
 | G-TLA-CYCLE | TLA+ cycle geometry model: half-open subscription cycles, boundaries and geometry invariants (8 configs; `docs/TLA_CYCLE.md`) | pass |
 | G-TLA-USAGE-TIERS | TLA+ usage aggregation and tier rating model: half-open window sums, graduated slice pricing, volume reached-tier pricing and boundary mutants against an independent oracle (7 configs; `docs/TLA_USAGE_TIERS.md`) | pass |
+| G-TLA-OVERFLOW | TLA+ arithmetic overflow model: checked-add bounds and boundary behaviour (7 configs; `docs/TLA_OVERFLOW.md`) | pass |
 | G-TLA-PDF | TLA+ PDF well-formedness model: %PDF-1.7 header, %%EOF, byte-accurate xref offsets and pointers, /Count, /Kids, /Contents refs, /Length, exact subtotal/tax/total lines, determinism and independently re-derived validator oracles (15 configs; `docs/TLA_PDF.md`) | pass |
 
 ## Test totals
@@ -151,8 +152,8 @@ bash tools/ci.sh --db /tmp/wg-ci-db --with-bench --with-cli
 ```
 
 Last full run (2027-01-01, wave 88, Blood 0.0.29, `--with-cli`, bench compare skipped):
-`PASS: weregild release gate (34 steps)` — check, lint, 901 tests, G0 no-float (73 files),
-INV-id, API coverage 220/220, trap audit 232/232, doc counts, SMT 40/269, the twenty-two TLA+
+`PASS: weregild release gate (37 steps)` — check, lint, 901 tests, G0 no-float (73 files),
+INV-id, API coverage 220/220, trap audit 232/232, doc counts, SMT 40/269, the twenty-five TLA+
 gates (idempotency, credit ledger, settlement, billing run, refund, lifecycle, usage
 idempotency, audit chain, allocation, VAT table, proration, store lock, ageing, fee
 settlement, cross-currency settlement, reconciliation journal, reconciliation matching,
