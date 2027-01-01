@@ -1,0 +1,41 @@
+{
+  "gate": "TLA-MONEY-FORMAT",
+  "content": "TLA+ model of weregild locale money formatting (WER-21) over 19 finite locale tags (bundled en/fr/de/ar/ja/hi/ru, root en-US/en-GB/xx-YY and nine unparseable tags), three currencies (JPY 0, EUR 2, KWD 3) and eight amounts: exact minor-unit fraction digits, locale grouping and decimal placement, deterministic output, fallback to Money.format on an unparseable tag, no rounding and output re-parse against an independent oracle, with wrong-digits, bad-grouping, no-fallback, rounding-format, wrong-currency-symbol and oracle-non-identity mutants",
+  "date": "2027-01-01",
+  "toolchain": "0.0.29",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-21"],
+  "evidence": {
+    "gate": "tools/tla_money_format.sh (exit 0; 7 configs)",
+    "model": "specs/weregild_money_format.tla",
+    "configs": [
+      "specs/weregild_money_format.cfg",
+      "specs/weregild_money_format-mutant-wrong-digits.cfg",
+      "specs/weregild_money_format-mutant-bad-grouping.cfg",
+      "specs/weregild_money_format-mutant-no-fallback.cfg",
+      "specs/weregild_money_format-mutant-rounding-format.cfg",
+      "specs/weregild_money_format-mutant-wrong-currency-symbol.cfg",
+      "specs/weregild_money_format-mutant-oracle-non-identity.cfg"
+    ],
+    "main": "No error has been found; 457 states generated, 456 distinct states found",
+    "mutants": "wrong-digits (1/1), bad-grouping (172/172), no-fallback (11/11), rounding-format (77/77), wrong-currency-symbol (1/1) and oracle-non-identity (1/1) all violate Inv (TLC exit 12)",
+    "oracle": "OracleFormat uses its own tag-validity set, style table, currency table, positional digit extraction, right-to-left chunked grouping and fallback builder without calling any implementation predicate; mutant-oracle-non-identity proves the oracle is not an identity copy",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
+    "docs": "docs/TLA_MONEY_FORMAT.md",
+    "artifacts": [
+      "specs/weregild_money_format.tla",
+      "specs/weregild_money_format.cfg",
+      "specs/weregild_money_format-mutant-wrong-digits.cfg",
+      "specs/weregild_money_format-mutant-bad-grouping.cfg",
+      "specs/weregild_money_format-mutant-no-fallback.cfg",
+      "specs/weregild_money_format-mutant-rounding-format.cfg",
+      "specs/weregild_money_format-mutant-wrong-currency-symbol.cfg",
+      "specs/weregild_money_format-mutant-oracle-non-identity.cfg",
+      "tools/tla_money_format.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_MONEY_FORMAT.md"
+    ],
+    "fixed_defects": []
+  }
+}
