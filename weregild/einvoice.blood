@@ -209,8 +209,14 @@ pub fn to_ubl<C: weregild.currency.Currency + std.Copy>(inv: weregild.invoice.In
             if item.vat_bps == bps {
                 let net: weregild.money.Money<C> = weregild.invoice.LineItem.net(item)?
                 let tax: weregild.money.Money<C> = weregild.invoice.LineItem.tax(item)?
-                base_minor += weregild.money.Money.minor(net)?
-                tax_minor += weregild.money.Money.minor(tax)?
+                let net_minor: i64 = weregild.money.Money.minor(net)?
+                let line_tax_minor: i64 = weregild.money.Money.minor(tax)?
+                base_minor = base_minor.checked_add(net_minor) catch {
+                    std.Overflow { .. } => fail std.Overflow {},
+                }
+                tax_minor = tax_minor.checked_add(line_tax_minor) catch {
+                    std.Overflow { .. } => fail std.Overflow {},
+                }
             }
         }
         let base_money: weregild.money.Money<C> = weregild.money.Money.from_minor(base_minor, inv.cur)?

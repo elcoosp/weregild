@@ -290,3 +290,27 @@ test "einvoice ubl emits a VAT breakdown per rate in ascending order" {
     assert xml.contains("<cac:ClassifiedTaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>20.00</cbc:Percent>")
     assert xml.contains("<cac:ClassifiedTaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>10.00</cbc:Percent>")
 }
+
+test "einvoice ubl refuses a VAT-breakdown sum that overflows instead of trapping" {
+    // INV-id: WER-31
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("INV-BIG", move weregild.currency.EUR {})
+    let huge: weregild.invoice.LineItem<weregild.currency.EUR> = ei_line("Huge", "1", "92233720368547758.07", 2000u32)
+    let cent: weregild.invoice.LineItem<weregild.currency.EUR> = ei_line("Cent", "1", "0.01", 2000u32)
+    let with_huge: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(huge) ?? inv
+    let both: weregild.invoice.Invoice<weregild.currency.EUR> = with_huge.add_line(cent) ?? with_huge
+    let overflowed: bool = try {
+        let _ = weregild.einvoice.to_ubl(both, ei_seller(), ei_buyer(), "2026-12-31")?
+        false
+    } catch {
+        std.Overflow { .. } => true
+        decimal.InvalidScale { .. } => false
+        weregild.einvoice.EinvoiceError.EmptyInvoice => false
+        weregild.einvoice.EinvoiceError.MissingNumber => false
+        weregild.einvoice.EinvoiceError.InvalidCharacter => false
+        weregild.einvoice.EinvoiceError.MissingPartyName => false
+        weregild.einvoice.EinvoiceError.MissingPartyVat => false
+        weregild.einvoice.EinvoiceError.MissingPartyCountry => false
+        weregild.einvoice.EinvoiceError.BadIssueDate => false
+    }
+    assert overflowed
+}
