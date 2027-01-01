@@ -66,6 +66,14 @@ anything the model cannot carry fails a declared `UblError` (17 variants, `NoLin
 API 228, trap sites 295, SMT 41 files / 275 checks. Limits: `docs/LIMITS.md` §"Wave 105",
 tokenizer totality hole H-11.
 
+## Wave 106 — `weregild einvoice-import` (WER-41)
+
+`weregild einvoice-import --file PATH [--json] [--out PATH]` reads a UBL 2.1 `Invoice` or
+`CreditNote` and prints a summary line or the wire JSON (`encode_invoice` /
+`encode_credit_note`); every `UblError` prints an `einvoice-import error:` line and exits 1.
+3 CLI tests in `weregild.cli/cli_einvoice_import_tests.blood` (summary text, wire JSON
+round trip through `decode_invoice` / `decode_credit_note`, nine refusal cases), tests 931.
+
 ## Next candidates, in order of expected value
 
 - `weregild.store` load: `bench_store_load_events_200` ~394k insts (200 events) — the per-event

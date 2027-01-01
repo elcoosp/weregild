@@ -12,7 +12,7 @@
     <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.1.1-blue?style=flat-square" alt="Version 0.1.1"/></a>
     <a href="LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square" alt="License: MIT OR Apache-2.0"/></a>
     <a href="workspace.blood"><img src="https://img.shields.io/badge/blood-0.0.29-B3122E?style=flat-square" alt="Blood toolchain 0.0.29"/></a>
-    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-928%20passing-brightgreen?style=flat-square" alt="Tests passing"/></a>
+    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-931%20passing-brightgreen?style=flat-square" alt="Tests passing"/></a>
     <a href="CLAIMS.md"><img src="https://img.shields.io/badge/unsafe-0-brightgreen?style=flat-square" alt="Zero unsafe"/></a>
     <a href="inv.toml"><img src="https://img.shields.io/badge/proof-41%20invariants-B3122E?style=flat-square" alt="33 proven invariants"/></a>
   </p>
@@ -62,7 +62,7 @@ replay: pay=REPLAYED applied_keys=2 status=Paid
 proration: 10/30 of EUR 300.00 = EUR 100.00
 usage: api_calls quantity=25.00 tiers=2 [EUR 1.00,EUR 0.75] charge=EUR 1.75 ingest=Accepted/Duplicate/Accepted
 fx: EUR 480.00 -> USD 519.50
-audit: entries=2 verified=true digest=93a19dacdb7229dd1968623a0d3a5489288b86f931e2f038b3ea36ab861fdb27
+audit: entries=2 verified=true digest=93a19dacdb7229dd1968623a0d3a5489318b86f931e2f038b3ea36ab861fdb27
 billing: INV-2026-002 applied=true lines=2 subtotal=EUR 201.75 tax=EUR 40.35 total=EUR 269.10
 pdf: wrote /tmp/wg-example.pdf bytes=1321
 store: reloaded INV-2026-002 status=Issued lines=2 total=EUR 269.10
@@ -142,6 +142,7 @@ CLI commands (`weregild.cli`):
 | `weregild fx <amount> <from> <to>` | Convert between currencies using the reference table |
 | `weregild invoice --out <path> [--number N] [--total T]` | Render a sample invoice PDF |
 | `weregild einvoice [--out P] [--number N] [--net A] [--seller ...] [--buyer ...] [--date D]` | Render a sample invoice as UBL 2.1 XML |
+| `weregild einvoice-import --file P [--json] [--out P]` | Read a UBL 2.1 invoice or credit note: summary line, or the wire JSON with `--json` |
 | `weregild credit [--out P] [--pdf P] [--invoice INV] [--number CN] [--amount A] [--gross G]` | Credit part of an invoice, print the balance, optionally write the ledger JSON and the credit note PDF |
 
 See [docs/API.md](docs/API.md) for the full public API and [docs/EXAMPLES.md](docs/EXAMPLES.md)
@@ -178,7 +179,7 @@ sh proof/smt/run.sh                                             # 41 files / 275
 > carry a breaking API change.
 
 - Toolchain: Blood 0.0.29 (`workspace.blood`), macOS arm64 in CI.
-- Tests: 928 passing, 0 failing; API coverage 228/228; trap audit 295/295 allowlisted; G0 no-float 74 files; SMT
+- Tests: 931 passing, 0 failing; API coverage 228/228; trap audit 295/295 allowlisted; G0 no-float 74 files; SMT
   41 files / 275 checks unsat; benchmarks 51 rows with `slo.toml` budgets.
 - Honest limits are listed in [docs/LIMITS.md](docs/LIMITS.md); the ones that matter most:
   the audit anchor is a keyed digest, not a signature; the allocation conservation proof

@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   subset, a non-`S` tax category, an unknown entity, a missing party or line field, a bad
   quantity, amount, tax rate or date, a document with no lines — fails a declared
   `UblError` instead of being silently dropped.
+- **`weregild einvoice-import --file PATH [--json] [--out PATH]`**: reads a UBL 2.1
+  `Invoice` or `CreditNote` document and prints a one-line summary (id, date, currency,
+  line count, totals, both parties) or, with `--json`, the weregild wire document; every
+  refusal is an `einvoice-import error:` line on stderr with exit 1.
 
 ## [0.1.1] - 2027-01-01
 
