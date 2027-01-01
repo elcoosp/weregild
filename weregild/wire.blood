@@ -16,6 +16,7 @@ namespace weregild.wire
 //   audit entry: {"seq":0,"prev":"<64 hex>","hash":"<64 hex>","payload_hash":"<64 hex>"}
 //   aging report: {"as_of":"2026-06-01","buckets":[{"label":"current","count":0,"outstanding_minor":0},...],"total_minor":0}
 //   reconciliation: {"settlements":[{"number":"INV-1","gross_minor":10000,"paid_minor":4000,"outstanding_minor":6000}],"unapplied_minor":0}
+//   settled journal: {"settlements":[...],"unapplied_minor":0,"fees":[{"invoice_number":"INV-1","fee_minor":30}]}
 //
 // `amount` always carries exactly the currency's minor-unit digits when encoded. Decoding
 // accepts a shorter exact fractional part (padded with zeros) and refuses digits beyond the
@@ -725,4 +726,109 @@ pub fn decode_reconciliation(json: str) -> weregild.Reconciliation fails { std.j
         })
     }
     weregild.Reconciliation { settlements, unapplied_minor: parsed.unapplied_minor }
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct FeeRecordJson {
+    invoice_number: str
+    fee_minor: i64
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct SettledJournalJson {
+    settlements: Vec<SettlementJson>
+    unapplied_minor: i64
+    fees: Vec<FeeRecordJson>
+}
+
+/// Encodes a settled journal as
+/// `{"settlements":[{"number":"INV-1","gross_minor":10000,"paid_minor":4000,"outstanding_minor":6000}],"unapplied_minor":0,"fees":[{"invoice_number":"INV-1","fee_minor":30}]}`
+/// with settlements in input order and one fee record per entry in `fees`.
+pub fn encode_settled_journal(j: weregild.SettledJournal) -> str
+    ensures { r => r.starts_with("{") && r.ends_with("}") } {
+    let settlements: Vec<SettlementJson> = Vec.with_capacity<SettlementJson>(j.reconciliation.settlements.len())
+    for st in j.reconciliation.settlements {
+        settlements.push(SettlementJson {
+            number: st.number.clone(),
+            gross_minor: st.gross_minor,
+            paid_minor: st.paid_minor,
+            outstanding_minor: st.outstanding_minor,
+        })
+    }
+    let fees: Vec<FeeRecordJson> = Vec.with_capacity<FeeRecordJson>(j.fees.len())
+    for f in j.fees {
+        fees.push(FeeRecordJson {
+            invoice_number: f.invoice_number.clone(),
+            fee_minor: f.fee_minor,
+        })
+    }
+    let body = SettledJournalJson {
+        settlements,
+        unapplied_minor: j.reconciliation.unapplied_minor,
+        fees,
+    }
+    std.json.encode(body)
+}
+
+/// Decodes a settled journal, refusing any document the store would refuse
+/// (`WER-34`, `WER-38`): every settlement rule of `decode_reconciliation` (a non-empty
+/// unique number, a non-negative gross, `0 <= paid <= gross`, an outstanding amount equal
+/// to `gross_minor - paid_minor`, a non-negative unapplied amount), a negative fee, an
+/// empty or duplicate fee invoice number, a fee naming an invoice absent from the
+/// settlements, an input over 4 MiB, or a missing/extra field or wrong type. The
+/// duplicate checks use `std.Set` so decoding stays linear. Round trip is exact.
+pub fn decode_settled_journal(json: str) -> weregild.SettledJournal fails { std.json.Bad, std.Malformed } {
+    if !decode_size_ok(json) {
+        fail std.Malformed { at: 0u64 }
+    }
+    let parsed: SettledJournalJson = std.json.decode<SettledJournalJson>(json)?
+    if parsed.unapplied_minor < 0i64 {
+        fail std.Malformed { at: 0u64 }
+    }
+    let settlements: Vec<weregild.Settlement> = Vec.with_capacity<weregild.Settlement>(parsed.settlements.len())
+    let seen: std.Set<str> = std.Set.new<str>()
+    for sj in parsed.settlements {
+        let owned: SettlementJson = sj.clone()
+        if owned.number.len() == 0u64 {
+            fail std.Malformed { at: 0u64 }
+        }
+        if owned.gross_minor < 0i64 || owned.paid_minor < 0i64 || owned.paid_minor > owned.gross_minor {
+            fail std.Malformed { at: 0u64 }
+        }
+        if owned.outstanding_minor != owned.gross_minor - owned.paid_minor {
+            fail std.Malformed { at: 0u64 }
+        }
+        if !seen.insert(owned.number.clone()) {
+            fail std.Malformed { at: 0u64 }
+        }
+        settlements.push(weregild.Settlement {
+            number: owned.number,
+            gross_minor: owned.gross_minor,
+            paid_minor: owned.paid_minor,
+            outstanding_minor: owned.outstanding_minor,
+        })
+    }
+    let fees: Vec<weregild.FeeRecord> = Vec.with_capacity<weregild.FeeRecord>(parsed.fees.len())
+    let fee_seen: std.Set<str> = std.Set.new<str>()
+    for fj in parsed.fees {
+        if fj.fee_minor < 0i64 || fj.invoice_number.len() == 0u64 {
+            fail std.Malformed { at: 0u64 }
+        }
+        if !seen.contains_str(fj.invoice_number) {
+            fail std.Malformed { at: 0u64 }
+        }
+        if !fee_seen.insert(fj.invoice_number.clone()) {
+            fail std.Malformed { at: 0u64 }
+        }
+        fees.push(weregild.FeeRecord {
+            invoice_number: fj.invoice_number.clone(),
+            fee_minor: fj.fee_minor,
+        })
+    }
+    weregild.SettledJournal {
+        reconciliation: weregild.Reconciliation { settlements, unapplied_minor: parsed.unapplied_minor },
+        fees,
+    }
 }

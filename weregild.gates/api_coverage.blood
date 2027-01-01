@@ -173,7 +173,7 @@ pub fn check_api_coverage(table: [str], public_fns: [str]) -> ApiReport {
 }
 
 /// The declared mapping table for the public API of package `weregild`.
-pub const API_TABLE: [str; 218] = [
+pub const API_TABLE: [str; 220] = [
     "AuditLog.new|WER-05",
     "AuditLog.append|WER-05",
     "AuditLog.len|WER-05",
@@ -392,6 +392,8 @@ pub const API_TABLE: [str; 218] = [
     "decode_audit_entry|WER-05,WER-15",
     "encode_reconciliation|WER-34,WER-38,WER-15",
     "decode_reconciliation|WER-34,WER-38,WER-15",
+    "encode_settled_journal|WER-34,WER-38,WER-15",
+    "decode_settled_journal|WER-34,WER-38,WER-15",
 ]
 
 /// Runs the API-coverage gate over the Blood sources under `roots`. Returns 0
