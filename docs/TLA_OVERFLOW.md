@@ -75,7 +75,7 @@ invariant violation, and requires `docs/TLA_OVERFLOW.md`, `proof/tla_overflow.js
 | `weregild_overflow.cfg` | no error | 1216 / 1215 |
 | `weregild_overflow-mutant-add-wraps.cfg` | `Inv` violated (expected) | 1 / 1 |
 | `weregild_overflow-mutant-sub-underflow.cfg` | `Inv` violated (expected) | 5 / 5 |
-| `weregild_overflow-mutant-mul-saturates.cfg` | `Inv` violated (expected) | 1 / 1 |
+| `weregild_overflow-mutant-mul-saturates.cfg` | `Inv` violated (expected) | 5 / 5 |
 | `weregild_overflow-mutant-boundary-off-by-one.cfg` | `Inv` violated (expected) | 1 / 1 |
 | `weregild_overflow-mutant-sign-flip.cfg` | `Inv` violated (expected) | 5 / 5 |
 | `weregild_overflow-mutant-oracle-non-identity.cfg` | `Inv` violated (expected) | 1 / 1 |

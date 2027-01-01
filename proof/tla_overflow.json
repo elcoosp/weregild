@@ -19,7 +19,7 @@
       "specs/weregild_overflow-mutant-oracle-non-identity.cfg"
     ],
     "main": "No error has been found; 1216 states generated, 1215 distinct states found",
-    "mutants": "add-wraps (1/1), sub-underflow (5/5), mul-saturates (1/1), boundary-off-by-one (1/1), sign-flip (5/5) and oracle-non-identity (1/1) all violate Inv (TLC exit 12)",
+    "mutants": "add-wraps (1/1), sub-underflow (5/5), mul-saturates (5/5), boundary-off-by-one (1/1), sign-flip (5/5) and oracle-non-identity (1/1) all violate Inv (TLC exit 12)",
     "oracle": "independent range bounds computed from 2^15, a separate OracleInRange predicate, and OracleAdd/OracleSub/OracleMul/OracleDiv computing the exact result and Overflow decision without calling the implementation predicates; mutant-oracle-non-identity proves the oracle is not an identity copy",
     "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
     "docs": "docs/TLA_OVERFLOW.md",
