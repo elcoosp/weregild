@@ -100,3 +100,11 @@ weregild/aging.blood:ag_field2:cast
 weregild/aging.blood:ag_day_number:cast
 weregild/aging.blood:ag_day_number:div
 weregild/aging.blood:ag_floor_div:div
+#
+# Payment-terms date arithmetic (WER-40, wave 85): the civil-day inverse uses the same
+# nonzero constant divisors as ag_day_number, the padded date fields cast a < 10000 year
+# and < 60 month/day, and due_date narrows a terms_days already bounded to 3652058.
+weregild/aging.blood:ag_date_from_day:div
+weregild/aging.blood:ag_pad2:cast
+weregild/aging.blood:ag_pad4:cast
+weregild/aging.blood:due_date:cast

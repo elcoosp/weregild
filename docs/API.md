@@ -765,8 +765,8 @@ overflow.
 ## weregild.aging
 
 Accounts-receivable ageing, declared in `weregild/aging.blood` with namespace `weregild`,
-so the names are `weregild.AgingItem`, `weregild.days_past_due` and `weregild.aging`
-(`WER-40`).
+so the names are `weregild.AgingItem`, `weregild.days_past_due`, `weregild.add_days`,
+`weregild.due_date` and `weregild.aging` (`WER-40`).
 
 | Signature | Description |
 |---|---|
@@ -774,10 +774,12 @@ so the names are `weregild.AgingItem`, `weregild.days_past_due` and `weregild.ag
 | `pub struct AgingBucket` | `pub label: str`, `pub count: u64`, `pub outstanding_minor: i64` — one ageing bucket. |
 | `pub struct AgingReport` | `pub as_of: str`, `pub buckets: Vec<AgingBucket>`, `pub total_minor: i64` — the report as of one date, with the five buckets in fixed order and the sum of their outstanding totals. |
 | `pub fn days_past_due(due_date: str, as_of: str) -> i64 fails { std.Malformed }` | Whole proleptic-Gregorian calendar days from `due_date` to `as_of`; both dates must be real ISO `YYYY-MM-DD` dates (year 1..9999, 29 February only in a leap year), else `std.Malformed`. A due date after `as_of` yields a negative count (`WER-40`). |
+| `pub fn add_days(date: str, days: i64) -> str fails { std.Malformed }` | Shifts the real ISO date `date` by the signed day offset `days` on the proleptic Gregorian calendar. The offset is exclusive: `add_days(d, 0)` is `d`, a positive offset returns the date that many days later (`2026-01-31` + 1 = `2026-02-01`) and a negative offset that many days earlier (`2026-01-01` - 1 = `2025-12-31`). A malformed date or a result outside year 1..9999 fails `std.Malformed` (`WER-40`). |
+| `pub fn due_date(issue_date: str, terms_days: u64) -> str fails { std.Malformed }` | The due date under net terms of `terms_days` days: `add_days(issue_date, terms_days as i64)`, so 0 terms returns the issue date itself. A malformed `issue_date` or a due date outside year 1..9999 fails `std.Malformed` (`WER-40`). |
 | `pub fn aging(items: Vec<AgingItem>, as_of: str) -> AgingReport fails { std.Malformed }` | Ages each item's outstanding (`gross_minor - paid_minor`) into the fixed buckets `current` (days <= 0, including a due date after `as_of`), `1-30` (1..30), `31-60` (31..60), `61-90` (61..90) and `90+` (91 or more days past due). A negative gross or paid amount, `paid_minor > gross_minor` (negative outstanding) and a malformed due date or `as_of` fail `std.Malformed`; a fully paid invoice adds one to its bucket's count with zero outstanding; the bucket outstanding totals sum exactly to `total_minor` (`WER-40`). |
 
 No interest, penalties or dunning state are derived: ageing is a pure snapshot over the
-caller's due dates and amounts. Duplicate `invoice_number` values are not detected — each
+caller's due dates (supplied directly, or derived from net terms with `due_date`) and amounts. Duplicate `invoice_number` values are not detected — each
 item is aged and counted on its own — and bucket accumulation uses checked integer
 arithmetic, so outstanding totals that sum past `i64::MAX` fail rather than wrap.
 

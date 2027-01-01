@@ -1,8 +1,8 @@
 namespace weregild
 
 /// Accounts-receivable ageing (WER-40): a snapshot of one issued invoice's due date and
-/// exact minor-unit amounts. The caller supplies the due date; no interest, penalties or
-/// dunning state is derived.
+/// exact minor-unit amounts. The caller supplies the due date (or derives it from net
+/// payment terms with `due_date`); no interest, penalties or dunning state is derived.
 pub struct AgingItem {
     pub invoice_number: str
     pub due_date: str
@@ -36,6 +36,33 @@ pub fn days_past_due(due_date: str, as_of: str) -> i64 fails { std.Malformed } {
         fail std.Malformed { at: 0u64 }
     }
     ag_day_number(as_of) - ag_day_number(due_date)
+}
+
+/// Shifts the real ISO date `date` by a signed day offset on the same proleptic Gregorian
+/// calendar: `days` is exclusive, so `add_days(d, 0)` is `d`, a positive `days` returns the
+/// date that many days later (2026-01-31 + 1 = 2026-02-01) and a negative `days` that many
+/// days earlier (2026-01-01 - 1 = 2025-12-31). A malformed `date` or a result outside year
+/// 1..9999 fails `std.Malformed`.
+pub fn add_days(date: str, days: i64) -> str fails { std.Malformed } {
+    if !ag_date_ok(date) {
+        fail std.Malformed { at: 0u64 }
+    }
+    let target: i64 = std.i64.saturating_add(ag_day_number(date), days)
+    if target < ag_day_number("0001-01-01") || target > ag_day_number("9999-12-31") {
+        fail std.Malformed { at: 0u64 }
+    }
+    ag_date_from_day(target)
+}
+
+/// The due date of an invoice issued on `issue_date` under net terms of `terms_days` days:
+/// `add_days(issue_date, terms_days as i64)`, so 0 terms returns the issue date itself,
+/// 30 terms the date 30 days later and so on. A malformed `issue_date` or a due date
+/// outside year 1..9999 fails `std.Malformed`.
+pub fn due_date(issue_date: str, terms_days: u64) -> str fails { std.Malformed } {
+    if terms_days > 3652058u64 {
+        fail std.Malformed { at: 0u64 }
+    }
+    add_days(issue_date, terms_days.to_i64())?
 }
 
 /// Ages `items` as of `as_of` into the five fixed buckets. Each item's outstanding amount is
@@ -110,6 +137,46 @@ priv fn ag_day_number(text: str) -> i64 {
 
 priv fn ag_floor_div(a: i64, b: i64) -> i64 {
     if a >= 0i64 { a / b } else { -((-a + b - 1i64) / b) }
+}
+
+/// The inverse of `ag_day_number` (Howard Hinnant's civil-day count), rendering the civil
+/// date as `YYYY-MM-DD`.
+priv fn ag_date_from_day(day_number: i64) -> str {
+    let z: i64 = day_number + 719468i64
+    let era: i64 = ag_floor_div(z, 146097i64)
+    let doe: i64 = z - era * 146097i64
+    let yoe: i64 = (doe - doe / 1460i64 + doe / 36524i64 - doe / 146096i64) / 365i64
+    let y0: i64 = yoe + era * 400i64
+    let doy: i64 = doe - (365i64 * yoe + yoe / 4i64 - yoe / 100i64)
+    let mp: i64 = (5i64 * doy + 2i64) / 153i64
+    let day: i64 = doy - (153i64 * mp + 2i64) / 5i64 + 1i64
+    let month: i64 = if mp < 10i64 { mp + 3i64 } else { mp - 9i64 }
+    let year: i64 = if month <= 2i64 { y0 + 1i64 } else { y0 }
+    "${ag_pad4(year)}-${ag_pad2(month)}-${ag_pad2(day)}"
+}
+
+priv fn ag_pad2(n: i64) -> str {
+    let text: str = ""
+    if n < 10i64 {
+        text.push("0")
+    }
+    std.text.push_u64(mut text, n.to_u64())
+    text
+}
+
+priv fn ag_pad4(n: i64) -> str {
+    let text: str = ""
+    if n < 1000i64 {
+        text.push("0")
+    }
+    if n < 100i64 {
+        text.push("0")
+    }
+    if n < 10i64 {
+        text.push("0")
+    }
+    std.text.push_u64(mut text, n.to_u64())
+    text
 }
 
 /// `YYYY-MM-DD` naming a real Gregorian calendar date, the same rule as reconcile.

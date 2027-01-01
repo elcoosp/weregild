@@ -350,8 +350,9 @@ unchanged (the differential tests still pass).
 ## Wave 80 — ageing is a snapshot, not a collections ledger
 
 `weregild.aging` (`WER-40`) is a pure report over caller-supplied due dates and exact minor-unit
-amounts. It computes no interest or late fees, keeps no dunning or notification state, and does
-not derive a due date from payment terms — the caller supplies each invoice's `due_date`. The
+amounts. It computes no interest or late fees, and keeps no dunning or notification state; wave
+85 adds `add_days` and `due_date`, so the caller may derive an invoice's `due_date` from net terms
+in days instead of supplying it directly, but interest and dunning remain absent. The
 bucket labels are fixed and conventional: `1-30` covers 1..30 days past due, and `90+` covers 91
 or more days past due (day 90 itself falls in `61-90`). Duplicate `invoice_number` values are
 not detected — every item is aged and counted on its own — and the bucket sums use checked
