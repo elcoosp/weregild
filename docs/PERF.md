@@ -816,3 +816,13 @@ change, so it is baseline drift, not a regression. Two notes: instr/iter is only
 for a given bench compile mode — a single-entry `-k` pass of `bench_money_format` reports about
 501 versus 603.4 for the full suite — so the baseline is refreshed from the full-suite command
 CI runs; and two full-suite runs of the same tree agreed to ~0.5% (603.1 vs 603.4).
+
+## Wave 90: settlement statement text row added
+
+`bench_billing_settlement_statement` (weregild.billing) times
+`weregild.billing.settlement_statement_text` over a two-invoice `SettledJournal` built once
+outside the timed loop with `weregild.settle_fees` and a 290 bps `FeeSchedule`, returning the
+text length. `bench/baseline.json` gains this single row (50 -> 51 rows) from a
+`-k settlement_statement --samples 8 --warmup-ms 50 --min-ms 50` run at 1-minute load 41-60,
+so the observed median (1,608 ns/iter) is a loaded observation, not a publishable timing; the
+budget `budget_ns_billing_settlement_statement = 4826` is ceil(3 x that median).
