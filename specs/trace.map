@@ -1,0 +1,8 @@
+# specs/trace.map — maps specs/weregild_invoice_idempotency.tla actions to Blood call templates
+# for tools/tla/trace.sh --map. One mapping per line: Action<TAB>template; {param} is
+# substituted from the TLA+ action's parameters (e.g. Apply(k, c) -> {k}, {c}).
+# The model's actions are the InvoiceBook steps in weregild/invoice.blood.
+
+Apply	// InvoiceBook.apply({k}, {c}): known key replays the recorded status without mutation; else apply and record, or fail without recording
+Rebind	// rebind across periods: a new Draft invoice preserving the journal and sequence
+NextNumber	// InvoiceBook.next_number: advance the invoice sequence by one
