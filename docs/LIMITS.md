@@ -194,7 +194,7 @@ Store writes are serialised by the single-writer lock: each document writer has 
 `save_<thing>_locked` variant (`save_invoice_locked`, `save_book_locked`,
 `save_credit_ledger_locked`, `save_events_locked`, `save_audit_locked`,
 `append_audit_locked`, `save_invoice_with_audit_locked`, `save_anchor_locked`,
-`save_reconciliation_locked`, `save_refund_journal_locked`) that acquires `<path>.lock` with an exclusive create (a held
+`save_reconciliation_locked`, `save_refund_journal_locked`, `save_settled_journal_locked`) that acquires `<path>.lock` with an exclusive create (a held
 lock fails `std.Malformed` without touching the document), runs the plain writer, and
 releases the lock on success and failure so a failed save never leaves it held. The plain
 `save_*` writers remain advisory. A stale lock left by a crashed writer is handled by
@@ -312,8 +312,11 @@ retention and secret handling are out of scope (`docs/SECURITY.md`).
   no duplicate settlement invoice number, integer unapplied >= 0) and refuses a corrupt or
   truncated file; payment fees are deducted at settlement by
   `settle_with_fee`, and `settle_scheduled` bundles a fee schedule of basis points plus a
-  flat floor (the larger of the two is deducted per payment); no fee is recorded per payment
-  in the journal; the
+  flat floor (the larger of the two is deducted per payment); `settle_fees` applies the same
+  schedule and records the fee per settlement in a `SettledJournal` (a payment's fee is
+  split penny-exact across the settlements it was applied to, an unapplied payment records
+  nothing, and only settlements with a positive fee have a record), which persists through
+  `store.save_settled_journal` / `load_settled_journal` (`@settled` section); the
   settlement journal alone persists
   through `store.save_reconciliation` / `load_reconciliation` (`@recon` section) and
   `reconcile.resume` carries it into the next run. Budget envelopes, lock dates and SQL over

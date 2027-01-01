@@ -1,0 +1,206 @@
+namespace weregild.store
+
+// Settled journal persistence (`@settled` section, WER-38 fee per settlement recorded by
+// reconcile.settle_fees): the journal survives a save/load round trip, the locked writer
+// leaves no lock, and the loader and writer refuse every tampered, truncated or corrupt
+// document (WER-35, WER-38).
+
+priv fn sjd_eur(minor: i64) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn sjd_invoice(number: str, net_minor: i64) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    let line = weregild.invoice.LineItem.new("services", decimal.Decimal.parse("1") ?? decimal.Decimal.ZERO, sjd_eur(net_minor), 0u32)
+    weregild.invoice.Invoice.new(number, move weregild.currency.EUR {}).add_line(line) ?? weregild.invoice.Invoice.new("BROKEN", move weregild.currency.EUR {})
+}
+
+priv fn sjd_issued(number: str, net_minor: i64) -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    sjd_invoice(number, net_minor).issue() ?? sjd_invoice("BROKEN", 0i64)
+}
+
+priv fn sjd_pay(date: str, minor: i64, reference: str) -> weregild.Payment<weregild.currency.EUR> {
+    weregild.Payment.new(date, sjd_eur(minor), reference)
+}
+
+priv fn sjd_settles() -> Vec<weregild.Settlement> {
+    let rows: Vec<weregild.Settlement> = Vec.new<weregild.Settlement>()
+    rows.push(weregild.Settlement { number: "INV-A", gross_minor: 10000i64, paid_minor: 9710i64, outstanding_minor: 290i64 })
+    rows.push(weregild.Settlement { number: "INV-B", gross_minor: 5000i64, paid_minor: 5000i64, outstanding_minor: 0i64 })
+    rows
+}
+
+priv fn sjd_journal() -> weregild.SettledJournal {
+    let fees: Vec<weregild.FeeRecord> = Vec.new<weregild.FeeRecord>()
+    fees.push(weregild.FeeRecord { invoice_number: "INV-A", fee_minor: 290i64 })
+    fees.push(weregild.FeeRecord { invoice_number: "INV-B", fee_minor: 145i64 })
+    weregild.SettledJournal {
+        reconciliation: weregild.Reconciliation { settlements: sjd_settles(), unapplied_minor: 0i64 },
+        fees: fees
+    }
+}
+
+priv fn sjd_rejected(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        let _ = weregild.store.load_settled_journal(path, move weregild.currency.EUR {})?
+        false
+    } catch {
+        std.Malformed { .. } => true
+        std.sys.IoError { .. } => false
+    }
+}
+
+priv fn sjd_save_rejected(journal: weregild.SettledJournal, path: str) -> bool needs { std.sys.Fs } {
+    try {
+        weregild.store.save_settled_journal(path, journal, move weregild.currency.EUR {})?
+        false
+    } catch {
+        std.Malformed { .. } => true
+        std.sys.IoError { .. } => false
+    }
+}
+
+test "store settled journal round trips the fees recorded per settlement" {
+    // INV-id: WER-35, WER-38
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-sst-rt")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/settled.wg"
+        let payments: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+        payments.push(sjd_pay("2026-01-05", 10000i64, ""))
+        let invoices: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+        invoices.push(sjd_issued("INV-A", 6000i64))
+        invoices.push(sjd_issued("INV-B", 5000i64))
+        let sched = weregild.FeeSchedule { bps: 290u32, floor_minor: 0i64 }
+        let journal = weregild.settle_fees(payments, invoices, sched, .HalfEven, move weregild.currency.EUR {})?
+        weregild.store.save_settled_journal(path, journal, move weregild.currency.EUR {})?
+        let first_bytes: str = std.sys.Fs.read_text(path)?
+        assert first_bytes.contains("@settled")
+        assert first_bytes.contains("FEE\tINV-A\t180")
+        assert first_bytes.contains("FEE\tINV-B\t110")
+        let back: weregild.SettledJournal = weregild.store.load_settled_journal(path, move weregild.currency.EUR {})?
+        assert back.reconciliation.settlements.len() == 2u64
+        assert back.reconciliation.settlements[0u64].number == "INV-A"
+        assert back.reconciliation.settlements[0u64].gross_minor == 6000i64
+        assert back.reconciliation.settlements[0u64].paid_minor == 6000i64
+        assert back.reconciliation.settlements[0u64].outstanding_minor == 0i64
+        assert back.reconciliation.settlements[1u64].number == "INV-B"
+        assert back.reconciliation.settlements[1u64].paid_minor == 3710i64
+        assert back.reconciliation.settlements[1u64].outstanding_minor == 1290i64
+        assert back.reconciliation.unapplied_minor == 0i64
+        assert back.fees.len() == 2u64
+        assert back.fees[0u64].invoice_number == "INV-A"
+        assert back.fees[0u64].fee_minor == 180i64
+        assert back.fees[1u64].invoice_number == "INV-B"
+        assert back.fees[1u64].fee_minor == 110i64
+        let again = "${dir}/settled-again.wg"
+        weregild.store.save_settled_journal(again, back, move weregild.currency.EUR {})?
+        assert std.sys.Fs.read_text(again)? == first_bytes
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store settled journal locked writer matches plain bytes and leaves no lock" {
+    // INV-id: WER-35, WER-38
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-sst-locked")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let plain = "${dir}/plain.wg"
+        let locked = "${dir}/locked.wg"
+        weregild.store.save_settled_journal(plain, sjd_journal(), move weregild.currency.EUR {})?
+        weregild.store.save_settled_journal_locked(locked, sjd_journal(), move weregild.currency.EUR {})?
+        assert std.sys.Fs.read_text(plain)? == std.sys.Fs.read_text(locked)?
+        assert !weregild.store.lock_is_held(locked)
+        let back: weregild.SettledJournal = weregild.store.load_settled_journal(locked, move weregild.currency.EUR {})?
+        assert back.fees.len() == 2u64
+        assert back.fees[1u64].fee_minor == 145i64
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store settled journal loader refuses tampered fee rows and absent sections" {
+    // INV-id: WER-35, WER-38
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-sst-tamper")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let base: str = "WEREGILD-STORE\t1\n@settled\nCUR\tEUR\nUNAPPLIED\t0\nSETTLES\t1\nSETTLE\tINV-A\t10000\t9710\t290\nFEES\t1\n"
+        let neg = "${dir}/neg.wg"
+        std.sys.Fs.write_atomic(neg, std.bytes.of_str("${base}FEE\tINV-A\t-5\n"))?
+        assert sjd_rejected(neg)
+        let absent = "${dir}/absent.wg"
+        std.sys.Fs.write_atomic(absent, std.bytes.of_str("${base}FEE\tINV-Z\t290\n"))?
+        assert sjd_rejected(absent)
+        let dup = "${dir}/dup.wg"
+        std.sys.Fs.write_atomic(dup, std.bytes.of_str("WEREGILD-STORE\t1\n@settled\nCUR\tEUR\nUNAPPLIED\t0\nSETTLES\t1\nSETTLE\tINV-A\t10000\t9710\t290\nFEES\t2\nFEE\tINV-A\t180\nFEE\tINV-A\t110\n"))?
+        assert sjd_rejected(dup)
+        let count = "${dir}/count.wg"
+        std.sys.Fs.write_atomic(count, std.bytes.of_str("${base}FEE\tINV-A\t290\nFEE\tINV-A\t10\n"))?
+        assert sjd_rejected(count)
+        let truncated = "${dir}/trunc.wg"
+        std.sys.Fs.write_atomic(truncated, std.bytes.of_str("WEREGILD-STORE\t1\n@settled\nCUR\tEUR\nUNAPPLIED\t0\nSETTLES\t1\nSETTLE\tINV-A\t10000\t9710\t290\nFEES\t1\nFEE\tINV-A\n"))?
+        assert sjd_rejected(truncated)
+        let wrong_section = "${dir}/wrong.wg"
+        std.sys.Fs.write_atomic(wrong_section, std.bytes.of_str("WEREGILD-STORE\t1\n@recon\nCUR\tEUR\nUNAPPLIED\t0\nCOUNT\t1\nSETTLE\tINV-A\t10000\t9710\t290\n"))?
+        assert sjd_rejected(wrong_section)
+        let bad_settle = "${dir}/bad-settle.wg"
+        std.sys.Fs.write_atomic(bad_settle, std.bytes.of_str("WEREGILD-STORE\t1\n@settled\nCUR\tEUR\nUNAPPLIED\t0\nSETTLES\t1\nSETTLE\tINV-A\t10000\t11000\t0\nFEES\t1\nFEE\tINV-A\t290\n"))?
+        assert sjd_rejected(bad_settle)
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store settled journal writer refuses a negative fee an unknown invoice and a duplicate fee" {
+    // INV-id: WER-35, WER-38
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-sst-save")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let neg_path = "${dir}/neg-save.wg"
+        let neg_fees: Vec<weregild.FeeRecord> = Vec.new<weregild.FeeRecord>()
+        neg_fees.push(weregild.FeeRecord { invoice_number: "INV-A", fee_minor: -1i64 })
+        let neg_journal = weregild.SettledJournal {
+            reconciliation: weregild.Reconciliation { settlements: sjd_settles(), unapplied_minor: 0i64 },
+            fees: neg_fees
+        }
+        assert sjd_save_rejected(neg_journal, neg_path)
+        assert !(std.sys.Fs.exists(neg_path) ?? false)
+        let unknown_path = "${dir}/unknown-save.wg"
+        let unknown_fees: Vec<weregild.FeeRecord> = Vec.new<weregild.FeeRecord>()
+        unknown_fees.push(weregild.FeeRecord { invoice_number: "INV-Z", fee_minor: 10i64 })
+        let unknown_journal = weregild.SettledJournal {
+            reconciliation: weregild.Reconciliation { settlements: sjd_settles(), unapplied_minor: 0i64 },
+            fees: unknown_fees
+        }
+        assert sjd_save_rejected(unknown_journal, unknown_path)
+        assert !(std.sys.Fs.exists(unknown_path) ?? false)
+        let dup_path = "${dir}/dup-save.wg"
+        let dup_fees: Vec<weregild.FeeRecord> = Vec.new<weregild.FeeRecord>()
+        dup_fees.push(weregild.FeeRecord { invoice_number: "INV-A", fee_minor: 1i64 })
+        dup_fees.push(weregild.FeeRecord { invoice_number: "INV-A", fee_minor: 2i64 })
+        let dup_journal = weregild.SettledJournal {
+            reconciliation: weregild.Reconciliation { settlements: sjd_settles(), unapplied_minor: 0i64 },
+            fees: dup_fees
+        }
+        assert sjd_save_rejected(dup_journal, dup_path)
+        assert !(std.sys.Fs.exists(dup_path) ?? false)
+        let ok_path = "${dir}/ok-save.wg"
+        weregild.store.save_settled_journal(ok_path, sjd_journal(), move weregild.currency.EUR {})?
+        let back: weregild.SettledJournal = weregild.store.load_settled_journal(ok_path, move weregild.currency.EUR {})?
+        assert back.fees.len() == 2u64
+    } catch {
+        _ => assert false
+    }
+    }
+}

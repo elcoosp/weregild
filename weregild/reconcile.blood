@@ -757,3 +757,188 @@ pub fn settle_scheduled<C: weregild.currency.Currency + std.Copy>(
     }
     settle(net_payments, invoices)?
 }
+
+/// One processor fee attributed to a settlement: the invoice whose applied payment(s) carried
+/// the fee and the fee in the currency's minor units.
+pub struct FeeRecord {
+    pub invoice_number: str
+    pub fee_minor: i64
+}
+
+/// A settlement journal together with the processor fee recorded per settlement, in
+/// settlement order (one record per settlement that received a positive fee).
+pub struct SettledJournal {
+    pub reconciliation: Reconciliation
+    pub fees: Vec<FeeRecord>
+}
+
+/// Settles invoices when each payment carries a scheduled processor fee (`settle_scheduled`
+/// fee: the larger of `schedule.bps` basis points of the payment, rounded once into the
+/// currency's minor unit with `rounding`, and `schedule.floor_minor`), applies only the net
+/// with the `settle` rules of WER-34, and records the fee per settlement in a
+/// `SettledJournal`. The fee of a payment that reaches at least one settlement is split
+/// across the settlements it was applied to, in application order, by the penny-exact rule
+/// `share_i = floor(F * a_i / A)` on the applied net amounts `a_i` with `A` their sum, the
+/// leftover `F - sum(share_i)` (strictly fewer minor units than settlements touched) handed
+/// out one minor unit each to the first settlements in application order; so the `FeeRecord`
+/// sum equals the total fee of the payments that were applied. A payment applied to no
+/// settlement (fully unapplied, or no `Issued` invoice with a positive balance left) records
+/// nothing, a partially applied payment records its whole fee across the settlements it did
+/// touch, and a settlement with no attributed fee has no `FeeRecord`. A schedule rate above
+/// 10000 basis points, a negative floor and a payment whose net is zero or below fail
+/// `std.Malformed`; `bps == 0` with `floor_minor == 0` settles exactly like `settle` and
+/// records no fee.
+pub fn settle_fees<C: weregild.currency.Currency + std.Copy>(
+    payments: Vec<Payment<C>>,
+    invoices: Vec<weregild.invoice.Invoice<C>>,
+    schedule: FeeSchedule,
+    rounding: decimal.Rounding,
+    move cur: C
+) -> SettledJournal fails { std.Malformed, decimal.InvalidScale, std.Overflow, std.DivByZero } {
+    if schedule.bps > 10000u32 || schedule.floor_minor < 0i64 {
+        fail std.Malformed { at: 0u64 }
+    }
+    let rate: decimal.Decimal = decimal.Decimal.parse("${schedule.bps}")?
+    let divisor: decimal.Decimal = decimal.Decimal.parse("10000") ?? decimal.Decimal.ZERO
+    let numbers: Vec<str> = Vec.new<str>()
+    let issued: Vec<bool> = Vec.new<bool>()
+    let gross: Vec<i64> = Vec.new<i64>()
+    for inv in invoices {
+        let number: str = inv.number.clone()
+        if inv.status != weregild.invoice.InvoiceStatus.Issued {
+            numbers.push(number)
+            issued.push(false)
+            gross.push(0i64)
+            continue
+        }
+        let totals: weregild.invoice.Totals<C> = weregild.invoice.Invoice.totals(inv)?
+        let minor: i64 = weregild.money.Money.minor(totals.total)?
+        numbers.push(number)
+        issued.push(minor > 0i64)
+        gross.push(minor)
+    }
+    let paid: Vec<i64> = Vec.new<i64>()
+    let fee_acc: Vec<i64> = Vec.new<i64>()
+    let seed: u64 = 0u64
+    while seed < numbers.len() {
+        paid.push(0i64)
+        fee_acc.push(0i64)
+        seed += 1u64
+    }
+    let unapplied: i64 = 0i64
+    let p: u64 = 0u64
+    while p < payments.len() {
+        let payment: Payment<C> = payments[p]
+        let gross_minor: i64 = weregild.money.Money.minor(payment.amount)?
+        if gross_minor <= 0i64 {
+            fail std.Malformed { at: 0u64 }
+        }
+        let mu: u8 = weregild.money.Money.minor_units(payment.amount)
+        let numerator: decimal.Decimal = decimal.Decimal.checked_mul(weregild.money.Money.amount(payment.amount), rate)?
+        let fee_dec: decimal.Decimal = decimal.Decimal.div_rounded(numerator, divisor, mu, rounding)?
+        let bps_fee: weregild.money.Money<C> = weregild.money.Money.from_decimal(fee_dec, move cur, rounding)?
+        let bps_minor: i64 = weregild.money.Money.minor(bps_fee)?
+        let payment_fee: i64 = if bps_minor < schedule.floor_minor { schedule.floor_minor } else { bps_minor }
+        let fee_money: weregild.money.Money<C> = weregild.money.Money.from_minor(payment_fee, move cur)?
+        let net: weregild.money.Money<C> = weregild.money.Money.sub(payment.amount, fee_money)?
+        let net_minor: i64 = weregild.money.Money.minor(net)?
+        if net_minor <= 0i64 {
+            fail std.Malformed { at: 0u64 }
+        }
+        let remaining: i64 = net_minor
+        let target: u64 = numbers.len()
+        let r: u64 = 0u64
+        while r < numbers.len() {
+            if target == numbers.len() && issued[r] && numbers[r] == payment.reference {
+                target = r
+            }
+            r += 1u64
+        }
+        let slices_idx: Vec<u64> = Vec.new<u64>()
+        let slices_amt: Vec<i64> = Vec.new<i64>()
+        if target != numbers.len() && remaining > 0i64 {
+            let due: i64 = gross[target] - paid[target]
+            if due > 0i64 {
+                let take: i64 = if remaining < due { remaining } else { due }
+                paid[target] = paid[target] + take
+                remaining = remaining - take
+                slices_idx.push(target)
+                slices_amt.push(take)
+            }
+        }
+        let c: u64 = 0u64
+        while c < numbers.len() && remaining > 0i64 {
+            if issued[c] {
+                let due: i64 = gross[c] - paid[c]
+                if due > 0i64 {
+                    let take: i64 = if remaining < due { remaining } else { due }
+                    paid[c] = paid[c] + take
+                    remaining = remaining - take
+                    slices_idx.push(c)
+                    slices_amt.push(take)
+                }
+            }
+            c += 1u64
+        }
+        let applied_total: i64 = net_minor - remaining
+        if applied_total > 0i64 && payment_fee > 0i64 {
+            let total_dec: decimal.Decimal = decimal.Decimal.from_i64_scale(applied_total, mu)?
+            let fee_dec_v: decimal.Decimal = weregild.money.Money.amount(fee_money)
+            let k: u64 = slices_idx.len()
+            let shares: Vec<i64> = Vec.new<i64>()
+            let given: i64 = 0i64
+            let j: u64 = 0u64
+            while j < k {
+                let slice_dec: decimal.Decimal = decimal.Decimal.from_i64_scale(slices_amt[j], mu)?
+                let share_num: decimal.Decimal = decimal.Decimal.checked_mul(fee_dec_v, slice_dec)?
+                let share_dec: decimal.Decimal = decimal.Decimal.div_rounded(share_num, total_dec, mu, .Floor)?
+                let share_money: weregild.money.Money<C> = weregild.money.Money.from_decimal(share_dec, move cur, .Floor)?
+                let share: i64 = weregild.money.Money.minor(share_money)?
+                shares.push(share)
+                given = given + share
+                j += 1u64
+            }
+            let leftover: i64 = payment_fee - given
+            j = 0u64
+            while j < k && leftover > 0i64 {
+                shares[j] = shares[j] + 1i64
+                leftover = leftover - 1i64
+                j += 1u64
+            }
+            j = 0u64
+            while j < k {
+                let slot: u64 = slices_idx[j]
+                fee_acc[slot] = fee_acc[slot] + shares[j]
+                j += 1u64
+            }
+        }
+        if remaining > 0i64 {
+            if remaining > 9223372036854775807i64 - unapplied {
+                fail std.Overflow {}
+            }
+            unapplied = unapplied + remaining
+        }
+        p += 1u64
+    }
+    let settlements: Vec<Settlement> = Vec.new<Settlement>()
+    let fees: Vec<FeeRecord> = Vec.new<FeeRecord>()
+    let i: u64 = 0u64
+    while i < numbers.len() {
+        if issued[i] {
+            settlements.push(Settlement {
+                number: numbers[i].clone(),
+                gross_minor: gross[i],
+                paid_minor: paid[i],
+                outstanding_minor: gross[i] - paid[i],
+            })
+            if fee_acc[i] > 0i64 {
+                fees.push(FeeRecord { invoice_number: numbers[i].clone(), fee_minor: fee_acc[i] })
+            }
+        }
+        i += 1u64
+    }
+    SettledJournal {
+        reconciliation: Reconciliation { settlements: settlements, unapplied_minor: unapplied },
+        fees: fees
+    }
+}
