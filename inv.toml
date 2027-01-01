@@ -76,8 +76,7 @@ artifact = "proof/wer06_rounding.json"
 artifact_hash = "sha256:9e1100970c47b4974f690a2c3a8b3692dc993ff16d41dcebc0bec72d4ba8ef70"
 gate = "G0"
 status = "proven"
-extra_artifacts = ["proof/tla_single_rounding.json"]
-extra_artifacts = ["proof/smt/wer06_rounding_half_even.smt2", "proof/smt/wer06_rounding_monotonic.smt2"]
+extra_artifacts = ["proof/smt/wer06_rounding_half_even.smt2", "proof/smt/wer06_rounding_monotonic.smt2", "proof/tla_single_rounding.json"]
 
 [[inv]]
 id = "WER-07"
