@@ -1,0 +1,41 @@
+{
+  "gate": "TLA-OVERFLOW",
+  "content": "TLA+ model of the weregild Money overflow contract (WER-09) over finite amounts near the signed integer boundaries: add, sub, mul and div whose exact result leaves [IntMin, IntMax] fail std.Overflow, every in-range result is exact, nothing wraps or saturates, and every verdict agrees with an independent checked-arithmetic oracle",
+  "date": "2027-01-01",
+  "toolchain": "0.0.29",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-09"],
+  "evidence": {
+    "gate": "tools/tla_overflow.sh (exit 0; 7 configs)",
+    "model": "specs/weregild_overflow.tla",
+    "configs": [
+      "specs/weregild_overflow.cfg",
+      "specs/weregild_overflow-mutant-add-wraps.cfg",
+      "specs/weregild_overflow-mutant-sub-underflow.cfg",
+      "specs/weregild_overflow-mutant-mul-saturates.cfg",
+      "specs/weregild_overflow-mutant-boundary-off-by-one.cfg",
+      "specs/weregild_overflow-mutant-sign-flip.cfg",
+      "specs/weregild_overflow-mutant-oracle-non-identity.cfg"
+    ],
+    "main": "No error has been found; 1216 states generated, 1215 distinct states found",
+    "mutants": "add-wraps (1/1), sub-underflow (5/5), mul-saturates (1/1), boundary-off-by-one (1/1), sign-flip (5/5) and oracle-non-identity (1/1) all violate Inv (TLC exit 12)",
+    "oracle": "independent range bounds computed from 2^15, a separate OracleInRange predicate, and OracleAdd/OracleSub/OracleMul/OracleDiv computing the exact result and Overflow decision without calling the implementation predicates; mutant-oracle-non-identity proves the oracle is not an identity copy",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
+    "docs": "docs/TLA_OVERFLOW.md",
+    "artifacts": [
+      "specs/weregild_overflow.tla",
+      "specs/weregild_overflow.cfg",
+      "specs/weregild_overflow-mutant-add-wraps.cfg",
+      "specs/weregild_overflow-mutant-sub-underflow.cfg",
+      "specs/weregild_overflow-mutant-mul-saturates.cfg",
+      "specs/weregild_overflow-mutant-boundary-off-by-one.cfg",
+      "specs/weregild_overflow-mutant-sign-flip.cfg",
+      "specs/weregild_overflow-mutant-oracle-non-identity.cfg",
+      "tools/tla_overflow.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_OVERFLOW.md"
+    ],
+    "fixed_defects": []
+  }
+}

@@ -129,6 +129,7 @@ run_step "TLA+ fx settlement model" bash tools/tla_fx_settle.sh
 run_step "TLA+ reconciliation journal model" bash tools/tla_recon_journal.sh
 run_step "TLA+ reconciliation match model" bash tools/tla_reconcile_match.sh
 run_step "TLA+ Money scale model" bash tools/tla_money_scale.sh
+run_step "TLA+ Money overflow model" bash tools/tla_overflow.sh
 if [ "$WITH_BENCH" -eq 1 ]; then
     run_step "benchmark compare" "${BLOOD[@]}" bench weregild.bench \
         --samples 8 --warmup-ms 50 --min-ms 50 --compare bench/baseline.json
