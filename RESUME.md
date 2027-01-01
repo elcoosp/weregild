@@ -11,17 +11,17 @@ Toolchain: `export PATH="$HOME/.blood/bin:$PATH"` (Blood 0.0.29); z3 at `/opt/ho
   predates waves 26–90). Ten workspace members: `weregild`, `weregild.model`,
   `weregild.bench`, `weregild.gates`, `weregild.pdf`, `weregild.cli`, `weregild.billing`,
   `weregild.store`, `weregild.fuzz`, `examples`.
-- Registry: `inv.toml` 40 invariants (WER-01..WER-40). 905 tests, 220/220 API coverage,
+- Registry: `inv.toml` 40 invariants (WER-01..WER-40). 907 tests, 220/220 API coverage,
   232 trap sites allowlisted, z3 SMT 40 files / 269 checks unsat, 51 bench rows.
 
-## Gate (wave 90, `tools/ci.sh` runs the same steps; last full run: 42 steps PASS with `--with-cli`)
+## Gate (wave 90, `tools/ci.sh` runs the same steps; last full run: 49 steps PASS with `--with-cli`)
 
 ```
 blood check            -> ok
 blood lint             -> 0 findings
-blood test             -> 905 passed, 0 failed
+blood test             -> 907 passed, 0 failed
 blood run weregild.gates.main -- weregild                     -> G0 no-float OK (73 files)
-blood run weregild.gates.main -- --inv-map <9 members>        -> OK (905 tests scanned)
+blood run weregild.gates.main -- --inv-map <9 members>        -> OK (907 tests scanned)
 blood run weregild.gates.main -- --api-coverage weregild      -> OK (220/220)
 blood run weregild.gates.main -- --trap-audit                 -> OK (232 sites, 232 allowlisted)
 blood run weregild.gates.main -- --doc-counts                 -> OK (quoted counts match the tree)

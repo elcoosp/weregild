@@ -135,6 +135,8 @@ run_step "TLA+ Money scale model" bash tools/tla_money_scale.sh
 run_step "TLA+ single-rounding model" bash tools/tla_single_rounding.sh
 run_step "TLA+ invoice totals model" bash tools/tla_totals.sh
 run_step "TLA+ e-invoice XML model" bash tools/tla_einvoice.sh
+run_step "TLA+ locale parsing model" bash tools/tla_locale_parse.sh
+run_step "TLA+ money format model" bash tools/tla_money_format.sh
 run_step "TLA+ currency separation model" bash tools/tla_currency_separation.sh
 run_step "TLA+ usage tiers model" bash tools/tla_usage_tiers.sh
 run_step "TLA+ Money overflow model" bash tools/tla_overflow.sh

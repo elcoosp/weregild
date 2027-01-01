@@ -4,7 +4,7 @@ Toolchain Blood 0.0.29. Proof-first: the library is defined by `inv.toml` (40 in
 `SPEC.md` (frozen semantics), `weregild.model` (slow integer reference model), `PROOF_HOLES.md`
 (dependency assumptions), `docs/TRAP_AUDIT.md` (232 audited trap sites, 0 unreviewed),
 `docs/LEMMAS.md` (paper proofs), `proof/` (artifacts with sha256 hashes), `proof/INV_MAP.md`
-(905 tests mapped), `docs/LIMITS.md` (honest limits).
+(907 tests mapped), `docs/LIMITS.md` (honest limits).
 
 ## CI (GitHub Actions)
 
@@ -27,7 +27,7 @@ cancelled).
 | G6 | PDF write path (WER-16) | pass |
 | G7 | hash-chained audit + anchor (WER-05/28) | pass |
 | G8 | aorte CLI + wire + store (WER-15/26) | pass |
-| G-INV | INV-id gate: 905 tests scanned, 0 missing | pass |
+| G-INV | INV-id gate: 907 tests scanned, 0 missing | pass |
 | G-API | API coverage: 220/220 public functions mapped | pass |
 | G-TRAP | trap-audit gate: 232 sites, 232 allowlisted, 0 unreviewed, 0 stale | pass |
 | G-DOCS | doc-counts gate: every quoted count matches the tree | pass |
@@ -60,6 +60,7 @@ cancelled).
 | G-TLA-MONEY-LAWS | TLA+ Money addition laws model: commutativity, associativity, zero identity, overflow and currency-mismatch refusal against an independent exact-addition oracle (8 configs; `docs/TLA_MONEY_LAWS.md`) | pass |
 | G-TLA-WIRE-ROUNDTRIP | TLA+ wire round-trip model: encode/decode identity and refusal set (7 configs; `docs/TLA_WIRE.md`) | pass |
 | G-TLA-LOCALE-PARSE | TLA+ locale parsing model: digit and separator normalisation, code stripping and independent oracle (8 configs; `docs/TLA_LOCALE_PARSE.md`) | pass |
+| G-TLA-MONEY-FORMAT | TLA+ locale money formatting model: grouping, separators, fraction digits and fallback against an independent oracle (7 configs; `docs/TLA_MONEY_FORMAT.md`) | pass |
 | G-TLA-CYCLE | TLA+ cycle geometry model: half-open subscription cycles, boundaries and geometry invariants (8 configs; `docs/TLA_CYCLE.md`) | pass |
 | G-TLA-USAGE-TIERS | TLA+ usage aggregation and tier rating model: half-open window sums, graduated slice pricing, volume reached-tier pricing and boundary mutants against an independent oracle (7 configs; `docs/TLA_USAGE_TIERS.md`) | pass |
 | G-TLA-OVERFLOW | TLA+ arithmetic overflow model: checked-add bounds and boundary behaviour (7 configs; `docs/TLA_OVERFLOW.md`) | pass |
@@ -72,7 +73,7 @@ cancelled).
 
 ## Test totals
 
-`blood test`: 905 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (10 members).
+`blood test`: 907 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (10 members).
 `blood run weregild.gates.main -- weregild`: G0 no-float OK (73 files).
 
 ## Proof-first registry (inv.toml)
@@ -163,8 +164,8 @@ bash tools/ci.sh --db /tmp/wg-ci-db --with-bench --with-cli
 ```
 
 Last full run (2027-01-01, wave 88, Blood 0.0.29, `--with-cli`, bench compare skipped):
-`PASS: weregild release gate (42 steps)` — check, lint, 905 tests, G0 no-float (73 files),
-INV-id, API coverage 220/220, trap audit 232/232, doc counts, SMT 40/269, the thirty-one TLA+
+`PASS: weregild release gate (49 steps)` — check, lint, 907 tests, G0 no-float (73 files),
+INV-id, API coverage 220/220, trap audit 232/232, doc counts, SMT 40/269, the thirty-seven TLA+
 gates (idempotency, credit ledger, settlement, billing run, refund, lifecycle, usage
 idempotency, audit chain, allocation, VAT table, proration, store lock, ageing, fee
 settlement, cross-currency settlement, reconciliation journal, reconciliation matching,

@@ -1273,3 +1273,22 @@ Two parallel lanes, integrated:
 - **TLA+ models merged**: single-rounding money (WER-06, 7 configs), credit numbering and
   idempotency (WER-30, 7 configs) and e-invoice XML (WER-31, 15 configs); the release gate is
   now 42 steps with thirty-one TLA+ models.
+
+## Wave 92 — schema version on every wire document, fresh-clone verification, six more TLA models
+
+- **Schema on the remaining codecs** (`WER-15`): the nine older wire documents (money, line
+  item, totals, invoice, book, credit note, credit ledger, usage event, audit entry) now
+  carry `"schema":1` first as well, embedded documents included, and their decoders refuse a
+  missing field, a string, 0, −1 or 2. Hand-built JSON in the tests and the golden strings in
+  `docs/GOLDENS.md` were updated. 2 new tests.
+- **Fresh-clone verification**: a clean `git clone` of `main` passes check, lint, the 905-test
+  suite (at the time), the four gates, `sh proof/smt/run.sh` (40/269) and a TLA gate, resolving
+  dependencies from `package.lock` with no worktree cache; 675 tracked files, every path
+  referenced by `tools/ci.sh` present. One header-comment fix in `tools/tla_settlement.sh`.
+- **TLA+ models merged**: money addition laws (WER-27, 8 configs), currency separation (WER-03,
+  7), locale money formatting (WER-21, 7), invoice totals conservation (WER-01, 7), FX single
+  rounding (WER-14, 7) and audit anchor (WER-28, 9). The gate wires two of the earlier models
+  that were missing (`tla_locale_parse.sh`, `tla_money_format.sh`) and is now 49 steps with
+  thirty-seven TLA+ models.
+- Totals after the merge: 907 tests, 40 invariants (32 T3, 32 proven, 30 hashed artifacts),
+  API coverage 220/220, trap audit 232/232, SMT 40 files / 269 checks, 51 bench rows.
