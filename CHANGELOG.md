@@ -1164,3 +1164,17 @@ Two parallel lanes, integrated:
 - Totals after the merge: 862 tests, 40 invariants (32 T3, 32 proven, 30 hashed artifacts),
   API coverage 216/216, trap audit 199/199, SMT 39 files / 263 checks, 49 bench rows, G0 71
   files.
+
+## Wave 86 — statement store persistence and a CLI `statement --json`
+
+- **Statement store** (`WER-26`, `WER-34`, `WER-40`, `weregild.store`): the `@statement`
+  section (`WEREGILD-STORE\t1`, `@statement`, one line of the statement JSON) with
+  `save_statement`, `load_statement` and `save_statement_locked`, written through the durable
+  atomic write and read back through `decode_statement`, so a truncated, non-JSON, extra-field
+  or wrong-currency document fails `std.Malformed`. `weregild.store` gains the
+  `weregild.billing` dependency. 4 new tests.
+- **CLI `statement --json`**: prints `encode_statement(doc)` instead of the text form;
+  `--out` takes precedence and still writes the PDF. Two more adversarial CLI cases (102
+  total) and a fix so the `--out` confirmation no longer truncates long paths.
+- Totals after the merge: 869 tests, 40 invariants (32 T3, 32 proven, 30 hashed artifacts),
+  API coverage 216/216, trap audit 199/199, SMT 39 files / 263 checks, 49 bench rows.
