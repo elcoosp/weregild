@@ -1,0 +1,41 @@
+{
+  "gate": "TLA-STORE-ATOMIC",
+  "content": "TLA+ model of weregild store atomic replacement (WER-26) over finite durable storage with target header/body slots, a sibling temp file (absent, partial, complete, synced), write/sync/rename/crash/recovery points and an independent recovery oracle: a crash recovery always yields the old or new image, never torn; a successful save leaves the target new and the temp absent; no partial file is visible.",
+  "date": "2027-01-01",
+  "toolchain": "0.0.29",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-26"],
+  "evidence": {
+    "gate": "tools/tla_store_atomic.sh (exit 0; 7 configs)",
+    "model": "specs/weregild_store_atomic.tla",
+    "configs": [
+      "specs/weregild_store_atomic.cfg",
+      "specs/weregild_store_atomic-mutant-rename-early.cfg",
+      "specs/weregild_store_atomic-mutant-in-place-overwrite.cfg",
+      "specs/weregild_store_atomic-mutant-temp-left.cfg",
+      "specs/weregild_store_atomic-mutant-lost-old.cfg",
+      "specs/weregild_store_atomic-mutant-torn-visible.cfg",
+      "specs/weregild_store_atomic-mutant-oracle-non-identity.cfg"
+    ],
+    "main": "No error has been found; 15 states generated, 12 distinct states found",
+    "mutants": "rename-early (5/5), in-place-overwrite (3/3), temp-left (10/9), lost-old (3/3), torn-visible (2/2) and oracle-non-identity (15/12) all violate Inv (TLC exit 12)",
+    "oracle": "independent recovery oracle OracleClassify over rawHeader/rawBody slots with its own validity table; mutant-oracle-non-identity forces the oracle to always report old and violates OracleAgrees / CrashRecoverySafe",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
+    "docs": "docs/TLA_STORE_ATOMIC.md",
+    "artifacts": [
+      "specs/weregild_store_atomic.tla",
+      "specs/weregild_store_atomic.cfg",
+      "specs/weregild_store_atomic-mutant-rename-early.cfg",
+      "specs/weregild_store_atomic-mutant-in-place-overwrite.cfg",
+      "specs/weregild_store_atomic-mutant-temp-left.cfg",
+      "specs/weregild_store_atomic-mutant-lost-old.cfg",
+      "specs/weregild_store_atomic-mutant-torn-visible.cfg",
+      "specs/weregild_store_atomic-mutant-oracle-non-identity.cfg",
+      "tools/tla_store_atomic.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_STORE_ATOMIC.md"
+    ],
+    "fixed_defects": []
+  }
+}
