@@ -62,6 +62,9 @@
     SubtotalOffByOne: subtotal sum is one minor unit too high
     TaxFloor        : line tax truncates (Floor) instead of HalfEven
     LineNetCeil     : line net rounds up (Ceiling) instead of HalfEven
+    TaxFromExactNet : line tax is computed from the unrounded exact net
+                      (price * quantity * vat_bps / (10^qs * 10000))
+                      instead of the already rounded line net
     WrongOracle     : the independent oracle is off by one
 *)
 EXTENDS Naturals, Integers, Sequences, FiniteSets
@@ -72,6 +75,7 @@ CONSTANTS
   SubtotalOffByOne,
   TaxFloor,
   LineNetCeil,
+  TaxFromExactNet,
   WrongOracle
 
 MaxLines == 3
@@ -88,9 +92,10 @@ LineSpecs == <<
   [p |-> 2,   qm |-> 25,    qs |-> 2, vat |-> 2000],
   [p |-> -5,  qm |-> 1,     qs |-> 0, vat |-> 2000],
   [p |-> 7,   qm |-> 3,     qs |-> 1, vat |-> 333],
-  [p |-> 100, qm |-> 1,     qs |-> 0, vat |-> 2000]
+  [p |-> 100, qm |-> 1,     qs |-> 0, vat |-> 2000],
+  [p |-> 12,  qm |-> 2,     qs |-> 1, vat |-> 2500]
 >>
-NL == 12
+NL == 13
 
 RECURSIVE InvExact(_)
 InvExact(n) ==
@@ -147,8 +152,12 @@ ImplLineNet(line) ==
             IF LineNetCeil THEN "Ceiling" ELSE "HalfEven")
 
 ImplLineTax(line, net) ==
-  ImplRound(net * line.vat, 10000,
-            IF TaxFloor THEN "Floor" ELSE "HalfEven")
+  IF TaxFromExactNet
+  THEN ImplRound(line.p * line.qm * line.vat,
+                 ImplPow10(line.qs) * 10000,
+                 IF TaxFloor THEN "Floor" ELSE "HalfEven")
+  ELSE ImplRound(net * line.vat, 10000,
+                 IF TaxFloor THEN "Floor" ELSE "HalfEven")
 
 ImplRun(inv) ==
   LET ns == [i \in 1..Len(inv) |-> ImplLineNet(inv[i])]
