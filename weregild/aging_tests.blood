@@ -304,6 +304,9 @@ test "aging WER-40 parse_aging_items reads the ageing CSV dialects, headers and 
     let tabs = weregild.parse_aging_items(headerless, "en-US", move weregild.currency.EUR {})?
     assert tabs.len() == 1u64
     assert tabs[0u64].invoice_number == "INV-9"
+    let padded = weregild.parse_aging_items("invoice,due_date,gross,paid\n   \nINV-P,2026-06-01,10.00,0.00\n", "en-US", move weregild.currency.EUR {})?
+    assert padded.len() == 1u64
+    assert padded[0u64].invoice_number == "INV-P"
     let empty = weregild.parse_aging_items("", "en-US", move weregild.currency.EUR {})?
     assert empty.len() == 0u64
     let header_only = weregild.parse_aging_items("invoice,due_date,gross,paid\n", "en-US", move weregild.currency.EUR {})?

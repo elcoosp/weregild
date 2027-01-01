@@ -57,7 +57,7 @@ pub fn parse_payments<C: weregild.currency.Currency + std.Copy>(
     for raw in rows {
         let raw_row: str = rc_trim_cr(raw)
         let row: str = rc_strip_bom(raw_row)
-        if row.len() == 0u64 {
+        if rc_trim(row).len() == 0u64 {
             continue
         }
         if first_row {
@@ -123,7 +123,7 @@ pub fn parse_aging_items<C: weregild.currency.Currency + std.Copy>(
     for raw in rows {
         let raw_row: str = rc_trim_cr(raw)
         let row: str = rc_strip_bom(raw_row)
-        if row.len() == 0u64 {
+        if rc_trim(row).len() == 0u64 {
             continue
         }
         if first_row {
