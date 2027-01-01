@@ -24,13 +24,13 @@ rolled back, and how its dependencies are pinned. It is the companion to
 
 ## Release gate command list
 
-The one command that runs everything (52 steps: check, lint, tests, G0, INV-id, API
-coverage, trap audit, doc counts, SMT, the forty TLA+ models, CLI build + the
+The one command that runs everything (53 steps: check, lint, tests, G0, INV-id, API
+coverage, trap audit, doc counts, SMT, the forty-one TLA+ models, CLI build + the
 109-case adversarial table):
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH" BLOOD_TOOLCHAIN=0.0.29
-bash tools/ci.sh --with-cli --db /tmp/wg-release-db   # expect: PASS: weregild release gate (52 steps)
+bash tools/ci.sh --with-cli --db /tmp/wg-release-db   # expect: PASS: weregild release gate (53 steps)
 ```
 
 The individual commands, if you need to run one of them alone — from the repository
@@ -68,7 +68,7 @@ blood --db "$DB" run weregild.gates.main -- --api-coverage weregild
 
 # 8. Machine-checked SMT proofs (expect: files=40 checks=269 failed=0)
 sh proof/smt/run.sh
-#    40 TLA+ models, each its own script and its own `run_step` in tools/ci.sh:
+#    41 TLA+ models, each its own script and its own `run_step` in tools/ci.sh:
 for t in tools/tla_*.sh; do bash "$t" || { echo "TLA gate failed: $t"; break; }; done
 
 # 9. Benchmark baseline save + compare (same flags on both runs)
@@ -135,7 +135,7 @@ State: the repository `elcoosp/weregild` exists and is **private**, `main` and t
 `v0.1.0` are pushed, and there is no GitHub release object. Visibility is a held
 decision.
 
-1. Run the full gate above and confirm `PASS: weregild release gate (52 steps)`.
+1. Run the full gate above and confirm `PASS: weregild release gate (53 steps)`.
 2. Confirm the checklist in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) is complete.
 3. For a release of the current tree, bump the version and tag it (a new tag, because
    `v0.1.0` is 247 commits behind and published history is never rewritten):

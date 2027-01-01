@@ -14,7 +14,7 @@ Toolchain: `export PATH="$HOME/.blood/bin:$PATH"` (Blood 0.0.29); z3 at `/opt/ho
 - Registry: `inv.toml` 40 invariants (WER-01..WER-40). 920 tests, 226/226 API coverage,
   265 trap sites allowlisted, z3 SMT 40 files / 269 checks unsat, 51 bench rows.
 
-## Gate (wave 90, `tools/ci.sh` runs the same steps; last full run: 52 steps PASS with `--with-cli`)
+## Gate (wave 90, `tools/ci.sh` runs the same steps; last full run: 53 steps PASS with `--with-cli`)
 
 ```
 blood check            -> ok
