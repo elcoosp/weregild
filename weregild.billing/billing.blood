@@ -367,6 +367,115 @@ pub fn statement_text(doc: StatementDoc) -> str {
     out
 }
 
+/// JSON wire form of a statement (`WER-34`, `WER-40`): the same five fields as
+/// `StatementDoc`, in fixed order, with escaped strings carried verbatim.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct StatementJson {
+    customer: str
+    as_of: str
+    currency: str
+    lines: Vec<str>
+    totals: Vec<str>
+}
+
+priv fn statement_plain_ok(text: str) -> bool {
+    for i in 0..text.len() {
+        let c: u8 = text.byte(i)
+        if c < 32u8 || c == 127u8 {
+            return false
+        }
+    }
+    true
+}
+
+priv fn statement_currency_ok(code: str) -> bool {
+    code == weregild.currency.Currency.code(weregild.currency.AED {})
+        || code == weregild.currency.Currency.code(weregild.currency.AUD {})
+        || code == weregild.currency.Currency.code(weregild.currency.BGN {})
+        || code == weregild.currency.Currency.code(weregild.currency.BRL {})
+        || code == weregild.currency.Currency.code(weregild.currency.CAD {})
+        || code == weregild.currency.Currency.code(weregild.currency.CHF {})
+        || code == weregild.currency.Currency.code(weregild.currency.CNY {})
+        || code == weregild.currency.Currency.code(weregild.currency.CZK {})
+        || code == weregild.currency.Currency.code(weregild.currency.DKK {})
+        || code == weregild.currency.Currency.code(weregild.currency.EUR {})
+        || code == weregild.currency.Currency.code(weregild.currency.GBP {})
+        || code == weregild.currency.Currency.code(weregild.currency.HUF {})
+        || code == weregild.currency.Currency.code(weregild.currency.INR {})
+        || code == weregild.currency.Currency.code(weregild.currency.ISK {})
+        || code == weregild.currency.Currency.code(weregild.currency.JPY {})
+        || code == weregild.currency.Currency.code(weregild.currency.KRW {})
+        || code == weregild.currency.Currency.code(weregild.currency.KWD {})
+        || code == weregild.currency.Currency.code(weregild.currency.MXN {})
+        || code == weregild.currency.Currency.code(weregild.currency.NOK {})
+        || code == weregild.currency.Currency.code(weregild.currency.NZD {})
+        || code == weregild.currency.Currency.code(weregild.currency.PLN {})
+        || code == weregild.currency.Currency.code(weregild.currency.RON {})
+        || code == weregild.currency.Currency.code(weregild.currency.SEK {})
+        || code == weregild.currency.Currency.code(weregild.currency.SGD {})
+        || code == weregild.currency.Currency.code(weregild.currency.TRY {})
+        || code == weregild.currency.Currency.code(weregild.currency.USD {})
+        || code == weregild.currency.Currency.code(weregild.currency.ZAR {})
+}
+
+/// Encodes a customer statement as
+/// `{"customer":"...","as_of":"YYYY-MM-DD","currency":"EUR","lines":[...],"totals":[...]}`,
+/// carrying every field exactly as the document holds it (WER-34, WER-40).
+pub fn encode_statement(doc: StatementDoc) -> str
+    ensures { r => r.starts_with("{") && r.ends_with("}") } {
+    let body = StatementJson {
+        customer: doc.customer.clone(),
+        as_of: doc.as_of.clone(),
+        currency: doc.currency.clone(),
+        lines: doc.lines.clone(),
+        totals: doc.totals.clone()
+    }
+    std.json.encode(body)
+}
+
+/// Decodes the JSON wire form of a statement into `StatementDoc`. A document over 4 MiB,
+/// an empty or over-200-byte customer, a control character in the customer or in a line,
+/// a malformed `as_of` date and an unknown currency code fail `std.Malformed`; malformed
+/// JSON, a missing or extra field and a wrong field type fail `std.json.Bad` (WER-34,
+/// WER-40).
+pub fn decode_statement(json: str) -> StatementDoc fails { std.json.Bad, std.Malformed } {
+    if json.len() > weregild.wire.MAX_DECODE_BYTES {
+        fail std.Malformed { at: 0u64 }
+    }
+    let parsed: StatementJson = std.json.decode<StatementJson>(json)?
+    if !statement_text_ok(parsed.customer, STATEMENT_CUSTOMER_MAX) {
+        fail std.Malformed { at: 0u64 }
+    }
+    let _ = weregild.days_past_due(parsed.as_of, parsed.as_of)?
+    if !statement_currency_ok(parsed.currency) {
+        fail std.Malformed { at: 0u64 }
+    }
+    let n: u64 = parsed.lines.len()
+    let i: u64 = 0u64
+    while i < n {
+        if !statement_plain_ok(parsed.lines[i]) {
+            fail std.Malformed { at: 0u64 }
+        }
+        i += 1u64
+    }
+    let m: u64 = parsed.totals.len()
+    let j: u64 = 0u64
+    while j < m {
+        if !statement_plain_ok(parsed.totals[j]) {
+            fail std.Malformed { at: 0u64 }
+        }
+        j += 1u64
+    }
+    StatementDoc {
+        customer: parsed.customer,
+        as_of: parsed.as_of,
+        currency: parsed.currency,
+        lines: parsed.lines,
+        totals: parsed.totals
+    }
+}
+
 /// Stable PDF buyer label derived from the recorded invoice alone. The booking journal
 /// carries only the recorded invoice (number, status, lines, currency), not the original
 /// request's customer name, so the invoice number is the deterministic buyer identity.

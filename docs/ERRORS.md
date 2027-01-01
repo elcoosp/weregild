@@ -381,9 +381,10 @@ Infallible: `encode_money`, `encode_line_item`, `encode_totals`, `encode_invoice
 | `draft_invoice` | `{ weregild.invoice.InvoiceError }` | Refused `add_line` while building the Draft (only possible if internal invariants were violated) — every added line is legal on a fresh Draft. |
 | `invoice_doc` | `{ decimal.InvalidScale, std.Overflow }` | Totals and line nets overflow/scale. |
 | `statement_doc` | `{ std.Malformed, decimal.InvalidScale }` | A control character (< 0x20 or 0x7F), an empty field or a field over its byte budget (customer 200, invoice number 64, bucket label 32), a malformed `as_of` date, or an ageing report whose buckets do not sum to `total_minor`; `decimal.InvalidScale` only for a custom currency whose minor units exceed 28. |
+| `decode_statement` | `{ std.json.Bad, std.Malformed }` | JSON syntax/type error, a missing or extra field or a wrong field type is `std.json.Bad`; an input over 4 MiB, an empty or over-200-byte customer, a control character (< 0x20 or 0x7F) in the customer or any line, a malformed `as_of` date or an unknown currency code is `std.Malformed`. |
 | `run` | `{ weregild.invoice.InvoiceError, decimal.InvalidScale, std.Overflow }` | `EmptyInvoice` (no lines), `MissingNumber` (empty number), or arithmetic overflow while issuing/totalling the invoice. A failed run records nothing in the book. |
 
-Infallible: `derive_key`.
+Infallible: `derive_key`, `encode_statement` (which carries a `{ ... }` `ensures`).
 
 ### `weregild.store` (credit ledger)
 
