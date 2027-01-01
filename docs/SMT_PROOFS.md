@@ -8,7 +8,7 @@ This lane adds machine-checked SMT proofs for the arithmetic core of WER-06,
 WER-07, WER-11 and WER-12. They are **unbounded integer** proofs (`QF_NIA` over
 `Z`), not bitvector proofs and not bounded enumerations; every quantified
 statement is proved over all integers in the stated domain (see §4 for the
-overflow caveat). All 263 `(check-sat)` obligations across the 39-file suite answer `unsat`.
+overflow caveat). All 269 `(check-sat)` obligations across the 40-file suite answer `unsat`.
 
 ## 1. What is proved
 
@@ -27,7 +27,7 @@ overflow caveat). All 263 `(check-sat)` obligations across the 39-file suite ans
 | WER-11 | `proof/smt/wer11_tax_monotone.smt2` | 2 | `gross = net + round(net·bps/10000)`: `gross ≥ net` for `net ≥ 0, bps ≥ 0`; `gross` is non-decreasing in `net`; every rounding mode. |
 | WER-12 | `proof/smt/wer12_proration_bounds.smt2` | 2 | For `amount A ≥ 0`, `total T > 0`, `0 ≤ kept K ≤ T`: `0 ≤ round(A·K/T) ≤ A`; full-period identity `round(A·T/T) = A` (`K = T`); every rounding mode. |
 
-Total for the whole current suite: 39 files, 263 obligations, 0 `sat`, 0 `unknown`.
+Total for the whole current suite: 40 files, 269 obligations, 0 `sat`, 0 `unknown`.
 The table above lists the arithmetic-core files (WER-06/07/11/12); later lanes add WER-01,
 02, 04, 05, 08, 13-16, 19, 22, 23, 24, 26-31, 34, 37, 38 and 40 files with the same `unsat` outcome.
 
@@ -121,7 +121,7 @@ unsat wer07_allocate_n2.smt2 (4 checks)
 unsat wer07_allocate_n8.smt2 (4 checks)
 unsat wer07_allocate_n9.smt2 (4 checks)
 ...
-files=39 checks=263 failed=0
+files=40 checks=269 failed=0
 ```
 
 An individual file can also be checked with
@@ -385,3 +385,19 @@ conversion into the converted integer `P`, which is validated and refused if `<=
 by `settle_converted`; the currency table lookup and the seven rounding modes are
 covered by the WER-37 tests and the WER-14 SMT file, and the proof assumes unbounded
 integers (same `i64` caveat as §5).
+
+## 16. Wave 89 lane B addition: WER-38 fee split rule
+
+| INV | file | checks | statement |
+|---|---|---:|---|
+| WER-38 | `proof/smt/wer38_fee_split.smt2` | 6 | Unbounded-integer model of the fee split in `reconcile.settle_fees` (`weregild/reconcile.blood`): a fee `F >= 0` is split across the three settlements it was applied to, in application order, over the applied net amounts `a1, a2, a3 >= 0` with `A = a1 + a2 + a3`, by the penny-exact rule `F * a_i = A * q_i + r_i` with `0 <= r_i < A` (the Euclidean form of `share_i = floor(F * a_i / A)`), and the leftover `L = F - (q1 + q2 + q3)` is handed one minor unit each to the first `L` settlements. Proved when `A > 0`: the shares never exceed the fee (`q1 + q2 + q3 <= F` and each `q_i <= F`) and `L >= 0`; the leftover rule closes the sum exactly (`0 <= L < 3`, `A * L = r1 + r2 + r3`, so `e_i = 1` iff `L >= i` gives `e_i in {0,1}`, `sum e_i = L` and `sum(q_i + e_i) = F`); every share is non-negative and an applied amount of zero gets a zero share; any model of the rule has `A > 0` (at `A = 0` the remainder bound `0 <= r_i < A` has no solution, so the `applied_total > 0` guard is required and an unapplied payment records nothing); and the single-minor case `F = 1` on a split payment gives `q1 = q2 = q3 = 0`, `L = 1` and closed shares `(1, 0, 0)` (and `q1 = 1`, `L = 0` when one settlement takes the whole `A`). |
+
+`sh proof/smt/run.sh` reports `files=40 checks=269 failed=0` under Z3 `5.5.0 - 64 bit`.
+Each obligation's preconditions plus body were checked satisfiable in a temporary copy
+(6 `sat`, removed, not committed), so the `unsat` answers are not vacuous. The rule's
+equation `F * a_i = A * q_i + r_i` is bilinear, so the file uses `(set-logic QF_NIA)`
+like `wer38_fee_bound.smt2`; the model fixes the count at three settlements, abstracts
+the decimal floor split into the integer Euclidean quotient, and assumes unbounded
+integers (same `i64` caveat as §5). Which settlements a payment touches, the decimal
+`div_rounded(..., .Floor)` path and the `FeeRecord` emission are covered by the WER-38
+unit tests (`weregild/fee_record_tests.blood`).
