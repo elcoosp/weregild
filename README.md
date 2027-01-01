@@ -11,7 +11,7 @@
     <a href="https://github.com/elcoosp/weregild/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/elcoosp/weregild/ci.yml?style=flat-square&label=ci" alt="CI status"/></a>
     <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.1.1-blue?style=flat-square" alt="Version 0.1.1"/></a>
     <a href="LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square" alt="License: MIT OR Apache-2.0"/></a>
-    <a href="workspace.blood"><img src="https://img.shields.io/badge/blood-0.0.29-B3122E?style=flat-square" alt="Blood toolchain 0.0.29"/></a>
+    <a href="workspace.blood"><img src="https://img.shields.io/badge/blood-0.0.30-B3122E?style=flat-square" alt="Blood toolchain 0.0.30"/></a>
     <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-931%20passing-brightgreen?style=flat-square" alt="Tests passing"/></a>
     <a href="CLAIMS.md"><img src="https://img.shields.io/badge/unsafe-0-brightgreen?style=flat-square" alt="Zero unsafe"/></a>
     <a href="inv.toml"><img src="https://img.shields.io/badge/proof-41%20invariants-B3122E?style=flat-square" alt="33 proven invariants"/></a>
@@ -27,10 +27,10 @@
 
 ## Quickstart
 
-Prerequisite: Blood 0.0.29 on your `PATH`.
+Prerequisite: Blood 0.0.30 on your `PATH`.
 
 ```bash
-curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.29
+curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.30
 export PATH="$HOME/.blood/bin:$PATH"
 git clone https://github.com/elcoosp/weregild && cd weregild
 
@@ -178,7 +178,7 @@ sh proof/smt/run.sh                                             # 41 files / 275
 > Release `0.1.1` (2027-01-01): the library is pre-1.0, so a `0.MINOR.0` bump may still
 > carry a breaking API change.
 
-- Toolchain: Blood 0.0.29 (`workspace.blood`), macOS arm64 in CI.
+- Toolchain: Blood 0.0.30 (`workspace.blood`), macOS arm64 in CI.
 - Tests: 931 passing, 0 failing; API coverage 228/228; trap audit 295/295 allowlisted; G0 no-float 74 files; SMT
   41 files / 275 checks unsat; benchmarks 51 rows with `slo.toml` budgets.
 - Honest limits are listed in [docs/LIMITS.md](docs/LIMITS.md); the ones that matter most:

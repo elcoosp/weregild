@@ -240,7 +240,7 @@ See "Dependency trust".
 - `package.lock` pins every dependency to a Git ref, a 40-hex commit and a BLAKE3 content
   hash:
   - `decimal`, `merkle`, `pdf`, `config`, `toml`, `verify` from `anomalyco/blood` tag
-    `v0.0.29` (commit `e81cbcb1b714fe58b5f7105029795fb684385674`), Blood std packages;
+    `v0.0.30` (commit `e81cbcb1b714fe58b5f7105029795fb684385674`), Blood std packages;
   - `glotte` (`elcoosp/glotte` tag `v0.9.1`, commit `5ec2e3ab...`) with `glotte.data`;
   - `aorte` (`elcoosp/aorte` tag `v0.1.2`, commit `67ac477b...`), with `config` and `verify`;
   - `coag.campaign`, `coag.corpus`, `coag.cov`, `coag.fit`, `coag.report` (`elcoosp/coag`

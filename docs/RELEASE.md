@@ -29,12 +29,12 @@ coverage, trap audit, doc counts, SMT, the forty-one TLA+ models, CLI build + th
 109-case adversarial table):
 
 ```sh
-export PATH="$HOME/.blood/bin:$PATH" BLOOD_TOOLCHAIN=0.0.29
+export PATH="$HOME/.blood/bin:$PATH" BLOOD_TOOLCHAIN=0.0.30
 bash tools/ci.sh --with-cli --db /tmp/wg-release-db   # expect: PASS: weregild release gate (53 steps)
 ```
 
 The individual commands, if you need to run one of them alone — from the repository
-root with Blood `0.0.29` on `PATH`:
+root with Blood `0.0.30` on `PATH`:
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
@@ -177,13 +177,13 @@ Never consume another project of this org by cloning it into the tree; use a `De
 
 | Dependency | Source | Pin | Notes |
 |---|---|---|---|
-| `decimal` | Blood 0.0.29 std (`pkg/decimal`) | `.Blood` 0.0.29 | exact base-10 arithmetic; no binary float |
-| `merkle` | Blood 0.0.29 std (`pkg/merkle`) | `.Blood` 0.0.29 | SHA-256 leaf/node hashing for the audit chain |
-| `pdf` | Blood 0.0.29 std (`pkg/pdf`) | `.Blood` 0.0.29 | PDF validator used by tests/edge only |
+| `decimal` | Blood 0.0.30 std (`pkg/decimal`) | `.Blood` 0.0.30 | exact base-10 arithmetic; no binary float |
+| `merkle` | Blood 0.0.30 std (`pkg/merkle`) | `.Blood` 0.0.30 | SHA-256 leaf/node hashing for the audit chain |
+| `pdf` | Blood 0.0.30 std (`pkg/pdf`) | `.Blood` 0.0.30 | PDF validator used by tests/edge only |
 | `glotte` | `https://github.com/elcoosp/glotte.git` | tag `v0.9.1` | locale money formatting data |
 | `aorte` | `https://github.com/elcoosp/aorte.git` | tag `v0.1.2` | CLI argument parsing edge |
 | `coag` (`coag.campaign`, `coag.corpus`, `coag.cov`, `coag.fit`, `coag.report`) | `https://github.com/elcoosp/coag.git` | tag `v0.2.5` | fuzz campaign edge |
-| `config`, `toml`, `verify` | Blood 0.0.29 std | `.Blood` 0.0.29 | transitive dependencies of the edge tools |
+| `config`, `toml`, `verify` | Blood 0.0.30 std | `.Blood` 0.0.30 | transitive dependencies of the edge tools |
 
 - Pin new dependencies by annotated tag or full commit SHA, then regenerate
   `package.lock`; never float a branch.

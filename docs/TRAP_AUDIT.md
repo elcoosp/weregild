@@ -237,7 +237,7 @@ Allowlist format (`proof/trap_allowlist.txt`): one entry per line as
 authorizes every site of that kind in that function; a function with several
 sites of one kind needs only one row. Blank lines and `#` comments are ignored.
 
-Current snapshot (2027-01-01, Blood 0.0.29 on the wave-101 tree): **265 sites found,
+Current snapshot (2027-01-01, Blood 0.0.30 on the wave-101 tree): **265 sites found,
 265 allowlisted, 0 unreviewed, 0 stale** (live output of `--trap-audit`; the 15 sites added by
 wave 76 are the loop-bounded index sites of `reconcile.refund_recorded` and
 `reconcile.settle_converted_dated`, the 14 added by wave 80 are the loop-bounded index

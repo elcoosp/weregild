@@ -2,7 +2,7 @@
 project: weregild
 version: 0.1.1
 status: commissioned
-blood: v0.0.29
+blood: v0.0.30
 license: MIT OR Apache-2.0
 repo: elcoosp/weregild
 role: billing / invoicing (the blood-price)

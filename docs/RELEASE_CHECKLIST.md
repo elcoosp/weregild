@@ -1,6 +1,6 @@
 # weregild — release readiness checklist
 
-Release: **0.1.1** (2027-01-01). Toolchain: Blood `0.0.29`. This checklist is verified
+Release: **0.1.1** (2027-01-01). Toolchain: Blood `0.0.30`. This checklist is verified
 against the current tree (931 tests); every ticked line names the file or command that proves it. Unticked items are not present in the tree and are not claimed.
 
 **Tag state.** `v0.1.1` is cut on this tree; the earlier tag `v0.1.0` (2026-12-28, `6b95318`,

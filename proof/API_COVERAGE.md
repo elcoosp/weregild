@@ -1,7 +1,7 @@
 # weregild — API-invariant coverage
 
 Generated from `API_TABLE` in `weregild.gates/api_coverage.blood` (refreshed for wave 105,
-2027-01-01, Blood 0.0.29). Doctrine: every public API must have at least one invariant
+2027-01-01, Blood 0.0.30). Doctrine: every public API must have at least one invariant
 from `inv.toml`.
 
 Scope: every public function the static scan finds: **228 public functions**, all mapped

@@ -8,7 +8,7 @@ the coordinator. A lane writes only the files assigned to it and records its cla
 
 ## Ground rules for every lane
 
-- Blood 0.0.29: `export PATH="$HOME/.blood/bin:$PATH"`.
+- Blood 0.0.30: `export PATH="$HOME/.blood/bin:$PATH"`.
 - English only, in code, comments, docs and tests.
 - Library package `weregild` is pure: `caps: []`, no `needs`, no `std.sys.*`, no I/O.
 - No binary floating point: no `f32`/`f64`, no `to_f64`/`from_f64`. All arithmetic on

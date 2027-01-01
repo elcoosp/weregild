@@ -811,7 +811,7 @@ counts are the load-independent signal, bench-abba §5):
 Neither hot path changed since the wave-46/51 capture (`weregild/money.blood` last touched
 wave 32, `weregild/usage.blood` waves 5-6), and the wave-85 currency-table commit only adds
 `known_code` / `minor_units_of` used by billing and the CLI, not by these three. The drift
-tracks the Blood 0.0.29 toolchain migration (`ecf409a`, glotte v0.9.1) rather than a library
+tracks the Blood 0.0.30 toolchain migration (`ecf409a`, glotte v0.9.1) rather than a library
 change, so it is baseline drift, not a regression. Two notes: instr/iter is only reproducible
 for a given bench compile mode — a single-entry `-k` pass of `bench_money_format` reports about
 501 versus 603.4 for the full suite — so the baseline is refreshed from the full-suite command

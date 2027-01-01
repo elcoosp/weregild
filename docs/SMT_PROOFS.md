@@ -1,6 +1,6 @@
 # weregild — SMT machine-checked proofs
 
-Status snapshot: 2026-12-31, Z3 `5.5.0` (64-bit), Blood `0.0.29`.
+Status snapshot: 2026-12-31, Z3 `5.5.0` (64-bit), Blood `0.0.30`.
 Machine-readable results: `proof/z3_proofs.json`. SMT-LIB2 sources: `proof/smt/`.
 Runner: `sh proof/smt/run.sh`.
 

@@ -1,6 +1,6 @@
 # weregild — public API reference
 
-Source-derived reference for weregild `0.1.1` on Blood `0.0.29`. Everything listed here is
+Source-derived reference for weregild `0.1.1` on Blood `0.0.30`. Everything listed here is
 `pub` in the workspace; private helpers are omitted. Signatures, `fails` sets and `needs`
 sets are copied from the source at the WAVE 21 snapshot (refreshed for the W9 API-coverage
 gate surface, the WAVE 13 wire/store/CLI hardening, WAVE 18 book persistence and the

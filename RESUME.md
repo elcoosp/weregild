@@ -2,7 +2,7 @@
 
 Local project at `~/Documents/Repos/weregild`, remote `origin` =
 `https://github.com/elcoosp/weregild` (PUBLIC since 2027-01-01; still no PRs or issues — Louis pushes).
-Toolchain: `export PATH="$HOME/.blood/bin:$PATH"` (Blood 0.0.29); z3 at `/opt/homebrew/bin/z3`.
+Toolchain: `export PATH="$HOME/.blood/bin:$PATH"` (Blood 0.0.30); z3 at `/opt/homebrew/bin/z3`.
 
 ## Where we are
 
@@ -41,7 +41,7 @@ Use an isolated db dir per lane: `blood --db /tmp/wg-<lane>-db ...`.
 
 ## What is in the tree from the overnight waves (26–52)
 
-- Toolchain 0.0.26 migration (now 0.0.29); `Money.add` signed-magnitude fast path; `payload_digest` stack
+- Toolchain 0.0.26 migration (now 0.0.30); `Money.add` signed-magnitude fast path; `payload_digest` stack
   buffer; store `esc`/`unesc` fast paths, tab-scan row parsing, consumed rows, direct buffer
   writes; PDF `clip_text`/`push_escaped_text` fast paths; shared `line_item_row`; wire path
   proven to sit at the std JSON codec floor (`bench/wire_profile.sh`).

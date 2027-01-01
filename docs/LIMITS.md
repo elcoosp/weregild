@@ -45,7 +45,7 @@ Everything below rests on a dependency or toolchain assumption (see `PROOF_HOLES
 - **SHA-256 collision resistance (H-02, H-06).** The audit chain and Merkle tree use
   `pkg/merkle` (and, transitively, `std.crypto`, both pre-alpha and unaudited). The chain
   logic is verified, the hash primitive is assumed.
-- **Toolchain pin (H-10).** Results are for Blood `0.0.29` and the exact `package.lock`
+- **Toolchain pin (H-10).** Results are for Blood `0.0.30` and the exact `package.lock`
   pins; the compiler and its std packages are assumed to behave as the checked artifacts.
 - **`aorte` (H-05), `std.json`, `std.sys.Fs`, `glotte` internals.** Edge dependencies are
   used as documented; their internals are not audited.

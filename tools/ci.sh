@@ -7,7 +7,7 @@
 #   --with-cli    also run the adversarial CLI invocation table (tools/cli_adversarial.sh)
 #   --db DIR      isolated Blood store directory (default /tmp/wg-ci-db, or $WG_DB)
 #
-# Requires Blood 0.0.29 on PATH (or in $HOME/.blood/bin), z3 for proof/smt/run.sh and
+# Requires Blood 0.0.30 on PATH (or in $HOME/.blood/bin), z3 for proof/smt/run.sh and
 # tools/tla_idempotency.sh, tools/tla_credit_ledger.sh, tools/tla_settlement.sh,
 # tools/tla_billing_run.sh, tools/tla_refund.sh, tools/tla_lifecycle.sh, tools/tla_usage_idempotency.sh, tools/tla_audit_chain.sh, tools/tla_allocation.sh, tools/tla_vat.sh, tools/tla_proration.sh, tools/tla_store_lock.sh, tools/tla_ageing.sh, tools/tla_fee.sh, tools/tla_fx_settle.sh, tools/tla_recon_journal.sh, tools/tla_reconcile_match.sh, tools/tla_credit_conservation.sh (sTLA+ TLC pinned by the Captain).
 
