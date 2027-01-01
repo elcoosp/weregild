@@ -163,11 +163,11 @@ export PATH="$HOME/.blood/bin:$PATH"
 bash tools/ci.sh --db /tmp/wg-ci-db --with-bench --with-cli
 ```
 
-Last full run (2027-01-01, wave 88, Blood 0.0.29, `--with-cli`, bench compare skipped):
+Last full run (2027-01-01, wave 92, Blood 0.0.29, `--with-cli`, bench compare skipped):
 `PASS: weregild release gate (49 steps)` — check, lint, 907 tests, G0 no-float (73 files),
 INV-id, API coverage 220/220, trap audit 232/232, doc counts, SMT 40/269, the thirty-seven TLA+
 gates (idempotency, credit ledger, settlement, billing run, refund, lifecycle, usage
 idempotency, audit chain, allocation, VAT table, proration, store lock, ageing, fee
 settlement, cross-currency settlement, reconciliation journal, reconciliation matching,
-invoice numbering, credit conservation, cycle geometry) and 67
+invoice numbering, credit conservation, cycle geometry) and 109
 adversarial CLI cases all green in one uninterrupted run.
