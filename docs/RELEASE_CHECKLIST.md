@@ -3,6 +3,11 @@
 Release: **0.1.0** (2026-12-28). Toolchain: Blood `0.0.29`. This checklist is verified
 against the current tree (907 tests); every ticked line names the file or command that proves it. Unticked items are not present in the tree and are not claimed.
 
+**Tag state.** The annotated tag `v0.1.0` was cut on 2026-12-28 at `6b95318` (683 tests,
+four TLA models); `main` is 246 commits ahead of it. Everything below describes `main`,
+so shipping the current tree means a fresh tag (recommended `v0.1.1`) on `main`, not a
+moved `v0.1.0`.
+
 ## Licensing and top-level files
 
 - [x] `LICENSE-MIT` present (`MIT` license text) — repository root.
@@ -40,8 +45,9 @@ against the current tree (907 tests); every ticked line names the file or comman
       T3 32, T4 1 (`WER-21`); all statuses present.
 - [x] The single T4 entry `WER-21` carries a `justification` (glotte CLDR dataset, exact
       fallback path).
-- [x] Artifact hashes current: all 29 hashed artifacts in `inv.toml` match the SHA-256 of
-      their `proof/` file (verified by recomputation).
+- [x] Artifact hashes current: all 30 hashed artifacts in `inv.toml` match the SHA-256 of
+      their `proof/` file (verified by recomputation; the `--doc-counts` gate recomputes
+      the count as 30).
 - [x] `docs/TRAP_AUDIT.md` summary: 232 sites, 186 classified, 0 open caveats, 0 `assert`,
       0 native `/` in library source.
 - [x] `proof/TIER_AUDIT.md` and `proof/API_COVERAGE.md` present.
@@ -57,34 +63,37 @@ against the current tree (907 tests); every ticked line names the file or comman
 
 - [x] `check` — 9 workspace members ok.
 - [x] `lint` — 0 findings.
-- [x] `test` — 907 tests passed, 0 failed; full `tools/ci.sh --with-bench --with-cli` dry
-      run exits 0 (`docs/RELEASE_EVIDENCE.md`, Wave 19 dry run).
+- [x] `test` — 907 tests passed, 0 failed; `bash tools/ci.sh --with-cli` runs 49 steps
+      and prints `PASS: weregild release gate (49 steps)` on the `main` tree at `dd31d01`
+      (wave 92 run, log `/tmp/wg-ci-92b.log` on the build host).
 - [x] Trap-audit gate (`--trap-audit`) — 232 sites, 232 allowlisted, 0 unreviewed, 0 stale.
 - [x] G0 no-float gate — `blood run weregild.gates.main -- weregild` green (73 files
       scanned).
 - [x] INV-id gate (`--inv-map` over all 9 members) — 907 tests scanned, 0 missing.
 - [x] API-coverage gate (`--api-coverage weregild`) — 220/220 mapped, 0 uncovered,
       0 stale.
-- [x] TLA+ idempotency model — `bash tools/tla_idempotency.sh`, 4 configs (main + 3
-      mutants), all expected verdicts (`docs/TLA_MODEL.md`).
-- [x] TLA+ credit-ledger model — `bash tools/tla_credit_ledger.sh`, 4 configs (main + 3
-      mutants), all expected verdicts (`docs/TLA_CREDIT_LEDGER.md`).
-- [x] TLA+ settlement model — `bash tools/tla_settlement.sh`, 3 configs (main + 2
-      mutants, `WER-34/36/38`); `docs/TLA_SETTLEMENT.md`, `proof/tla_settlement.json`.
-- [x] TLA+ billing-run model — `bash tools/tla_billing_run.sh`, 6 configs (main + 5
-      mutants, `WER-19`); `docs/TLA_BILLING_RUN.md`, `proof/tla_billing_run.json`.
+- [x] TLA+ models — 37 gates (`tools/tla_*.sh`, all wired as `run_step` entries in
+      `tools/ci.sh`), every config reaching its expected verdict; one `docs/TLA_*.md` per
+      model, starting with idempotency, credit ledger, settlement and billing run.
 - [x] SMT proofs — `sh proof/smt/run.sh`, 40 files / 269 checks, 0 failures, all
       obligations `unsat`.
 - [x] Bench baseline `bench/baseline.json` refreshed (51 rows, wave 37) and `bench/ledger.jsonl`
       carries the W19 line; `--compare` passes 3/3 runs, 0 `CHECKSUM_MISMATCH`,
       0 `BENCH_REGRESSION`.
 - [x] CLI build + smoke commands documented in `README.md` and `docs/RELEASE.md`;
-      `tools/cli_adversarial.sh` passes 33/33 cases.
+      `tools/cli_adversarial.sh` passes 109/109 cases.
 - [x] Coag campaign command and evidence documented in `docs/FUZZING.md`.
 
-## Publish hold
+## Publish state
 
-- [x] No GitHub repository, release, or tag has been created for this wave (local-only
-      preparation; publish hold respected).
-- [ ] Publish step (`gh repo create elcoosp/weregild`, push `main` and tag `v0.1.0`) —
-      **blocked by hold**; run only after the hold lifts as described in `docs/RELEASE.md`.
+- [x] Repository `elcoosp/weregild` exists and is **private**; `main` and the tag
+      `v0.1.0` are pushed.
+- [ ] **A tag on the shipping tree.** `v0.1.0` is 246 commits behind `main`; the release
+      of the current tree needs a new tag (`v0.1.1`) and a version bump in
+      `weregild/weregild.blood` plus the top `CHANGELOG.md` entry.
+- [ ] **A GitHub release object** for that tag (`gh release create`); notes can be the
+      `CHANGELOG.md` section.
+- [ ] **Visibility** — the repository is private; making it public is a held decision.
+- [ ] **GitHub Actions** — runs are created and every job fails to start on account
+      billing (checked 2027-01-01, run 53107637988, 2 s, 0 steps). The local
+      `tools/ci.sh --with-cli` run is the record of truth until that is restored.

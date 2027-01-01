@@ -11,6 +11,10 @@ rolled back, and how its dependencies are pinned. It is the companion to
   surface (R0–R6, W2–W14). The version string lives in one place:
   `weregild/weregild.blood` (`pub const weregild.VERSION: str = "0.1.0"`), and the CLI
   reports it through `weregild version`.
+- **The `v0.1.0` tag is behind `main`.** It was cut on 2026-12-28 at `6b95318` (683
+  tests, four TLA models); `main` is 246 commits ahead. Shipping the current tree is a
+  new tag — bump `VERSION`, add the top `CHANGELOG.md` entry, tag `v0.1.1` — never a
+  moved `v0.1.0`.
 - `0.x` rules: a `0.MINOR.0` bump may include breaking API changes; a `0.0.PATCH` bump
   is backward compatible. From `1.0.0` onward, SemVer applies without the `0.x` carve-out.
 - A release is three synchronized facts: the `VERSION` constant, the top entry in
@@ -20,7 +24,17 @@ rolled back, and how its dependencies are pinned. It is the companion to
 
 ## Release gate command list
 
-Run every command from the repository root with Blood `0.0.29` on `PATH`:
+The one command that runs everything (49 steps: check, lint, tests, G0, INV-id, API
+coverage, trap audit, doc counts, SMT, the thirty-seven TLA+ models, CLI build + the
+109-case adversarial table):
+
+```sh
+export PATH="$HOME/.blood/bin:$PATH" BLOOD_TOOLCHAIN=0.0.29
+bash tools/ci.sh --with-cli --db /tmp/wg-release-db   # expect: PASS: weregild release gate (49 steps)
+```
+
+The individual commands, if you need to run one of them alone — from the repository
+root with Blood `0.0.29` on `PATH`:
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
@@ -52,10 +66,8 @@ blood --db "$DB" run weregild.gates.main -- --api-coverage weregild
 
 # 8. Machine-checked SMT proofs (expect: files=40 checks=269 failed=0)
 sh proof/smt/run.sh
-bash tools/tla_idempotency.sh   # TLA+ InvoiceBook idempotency model, 4 configs
-bash tools/tla_credit_ledger.sh # TLA+ credit-ledger model, 4 configs
-bash tools/tla_settlement.sh    # TLA+ settlement model, 3 configs
-bash tools/tla_billing_run.sh    # TLA+ billing run model, 6 configs
+#    37 TLA+ models, each its own script and its own `run_step` in tools/ci.sh:
+for t in tools/tla_*.sh; do bash "$t" || { echo "TLA gate failed: $t"; break; }; done
 
 # 9. Benchmark baseline save + compare (same flags on both runs)
 blood --db "$DB" bench weregild.bench \
@@ -117,32 +129,35 @@ A release is ready only when all of the following hold:
 
 ## Publish steps
 
-The publish hold is in force for this wave: **do not create or push a GitHub repository
-or tag yet.** The local release can be prepared without network access:
+State: the repository `elcoosp/weregild` exists and is **private**, `main` and the tag
+`v0.1.0` are pushed, and there is no GitHub release object. Visibility is a held
+decision.
 
-1. Run the full gate list above and confirm every expectation.
+1. Run the full gate above and confirm `PASS: weregild release gate (49 steps)`.
 2. Confirm the checklist in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) is complete.
-3. Commit the release tree on `main` and create an annotated local tag:
+3. For a release of the current tree, bump the version and tag it (a new tag, because
+   `v0.1.0` is 246 commits behind and published history is never rewritten):
 
    ```sh
-   git tag -a v0.1.0 -m "weregild 0.1.0"
-   git show v0.1.0 --stat
+   # weregild/weregild.blood: pub const weregild.VERSION: str = "0.1.1"
+   # CHANGELOG.md: new top section for 0.1.1
+   git commit -am "Release 0.1.1: changelog dated, version bumped"
+   git tag -a v0.1.1 -m "weregild 0.1.1"
+   git push origin main v0.1.1
+   gh release create v0.1.1 --title "weregild 0.1.1" --notes-file CHANGELOG.md
    ```
 
-When the hold lifts and the repository is approved for publication:
+4. Make the repository public only when that decision is taken:
 
-```sh
-gh repo create elcoosp/weregild --private --source . --remote origin
-git push -u origin main
-git push origin v0.1.0
-gh release create v0.1.0 --title "weregild 0.1.0" --notes-file CHANGELOG.md
-```
+   ```sh
+   gh repo edit elcoosp/weregild --visibility public --accept-visibility-change-consequences
+   ```
 
 ## Rollback
 
-- **Before publish (local):** move the local tag and reset the release commit on `main`
-  (`git tag -d v0.1.0`, then revert or amend the release commit). Because nothing has
-  been pushed, no consumer is affected.
+- **Before publish (unpushed work):** re-cut the new version's tag on the corrected
+  commit and re-run the gate; nothing has been consumed yet. Published tags are never
+  moved.
 - **After publish:** never rewrite published history. Revert the faulty commit on `main`
   with `git revert <sha>`, ship a `0.1.1` patch release with a fresh tag, and mark the
   affected `gh release` as a pre-release or edit its notes to point at the fix. If a
@@ -163,7 +178,7 @@ Never consume another project of this org by cloning it into the tree; use a `De
 | `decimal` | Blood 0.0.29 std (`pkg/decimal`) | `.Blood` 0.0.29 | exact base-10 arithmetic; no binary float |
 | `merkle` | Blood 0.0.29 std (`pkg/merkle`) | `.Blood` 0.0.29 | SHA-256 leaf/node hashing for the audit chain |
 | `pdf` | Blood 0.0.29 std (`pkg/pdf`) | `.Blood` 0.0.29 | PDF validator used by tests/edge only |
-| `glotte` | `https://github.com/elcoosp/glotte.git` | tag `v0.8.0` | locale money formatting data |
+| `glotte` | `https://github.com/elcoosp/glotte.git` | tag `v0.9.1` | locale money formatting data |
 | `aorte` | `https://github.com/elcoosp/aorte.git` | tag `v0.1.2` | CLI argument parsing edge |
 | `coag` (`coag.campaign`, `coag.corpus`, `coag.cov`, `coag.fit`, `coag.report`) | `https://github.com/elcoosp/coag.git` | tag `v0.2.5` | fuzz campaign edge |
 | `config`, `toml`, `verify` | Blood 0.0.29 std | `.Blood` 0.0.29 | transitive dependencies of the edge tools |
