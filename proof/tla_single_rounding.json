@@ -1,0 +1,41 @@
+{
+  "gate": "TLA-SINGLE-ROUNDING",
+  "content": "TLA+ model of weregild single-rounding money operations (WER-06) over finite currencies, rounding modes, exact decimals and parse texts: one direct rounding into currency minor units for rescale/mul/div, exact ties, exact parse refusing excess digits, output scale and format digits equal to the currency minor units, determinism and agreement with an independent rounding/parse oracle",
+  "date": "2027-01-01",
+  "toolchain": "0.0.29",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-06"],
+  "evidence": {
+    "gate": "tools/tla_single_rounding.sh (exit 0; 7 configs)",
+    "model": "specs/weregild_single_rounding.tla",
+    "configs": [
+      "specs/weregild_single_rounding.cfg",
+      "specs/weregild_single_rounding-mutant-double-rounding.cfg",
+      "specs/weregild_single_rounding-mutant-tie-wrong-direction.cfg",
+      "specs/weregild_single_rounding-mutant-wrong-scale.cfg",
+      "specs/weregild_single_rounding-mutant-parse-rounds.cfg",
+      "specs/weregild_single_rounding-mutant-ceil-floor-swapped.cfg",
+      "specs/weregild_single_rounding-mutant-oracle-non-identity.cfg"
+    ],
+    "main": "No error has been found; 10351 states generated, 10350 distinct states found",
+    "mutants": "double-rounding (481/481), tie-wrong-direction (301/301), wrong-scale (1/1 initial state), parse-rounds (10219/10219), ceil-floor-swapped (247/247) and oracle-non-identity (1/1 initial state) all violate Inv (TLC exit 12)",
+    "oracle": "independent magnitude-candidate rounding oracle with multiplication bound checks and explicit distance/tie rules, separate closed-form OracleTie, and independent OracleParse/OraclePow10/OracleMinorUnits lookup tables; mutant-oracle-non-identity proves the oracle is not an identity copy",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
+    "docs": "docs/TLA_SINGLE_ROUNDING.md",
+    "artifacts": [
+      "specs/weregild_single_rounding.tla",
+      "specs/weregild_single_rounding.cfg",
+      "specs/weregild_single_rounding-mutant-double-rounding.cfg",
+      "specs/weregild_single_rounding-mutant-tie-wrong-direction.cfg",
+      "specs/weregild_single_rounding-mutant-wrong-scale.cfg",
+      "specs/weregild_single_rounding-mutant-parse-rounds.cfg",
+      "specs/weregild_single_rounding-mutant-ceil-floor-swapped.cfg",
+      "specs/weregild_single_rounding-mutant-oracle-non-identity.cfg",
+      "tools/tla_single_rounding.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_SINGLE_ROUNDING.md"
+    ],
+    "fixed_defects": []
+  }
+}
