@@ -168,6 +168,10 @@ non-decreasing volume prices themselves.
 - No encryption, no digital signature, no PDF/A.
 - No page overflow handling: very long lines or too many lines overlap/clip within the
   fixed layout; keep descriptions short and ASCII-safe.
+- The VAT breakdown block on the PDF's final page takes a pagination slot per rate, so a
+  32-line invoice with several rates flows onto a second page instead of overprinting. A
+  hand-built `InvoiceDoc` carrying more than `ROWS_PER_PAGE - 1` VAT rows has the extra
+  rows dropped (`weregild.billing` never emits more than the handful of EU rates).
 - Escaping prevents literal-string breakout (`\`, `(`, `)`, newline, CR, tab), but PDFs are
   not authenticated documents; authenticate via the audit trail or your service.
 
