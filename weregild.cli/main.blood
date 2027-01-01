@@ -66,6 +66,22 @@ pub enum Command {
         @cli.Command(long: "save", help: "Save the invoice document into a weregild store file at this path", default: "")
         save: str,
     },
+    @cli.Command(help: "Save a UBL 2.1 invoice document into a weregild store invoice file")
+    StoreSaveInvoice {
+        @cli.Command(long: "ubl", help: "Path of the UBL XML document to read", default: "")
+        ubl: str,
+        @cli.Command(long: "out", help: "Path of the weregild store invoice file to write", default: "")
+        out: str,
+    },
+    @cli.Command(help: "Read a weregild store invoice file and print its summary or wire JSON")
+    StoreShowInvoice {
+        @cli.Command(long: "file", help: "Path of the weregild store invoice file to read", default: "")
+        file: str,
+        @cli.Command(long: "json", help: "Print the weregild wire JSON instead of the summary")
+        json: bool = false,
+        @cli.Command(long: "out", help: "Write the output to this path; omit to print it", default: "")
+        out: str,
+    },
     @cli.Command(help: "Credit part of an invoice and print the ledger balance")
     Credit {
         @cli.Command(long: "out", help: "Write the credit ledger JSON here; omit to skip", default: "")
@@ -933,6 +949,150 @@ priv fn dispatch(cmd: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails {
                     },
                 }
                 std.sys.Stdio.write_out("wrote e-invoice import to ${echo_arg(out)}\n")?
+            } else {
+                std.sys.Stdio.write_out(body)?
+            }
+            0u8
+        },
+        .StoreSaveInvoice { ubl, out } => {
+            if ubl.len() == 0u64 || out.len() == 0u64 {
+                std.sys.Stdio.eprintln("store-save-invoice error: --ubl and --out are required")
+                return 1u8
+            }
+            let text: str = std.sys.Fs.read_text(ubl) catch {
+                _ => {
+                    std.sys.Stdio.eprintln("store-save-invoice error: cannot read '${echo_arg(ubl)}'")
+                    return 1u8
+                },
+            }
+            let body: str = try {
+                einvoice_import_save(text, out)?
+            } catch {
+                std.sys.IoError { .. } => {
+                    std.sys.Stdio.eprintln("store-save-invoice error: cannot write '${echo_arg(out)}'")
+                    return 1u8
+                },
+                std.Malformed { .. } => {
+                    std.sys.Stdio.eprintln("store-save-invoice error: the invoice cannot be written to a store file")
+                    return 1u8
+                },
+                weregild.einvoice.UblError.NotUbl => {
+                    std.sys.Stdio.eprintln("store-save-invoice error: the document is not a UBL 2.1 Invoice")
+                    return 1u8
+                },
+                weregild.einvoice.UblError.BadXml => {
+                    std.sys.Stdio.eprintln("store-save-invoice error: the document is not well-formed XML in the mapped subset")
+                    return 1u8
+                },
+                weregild.einvoice.UblError.DuplicateElement => {
+                    std.sys.Stdio.eprintln("store-save-invoice error: a document element appears more than once")
+                    return 1u8
+                },
+                weregild.einvoice.UblError.BadIssueDate => {
+                    std.sys.Stdio.eprintln("store-save-invoice error: the issue date is not a calendar day")
+                    return 1u8
+                },
+                weregild.einvoice.UblError.MissingNumber => {
+                    std.sys.Stdio.eprintln("store-save-invoice error: the document id or referenced invoice is blank")
+                    return 1u8
+                },
+                weregild.einvoice.UblError.UnsupportedEntity => {
+                    std.sys.Stdio.eprintln("store-save-invoice error: the document carries an entity this reader does not decode")
+                    return 1u8
+                },
+                weregild.einvoice.UblError.TooLarge => {
+                    std.sys.Stdio.eprintln("store-save-invoice error: the document is larger than 4 MiB")
+                    return 1u8
+                },
+                weregild.einvoice.UblError.MissingCurrency => {
+                    std.sys.Stdio.eprintln("store-save-invoice error: the document names no currency")
+                    return 1u8
+                },
+                weregild.einvoice.UblError.CurrencyMismatch => {
+                    std.sys.Stdio.eprintln("store-save-invoice error: the document is not in EUR")
+                    return 1u8
+                },
+                weregild.einvoice.UblError.MissingParty => {
+                    std.sys.Stdio.eprintln("store-save-invoice error: a supplier or customer party is incomplete")
+                    return 1u8
+                },
+                weregild.einvoice.UblError.MissingLineField => {
+                    std.sys.Stdio.eprintln("store-save-invoice error: a line is missing a required element")
+                    return 1u8
+                },
+                weregild.einvoice.UblError.BadQuantity => {
+                    std.sys.Stdio.eprintln("store-save-invoice error: a line quantity is not a decimal")
+                    return 1u8
+                },
+                weregild.einvoice.UblError.BadAmount => {
+                    std.sys.Stdio.eprintln("store-save-invoice error: an amount is not a valid EUR amount")
+                    return 1u8
+                },
+                weregild.einvoice.UblError.BadTaxRate => {
+                    std.sys.Stdio.eprintln("store-save-invoice error: a VAT percent is not representable in hundredths")
+                    return 1u8
+                },
+                weregild.einvoice.UblError.UnsupportedTaxCategory => {
+                    std.sys.Stdio.eprintln("store-save-invoice error: a tax category other than S is not mapped")
+                    return 1u8
+                },
+                weregild.einvoice.UblError.NoLines => {
+                    std.sys.Stdio.eprintln("store-save-invoice error: the document carries no lines")
+                    return 1u8
+                },
+                weregild.einvoice.UblError.AmountMismatch => {
+                    std.sys.Stdio.eprintln("store-save-invoice error: a declared amount disagrees with the line arithmetic")
+                    return 1u8
+                },
+                weregild.einvoice.UblError.UnsupportedElement => {
+                    std.sys.Stdio.eprintln("store-save-invoice error: the document carries an element outside the mapped UBL subset")
+                    return 1u8
+                },
+                decimal.InvalidScale { .. } => {
+                    std.sys.Stdio.eprintln("store-save-invoice error: invalid decimal scale")
+                    return 1u8
+                },
+                std.Overflow { .. } => {
+                    std.sys.Stdio.eprintln("store-save-invoice error: amount out of range")
+                    return 1u8
+                },
+            }
+            std.sys.Stdio.write_out(body)?
+            0u8
+        },
+        .StoreShowInvoice { file, json, out } => {
+            if file.len() == 0u64 {
+                std.sys.Stdio.eprintln("store-show-invoice error: --file is required")
+                return 1u8
+            }
+            let body: str = try {
+                store_show_output(file, json)?
+            } catch {
+                std.sys.IoError { .. } => {
+                    std.sys.Stdio.eprintln("store-show-invoice error: cannot read '${echo_arg(file)}'")
+                    return 1u8
+                },
+                std.Malformed { .. } => {
+                    std.sys.Stdio.eprintln("store-show-invoice error: the file is not a weregild store invoice in EUR")
+                    return 1u8
+                },
+                decimal.InvalidScale { .. } => {
+                    std.sys.Stdio.eprintln("store-show-invoice error: invalid decimal scale")
+                    return 1u8
+                },
+                std.Overflow { .. } => {
+                    std.sys.Stdio.eprintln("store-show-invoice error: amount out of range")
+                    return 1u8
+                },
+            }
+            if out.len() > 0u64 {
+                std.sys.Fs.write_atomic(out, std.bytes.of_str(body)) catch {
+                    _ => {
+                        std.sys.Stdio.eprintln("store-show-invoice error: cannot write '${echo_arg(out)}'")
+                        return 1u8
+                    },
+                }
+                std.sys.Stdio.write_out("wrote store invoice view to ${echo_arg(out)}\n")?
             } else {
                 std.sys.Stdio.write_out(body)?
             }
@@ -1897,4 +2057,29 @@ priv fn einvoice_import_save(text: str, path: str) -> str needs { std.sys.Fs } f
     let read: weregild.einvoice.ImportedInvoice<weregild.currency.EUR> = weregild.einvoice.parse_ubl(text, move weregild.currency.EUR {})?
     weregild.store.save_invoice(path, read.invoice)?
     "saved invoice ${echo_arg(read.invoice.number)} to ${echo_arg(path)}\n"
+}
+
+/// Runs a `store-show-invoice` invocation over the text of a weregild store invoice file:
+/// the wire JSON of the loaded invoice plus a newline when `json` is set, otherwise the same
+/// summary line the importer prints (id, date-less summary: currency, lines, totals). The
+/// loader `weregild.store.load_invoice` refuses a document that is not a store invoice in
+/// EUR with `std.Malformed` (WER-26, WER-41).
+priv fn store_show_output(path: str, json: bool) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, decimal.InvalidScale, std.Overflow } {
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.store.load_invoice(path, move weregild.currency.EUR {})?
+    if json {
+        let out: str = weregild.wire.encode_invoice(inv)
+        out.push("\n")
+        return out
+    }
+    let totals: weregild.invoice.Totals<weregild.currency.EUR> = inv.totals()?
+    "invoice: ${echo_arg(inv.number)} status=${echo_arg(invoice_status_text(inv.status))} currency=EUR lines=${inv.lines.len()} subtotal=${weregild.money.Money.format(totals.subtotal)} tax=${weregild.money.Money.format(totals.tax)} total=${weregild.money.Money.format(totals.total)}\n"
+}
+
+priv fn invoice_status_text(status: weregild.invoice.InvoiceStatus) -> str {
+    match status {
+        weregild.invoice.InvoiceStatus.Draft => "Draft",
+        weregild.invoice.InvoiceStatus.Issued => "Issued",
+        weregild.invoice.InvoiceStatus.Paid => "Paid",
+        weregild.invoice.InvoiceStatus.Void => "Void",
+    }
 }

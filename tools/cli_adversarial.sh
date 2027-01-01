@@ -184,6 +184,14 @@ check "einvoice-import requires a file" 1 "--file is required" einvoice-import
 check "einvoice-import --save writes a store invoice file" 0 "saved invoice" einvoice-import --file "$WORK/einvoice.xml" --save "$WORK/imported.wg"
 check_text_file "einvoice-import store file header" "@invoice" "$WORK/imported.wg"
 check "einvoice-import --save refuses an unwritable path" 1 "cannot write" einvoice-import --file "$WORK/einvoice.xml" --save "$WORK/no-such-dir/x.wg"
+check "store-save-invoice writes a store invoice file" 0 "saved invoice" store-save-invoice --ubl "$WORK/einvoice.xml" --out "$WORK/stored.wg"
+check_text_file "store-save-invoice store file header" "@invoice" "$WORK/stored.wg"
+check "store-show-invoice prints the stored invoice summary" 0 "status=Issued" store-show-invoice --file "$WORK/stored.wg"
+check "store-show-invoice prints the stored invoice json" 0 "\"schema\":1" store-show-invoice --file "$WORK/stored.wg" --json
+check "store-show-invoice refuses a non-store file" 1 "not a weregild store invoice" store-show-invoice --file "$WORK/einvoice.xml"
+check "store-show-invoice refuses a missing file" 1 "cannot read" store-show-invoice --file "$WORK/nope.wg"
+check "store-save-invoice requires its paths" 1 "--ubl and --out are required" store-save-invoice
+check "store-show-invoice requires a file" 1 "--file is required" store-show-invoice
 check "credit prints the outstanding balance" 0 "credit: invoice=INV-2026-001 credited=EUR 24.00 outstanding=EUR 148.80" credit
 check "credit writes the ledger json" 0 "wrote credit ledger JSON" credit --out "$WORK/credit.json"
 check_text_file "credit json carries the view" '"credited":{"schema":1,"currency":"EUR","amount":"24.00"}' "$WORK/credit.json"

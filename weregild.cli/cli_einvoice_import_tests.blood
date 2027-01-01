@@ -191,3 +191,40 @@ test "cli einvoice-import --save writes a store invoice file that loads back" {
         assert bad
     }
 }
+
+test "cli store show-invoice prints the summary and wire JSON of a stored invoice" {
+    // INV-id: WER-41, WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let tmp = std.r#test.TempDir.with_prefix("wg-cli-store")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path: str = "${std.r#test.TempDir.path(tmp)}/stored.wg"
+        let xml: str = cii_invoice_xml()
+        let saved: str = einvoice_import_save(xml, path)?
+        assert saved.starts_with("saved invoice INV-000001 to ")
+        let text: str = store_show_output(path, false)?
+        assert text == "invoice: INV-000001 status=Issued currency=EUR lines=3 subtotal=EUR 179.96 tax=EUR 34.99 total=EUR 214.95\n"
+        let json: str = store_show_output(path, true)?
+        let back = weregild.wire.decode_invoice(json.trim(), move weregild.currency.EUR {}) ?? weregild.invoice.Invoice.new("", move weregild.currency.EUR {})
+        assert back.number == "INV-000001"
+        assert back.lines.len() == 3u64
+        assert back.status == weregild.invoice.InvoiceStatus.Issued
+        let junk_path: str = "${std.r#test.TempDir.path(tmp)}/junk.wg"
+        std.sys.Fs.write_atomic(junk_path, std.bytes.of_str("not a weregild store document"))?
+        let bad_text: bool = try {
+            let _ = store_show_output(junk_path, false)?
+            false
+        } catch {
+            std.Malformed { .. } => true,
+            _ => ?,
+        }
+        assert bad_text
+        let missing: bool = try {
+            let _ = store_show_output("${path}.absent", false)?
+            false
+        } catch {
+            std.sys.IoError { .. } => true,
+            _ => ?,
+        }
+        assert missing
+    }
+}

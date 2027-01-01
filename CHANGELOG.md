@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `weregild.store` invoice file (`save_invoice`), so a counterparty's UBL document becomes a
   persisted invoice the library's loaders read back; a credit note and an unwritable path
   are refused with an `einvoice-import error:` line.
+- **`weregild store-save-invoice --ubl PATH --out PATH`** and **`weregild
+  store-show-invoice --file PATH [--json] [--out PATH]`**: the persisted invoice now has a
+  CLI writer over the UBL importer and a reader over `weregild.store.load_invoice`, printing
+  the id, status, currency, line count and exact totals (or the wire JSON).
 
 ## [0.1.1] - 2027-01-01
 

@@ -18,14 +18,14 @@ Toolchain: `export PATH="$HOME/.blood/bin:$PATH"` (Blood 0.0.30); z3 at `/opt/ho
 ```
 blood check            -> ok
 blood lint             -> 0 findings
-blood test             -> 932 passed, 0 failed
+blood test             -> 933 passed, 0 failed
 blood run weregild.gates.main -- weregild                     -> G0 no-float OK (74 files)
-blood run weregild.gates.main -- --inv-map <9 members>        -> OK (932 tests scanned)
+blood run weregild.gates.main -- --inv-map <9 members>        -> OK (933 tests scanned)
 blood run weregild.gates.main -- --api-coverage weregild      -> OK (228/228)
 blood run weregild.gates.main -- --trap-audit                 -> OK (295 sites, 295 allowlisted)
 blood run weregild.gates.main -- --doc-counts                 -> OK (quoted counts match the tree)
 sh proof/smt/run.sh                                           -> files=41 checks=275 failed=0
-bash tools/cli_adversarial.sh <cli-binary>                    -> 117 passed, 0 failed
+bash tools/cli_adversarial.sh <cli-binary>                    -> 125 passed, 0 failed
 ```
 
 Use an isolated db dir per lane: `blood --db /tmp/wg-<lane>-db ...`.
@@ -81,6 +81,14 @@ round trip through `decode_invoice` / `decode_credit_note`, nine refusal cases),
 `saved invoice INV-… to PATH`; it takes precedence over the printed summary/JSON. A
 `CreditNote` document and an unwritable path are refused (`einvoice-import error:` + exit 1).
 4 CLI tests, 3 new adversarial cases (117/117), tests 932. First wave on Blood 0.0.30.
+
+## Wave 108 — `store-save-invoice` / `store-show-invoice` (WER-41, WER-26)
+
+`weregild store-save-invoice --ubl PATH --out PATH` writes a UBL 2.1 invoice document into a
+`weregild.store` invoice file; `weregild store-show-invoice --file PATH [--json] [--out PATH]`
+reads it back with `weregild.store.load_invoice` and prints the summary line (id, status,
+currency, line count, exact totals) or the wire JSON. 5 CLI tests, 8 new adversarial cases
+(125/125), tests 933.
 
 ## Next candidates, in order of expected value
 
