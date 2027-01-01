@@ -7,9 +7,9 @@ rolled back, and how its dependencies are pinned. It is the companion to
 ## Versioning
 
 - weregild follows **Semantic Versioning 2.0.0** (`MAJOR.MINOR.PATCH`).
-- The current release is **0.1.0**. It is the first public version of the delivered
+- The current release is **0.1.1** (2027-01-01). The first tagged version was 0.1.0.
   surface (R0–R6, W2–W14). The version string lives in one place:
-  `weregild/weregild.blood` (`pub const weregild.VERSION: str = "0.1.0"`), and the CLI
+  `weregild/weregild.blood` (`pub const weregild.VERSION: str = "0.1.1"`), and the CLI
   reports it through `weregild version`.
 - **The `v0.1.0` tag is behind `main`.** It was cut on 2026-12-28 at `6b95318` (28
   invariants and 683 tests, with no `.tla` model in the tree); `main` is 247 commits

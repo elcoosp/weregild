@@ -1,12 +1,10 @@
 # weregild — release readiness checklist
 
-Release: **0.1.0** (2026-12-28). Toolchain: Blood `0.0.29`. This checklist is verified
+Release: **0.1.1** (2027-01-01). Toolchain: Blood `0.0.29`. This checklist is verified
 against the current tree (922 tests); every ticked line names the file or command that proves it. Unticked items are not present in the tree and are not claimed.
 
-**Tag state.** The annotated tag `v0.1.0` was cut on 2026-12-28 at `6b95318` (28
-invariants, 683 tests and no TLA+ model); `main` is 247 commits ahead of it. Everything
-below describes `main`, so shipping the current tree means a fresh tag (recommended
-`v0.1.1`) on `main`, not a moved `v0.1.0`.
+**Tag state.** `v0.1.1` is cut on this tree; the earlier tag `v0.1.0` (2026-12-28, `6b95318`,
+28 invariants, 683 tests, no TLA+ model) is kept as history and never moved.
 
 ## Licensing and top-level files
 

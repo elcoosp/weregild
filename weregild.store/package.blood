@@ -1,6 +1,6 @@
 Package {
     name: "weregild.store"
-    version: "0.1.0"
+    version: "0.1.1"
     caps: [.Fs, .Clock]
     test_caps: [.Fs, .Env, .Clock]
     deps: [

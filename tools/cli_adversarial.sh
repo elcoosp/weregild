@@ -163,7 +163,7 @@ check "invoice unicode number and total" 0 "wrote invoice PDF" invoice --number 
 check_pdf_file "invoice unicode PDF trailer" "$WORK/unicode.pdf"
 check "unicode tax net" 1 "tax error:" tax "１２.３４" FR standard
 check "unicode country code" 1 "unknown country code" tax 100 "FRÉ" standard
-check "version" 0 "weregild 0.1.0" version
+check "version" 0 "weregild 0.1.1" version
 check "valid tax" 0 "rate=20.00% tax=EUR 20.00 gross=EUR 120.00" tax 100.00 FR standard
 check "valid fx" 0 "fx: 100.00 EUR -> USD 108.23" fx 100.00 EUR USD
 check "fx cross currency rounds once" 0 "fx: 0.03 USD -> GBP 0.02" fx 0.03 USD GBP

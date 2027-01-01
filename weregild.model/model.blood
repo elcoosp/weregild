@@ -9,7 +9,7 @@ namespace weregild.model
 // mode selector so callers can pass the same value to the kernel and the model.
 
 /// Facade placeholder for the executable reference model.
-pub const weregild.model.VERSION: str = "0.1.0"
+pub const weregild.model.VERSION: str = "0.1.1"
 
 /// Unsigned 128-bit integer as two 64-bit limbs (`hi * 2^64 + lo`).
 @derive(Copy)

@@ -5,6 +5,60 @@ All notable changes to weregild are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2027-01-01
+
+The second release, tagged `v0.1.1`: 246 commits after `v0.1.0` (waves 1–102), all landed
+through a fresh blind reviewer, on the 53-step release gate. Everything in 0.1.0 is still
+here; this release adds the following.
+
+### Added
+
+- **Wire documents carry a schema version** (`WER-15`): all twelve JSON codecs lead with
+  `"schema":1` and every decoder refuses a missing, string, zero, negative or unknown
+  version, nested documents included.
+- **Bank-statement and ageing CSV ingest** (`WER-33`, `WER-40`): `parse_payments` and
+  `parse_aging_items` sniff the field separator (comma, semicolon or tab), read RFC 4180
+  quoted fields and map a header naming the columns in any order; the `weregild aging` and
+  `weregild statement` CLI commands read through the same parser.
+- **A caller-supplied FX rate table** (`WER-14`): `FxTable.custom(date, rates)` replaces
+  the bundled snapshot for any currency and any dated series; `FxTable.as_of` and
+  `settle_converted_as_of` pick the newest table dated on or before each payment.
+- **EN 16931 e-invoice exports**: UBL 2.1 `Invoice` and `CreditNote` documents with a
+  per-rate VAT breakdown (`cac:TaxSubtotal`) and the `S` tax category id; the invoice and
+  credit-note PDFs print the same per-rate breakdown.
+- **Receivables ageing** (`WER-40`) with age `due_date`/`days_past_due`, and a customer
+  statement that refuses inputs whose settlement total disagrees with the ageing total.
+- **Settlement depth**: payment-processor fees (`settle_with_fee`, `settle_scheduled`,
+  `settle_fees` with a persisted `SettledJournal`), refunds with a persisted journal,
+  credit notes over the wire (`WER-29`, `WER-30`), a settlement statement with the fee
+  column.
+- **Durable store hardening**: a single-writer existence lock, a TTL stale-lock path, a
+  kernel `flock` lock (`WER-39`), and loaders that refuse corrupt or truncated files.
+- **Evidence**: 922 tests, 40 invariants (32 z3-proven, 30 hashed artifacts, 40 SMT files
+  / 269 checks), 41 TLA+ models in the gate, 226 public functions all mapped to an
+  invariant, 232→265 allowlisted trap sites, 51 benchmark rows, 109 CLI adversarial cases.
+
+### Fixed
+
+- `InvoiceBook.next_number` overflow at the `u64` ceiling, store loader field bounds, a
+  billing run that mutated the caller's book on failure, CLI FX single rounding, PDF
+  layout overflow guards, the statement/ageing balance agreement, and several
+  overflow-vs-trap defects found by blind review.
+
+### Known limits (also in `docs/LIMITS.md`)
+
+- The audit anchor is a **keyed digest, not a signature** (`charnel` is unpublished).
+- The allocation conservation proof covers **n = 2..9** shares, not an arbitrary `n`.
+- **VAT and FX are compile-time snapshots** (December 2026 / 2026-12-24); the FX table is
+  replaceable through `FxTable.custom`, the VAT table is not.
+- **No authentication, tenancy, TLS, database or server**: a library plus a stateless CLI
+  over single-writer files; keep the trust boundary in the embedding service.
+- **PDF output** uses a built-in Type1 Latin-1 font, is not PDF/A and is not signed.
+- **No compliance certification**: the UBL/EN 16931 export and the PDF invoice have not
+  been through a Peppol/ZUGFeRD validator or a legal or tax review.
+- Benchmarks under a loaded host are not published as timings; instruction counts are the
+  deterministic signal.
+
 ## [0.1.0] - 2026-12-28
 
 The first release of weregild, the billing and invoicing library for the Blood language

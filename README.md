@@ -9,7 +9,7 @@
   </p>
   <p>
     <a href="https://github.com/elcoosp/weregild/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/elcoosp/weregild/ci.yml?style=flat-square&label=ci" alt="CI status"/></a>
-    <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.1.0-blue?style=flat-square" alt="Version 0.1.0"/></a>
+    <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.1.1-blue?style=flat-square" alt="Version 0.1.1"/></a>
     <a href="LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square" alt="License: MIT OR Apache-2.0"/></a>
     <a href="workspace.blood"><img src="https://img.shields.io/badge/blood-0.0.29-B3122E?style=flat-square" alt="Blood toolchain 0.0.29"/></a>
     <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-922%20passing-brightgreen?style=flat-square" alt="Tests passing"/></a>
@@ -171,16 +171,19 @@ sh proof/smt/run.sh                                             # 40 files / 269
 
 ## Status
 
-> [!IMPORTANT]
-> Pre-release: the library is at `0.1.0` with no published package yet. The API may still
-> change before a tagged release.
+> [!NOTE]
+> Release `0.1.1` (2027-01-01): the library is pre-1.0, so a `0.MINOR.0` bump may still
+> carry a breaking API change.
 
 - Toolchain: Blood 0.0.29 (`workspace.blood`), macOS arm64 in CI.
 - Tests: 922 passing, 0 failing; API coverage 226/226; trap audit 265/265 allowlisted; G0 no-float 73 files; SMT
   40 files / 269 checks unsat; benchmarks 51 rows with `slo.toml` budgets.
-- Honest limits are listed in [docs/LIMITS.md](docs/LIMITS.md) (keyed digest not
-  HMAC for the anchor, allocation proof for n = 2..4 only, locale decimal parsing for ASCII digits
-  without a currency symbol, no database or multi-tenant service).
+- Honest limits are listed in [docs/LIMITS.md](docs/LIMITS.md); the ones that matter most:
+  the audit anchor is a keyed digest, not a signature; the allocation conservation proof
+  covers n = 2..9, not an arbitrary share count; VAT and FX are compile-time snapshots
+  (FX is replaceable with `FxTable.custom`); there is no auth, tenancy, TLS, database or
+  server — a library plus a stateless CLI over single-writer files; the PDF uses a built-in
+  Type1 Latin-1 font and is neither PDF/A nor signed.
 
 ## Learn more
 

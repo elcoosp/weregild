@@ -1,6 +1,6 @@
 Package {
     name: "weregild.gates"
-    version: "0.1.0"
+    version: "0.1.1"
     entry: "weregild.gates.main"
     caps: [.Fs, .Env, .Stdio, .Process]
 }

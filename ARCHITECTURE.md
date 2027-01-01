@@ -1,6 +1,6 @@
 ---
 project: weregild
-version: 0.1.0
+version: 0.1.1
 status: commissioned
 blood: v0.0.29
 license: MIT OR Apache-2.0

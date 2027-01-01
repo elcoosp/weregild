@@ -1,6 +1,6 @@
 # weregild — public API reference
 
-Source-derived reference for weregild `0.1.0` on Blood `0.0.29`. Everything listed here is
+Source-derived reference for weregild `0.1.1` on Blood `0.0.29`. Everything listed here is
 `pub` in the workspace; private helpers are omitted. Signatures, `fails` sets and `needs`
 sets are copied from the source at the WAVE 21 snapshot (refreshed for the W9 API-coverage
 gate surface, the WAVE 13 wire/store/CLI hardening, WAVE 18 book persistence and the
@@ -55,7 +55,7 @@ Conventions used below:
 | `weregild.model` (`weregild.model/model.blood`) | `weregild.model` | `weregild.model` |
 | `weregild.cli` (`weregild.cli/main.blood`) | `weregild.cli` | `weregild.cli` |
 
-Facade: `weregild.VERSION: str = "0.1.0"` (`weregild/weregild.blood`).
+Facade: `weregild.VERSION: str = "0.1.1"` (`weregild/weregild.blood`).
 
 ---
 
@@ -1063,7 +1063,7 @@ Pure billing-run orchestrator (`caps: []`) composing invoice, idempotency, audit
 rendering.
 
 ```blood
-pub const weregild.billing.VERSION: str = "0.1.0"
+pub const weregild.billing.VERSION: str = "0.1.1"
 pub const SELLER: str = "Weregild Seller Ltd"
 
 @derive(Copy, Eq)
@@ -1146,7 +1146,7 @@ with `std.Malformed`; declared section counts are range-checked before arithmeti
 hostile `LINES`/`COUNT` value cannot overflow. Saves enforce the field bound before writing.
 
 ```blood
-pub const weregild.store.VERSION: str = "0.1.0"
+pub const weregild.store.VERSION: str = "0.1.1"
 
 @derive(Copy, Eq, Show)
 pub enum StoreError { Tampered }
@@ -1198,7 +1198,7 @@ aorte command edge in package `weregild.cli`. Declares capabilities
 
 ```blood
 @derive(cli.Command)
-@cli.Command(name: "weregild", about: "Billing and invoicing CLI", version: "0.1.0")
+@cli.Command(name: "weregild", about: "Billing and invoicing CLI", version: "0.1.1")
 pub enum Command {
     Version,
     Tax { net: str, country: str, category: str },
@@ -1219,7 +1219,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs }
 
 | Subcommand | Behaviour |
 |---|---|
-| `weregild version` | Prints `weregild 0.1.0` (from `weregild.VERSION`). |
+| `weregild version` | Prints `weregild 0.1.1` (from `weregild.VERSION`). |
 | `weregild tax <net> <country> <category>` | Parses `net` as EUR (exact `Money.parse`), resolves the country code (EU-27, `EL` for Greece) and category (`standard`, `reduced`, `super_reduced`, `parking`, `zero`, `exempt`), computes `tax.breakdown` with HalfEven and prints `tax: net=EUR ... rate=...% tax=EUR ... gross=EUR ... country=... category=...`. Unknown country/category, unparseable/too-precise/out-of-range amount, or a member state with no rate for the category prints a `tax error: ...` line and exits `1` (see [ERRORS.md](ERRORS.md)). |
 | `weregild fx <amount> <from> <to>` | Converts through `FxTable.reference()` and EUR using HalfEven (`fx_to_eur` / `fx_from_eur`), prints `fx: <amount> <from> -> <formatted target>`. Unknown source/target currency, bad amount, zero rate or overflow prints an `fx error: ...` line and exits `1`. |
 | `weregild einvoice [--out PATH] [--number INV-2026-001] [--net 144.00] [--seller NAME] [--seller-vat ID] [--seller-country FR] [--buyer NAME] [--buyer-vat ID] [--buyer-country DE] [--date 2026-12-31]` | Builds a one-line issued invoice (VAT 20%) and renders it as UBL 2.1 XML through `weregild.einvoice.to_ubl`; writes the XML to `--out` atomically or prints it on stdout. Refuses a bad net, a malformed date, a blank party field and characters XML forbids, each with an `einvoice error:` line and exit 1. |
@@ -1418,7 +1418,7 @@ from two `u64` limbs without any decimal rounding path; `decimal.Rounding` is on
 selector.
 
 ```blood
-pub const weregild.model.VERSION: str = "0.1.0"
+pub const weregild.model.VERSION: str = "0.1.1"
 
 @derive(Copy)
 pub struct U128 { pub hi: u64, pub lo: u64 }

@@ -1,6 +1,6 @@
 Package {
     name: "weregild.bench"
-    version: "0.1.0"
+    version: "0.1.1"
     caps: [.Clock, .Fs]
     deps: [
         Dep { name: "weregild", caps: [] }

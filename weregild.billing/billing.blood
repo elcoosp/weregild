@@ -1,7 +1,7 @@
 namespace weregild.billing
 
 /// Facade version of the billing run orchestrator.
-pub const weregild.billing.VERSION: str = "0.1.0"
+pub const weregild.billing.VERSION: str = "0.1.1"
 
 /// Seller name written to the rendered invoice document.
 pub const SELLER: str = "Weregild Seller Ltd"

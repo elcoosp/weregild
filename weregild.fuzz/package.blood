@@ -1,6 +1,6 @@
 Package {
     name: "weregild.fuzz"
-    version: "0.1.0"
+    version: "0.1.1"
     entry: "weregild.fuzz.main"
     caps: [.Clock, .Env, .Fs, .Scheduler, .Stdio]
     deps: [
