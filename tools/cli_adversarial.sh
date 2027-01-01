@@ -177,7 +177,7 @@ check "einvoice refuses a negative net" 1 "must not be negative" einvoice --net=
 check "einvoice refuses an invalid net" 1 "invalid net amount" einvoice --net abc
 check "credit prints the outstanding balance" 0 "credit: invoice=INV-2026-001 credited=EUR 24.00 outstanding=EUR 148.80" credit
 check "credit writes the ledger json" 0 "wrote credit ledger JSON" credit --out "$WORK/credit.json"
-check_text_file "credit json carries the view" '"credited":{"currency":"EUR","amount":"24.00"}' "$WORK/credit.json"
+check_text_file "credit json carries the view" '"credited":{"schema":1,"currency":"EUR","amount":"24.00"}' "$WORK/credit.json"
 check "credit writes the note pdf" 0 "wrote credit note PDF" credit --pdf "$WORK/credit.pdf"
 check_pdf_file "credit note PDF trailer" "$WORK/credit.pdf"
 check "credit refuses an over-credit" 1 "passes the invoice gross" credit --amount 200.00 --gross 100.00
