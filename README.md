@@ -1,7 +1,7 @@
 <div align="center">
   <img src="https://cdn.jsdelivr.net/gh/elcoosp/weregild@main/docs/logo.png" alt="weregild Logo" width="300"/>
   <p>
-    <strong>Proof-first billing and invoicing for Blood: exact minor-unit money, EU VAT, proration, usage rating and PDF invoices, with 40 machine-checked invariants.</strong><br/>
+    <strong>Proof-first billing and invoicing for Blood: exact minor-unit money, EU VAT, proration, usage rating and PDF invoices, with 41 machine-checked invariants.</strong><br/>
     weregild is a Blood library that keeps every amount a whole number of cents in a typed currency and
     never lets a float near a price. It covers the path from a priced line item to an issued, paid,
     idempotent invoice with an audit chain and a PDF. Every public function maps to a registered
@@ -12,9 +12,9 @@
     <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.1.1-blue?style=flat-square" alt="Version 0.1.1"/></a>
     <a href="LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square" alt="License: MIT OR Apache-2.0"/></a>
     <a href="workspace.blood"><img src="https://img.shields.io/badge/blood-0.0.29-B3122E?style=flat-square" alt="Blood toolchain 0.0.29"/></a>
-    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-922%20passing-brightgreen?style=flat-square" alt="Tests passing"/></a>
+    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-928%20passing-brightgreen?style=flat-square" alt="Tests passing"/></a>
     <a href="CLAIMS.md"><img src="https://img.shields.io/badge/unsafe-0-brightgreen?style=flat-square" alt="Zero unsafe"/></a>
-    <a href="inv.toml"><img src="https://img.shields.io/badge/proof-40%20invariants-B3122E?style=flat-square" alt="32 proven invariants"/></a>
+    <a href="inv.toml"><img src="https://img.shields.io/badge/proof-41%20invariants-B3122E?style=flat-square" alt="33 proven invariants"/></a>
   </p>
   <p>
     <a href="#quickstart">Quickstart</a> •
@@ -62,7 +62,7 @@ replay: pay=REPLAYED applied_keys=2 status=Paid
 proration: 10/30 of EUR 300.00 = EUR 100.00
 usage: api_calls quantity=25.00 tiers=2 [EUR 1.00,EUR 0.75] charge=EUR 1.75 ingest=Accepted/Duplicate/Accepted
 fx: EUR 480.00 -> USD 519.50
-audit: entries=2 verified=true digest=93a19dacdb7229dd1968623a0d3a5489228b86f931e2f038b3ea36ab861fdb27
+audit: entries=2 verified=true digest=93a19dacdb7229dd1968623a0d3a5489288b86f931e2f038b3ea36ab861fdb27
 billing: INV-2026-002 applied=true lines=2 subtotal=EUR 201.75 tax=EUR 40.35 total=EUR 269.10
 pdf: wrote /tmp/wg-example.pdf bytes=1321
 store: reloaded INV-2026-002 status=Issued lines=2 total=EUR 269.10
@@ -83,8 +83,10 @@ done
   with the same single-rounding lines, and a `CreditLedger` numbers notes sequentially,
   replays a recorded idempotency key and refuses a cumulative over-credit past the invoice
   gross.
-- **E-invoice export** — a UBL 2.1 / EN 16931 invoice XML writer over the invoice arithmetic,
-  with every field XML-escaped and byte-deterministic output.
+- **E-invoice export and import** — a UBL 2.1 / EN 16931 invoice and credit-note XML writer
+  over the invoice arithmetic, with every field XML-escaped and byte-deterministic output,
+  and a reader (`parse_ubl`, `parse_ubl_credit_note`) that round-trips it and refuses, with
+  a declared `UblError`, any document outside the mapped subset.
 - **Subscriptions and metered usage** — half-open cycles, exact day proration, mid-cycle plan
   changes, idempotent event ingestion (duplicate vs conflict) and graduated/volume tiers.
 - **Audit chain, wire codecs and durable store** — SHA-256 hash chain with Merkle roots and
@@ -93,7 +95,7 @@ done
 - **PDF invoices and credit notes** — a from-scratch PDF 1.7 writer with byte-accurate
   xref, escaping and deterministic output; `render_credit_note` prints the credited
   invoice number on the document.
-- **Proof, not just tests** — 40 registered invariants, 40 z3 SMT files (269 checks), an
+- **Proof, not just tests** — 41 registered invariants, 41 z3 SMT files (275 checks), an
   integer reference model as differential oracle, 9 coag fuzz targets and four gate
   binaries.
 
@@ -154,7 +156,7 @@ cites its invariant id. The tiers:
 |---|---|---|
 | T0 | construction / compiler theorem | `Money<C>` scale invariant, currency separation |
 | T2 | bounded exhaustive / FSM model-check | trap audit, lifecycle FSM |
-| T3 | algebraic / kernel lemma | 32 invariants; `proof/smt/` carries 40 z3 files (269 checks) |
+| T3 | algebraic / kernel lemma | 33 invariants; `proof/smt/` carries 41 z3 files (275 checks) |
 | T4 | justified residue | glotte locale data (external table) |
 
 ```bash
@@ -166,7 +168,7 @@ blood run weregild.gates.main -- --trap-audit                   # trap allowlist
 blood run weregild.gates.main -- --doc-counts                   # quoted counts vs the tree
 blood run weregild.gates.main -- --inv-map weregild weregild.model weregild.pdf \
   weregild.cli weregild.billing weregild.store weregild.fuzz weregild.bench weregild.gates
-sh proof/smt/run.sh                                             # 40 files / 269 checks unsat
+sh proof/smt/run.sh                                             # 41 files / 275 checks unsat
 ```
 
 ## Status
@@ -176,8 +178,8 @@ sh proof/smt/run.sh                                             # 40 files / 269
 > carry a breaking API change.
 
 - Toolchain: Blood 0.0.29 (`workspace.blood`), macOS arm64 in CI.
-- Tests: 922 passing, 0 failing; API coverage 226/226; trap audit 265/265 allowlisted; G0 no-float 73 files; SMT
-  40 files / 269 checks unsat; benchmarks 51 rows with `slo.toml` budgets.
+- Tests: 928 passing, 0 failing; API coverage 228/228; trap audit 293/293 allowlisted; G0 no-float 74 files; SMT
+  41 files / 275 checks unsat; benchmarks 51 rows with `slo.toml` budgets.
 - Honest limits are listed in [docs/LIMITS.md](docs/LIMITS.md); the ones that matter most:
   the audit anchor is a keyed digest, not a signature; the allocation conservation proof
   covers n = 2..9, not an arbitrary share count; VAT and FX are compile-time snapshots

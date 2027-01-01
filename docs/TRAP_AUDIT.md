@@ -267,3 +267,23 @@ fallback in `format.decimal_separator`. The four `dec_add_eq` contract
 helper copies (`money`, `tax`, `invoice`, `typed_invoice`) are `@overflow(wrap)`
 helpers reached only from `ensures`. There are still no native `/` division or
 `assert` sites in library source.
+
+## Wave 105 — UBL 2.1 import (WER-41)
+
+`weregild.einvoice.xml_parse` and its helpers add 25 trap sites (293 in the library, all
+allowlisted, 0 unreviewed, 0 stale at the gate). Every one is a byte-length-guarded index
+or a range-checked narrow cast:
+
+| Symbol | Kind | Guard |
+|---|---|---|
+| `xe_trim` | index | the two scan cursors stay inside `[0, n]` where `n = text.len()`; the slice `text[a..b]` has `a <= b <= n` |
+| `xe_tag_name` | index | cursor stops at `n` before the slice `inner[0..k]` |
+| `xe_unescape` | index | `semi > n` fails `BadXml` before the slice `raw[i+1..semi]`; `i < n` bounds the one-byte slice |
+| `xml_parse` | index | every `stack[top]` read is behind `stack.len() == 0` checks and `top = len - 1`; the stack is bounded at 16 levels, the element count at 100000 and the input at 4 MiB |
+| `xe_child`, `xe_children` | index | `i < el.children.len()` loop condition |
+| `xe_path` | index | `i < path.len()` loop condition |
+| `xe_check_names` | index | `last = queue.len() - 1` after a `queue.len() > 0` check; `k < names.len()` |
+| `ubl_check_currency_ids` | index | `ve > n` fails `BadXml` before `text[vs..ve]` |
+| `ubl_bps` | cast | `bps.to_u32()` after the explicit `bps > 100000000` refusal |
+
+The proof-hole entry for the tokenizer's totality is H-11 in `PROOF_HOLES.md`.

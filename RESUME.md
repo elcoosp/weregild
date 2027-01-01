@@ -52,6 +52,20 @@ Use an isolated db dir per lane: `blood --db /tmp/wg-<lane>-db ...`.
   check, `pdf.page_count_for_rows`/`text_width` overflow guards, reference model and gate
   tokenizer totality. Details per wave in `CHANGELOG.md` and `docs/PERF.md`.
 
+## Wave 105 — UBL 2.1 import (WER-41)
+
+`weregild.einvoice.parse_ubl` and `parse_ubl_credit_note` read the document shape the
+export writes back into issued domain types (`ImportedInvoice` / `ImportedCreditNote` with
+the parties and the issue date the domain types do not carry). A hand-written XML reader
+(single pass, byte-scanned, 16-level stack, 100000-element and 4 MiB caps) reads the id,
+date, currency, both parties, the lines and the declared totals; every amount, VAT rate
+text, VAT breakdown row and line net is checked against the exact line arithmetic and
+anything the model cannot carry fails a declared `UblError` (17 variants, `NoLines` and
+`AmountMismatch` included). 6 test blocks / 79 assertions, one z3 proof
+(`proof/smt/wer41_ubl_import.smt2`, 6 checks), tests 928, invariants 41 (T3 33, proven 33),
+API 228, trap sites 290, SMT 41 files / 275 checks. Limits: `docs/LIMITS.md` §"Wave 105",
+tokenizer totality hole H-11.
+
 ## Next candidates, in order of expected value
 
 - `weregild.store` load: `bench_store_load_events_200` ~394k insts (200 events) — the per-event

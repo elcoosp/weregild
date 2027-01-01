@@ -1,0 +1,347 @@
+namespace weregild
+
+// EN 16931 / UBL 2.1 import tests: the export round-trips and every unrepresentable
+// document is refused (WER-41).
+
+priv fn ui_eur(text: str) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn ui_jpy(text: str) -> weregild.money.Money<weregild.currency.JPY> {
+    weregild.money.Money.parse(text, move weregild.currency.JPY {}) ?? weregild.money.Money.zero(move weregild.currency.JPY {})
+}
+
+priv fn ui_line(description: str, quantity: str, unit_price: str, vat_bps: u32) -> weregild.invoice.LineItem<weregild.currency.EUR> {
+    let q: decimal.Decimal = decimal.Decimal.parse(quantity) ?? decimal.Decimal.ZERO
+    weregild.invoice.LineItem.new(description, q, ui_eur(unit_price), vat_bps)
+}
+
+priv fn ui_seller() -> weregild.einvoice.Party {
+    weregild.einvoice.Party.new("Weregild SARL", "FR12345678901", "FR")
+}
+
+priv fn ui_buyer() -> weregild.einvoice.Party {
+    weregild.einvoice.Party.new("Client GmbH", "DE987654321", "DE")
+}
+
+priv fn ui_invoice() -> weregild.invoice.Invoice<weregild.currency.EUR> {
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("INV-000001", move weregild.currency.EUR {})
+    let a: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(ui_line("Hosting", "3.5", "19.99", 2000u32)) ?? inv
+    let b: weregild.invoice.Invoice<weregild.currency.EUR> = a.add_line(ui_line("Support", "1", "10.00", 1000u32)) ?? a
+    b.add_line(ui_line("Audit", "2", "50.00", 2000u32)) ?? b
+}
+
+priv fn ui_credit() -> weregild.credit.CreditNote<weregild.currency.EUR> {
+    let lines: Vec<weregild.invoice.LineItem<weregild.currency.EUR>> = Vec.new<weregild.invoice.LineItem<weregild.currency.EUR>>()
+    lines.push(ui_line("Hosting refund", "1", "19.99", 2000u32))
+    weregild.credit.CreditNote { number: "CN-000001", invoice_number: "INV-000001", status: weregild.credit.CreditStatus.Draft, lines: lines.clone(), cur: move weregild.currency.EUR {} }
+}
+
+/// The name of the `UblError` `parse_ubl` refuses `xml` with, or `"ok"` when it reads it.
+priv fn ui_err(xml: str) -> str {
+    let name: str = ""
+    try {
+        let _ = weregild.einvoice.parse_ubl(xml, move weregild.currency.EUR {})?
+        name = "ok"
+    } catch {
+        weregild.einvoice.UblError.NotUbl => {
+            name = "NotUbl"
+        },
+        weregild.einvoice.UblError.BadXml => {
+            name = "BadXml"
+        },
+        weregild.einvoice.UblError.UnsupportedEntity => {
+            name = "UnsupportedEntity"
+        },
+        weregild.einvoice.UblError.TooLarge => {
+            name = "TooLarge"
+        },
+        weregild.einvoice.UblError.MissingCurrency => {
+            name = "MissingCurrency"
+        },
+        weregild.einvoice.UblError.CurrencyMismatch => {
+            name = "CurrencyMismatch"
+        },
+        weregild.einvoice.UblError.MissingParty => {
+            name = "MissingParty"
+        },
+        weregild.einvoice.UblError.MissingLineField => {
+            name = "MissingLineField"
+        },
+        weregild.einvoice.UblError.BadQuantity => {
+            name = "BadQuantity"
+        },
+        weregild.einvoice.UblError.BadAmount => {
+            name = "BadAmount"
+        },
+        weregild.einvoice.UblError.BadTaxRate => {
+            name = "BadTaxRate"
+        },
+        weregild.einvoice.UblError.UnsupportedTaxCategory => {
+            name = "UnsupportedTaxCategory"
+        },
+        weregild.einvoice.UblError.NoLines => {
+            name = "NoLines"
+        },
+        weregild.einvoice.UblError.AmountMismatch => {
+            name = "AmountMismatch"
+        },
+        weregild.einvoice.UblError.UnsupportedElement => {
+            name = "UnsupportedElement"
+        },
+        weregild.einvoice.UblError.BadIssueDate => {
+            name = "BadIssueDate"
+        },
+        weregild.einvoice.UblError.MissingNumber => {
+            name = "MissingNumber"
+        },
+        decimal.InvalidScale { .. } => {
+            name = "InvalidScale"
+        },
+        std.Overflow { .. } => {
+            name = "Overflow"
+        },
+    }
+    name
+}
+
+/// The name of the `UblError` `parse_ubl_credit_note` refuses `xml` with, or `"ok"`.
+priv fn ui_cn_err(xml: str) -> str {
+    let name: str = ""
+    try {
+        let _ = weregild.einvoice.parse_ubl_credit_note(xml, move weregild.currency.EUR {})?
+        name = "ok"
+    } catch {
+        weregild.einvoice.UblError.NotUbl => {
+            name = "NotUbl"
+        },
+        weregild.einvoice.UblError.MissingNumber => {
+            name = "MissingNumber"
+        },
+        weregild.einvoice.UblError.MissingCurrency => {
+            name = "MissingCurrency"
+        },
+        weregild.einvoice.UblError.CurrencyMismatch => {
+            name = "CurrencyMismatch"
+        },
+        weregild.einvoice.UblError.AmountMismatch => {
+            name = "AmountMismatch"
+        },
+        weregild.einvoice.UblError.UnsupportedElement => {
+            name = "UnsupportedElement"
+        },
+        weregild.einvoice.UblError.BadXml => {
+            name = "BadXml"
+        },
+        weregild.einvoice.UblError.NoLines => {
+            name = "NoLines"
+        },
+        weregild.einvoice.UblError.BadIssueDate => {
+            name = "BadIssueDate"
+        },
+        weregild.einvoice.UblError.MissingParty => {
+            name = "MissingParty"
+        },
+        weregild.einvoice.UblError.MissingLineField => {
+            name = "MissingLineField"
+        },
+        weregild.einvoice.UblError.BadQuantity => {
+            name = "BadQuantity"
+        },
+        weregild.einvoice.UblError.BadAmount => {
+            name = "BadAmount"
+        },
+        weregild.einvoice.UblError.BadTaxRate => {
+            name = "BadTaxRate"
+        },
+        weregild.einvoice.UblError.UnsupportedTaxCategory => {
+            name = "UnsupportedTaxCategory"
+        },
+        weregild.einvoice.UblError.UnsupportedEntity => {
+            name = "UnsupportedEntity"
+        },
+        weregild.einvoice.UblError.TooLarge => {
+            name = "TooLarge"
+        },
+        decimal.InvalidScale { .. } => {
+            name = "InvalidScale"
+        },
+        std.Overflow { .. } => {
+            name = "Overflow"
+        },
+    }
+    name
+}
+
+test "einvoice ubl import round-trips an exported invoice" {
+    // INV-id: WER-41, WER-31
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = ui_invoice()
+    let xml: str = weregild.einvoice.to_ubl(inv, ui_seller(), ui_buyer(), "2026-12-31") ?? ""
+    let read: weregild.einvoice.ImportedInvoice<weregild.currency.EUR> = weregild.einvoice.parse_ubl(xml, move weregild.currency.EUR {}) ?? weregild.einvoice.ImportedInvoice {
+        invoice: inv.clone(),
+        seller: ui_seller(),
+        buyer: ui_buyer(),
+        issue_date: ""
+    }
+    assert read.invoice.number == "INV-000001"
+    assert read.issue_date == "2026-12-31"
+    assert read.invoice.status == weregild.invoice.InvoiceStatus.Issued
+    assert read.seller.name == "Weregild SARL"
+    assert read.seller.vat_id == "FR12345678901"
+    assert read.seller.country == "FR"
+    assert read.buyer.name == "Client GmbH"
+    assert read.buyer.vat_id == "DE987654321"
+    assert read.buyer.country == "DE"
+    assert read.invoice.lines.len() == 3u64
+    assert read.invoice.lines[0u64].description == "Hosting"
+    assert decimal.Decimal.to_str(read.invoice.lines[0u64].quantity) == "3.5"
+    assert weregild.money.Money.format(read.invoice.lines[0u64].unit_price) == "EUR 19.99"
+    assert read.invoice.lines[0u64].vat_bps == 2000u32
+    assert read.invoice.lines[1u64].description == "Support"
+    assert read.invoice.lines[1u64].vat_bps == 1000u32
+    assert read.invoice.lines[2u64].description == "Audit"
+    assert weregild.money.Money.format(read.invoice.lines[2u64].unit_price) == "EUR 50.00"
+    let before: weregild.invoice.Totals<weregild.currency.EUR> = inv.totals() ?? weregild.invoice.Totals { subtotal: ui_eur("0.00"), tax: ui_eur("0.00"), total: ui_eur("0.00") }
+    let after: weregild.invoice.Totals<weregild.currency.EUR> = read.invoice.totals() ?? weregild.invoice.Totals { subtotal: ui_eur("0.00"), tax: ui_eur("0.00"), total: ui_eur("0.00") }
+    assert weregild.money.Money.format(after.subtotal) == weregild.money.Money.format(before.subtotal)
+    assert weregild.money.Money.format(after.tax) == weregild.money.Money.format(before.tax)
+    assert weregild.money.Money.format(after.total) == weregild.money.Money.format(before.total)
+    assert weregild.money.Money.format(after.total) == "EUR 214.95"
+}
+
+test "einvoice ubl import round-trips escaped text, a zero-decimal currency and many lines" {
+    // INV-id: WER-41
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("INV-&<\"'>-9", move weregild.currency.EUR {})
+    let a: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(ui_line("R&D <core> \"parse\" 'v2'", "1", "12.50", 2000u32)) ?? inv
+    let seller: weregild.einvoice.Party = weregild.einvoice.Party.new("A&B <SARL>", "FR12345678901", "FR")
+    let xml: str = weregild.einvoice.to_ubl(a, seller, ui_buyer(), "2026-12-31") ?? ""
+    let read: weregild.einvoice.ImportedInvoice<weregild.currency.EUR> = weregild.einvoice.parse_ubl(xml, move weregild.currency.EUR {}) ?? weregild.einvoice.ImportedInvoice {
+        invoice: a,
+        seller: ui_seller(),
+        buyer: ui_buyer(),
+        issue_date: ""
+    }
+    assert read.invoice.number == "INV-&<\"'>-9"
+    assert read.seller.name == "A&B <SARL>"
+    assert read.invoice.lines[0u64].description == "R&D <core> \"parse\" 'v2'"
+    assert weregild.money.Money.format(read.invoice.lines[0u64].unit_price) == "EUR 12.50"
+    let jpy: weregild.invoice.Invoice<weregild.currency.JPY> = weregild.invoice.Invoice.new("JP-1", move weregild.currency.JPY {})
+    let q: decimal.Decimal = decimal.Decimal.parse("7") ?? decimal.Decimal.ZERO
+    let with_line: weregild.invoice.Invoice<weregild.currency.JPY> = jpy.add_line(weregild.invoice.LineItem.new("Consulting", q, ui_jpy("12000"), 1000u32)) ?? jpy
+    let jxml: str = weregild.einvoice.to_ubl(with_line, ui_seller(), ui_buyer(), "2026-02-28") ?? ""
+    let jread: weregild.einvoice.ImportedInvoice<weregild.currency.JPY> = weregild.einvoice.parse_ubl(jxml, move weregild.currency.JPY {}) ?? weregild.einvoice.ImportedInvoice {
+        invoice: with_line,
+        seller: ui_seller(),
+        buyer: ui_buyer(),
+        issue_date: ""
+    }
+    assert jread.invoice.number == "JP-1"
+    assert jread.issue_date == "2026-02-28"
+    assert weregild.money.Money.format(jread.invoice.lines[0u64].unit_price) == "JPY 12000"
+    let big: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("INV-BIG", move weregild.currency.EUR {})
+    let grown: weregild.invoice.Invoice<weregild.currency.EUR> = big
+    let k: u64 = 0u64
+    while k < 12u64 {
+        let rate: u32 = if k % 3u64 == 0u64 { 2000u32 } else if k % 3u64 == 1u64 { 1000u32 } else { 550u32 }
+        grown = grown.add_line(ui_line("Line ${k}", "1", "10.00", rate)) ?? grown
+        k += 1u64
+    }
+    let bxml: str = weregild.einvoice.to_ubl(grown, ui_seller(), ui_buyer(), "2026-12-31") ?? ""
+    let bread: weregild.einvoice.ImportedInvoice<weregild.currency.EUR> = weregild.einvoice.parse_ubl(bxml, move weregild.currency.EUR {}) ?? weregild.einvoice.ImportedInvoice {
+        invoice: grown.clone(),
+        seller: ui_seller(),
+        buyer: ui_buyer(),
+        issue_date: ""
+    }
+    assert bread.invoice.lines.len() == 12u64
+    assert bread.invoice.lines[11u64].description == "Line 11"
+    assert bread.invoice.lines[2u64].vat_bps == 550u32
+    let bt: weregild.invoice.Totals<weregild.currency.EUR> = bread.invoice.totals() ?? weregild.invoice.Totals { subtotal: ui_eur("0.00"), tax: ui_eur("0.00"), total: ui_eur("0.00") }
+    let gt: weregild.invoice.Totals<weregild.currency.EUR> = grown.totals() ?? weregild.invoice.Totals { subtotal: ui_eur("0.00"), tax: ui_eur("0.00"), total: ui_eur("0.00") }
+    assert weregild.money.Money.format(bt.total) == weregild.money.Money.format(gt.total)
+}
+
+test "einvoice ubl import round-trips a credit note" {
+    // INV-id: WER-41, WER-31
+    let note: weregild.credit.CreditNote<weregild.currency.EUR> = ui_credit()
+    let xml: str = weregild.einvoice.to_ubl_credit_note(note, ui_seller(), ui_buyer(), "2026-12-31") ?? ""
+    let read: weregild.einvoice.ImportedCreditNote<weregild.currency.EUR> = weregild.einvoice.parse_ubl_credit_note(xml, move weregild.currency.EUR {}) ?? weregild.einvoice.ImportedCreditNote {
+        note: note,
+        seller: ui_seller(),
+        buyer: ui_buyer(),
+        issue_date: ""
+    }
+    assert read.note.number == "CN-000001"
+    assert read.note.invoice_number == "INV-000001"
+    assert read.note.status == weregild.credit.CreditStatus.Issued
+    assert read.issue_date == "2026-12-31"
+    assert read.seller.name == "Weregild SARL"
+    assert read.buyer.country == "DE"
+    assert read.note.lines.len() == 1u64
+    assert read.note.lines[0u64].description == "Hosting refund"
+    assert weregild.money.Money.format(read.note.lines[0u64].unit_price) == "EUR 19.99"
+    // an invoice is not a credit note and a credit note is not an invoice
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = ui_invoice()
+    let ixml: str = weregild.einvoice.to_ubl(inv, ui_seller(), ui_buyer(), "2026-12-31") ?? ""
+    assert ui_cn_err(ixml) == "NotUbl"
+    assert ui_err(xml) == "NotUbl"
+}
+
+test "einvoice ubl import tolerates whitespace, comments and single-quoted attributes" {
+    // INV-id: WER-41
+    let xml: str = "<?xml version='1.0' encoding='UTF-8'?>\n<!-- exported by a counterparty -->\n<Invoice xmlns='urn:x' xmlns:cac='urn:y' xmlns:cbc='urn:z'>\n  <cbc:ID> INV-WS-1 </cbc:ID>\n  <cbc:IssueDate>2026-12-31</cbc:IssueDate>\n  <cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>\n  <cac:AccountingSupplierParty><cac:Party><cac:PartyName><cbc:Name>S</cbc:Name></cac:PartyName><cac:PartyTaxScheme><cbc:CompanyID>FR1</cbc:CompanyID></cac:PartyTaxScheme><cac:PostalAddress><cac:Country><cbc:IdentificationCode>FR</cbc:IdentificationCode></cac:Country></cac:PostalAddress></cac:Party></cac:AccountingSupplierParty>\n  <cac:AccountingCustomerParty><cac:Party><cac:PartyName><cbc:Name>B</cbc:Name></cac:PartyName><cac:PartyTaxScheme><cbc:CompanyID>DE1</cbc:CompanyID></cac:PartyTaxScheme><cac:PostalAddress><cac:Country><cbc:IdentificationCode>DE</cbc:IdentificationCode></cac:Country></cac:PostalAddress></cac:Party></cac:AccountingCustomerParty>\n  <cac:TaxTotal><cbc:TaxAmount currencyID='EUR'>2.00</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID='EUR'>10.00</cbc:TaxableAmount><cbc:TaxAmount currencyID='EUR'>2.00</cbc:TaxAmount><cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>20.00</cbc:Percent></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal>\n  <cac:LegalMonetaryTotal><cbc:LineExtensionAmount currencyID='EUR'>10.00</cbc:LineExtensionAmount><cbc:TaxExclusiveAmount currencyID='EUR'>10.00</cbc:TaxExclusiveAmount><cbc:TaxInclusiveAmount currencyID='EUR'>12.00</cbc:TaxInclusiveAmount><cbc:PayableAmount currencyID='EUR'>12.00</cbc:PayableAmount></cac:LegalMonetaryTotal>\n  <cac:InvoiceLine><cbc:ID>1</cbc:ID><cbc:InvoicedQuantity unitCode='C62'>2</cbc:InvoicedQuantity><cbc:LineExtensionAmount currencyID='EUR'>10.00</cbc:LineExtensionAmount><cac:Item><cbc:Name>Widget</cbc:Name><cac:ClassifiedTaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>20.00</cbc:Percent></cac:ClassifiedTaxCategory></cac:Item><cac:Price><cbc:PriceAmount currencyID='EUR'>5.00</cbc:PriceAmount></cac:Price></cac:InvoiceLine>\n</Invoice>\n"
+    let read: weregild.einvoice.ImportedInvoice<weregild.currency.EUR> = weregild.einvoice.parse_ubl(xml, move weregild.currency.EUR {}) ?? weregild.einvoice.ImportedInvoice {
+        invoice: weregild.invoice.Invoice.new("", move weregild.currency.EUR {}),
+        seller: ui_seller(),
+        buyer: ui_buyer(),
+        issue_date: ""
+    }
+    assert read.invoice.number == "INV-WS-1"
+    assert read.issue_date == "2026-12-31"
+    assert read.seller.name == "S"
+    assert read.buyer.name == "B"
+    assert read.invoice.lines.len() == 1u64
+    assert read.invoice.lines[0u64].description == "Widget"
+    assert read.invoice.lines[0u64].vat_bps == 2000u32
+    assert weregild.money.Money.format(read.invoice.lines[0u64].unit_price) == "EUR 5.00"
+}
+
+test "einvoice ubl import refuses a document it cannot map" {
+    // INV-id: WER-41
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = ui_invoice()
+    let xml: str = weregild.einvoice.to_ubl(inv, ui_seller(), ui_buyer(), "2026-12-31") ?? ""
+    assert ui_err(xml) == "ok"
+    assert ui_err(xml.replace("<cbc:ID>INV-000001</cbc:ID>", "<cbc:ID></cbc:ID>")) == "MissingNumber"
+    assert ui_err(xml.replace("<cbc:IssueDate>2026-12-31</cbc:IssueDate>", "<cbc:IssueDate>2026-02-30</cbc:IssueDate>")) == "BadIssueDate"
+    assert ui_err(xml.replace("<cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>", "<cbc:DocumentCurrencyCode>USD</cbc:DocumentCurrencyCode>")) == "CurrencyMismatch"
+    assert ui_err(xml.replace("<cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>", "")) == "MissingCurrency"
+    assert ui_err(xml.replace("currencyID=\"EUR\"", "currencyID=\"USD\"")) == "CurrencyMismatch"
+    assert ui_err(xml.replace("<cbc:CompanyID>DE987654321</cbc:CompanyID>", "<cbc:CompanyID></cbc:CompanyID>")) == "MissingParty"
+    assert ui_err(xml.replace("<cbc:InvoicedQuantity unitCode=\"C62\">3.5</cbc:InvoicedQuantity>", "<cbc:InvoicedQuantity unitCode=\"C62\">abc</cbc:InvoicedQuantity>")) == "BadQuantity"
+    assert ui_err(xml.replace("<cbc:PriceAmount currencyID=\"EUR\">19.99</cbc:PriceAmount>", "<cbc:PriceAmount currencyID=\"EUR\">19.999</cbc:PriceAmount>")) == "BadAmount"
+    assert ui_err(xml.replace("<cbc:Percent>20.00</cbc:Percent>", "<cbc:Percent>20.125</cbc:Percent>")) == "BadTaxRate"
+    assert ui_err(xml.replace("<cac:ClassifiedTaxCategory><cbc:ID>S</cbc:ID>", "<cac:ClassifiedTaxCategory><cbc:ID>Z</cbc:ID>")) == "UnsupportedTaxCategory"
+    assert ui_err(xml.replace("<cbc:LineExtensionAmount currencyID=\"EUR\">69.96</cbc:LineExtensionAmount>", "<cbc:LineExtensionAmount currencyID=\"EUR\">69.97</cbc:LineExtensionAmount>")) == "AmountMismatch"
+    assert ui_err(xml.replace("<cbc:TaxInclusiveAmount currencyID=\"EUR\">214.95</cbc:TaxInclusiveAmount>", "<cbc:TaxInclusiveAmount currencyID=\"EUR\">214.96</cbc:TaxInclusiveAmount>")) == "AmountMismatch"
+    assert ui_err(xml.replace("<cbc:IssueDate>2026-12-31</cbc:IssueDate>", "<cbc:IssueDate>2026-12-31</cbc:IssueDate><cbc:Note>free text</cbc:Note>")) == "UnsupportedElement"
+    assert ui_err(xml.replace("<cbc:Name>Hosting</cbc:Name>", "<cbc:Name>Hosting &nbsp; x</cbc:Name>")) == "UnsupportedEntity"
+    assert ui_err(xml.replace("<cbc:Name>Hosting</cbc:Name>", "<cbc:Name>Hosting &#65;</cbc:Name>")) == "UnsupportedEntity"
+    assert ui_err(xml.replace("</Invoice>", "")) == "BadXml"
+    assert ui_err("<!DOCTYPE Invoice>$xml") == "BadXml"
+    assert ui_err(xml.replace("<cbc:Note>", "").replace("<cac:InvoiceLine>", "<![CDATA[x]]><cac:InvoiceLine>")) == "BadXml"
+    assert ui_err("") == "BadXml"
+    assert ui_err("<Invoice><cbc:ID>X</cbc:ID>") == "BadXml"
+    let no_lines: str = "<Invoice><cbc:ID>X</cbc:ID><cbc:IssueDate>2026-12-31</cbc:IssueDate><cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode><cac:AccountingSupplierParty><cac:Party><cac:PartyName><cbc:Name>S</cbc:Name></cac:PartyName><cac:PartyTaxScheme><cbc:CompanyID>FR1</cbc:CompanyID></cac:PartyTaxScheme><cac:PostalAddress><cac:Country><cbc:IdentificationCode>FR</cbc:IdentificationCode></cac:Country></cac:PostalAddress></cac:Party></cac:AccountingSupplierParty><cac:AccountingCustomerParty><cac:Party><cac:PartyName><cbc:Name>B</cbc:Name></cac:PartyName><cac:PartyTaxScheme><cbc:CompanyID>DE1</cbc:CompanyID></cac:PartyTaxScheme><cac:PostalAddress><cac:Country><cbc:IdentificationCode>DE</cbc:IdentificationCode></cac:Country></cac:PostalAddress></cac:Party></cac:AccountingCustomerParty></Invoice>"
+    assert ui_err(no_lines) == "NoLines"
+    assert ui_err("<Invoice><cac:InvoiceLine>") == "BadXml"
+}
+
+test "einvoice ubl import refuses a credit note it cannot map" {
+    // INV-id: WER-41
+    let note: weregild.credit.CreditNote<weregild.currency.EUR> = ui_credit()
+    let xml: str = weregild.einvoice.to_ubl_credit_note(note, ui_seller(), ui_buyer(), "2026-12-31") ?? ""
+    assert ui_cn_err(xml) == "ok"
+    assert ui_cn_err(xml.replace("<cbc:ID>INV-000001</cbc:ID>", "<cbc:ID></cbc:ID>")) == "MissingNumber"
+    assert ui_cn_err(xml.replace("</CreditNote>", "")) == "BadXml"
+    assert ui_cn_err(xml.replace("<cac:CreditNoteLine>", "<cac:InvoiceLine>").replace("</cac:CreditNoteLine>", "</cac:InvoiceLine>")) == "UnsupportedElement"
+}

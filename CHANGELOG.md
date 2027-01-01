@@ -5,6 +5,20 @@ All notable changes to weregild are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **UBL 2.1 import** (`WER-41`): `weregild.einvoice.parse_ubl` reads a UBL 2.1 `Invoice`
+  back into an issued `weregild.invoice.Invoice` plus its supplier, customer and issue
+  date (`ImportedInvoice`), and `parse_ubl_credit_note` does the same for a `CreditNote`
+  (`ImportedCreditNote`), so the export round-trips. Amounts, VAT breakdown rows and the
+  VAT rate texts are checked against the exact line arithmetic; anything the model cannot
+  carry — a foreign root or currency, malformed markup, an element outside the mapped
+  subset, a non-`S` tax category, an unknown entity, a missing party or line field, a bad
+  quantity, amount, tax rate or date, a document with no lines — fails a declared
+  `UblError` instead of being silently dropped.
+
 ## [0.1.1] - 2027-01-01
 
 The second release, tagged `v0.1.1`: 246 commits after `v0.1.0` (waves 1–102), all landed

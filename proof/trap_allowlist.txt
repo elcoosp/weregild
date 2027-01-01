@@ -120,3 +120,16 @@ weregild/aging.blood:ag_pad2:cast
 weregild/aging.blood:ag_pad4:cast
 weregild/aging.blood:due_date:cast
 weregild/aging.blood:aging:index
+#
+# UBL import (WER-41): byte-scanned XML tokenizer and tree walk, guarded by length checks.
+weregild/einvoice.blood:xe_trim:index
+weregild/einvoice.blood:xe_tag_name:index
+weregild/einvoice.blood:xe_unescape:index
+weregild/einvoice.blood:xml_parse:index
+weregild/einvoice.blood:xe_child:index
+weregild/einvoice.blood:xe_children:index
+weregild/einvoice.blood:xe_path:index
+weregild/einvoice.blood:xe_check_names:index
+weregild/einvoice.blood:ubl_check_currency_ids:index
+weregild/einvoice.blood:ubl_bps:cast
+weregild/einvoice.blood:ubl_check_totals:index

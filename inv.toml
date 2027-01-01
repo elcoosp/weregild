@@ -483,3 +483,15 @@ artifact_hash = "sha256:5d3e1be43f86131516f768254d9aa7f000eda6c9212e31ddc277d08d
 gate = "G6"
 status = "proven"
 extra_artifacts = ["proof/smt/wer40_aging_bound.smt2", "proof/tla_ageing.json"]
+
+[[inv]]
+id = "WER-41"
+statement = "UBL 2.1 import: parse_ubl reads a UBL 2.1 Invoice document (and parse_ubl_credit_note a CreditNote) back into the issued domain type together with its supplier, customer and issue date, reproducing the document id, the currency, every line (description, quantity, unit price, VAT rate) and the exact totals of the exported form; a document the model cannot carry is refused with a declared UblError rather than silently dropped — a foreign root element, malformed markup (mismatched or unclosed tag, DOCTYPE, CDATA section, second root, text outside the root, nesting over 16 levels, more than 100000 elements, more than 4 MiB), an unknown entity or a character reference, an element outside the mapped subset, a currency or currencyID other than the caller's, a missing party or line field, a tax category other than S, a VAT percent not representable in hundredths, a bad quantity, amount or issue date, a document with no lines, and any declared line net, tax total, monetary total or VAT breakdown row that disagrees with the exact line arithmetic."
+tier = "T3"
+target = "T2"
+mechanism = "6 test blocks and 79 assertions in weregild/einvoice_import_tests.blood covering the invoice, JPY, escaped-text, 12-line three-rate and credit-note round trips, a hand-written indented document with comments and single-quoted attributes, and 27 refusal cases (NotUbl, MissingNumber, BadIssueDate, MissingCurrency, CurrencyMismatch on the document and on a currencyID attribute, MissingParty, UnsupportedTaxCategory, BadTaxRate, BadQuantity, BadAmount, AmountMismatch on a line net and on the tax total, UnsupportedElement, UnsupportedEntity for an unknown entity and for a character reference, BadXml on a truncated document, a DOCTYPE, a CDATA section, an empty input and an unclosed tag, and NoLines); z3 SMT-LIB2 proof of the entity round trip (unescape of each emitted entity is the original character, the entities are distinct, an ordinary character passes both maps unchanged, no escaped metacharacter leaves a raw markup byte) and of the VAT percent text round trip (proof/smt/wer41_ubl_import.smt2, 6 checks, all unsat); the XML tokenizer totality is the tests' residue, recorded in docs/PROOF_HOLES.md"
+artifact = "proof/wer41_ubl_import.json"
+artifact_hash = "sha256:e97017d59b843fde0161e2dc4245cb237c3bc0fc01c7b71c582850501673e16c"
+gate = "G6"
+status = "proven"
+extra_artifacts = ["proof/smt/wer41_ubl_import.smt2"]

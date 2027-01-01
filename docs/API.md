@@ -5,7 +5,7 @@ Source-derived reference for weregild `0.1.1` on Blood `0.0.29`. Everything list
 sets are copied from the source at the WAVE 21 snapshot (refreshed for the W9 API-coverage
 gate surface, the WAVE 13 wire/store/CLI hardening, WAVE 18 book persistence and the
 WAVE 20-21 audit anchor); `ensures` contracts are summarised
-(see [CONTRACTS.md](CONTRACTS.md) for the full clauses). The 220 public functions of
+(see [CONTRACTS.md](CONTRACTS.md) for the full clauses). The 228 public functions of
 package `weregild` are mapped to INV-ids in `proof/API_COVERAGE.md`.
 
 Conventions used below:
@@ -526,6 +526,8 @@ pub enum EinvoiceError {
 | `pub fn xml_text_ok(text: str) -> bool` | True when `text` contains no character XML 1.0 forbids (no C0 control except tab/LF/CR, no U+FFFE/U+FFFF). |
 | `pub fn to_ubl<C>(inv: Invoice<C>, seller: Party, buyer: Party, issue_date: str) -> str fails { EinvoiceError, decimal.InvalidScale, std.Overflow }` | Renders the UBL 2.1 invoice: id, issue date, currency, supplier/customer parties, tax total with one `cac:TaxSubtotal` VAT breakdown row per rate in ascending rate order (`cbc:TaxableAmount`, `cbc:TaxAmount`, `cac:TaxCategory` id `S` and the percent), legal monetary totals and one `cac:InvoiceLine` per line, each carrying `<cbc:ID>S</cbc:ID>` in its `cac:ClassifiedTaxCategory`. Refuses an empty or voided invoice, an empty number, an incomplete party and a malformed date. |
 | `pub fn to_ubl_credit_note<C>(note: weregild.credit.CreditNote<C>, seller: Party, buyer: Party, issue_date: str) -> str fails { EinvoiceError, decimal.InvalidScale, std.Overflow }` | Renders a UBL 2.1 `CreditNote`: id, issue date, currency, the referenced invoice in `cac:BillingReference`, the parties, the tax total with one `cac:TaxSubtotal` per VAT rate, legal monetary totals and one `cac:CreditNoteLine` per credited line (`cbc:CreditedQuantity`). Refuses an empty or voided note, an empty or non-XML-safe number or referenced invoice, an incomplete party and a malformed date. |
+| `pub fn parse_ubl<C>(text: str, move cur: C) -> ImportedInvoice<C> fails { UblError, decimal.InvalidScale, std.Overflow }` | Reads a UBL 2.1 `Invoice` document (the shape `to_ubl` writes) back into an issued `weregild.invoice.Invoice<C>` plus the supplier, the customer and the issue date (`ImportedInvoice<C>`). The document currency must be `cur` and every `currencyID` attribute must name it; the id, the issue date, both parties, every `cac:InvoiceLine` (quantity, description, VAT category `S`, VAT rate, unit price) and the declared monetary totals are read and checked against the exact line arithmetic. Refuses with a declared `UblError`: a foreign root element, malformed markup, a DOCTYPE or CDATA section, an unknown entity or a character reference, an element outside the mapped subset, a foreign currency, a missing party or line field, a non-`S` tax category, a VAT percent not representable in hundredths, a bad quantity, amount or date, a document with no lines and any declared amount that disagrees with the arithmetic. |
+| `pub fn parse_ubl_credit_note<C>(text: str, move cur: C) -> ImportedCreditNote<C> fails { UblError, decimal.InvalidScale, std.Overflow }` | Reads a UBL 2.1 `CreditNote` document (the shape `to_ubl_credit_note` writes) back into an issued `weregild.credit.CreditNote<C>` plus the supplier, the customer and the issue date (`ImportedCreditNote<C>`), including the referenced invoice id in `cac:BillingReference`; same checks and the same declared `UblError` refusals as `parse_ubl`. |
 
 ---
 
@@ -1333,7 +1335,7 @@ pub fn run_api_coverage(roots: Vec<str>, table: [str]) -> u8 needs { std.sys.Fs,
 | `parse_api_table(rows)` | Parses `symbol|WER-xx[,WER-yy...]` rows into `ApiEntry` values and collects malformed-row errors. |
 | `check_api_coverage(table, public_fns)` | Checks the table against the scanned public functions and reports uncovered, stale, duplicate and empty mappings (`ApiReport`). |
 | `run_api_coverage(roots, table)` | Scans non-test `.blood` files under the roots, runs the check, prints diagnostics and `API coverage gate: OK (n/n public functions mapped, ...)` or `FAIL (...)`; returns `0`/`1`. |
-| `API_TABLE` | The declared mapping for the 220 public functions of package `weregild`; see `proof/API_COVERAGE.md`. |
+| `API_TABLE` | The declared mapping for the 228 public functions of package `weregild`; see `proof/API_COVERAGE.md`. |
 
 Trap-audit types and functions (`trap_audit.blood`):
 

@@ -17,5 +17,6 @@ or from the toolchain's pre-alpha status.
 | H-08 | pdf built-in Helvetica glyph set | `weregild.pdf` | Latin-1 text renders; non-ASCII passes through structurally | documented limitation; no invariant depends on glyph rendering |
 | H-09 | `std.sys.Fs` atomicity | `weregild.store` | rename over target is atomic on the host FS | edge package with `caps: [.Fs, .Clock]`; pure library has no I/O; documented in `store.blood` |
 | H-10 | toolchain version | workspace `toolchain: "0.0.29"` | the pinned compiler and its std behave as the checked artifacts | version pinned in `workspace.blood` and `package.lock` |
+| H-11 | XML tokenizer totality (WER-41) | `weregild.einvoice.xml_parse` | a document read by `parse_ubl` / `parse_ubl_credit_note` is tokenized without a trap on any input: every index is guarded by the byte length, the element stack is bounded at 16 levels and 100000 elements, and the input at 4 MiB | not machine-proved over all byte strings; the importer's refusals are the residue — 27 refusal cases in `weregild/einvoice_import_tests.blood` (truncated, DOCTYPE, CDATA, unclosed tag, empty input, deep nesting through the eight-element path) and the SMT-LIB2 proof `proof/smt/wer41_ubl_import.smt2` for the entity and VAT percent round trips |
 
 No FFI, no `unsafe`, no `@ptr` casts, no explicit comptime escapes exist in weregild source.

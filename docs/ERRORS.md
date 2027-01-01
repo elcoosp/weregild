@@ -306,7 +306,10 @@ Infallible: `CreditNote.new`, `line_count`, `CreditOutcome.note`, `key`, `is_app
 |---|---|---|
 | `to_ubl` | `{ EinvoiceError, decimal.InvalidScale, std.Overflow }` | `EmptyInvoice` for an empty or Void invoice, `MissingNumber` for a blank number, `MissingPartyName`/`MissingPartyVat`/`MissingPartyCountry` for a blank party field, `BadIssueDate` for a date that is not a real calendar day `YYYY-MM-DD`, `InvalidCharacter` when a text field contains a character XML 1.0 forbids. |
 
-Infallible: `Party.new`, `escape_xml`, `valid_issue_date`, `xml_text_ok`.
+| `parse_ubl` | `{ UblError, decimal.InvalidScale, std.Overflow }` | `NotUbl` for a root element other than `Invoice`, `BadXml` for malformed markup (mismatched or unclosed tag, DOCTYPE, CDATA section, second root, non-whitespace text outside the root, nesting over 16 levels, more than 100000 elements, more than 4 MiB), `UnsupportedEntity` for an entity other than the five predefined ones or a character reference, `MissingNumber` for a blank document id, `BadIssueDate` for a date that is not a real calendar day, `MissingCurrency`/`CurrencyMismatch` for a missing currency or one other than the caller's (including any `currencyID` attribute), `MissingParty` for a missing supplier or customer field, `MissingLineField` for a missing line element, `BadQuantity`/`BadAmount`/`BadTaxRate` for a quantity, amount or VAT percent text that does not parse (a percent finer than 0.01 or above 100000000 bps), `UnsupportedTaxCategory` for a tax category other than `S`, `UnsupportedElement` for any element outside the mapped UBL subset, `NoLines` for a document with no `cac:InvoiceLine`, `AmountMismatch` for a line net, tax total, monetary total or VAT breakdown row that disagrees with the exact line arithmetic. |
+| `parse_ubl_credit_note` | `{ UblError, decimal.InvalidScale, std.Overflow }` | The same triggers over a `CreditNote` document, with the referenced invoice id required in `cac:BillingReference`. |
+
+Infallible: `Party.new`, `escape_xml`, `valid_issue_date`, `xml_text_ok`, `UblError` values.
 
 ### `weregild.subscription`
 

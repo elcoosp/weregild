@@ -8,7 +8,7 @@ This lane adds machine-checked SMT proofs for the arithmetic core of WER-06,
 WER-07, WER-11 and WER-12. They are **unbounded integer** proofs (`QF_NIA` over
 `Z`), not bitvector proofs and not bounded enumerations; every quantified
 statement is proved over all integers in the stated domain (see §4 for the
-overflow caveat). All 269 `(check-sat)` obligations across the 40-file suite answer `unsat`.
+overflow caveat). All 275 `(check-sat)` obligations across the 41-file suite answer `unsat`.
 
 ## 1. What is proved
 
@@ -350,6 +350,7 @@ performance claim: n = 5 ≈ 4–10 s, n = 6 ≈ 4 s, n = 8 ≈ 41 s, n = 9 ≈ 
 | INV | file | checks | statement |
 |---|---|---:|---|
 | WER-40 | `proof/smt/wer40_aging_bound.smt2` | 6 | Unbounded-integer model of `aging` in `weregild/aging.blood`: three symbolic items with `g_i >= 0`, `0 <= p_i <= g_i` and outstanding `o_i = g_i - p_i`; per-item bucket indicators `b_i0..b_i4` in `{0,1}` summing to 1 and contributions `c_ij` equal to `o_i` when `b_ij = 1` and 0 otherwise; bucket totals `t_j = sum_i c_ij` and `total_minor = sum_i o_i`. Proved: the five bucket totals sum to `total_minor`; for a symbolic bucket index `k` in `0..4`, `t_k` equals the sum of the outstandings of the items assigned to `k`; each item's outstanding is non-negative; the threshold function `bucket(d)` (0 for `d <= 0`, 1 for 1..30, 2 for 31..60, 3 for 61..90, 4 for `d >= 91`) is total on the integers and its five ranges are disjoint and cover `Z`; an item in the 90+ bucket has `d >= 91` and conversely `d >= 91` lands in 90+; and each item's five contributions are non-negative and sum to its outstanding (no loss or duplication). |
+| WER-41 | `proof/smt/wer41_ubl_import.smt2` | 6 | The UBL importer's two maps round-trip: `unescape` of each entity `escape_xml` emits is the original character, the entities are distinct, an ordinary character passes both maps unchanged, no escaped metacharacter leaves a raw `<` or `>`; and the VAT percent text round trip over `0 ≤ bps ≤ 100000000` (plus a one-digit fraction padded to hundredths). |
 
 `sh proof/smt/run.sh` reports `files=37 checks=252 failed=0` under Z3
 `5.5.0 - 64 bit`. The model fixes the item count at three and abstracts the date

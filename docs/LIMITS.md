@@ -433,3 +433,25 @@ re-derive the fee from a rate or check it against the payments, it prints the in
 numbers verbatim (the loader already refuses control bytes and tabs) and it has no
 customer, date or ageing sections — the customer statement (`WER-34`, `WER-40`) carries
 those from an ageing CSV instead. The statement is a rendering, not a reconciliation.
+
+## Wave 105 — UBL 2.1 import reads one profile, and refuses the rest
+
+`weregild.einvoice.parse_ubl` / `parse_ubl_credit_note` read the document shape
+`to_ubl` / `to_ubl_credit_note` write — the EN 16931 core subset this library emits —
+and nothing else. A document from another publisher that carries `cbc:Note`,
+`cac:AllowanceCharge`, `cac:PaymentMeans`, a second tax category (`Z`, `E`, `AE`), a
+custom `cac:PartyIdentification`, a nested `cac:Party` breakdown beyond the three fields
+read here, or any element outside the mapped name set is refused with
+`UblError.UnsupportedElement` rather than imported with that content dropped. There is no
+XML parser with DTD support: a DOCTYPE, a CDATA section, a processing instruction inside
+the body and any entity other than the five predefined ones (a numeric character
+reference included) fail `UblError.BadXml` / `UblError.UnsupportedEntity`. Documents are
+capped at 4 MiB, 100000 elements and 16 levels of nesting. The importer reads the
+monetary totals as a consistency check on the lines, not as the source of truth: the
+returned invoice recomputes its totals from its lines, and a declared amount that
+disagrees fails `UblError.AmountMismatch`. A document with no line fails `NoLines` — an
+empty invoice cannot be represented. The currency is the caller's: the importer never
+constructs a currency from the document's `cbc:DocumentCurrencyCode`, it checks that the
+code equals the currency passed in (the same rule as the store loaders). The parties are
+returned (`ImportedInvoice.seller` / `.buyer`), not stored on the `Invoice`; a buyer or
+seller that carries the same name and VAT id but a different address loses the address.
