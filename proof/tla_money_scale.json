@@ -1,0 +1,41 @@
+{
+  "gate": "TLA-MONEY-SCALE",
+  "content": "TLA+ model of the weregild Money invariant (WER-18) over a finite currency table {JPY (0), EUR (2), KWD (3)}: every stored Money value carries scale equal to its currency's minor units, decimal texts with extra fractional digits are rejected, parse and format show exact minor-unit digits, same-currency arithmetic is exact in minor units, currency mismatch is rejected, and each predicate agrees with an independent exact Money oracle",
+  "date": "2027-01-01",
+  "toolchain": "0.0.29",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-18"],
+  "evidence": {
+    "gate": "tools/tla_money_scale.sh (exit 0; 7 configs)",
+    "model": "specs/weregild_money_scale.tla",
+    "configs": [
+      "specs/weregild_money_scale.cfg",
+      "specs/weregild_money_scale-mutant-scale-drift.cfg",
+      "specs/weregild_money_scale-mutant-jpy-zero.cfg",
+      "specs/weregild_money_scale-mutant-truncation3.cfg",
+      "specs/weregild_money_scale-mutant-currency-mismatch-accepted.cfg",
+      "specs/weregild_money_scale-mutant-format-rounds.cfg",
+      "specs/weregild_money_scale-mutant-oracle-non-identity.cfg"
+    ],
+    "main": "No error has been found; 8101 states generated, 8100 distinct states found",
+    "mutants": "scale-drift (1/1), jpy-zero (1/1), truncation3 (45/45), currency-mismatch-accepted (2/2), format-rounds (3/3) and oracle-non-identity (1/1) all violate Inv (TLC exit 12)",
+    "oracle": "independent currency table, separate Pow10 lookup, OracleParse and OracleAdd mirroring the exact minor-unit semantics without calling the implementation predicates; mutant-oracle-non-identity proves the oracle is not an identity copy",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
+    "docs": "docs/TLA_MONEY_SCALE.md",
+    "artifacts": [
+      "specs/weregild_money_scale.tla",
+      "specs/weregild_money_scale.cfg",
+      "specs/weregild_money_scale-mutant-scale-drift.cfg",
+      "specs/weregild_money_scale-mutant-jpy-zero.cfg",
+      "specs/weregild_money_scale-mutant-truncation3.cfg",
+      "specs/weregild_money_scale-mutant-currency-mismatch-accepted.cfg",
+      "specs/weregild_money_scale-mutant-format-rounds.cfg",
+      "specs/weregild_money_scale-mutant-oracle-non-identity.cfg",
+      "tools/tla_money_scale.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_MONEY_SCALE.md"
+    ],
+    "fixed_defects": []
+  }
+}
