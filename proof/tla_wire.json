@@ -1,0 +1,41 @@
+{
+  "gate": "TLA-WIRE",
+  "content": "TLA+ model of the WER-15 wire round-trip invariant over nine finite record families (Money, LineItem, Totals, Invoice, Book, CreditNote, CreditLedger, UsageEvent, AuditEntry): decode(encode(x)) = x exactly on canonical records, currency mismatch refused, sub-minor digits refused, wrong field refused, and each predicate agrees with an independent canonical oracle",
+  "date": "2027-01-01",
+  "toolchain": "0.0.29",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-15"],
+  "evidence": {
+    "gate": "tools/tla_wire.sh (exit 0; 7 configs)",
+    "model": "specs/weregild_wire.tla",
+    "configs": [
+      "specs/weregild_wire.cfg",
+      "specs/weregild_wire-mutant-dropped-field.cfg",
+      "specs/weregild_wire-mutant-wrong-currency-accepted.cfg",
+      "specs/weregild_wire-mutant-subminor-accepted.cfg",
+      "specs/weregild_wire-mutant-reordered-fields.cfg",
+      "specs/weregild_wire-mutant-asymmetry.cfg",
+      "specs/weregild_wire-mutant-oracle-non-identity.cfg"
+    ],
+    "main": "No error has been found; 961 states generated, 960 distinct states found",
+    "mutants": "dropped-field (1/1), wrong-currency-accepted (1/1), subminor-accepted (1/1), reordered-fields (1/1), asymmetry (1/1) and oracle-non-identity (1/1) all violate Inv (TLC exit 12)",
+    "oracle": "independent currency amount table, independent OracleEncode field builders and OracleDecode uniqueness search over the finite canonical record set, without calling the implementation predicates; mutant-oracle-non-identity proves the oracle is not an identity copy",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
+    "docs": "docs/TLA_WIRE.md",
+    "artifacts": [
+      "specs/weregild_wire.tla",
+      "specs/weregild_wire.cfg",
+      "specs/weregild_wire-mutant-dropped-field.cfg",
+      "specs/weregild_wire-mutant-wrong-currency-accepted.cfg",
+      "specs/weregild_wire-mutant-subminor-accepted.cfg",
+      "specs/weregild_wire-mutant-reordered-fields.cfg",
+      "specs/weregild_wire-mutant-asymmetry.cfg",
+      "specs/weregild_wire-mutant-oracle-non-identity.cfg",
+      "tools/tla_wire.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_WIRE.md"
+    ],
+    "fixed_defects": []
+  }
+}
