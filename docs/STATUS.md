@@ -54,6 +54,7 @@ cancelled).
 | G-TLA-CREDIT-CONSERVATION | TLA+ credit conservation model: credited bounds and journal invariants (7 configs; `docs/TLA_CREDIT_CONSERVATION.md`) | pass |
 | G-TLA-STORE-ATOMIC | TLA+ store atomic save model: write-then-rename atomicity and crash points (7 configs; `docs/TLA_STORE_ATOMIC.md`) | pass |
 | G-TLA-MONEY-SCALE | TLA+ Money minor-unit scale model: stored scale equals currency minor units, exact parse/format/arithmetic and mismatch rejection against an independent oracle (7 configs; `docs/TLA_MONEY_SCALE.md`) | pass |
+| G-TLA-CURRENCY-SEPARATION | TLA+ currency separation model: typed Money<C> handles refuse cross-currency add/sub/mul/div/compare, keep the operand currency and smuggle no conversion against an independent currency-type oracle (7 configs; `docs/TLA_CURRENCY_SEPARATION.md`) | pass |
 | G-TLA-MONEY-PARSE | TLA+ Money parse model: total no trap, declared errors, no silent rounding, exponent bounds, parse-format-parse identity and independent parse/format oracle (7 configs; `docs/TLA_MONEY_PARSE.md`) | pass |
 | G-TLA-MONEY-LAWS | TLA+ Money addition laws model: commutativity, associativity, zero identity, overflow and currency-mismatch refusal against an independent exact-addition oracle (8 configs; `docs/TLA_MONEY_LAWS.md`) | pass |
 | G-TLA-WIRE-ROUNDTRIP | TLA+ wire round-trip model: encode/decode identity and refusal set (7 configs; `docs/TLA_WIRE.md`) | pass |
