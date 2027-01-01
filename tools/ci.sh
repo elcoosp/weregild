@@ -134,6 +134,7 @@ run_step "TLA+ usage tiers model" bash tools/tla_usage_tiers.sh
 run_step "TLA+ Money overflow model" bash tools/tla_overflow.sh
 run_step "TLA+ PDF well-formedness model" bash tools/tla_pdf.sh
 run_step "TLA+ wire round-trip model" bash tools/tla_wire.sh
+run_step "TLA+ Money parse model" bash tools/tla_money_parse.sh
 if [ "$WITH_BENCH" -eq 1 ]; then
     run_step "benchmark compare" "${BLOOD[@]}" bench weregild.bench \
         --samples 8 --warmup-ms 50 --min-ms 50 --compare bench/baseline.json

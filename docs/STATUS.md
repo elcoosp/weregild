@@ -54,6 +54,7 @@ cancelled).
 | G-TLA-CREDIT-CONSERVATION | TLA+ credit conservation model: credited bounds and journal invariants (7 configs; `docs/TLA_CREDIT_CONSERVATION.md`) | pass |
 | G-TLA-STORE-ATOMIC | TLA+ store atomic save model: write-then-rename atomicity and crash points (7 configs; `docs/TLA_STORE_ATOMIC.md`) | pass |
 | G-TLA-MONEY-SCALE | TLA+ Money minor-unit scale model: stored scale equals currency minor units, exact parse/format/arithmetic and mismatch rejection against an independent oracle (7 configs; `docs/TLA_MONEY_SCALE.md`) | pass |
+| G-TLA-MONEY-PARSE | TLA+ Money parse model: total no trap, declared errors, no silent rounding, exponent bounds, parse-format-parse identity and independent parse/format oracle (7 configs; `docs/TLA_MONEY_PARSE.md`) | pass |
 | G-TLA-CYCLE | TLA+ cycle geometry model: half-open subscription cycles, boundaries and geometry invariants (8 configs; `docs/TLA_CYCLE.md`) | pass |
 | G-TLA-USAGE-TIERS | TLA+ usage aggregation and tier rating model: half-open window sums, graduated slice pricing, volume reached-tier pricing and boundary mutants against an independent oracle (7 configs; `docs/TLA_USAGE_TIERS.md`) | pass |
 | G-TLA-OVERFLOW | TLA+ arithmetic overflow model: checked-add bounds and boundary behaviour (7 configs; `docs/TLA_OVERFLOW.md`) | pass |
