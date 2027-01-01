@@ -1,0 +1,43 @@
+{
+  "gate": "TLA-FX-SETTLE",
+  "content": "TLA+ model of weregild cross-currency settlement (WER-37) over a finite currency table {EUR, USD, KWD} plus an unknown code, the EUR cross conversion with a single rounding into the invoice currency, and the WER-34 settlement rules: same-currency identity, single-rounding agreement with an independent exact FX oracle, positive converted only, unknown currency rejected, zero/negative converted amount rejected, settlement conservation and paid bounds",
+  "date": "2027-01-01",
+  "toolchain": "0.0.29",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-37"],
+  "evidence": {
+    "gate": "tools/tla_fx_settle.sh (exit 0; 8 configs)",
+    "model": "specs/weregild_fx_settle.tla",
+    "configs": [
+      "specs/weregild_fx_settle.cfg",
+      "specs/weregild_fx_settle-mutant-double-conversion.cfg",
+      "specs/weregild_fx_settle-mutant-wrong-cross-order.cfg",
+      "specs/weregild_fx_settle-mutant-unknown-accepted.cfg",
+      "specs/weregild_fx_settle-mutant-rounded-twice.cfg",
+      "specs/weregild_fx_settle-mutant-zero-converted-accepted.cfg",
+      "specs/weregild_fx_settle-mutant-identity-broken.cfg",
+      "specs/weregild_fx_settle-mutant-oracle-non-identity.cfg"
+    ],
+    "main": "No error has been found; 961 states generated, 960 distinct states found",
+    "mutants": "double-conversion (305/305), wrong-cross-order (65/65), unknown-accepted (183/183), rounded-twice (3/3), zero-converted-accepted (1/1), identity-broken (2/2) and oracle-non-identity (63/63) all violate Inv (TLC exit 12)",
+    "oracle": "independent exact rational candidate search (OracleCandidates/OracleDist/OracleBest, never calling ImplRound) with an independent settlement oracle; mutant-oracle-non-identity proves the oracle is not an identity copy",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
+    "docs": "docs/TLA_FX_SETTLE.md",
+    "artifacts": [
+      "specs/weregild_fx_settle.tla",
+      "specs/weregild_fx_settle.cfg",
+      "specs/weregild_fx_settle-mutant-double-conversion.cfg",
+      "specs/weregild_fx_settle-mutant-wrong-cross-order.cfg",
+      "specs/weregild_fx_settle-mutant-unknown-accepted.cfg",
+      "specs/weregild_fx_settle-mutant-rounded-twice.cfg",
+      "specs/weregild_fx_settle-mutant-zero-converted-accepted.cfg",
+      "specs/weregild_fx_settle-mutant-identity-broken.cfg",
+      "specs/weregild_fx_settle-mutant-oracle-non-identity.cfg",
+      "tools/tla_fx_settle.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_FX_SETTLE.md"
+    ],
+    "fixed_defects": []
+  }
+}

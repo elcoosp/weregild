@@ -11,6 +11,7 @@
 # tools/tla_idempotency.sh, tools/tla_credit_ledger.sh, tools/tla_settlement.sh,
 # tools/tla_billing_run.sh, tools/tla_refund.sh, tools/tla_lifecycle.sh, tools/tla_usage_idempotency.sh, tools/tla_audit_chain.sh, tools/tla_allocation.sh, tools/tla_vat.sh, tools/tla_proration.sh, tools/tla_store_lock.sh, tools/tla_ageing.sh, tools/tla_fee.sh (sTLA+ TLC pinned by the Captain).
 
+# tools/tla_billing_run.sh, tools/tla_refund.sh, tools/tla_lifecycle.sh, tools/tla_usage_idempotency.sh, tools/tla_audit_chain.sh, tools/tla_allocation.sh, tools/tla_vat.sh, tools/tla_proration.sh, tools/tla_store_lock.sh, tools/tla_ageing.sh, tools/tla_fx_settle.sh (sTLA+ TLC pinned by the Captain).
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -121,6 +122,7 @@ run_step "TLA+ store lock model" bash tools/tla_store_lock.sh
 run_step "TLA+ ageing model" bash tools/tla_ageing.sh
 run_step "TLA+ fee model" bash tools/tla_fee.sh
 
+run_step "TLA+ fx settlement model" bash tools/tla_fx_settle.sh
 if [ "$WITH_BENCH" -eq 1 ]; then
     run_step "benchmark compare" "${BLOOD[@]}" bench weregild.bench \
         --samples 8 --warmup-ms 50 --min-ms 50 --compare bench/baseline.json

@@ -1109,3 +1109,6 @@ Two parallel lanes, integrated:
   (`WER-40`, 7 configs); the release gate is now 25 steps with thirteen TLA+ models.
 - TLA+ fee-settlement model merged (`WER-38`, 8 configs; `docs/TLA_FEE.md`); the release
   gate is now 26 steps with fourteen TLA+ models.
+- TLA+ cross-currency settlement model merged (`WER-37`, 8 configs; `docs/TLA_FX_SETTLE.md`),
+  and the STATUS TLA table rebuilt so each model appears once; the release gate is now 27
+  steps with fifteen TLA+ models.
