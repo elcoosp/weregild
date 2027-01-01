@@ -390,33 +390,7 @@ priv fn statement_plain_ok(text: str) -> bool {
 }
 
 priv fn statement_currency_ok(code: str) -> bool {
-    code == weregild.currency.Currency.code(weregild.currency.AED {})
-        || code == weregild.currency.Currency.code(weregild.currency.AUD {})
-        || code == weregild.currency.Currency.code(weregild.currency.BGN {})
-        || code == weregild.currency.Currency.code(weregild.currency.BRL {})
-        || code == weregild.currency.Currency.code(weregild.currency.CAD {})
-        || code == weregild.currency.Currency.code(weregild.currency.CHF {})
-        || code == weregild.currency.Currency.code(weregild.currency.CNY {})
-        || code == weregild.currency.Currency.code(weregild.currency.CZK {})
-        || code == weregild.currency.Currency.code(weregild.currency.DKK {})
-        || code == weregild.currency.Currency.code(weregild.currency.EUR {})
-        || code == weregild.currency.Currency.code(weregild.currency.GBP {})
-        || code == weregild.currency.Currency.code(weregild.currency.HUF {})
-        || code == weregild.currency.Currency.code(weregild.currency.INR {})
-        || code == weregild.currency.Currency.code(weregild.currency.ISK {})
-        || code == weregild.currency.Currency.code(weregild.currency.JPY {})
-        || code == weregild.currency.Currency.code(weregild.currency.KRW {})
-        || code == weregild.currency.Currency.code(weregild.currency.KWD {})
-        || code == weregild.currency.Currency.code(weregild.currency.MXN {})
-        || code == weregild.currency.Currency.code(weregild.currency.NOK {})
-        || code == weregild.currency.Currency.code(weregild.currency.NZD {})
-        || code == weregild.currency.Currency.code(weregild.currency.PLN {})
-        || code == weregild.currency.Currency.code(weregild.currency.RON {})
-        || code == weregild.currency.Currency.code(weregild.currency.SEK {})
-        || code == weregild.currency.Currency.code(weregild.currency.SGD {})
-        || code == weregild.currency.Currency.code(weregild.currency.TRY {})
-        || code == weregild.currency.Currency.code(weregild.currency.USD {})
-        || code == weregild.currency.Currency.code(weregild.currency.ZAR {})
+    weregild.currency.known_code(code)
 }
 
 /// Encodes a customer statement as

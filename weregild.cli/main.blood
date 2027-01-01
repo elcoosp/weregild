@@ -536,12 +536,9 @@ priv fn parse_category(text: str) -> Option<weregild.vat.VatCategory> {
 }
 
 priv fn known_currency(code: str) -> bool {
-    match code {
-        "EUR" => true, "USD" => true, "GBP" => true, "CHF" => true,
-        "JPY" => true, "SEK" => true, "NOK" => true, "DKK" => true,
-        "PLN" => true, "CZK" => true, "HUF" => true, "RON" => true,
-        "BGN" => true, "KWD" => true,
-        _ => false,
+    match weregild.fx.FxTable.lookup(weregild.fx.FxTable.reference(), code) {
+        .Some(_) => true,
+        .None => false,
     }
 }
 

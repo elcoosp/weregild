@@ -1,0 +1,196 @@
+namespace weregild
+
+// G0 — ISO currency code table: one source of truth for the marker code set.
+
+test "currency known_code accepts all 27 marker codes and refuses lowercase unknown and empty" {
+    // INV-id: WER-03, WER-18
+    let codes: [str; 27] = ["AED", "AUD", "BGN", "BRL", "CAD", "CHF", "CNY", "CZK", "DKK", "EUR", "GBP", "HUF", "INR", "ISK", "JPY", "KRW", "KWD", "MXN", "NOK", "NZD", "PLN", "RON", "SEK", "SGD", "TRY", "USD", "ZAR"]
+    for code in codes {
+        assert weregild.currency.known_code(code)
+        assert weregild.currency.minor_units_of(code) is .Some(_)
+    }
+    assert !weregild.currency.known_code("eur")
+    assert !weregild.currency.known_code("Usd")
+    assert !weregild.currency.known_code("XXX")
+    assert !weregild.currency.known_code("")
+    assert !weregild.currency.known_code("EUR ")
+    assert weregild.currency.minor_units_of("eur") is .None
+    assert weregild.currency.minor_units_of("XXX") is .None
+    assert weregild.currency.minor_units_of("") is .None
+}
+
+test "currency minor_units_of reports marker minor units for EUR JPY and KWD" {
+    // INV-id: WER-18
+    assert weregild.currency.minor_units_of("EUR") is .Some(2u8)
+    assert weregild.currency.minor_units_of("JPY") is .Some(0u8)
+    assert weregild.currency.minor_units_of("KWD") is .Some(3u8)
+    assert weregild.currency.minor_units_of("ISK") is .Some(0u8)
+    assert weregild.currency.minor_units_of("USD") is .Some(2u8)
+    assert weregild.currency.minor_units_of("XXX") is .None
+}
+
+test "currency minor_units_of agrees with every marker" {
+    // INV-id: WER-18
+    let got_AED = weregild.currency.minor_units_of(weregild.currency.Currency.code(weregild.currency.AED {}))
+    let want_AED: u8 = weregild.currency.Currency.minor_units(weregild.currency.AED {})
+    match got_AED {
+        .Some(v) => assert v == want_AED,
+        .None => assert false,
+    }
+    let got_AUD = weregild.currency.minor_units_of(weregild.currency.Currency.code(weregild.currency.AUD {}))
+    let want_AUD: u8 = weregild.currency.Currency.minor_units(weregild.currency.AUD {})
+    match got_AUD {
+        .Some(v) => assert v == want_AUD,
+        .None => assert false,
+    }
+    let got_BGN = weregild.currency.minor_units_of(weregild.currency.Currency.code(weregild.currency.BGN {}))
+    let want_BGN: u8 = weregild.currency.Currency.minor_units(weregild.currency.BGN {})
+    match got_BGN {
+        .Some(v) => assert v == want_BGN,
+        .None => assert false,
+    }
+    let got_BRL = weregild.currency.minor_units_of(weregild.currency.Currency.code(weregild.currency.BRL {}))
+    let want_BRL: u8 = weregild.currency.Currency.minor_units(weregild.currency.BRL {})
+    match got_BRL {
+        .Some(v) => assert v == want_BRL,
+        .None => assert false,
+    }
+    let got_CAD = weregild.currency.minor_units_of(weregild.currency.Currency.code(weregild.currency.CAD {}))
+    let want_CAD: u8 = weregild.currency.Currency.minor_units(weregild.currency.CAD {})
+    match got_CAD {
+        .Some(v) => assert v == want_CAD,
+        .None => assert false,
+    }
+    let got_CHF = weregild.currency.minor_units_of(weregild.currency.Currency.code(weregild.currency.CHF {}))
+    let want_CHF: u8 = weregild.currency.Currency.minor_units(weregild.currency.CHF {})
+    match got_CHF {
+        .Some(v) => assert v == want_CHF,
+        .None => assert false,
+    }
+    let got_CNY = weregild.currency.minor_units_of(weregild.currency.Currency.code(weregild.currency.CNY {}))
+    let want_CNY: u8 = weregild.currency.Currency.minor_units(weregild.currency.CNY {})
+    match got_CNY {
+        .Some(v) => assert v == want_CNY,
+        .None => assert false,
+    }
+    let got_CZK = weregild.currency.minor_units_of(weregild.currency.Currency.code(weregild.currency.CZK {}))
+    let want_CZK: u8 = weregild.currency.Currency.minor_units(weregild.currency.CZK {})
+    match got_CZK {
+        .Some(v) => assert v == want_CZK,
+        .None => assert false,
+    }
+    let got_DKK = weregild.currency.minor_units_of(weregild.currency.Currency.code(weregild.currency.DKK {}))
+    let want_DKK: u8 = weregild.currency.Currency.minor_units(weregild.currency.DKK {})
+    match got_DKK {
+        .Some(v) => assert v == want_DKK,
+        .None => assert false,
+    }
+    let got_EUR = weregild.currency.minor_units_of(weregild.currency.Currency.code(weregild.currency.EUR {}))
+    let want_EUR: u8 = weregild.currency.Currency.minor_units(weregild.currency.EUR {})
+    match got_EUR {
+        .Some(v) => assert v == want_EUR,
+        .None => assert false,
+    }
+    let got_GBP = weregild.currency.minor_units_of(weregild.currency.Currency.code(weregild.currency.GBP {}))
+    let want_GBP: u8 = weregild.currency.Currency.minor_units(weregild.currency.GBP {})
+    match got_GBP {
+        .Some(v) => assert v == want_GBP,
+        .None => assert false,
+    }
+    let got_HUF = weregild.currency.minor_units_of(weregild.currency.Currency.code(weregild.currency.HUF {}))
+    let want_HUF: u8 = weregild.currency.Currency.minor_units(weregild.currency.HUF {})
+    match got_HUF {
+        .Some(v) => assert v == want_HUF,
+        .None => assert false,
+    }
+    let got_INR = weregild.currency.minor_units_of(weregild.currency.Currency.code(weregild.currency.INR {}))
+    let want_INR: u8 = weregild.currency.Currency.minor_units(weregild.currency.INR {})
+    match got_INR {
+        .Some(v) => assert v == want_INR,
+        .None => assert false,
+    }
+    let got_ISK = weregild.currency.minor_units_of(weregild.currency.Currency.code(weregild.currency.ISK {}))
+    let want_ISK: u8 = weregild.currency.Currency.minor_units(weregild.currency.ISK {})
+    match got_ISK {
+        .Some(v) => assert v == want_ISK,
+        .None => assert false,
+    }
+    let got_JPY = weregild.currency.minor_units_of(weregild.currency.Currency.code(weregild.currency.JPY {}))
+    let want_JPY: u8 = weregild.currency.Currency.minor_units(weregild.currency.JPY {})
+    match got_JPY {
+        .Some(v) => assert v == want_JPY,
+        .None => assert false,
+    }
+    let got_KRW = weregild.currency.minor_units_of(weregild.currency.Currency.code(weregild.currency.KRW {}))
+    let want_KRW: u8 = weregild.currency.Currency.minor_units(weregild.currency.KRW {})
+    match got_KRW {
+        .Some(v) => assert v == want_KRW,
+        .None => assert false,
+    }
+    let got_KWD = weregild.currency.minor_units_of(weregild.currency.Currency.code(weregild.currency.KWD {}))
+    let want_KWD: u8 = weregild.currency.Currency.minor_units(weregild.currency.KWD {})
+    match got_KWD {
+        .Some(v) => assert v == want_KWD,
+        .None => assert false,
+    }
+    let got_MXN = weregild.currency.minor_units_of(weregild.currency.Currency.code(weregild.currency.MXN {}))
+    let want_MXN: u8 = weregild.currency.Currency.minor_units(weregild.currency.MXN {})
+    match got_MXN {
+        .Some(v) => assert v == want_MXN,
+        .None => assert false,
+    }
+    let got_NOK = weregild.currency.minor_units_of(weregild.currency.Currency.code(weregild.currency.NOK {}))
+    let want_NOK: u8 = weregild.currency.Currency.minor_units(weregild.currency.NOK {})
+    match got_NOK {
+        .Some(v) => assert v == want_NOK,
+        .None => assert false,
+    }
+    let got_NZD = weregild.currency.minor_units_of(weregild.currency.Currency.code(weregild.currency.NZD {}))
+    let want_NZD: u8 = weregild.currency.Currency.minor_units(weregild.currency.NZD {})
+    match got_NZD {
+        .Some(v) => assert v == want_NZD,
+        .None => assert false,
+    }
+    let got_PLN = weregild.currency.minor_units_of(weregild.currency.Currency.code(weregild.currency.PLN {}))
+    let want_PLN: u8 = weregild.currency.Currency.minor_units(weregild.currency.PLN {})
+    match got_PLN {
+        .Some(v) => assert v == want_PLN,
+        .None => assert false,
+    }
+    let got_RON = weregild.currency.minor_units_of(weregild.currency.Currency.code(weregild.currency.RON {}))
+    let want_RON: u8 = weregild.currency.Currency.minor_units(weregild.currency.RON {})
+    match got_RON {
+        .Some(v) => assert v == want_RON,
+        .None => assert false,
+    }
+    let got_SEK = weregild.currency.minor_units_of(weregild.currency.Currency.code(weregild.currency.SEK {}))
+    let want_SEK: u8 = weregild.currency.Currency.minor_units(weregild.currency.SEK {})
+    match got_SEK {
+        .Some(v) => assert v == want_SEK,
+        .None => assert false,
+    }
+    let got_SGD = weregild.currency.minor_units_of(weregild.currency.Currency.code(weregild.currency.SGD {}))
+    let want_SGD: u8 = weregild.currency.Currency.minor_units(weregild.currency.SGD {})
+    match got_SGD {
+        .Some(v) => assert v == want_SGD,
+        .None => assert false,
+    }
+    let got_TRY = weregild.currency.minor_units_of(weregild.currency.Currency.code(weregild.currency.TRY {}))
+    let want_TRY: u8 = weregild.currency.Currency.minor_units(weregild.currency.TRY {})
+    match got_TRY {
+        .Some(v) => assert v == want_TRY,
+        .None => assert false,
+    }
+    let got_USD = weregild.currency.minor_units_of(weregild.currency.Currency.code(weregild.currency.USD {}))
+    let want_USD: u8 = weregild.currency.Currency.minor_units(weregild.currency.USD {})
+    match got_USD {
+        .Some(v) => assert v == want_USD,
+        .None => assert false,
+    }
+    let got_ZAR = weregild.currency.minor_units_of(weregild.currency.Currency.code(weregild.currency.ZAR {}))
+    let want_ZAR: u8 = weregild.currency.Currency.minor_units(weregild.currency.ZAR {})
+    match got_ZAR {
+        .Some(v) => assert v == want_ZAR,
+        .None => assert false,
+    }
+}

@@ -226,3 +226,47 @@ impl Currency for ZAR {
     fn minor_units(c: Self) -> u8 { 2u8 }
     fn symbol(c: Self) -> str { "R" }
 }
+
+/// True when `code` is exactly one of the 27 marker ISO 4217 codes (case-sensitive).
+pub fn known_code(code: str) -> bool {
+    match minor_units_of(code) {
+        .Some(_) => true,
+        .None => false,
+    }
+}
+
+/// Minor-unit decimal places of a marker ISO 4217 code (`2` for `"EUR"`, `0` for `"JPY"`,
+/// `3` for `"KWD"`), or `None` for anything that is not one of the 27 marker codes. This is
+/// the one code table: each arm names its marker and reads that marker's `minor_units`.
+pub fn minor_units_of(code: str) -> Option<u8> {
+    match code {
+        "AED" => .Some(Currency.minor_units(AED {})),
+        "AUD" => .Some(Currency.minor_units(AUD {})),
+        "BGN" => .Some(Currency.minor_units(BGN {})),
+        "BRL" => .Some(Currency.minor_units(BRL {})),
+        "CAD" => .Some(Currency.minor_units(CAD {})),
+        "CHF" => .Some(Currency.minor_units(CHF {})),
+        "CNY" => .Some(Currency.minor_units(CNY {})),
+        "CZK" => .Some(Currency.minor_units(CZK {})),
+        "DKK" => .Some(Currency.minor_units(DKK {})),
+        "EUR" => .Some(Currency.minor_units(EUR {})),
+        "GBP" => .Some(Currency.minor_units(GBP {})),
+        "HUF" => .Some(Currency.minor_units(HUF {})),
+        "INR" => .Some(Currency.minor_units(INR {})),
+        "ISK" => .Some(Currency.minor_units(ISK {})),
+        "JPY" => .Some(Currency.minor_units(JPY {})),
+        "KRW" => .Some(Currency.minor_units(KRW {})),
+        "KWD" => .Some(Currency.minor_units(KWD {})),
+        "MXN" => .Some(Currency.minor_units(MXN {})),
+        "NOK" => .Some(Currency.minor_units(NOK {})),
+        "NZD" => .Some(Currency.minor_units(NZD {})),
+        "PLN" => .Some(Currency.minor_units(PLN {})),
+        "RON" => .Some(Currency.minor_units(RON {})),
+        "SEK" => .Some(Currency.minor_units(SEK {})),
+        "SGD" => .Some(Currency.minor_units(SGD {})),
+        "TRY" => .Some(Currency.minor_units(TRY {})),
+        "USD" => .Some(Currency.minor_units(USD {})),
+        "ZAR" => .Some(Currency.minor_units(ZAR {})),
+        _ => .None,
+    }
+}

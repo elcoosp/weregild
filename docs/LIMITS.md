@@ -178,6 +178,12 @@ non-decreasing volume prices themselves.
   with no rate in a member state fails `weregild.vat.NoSuchRate` rather than charging 0%.
 - **FX** rates are compile-time decimal literals labelled `REFERENCE_DATE = "2026-12-24"`,
   covering 14 currencies; `FxTable.from_date` can relabel the same rates with any date.
+- **One currency code table, and the FX table is the narrower set.** The accepted ISO 4217
+  code set is `weregild.currency.known_code` (backed by `minor_units_of`, which reads each
+  marker's `minor_units`); statement decoding and the CLI use it instead of local lists. The
+  CLI `fx` command and `settle_converted` still accept only the 14 codes of the bundled FX
+  reference table (`weregild.fx.FxTable.lookup`), so a marker code outside that table (for
+  example `AUD`) is refused by those paths as an unknown currency code.
 - Treat both as of their snapshot date and refresh/legally review them before real billing.
   Record the table date you actually used.
 

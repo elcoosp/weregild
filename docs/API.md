@@ -125,6 +125,13 @@ pub struct ZAR {}
 | INR | 2 | `₹` | USD | 2 | `$` |
 | | | | ZAR | 2 | `R` |
 
+### Functions
+
+| Signature | Meaning |
+|---|---|
+| `pub fn known_code(code: str) -> bool` | True when `code` is exactly one of the 27 marker ISO 4217 codes (case-sensitive); false for lowercase, unknown and empty strings. |
+| `pub fn minor_units_of(code: str) -> Option<u8>` | Minor-unit decimal places of a marker code (read from the marker: `2` for `EUR`, `0` for `JPY`, `3` for `KWD`); `.None` for an unknown code. This is the one code table. |
+
 Markers are passed with `move`, e.g. `Money.from_minor(1234i64, move weregild.currency.EUR {})`.
 
 ---
