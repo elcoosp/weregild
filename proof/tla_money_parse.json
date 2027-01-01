@@ -1,0 +1,41 @@
+{
+  "gate": "TLA-MONEY-PARSE",
+  "content": "TLA+ model of WER-08 Money.parse total and exact over finite digit, separator, sign, currency and malformed token classes {JPY (0), EUR (2), KWD (3)}: every input either fails a declared error (Malformed, Inexact, Overflow, InvalidScale) or yields a bounded Money whose canonical format re-parses to the same minor value, scale and sign, with no silent rounding, no negative zero and an independent parse/format oracle",
+  "date": "2027-01-01",
+  "toolchain": "0.0.29",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-08"],
+  "evidence": {
+    "gate": "tools/tla_money_parse.sh (exit 0; 7 configs)",
+    "model": "specs/weregild_money_parse.tla",
+    "configs": [
+      "specs/weregild_money_parse.cfg",
+      "specs/weregild_money_parse-mutant-malformed-accepted.cfg",
+      "specs/weregild_money_parse-mutant-parse-loses-precision.cfg",
+      "specs/weregild_money_parse-mutant-format-not-parseable.cfg",
+      "specs/weregild_money_parse-mutant-negative-zero.cfg",
+      "specs/weregild_money_parse-mutant-rounding-accepted.cfg",
+      "specs/weregild_money_parse-mutant-oracle-non-identity.cfg"
+    ],
+    "main": "No error has been found; 262 states generated, 261 distinct states found",
+    "mutants": "malformed-accepted (190/190), parse-loses-precision (10/10), format-not-parseable (1/1), negative-zero (1/1), rounding-accepted (37/37) and oracle-non-identity (1/1) all violate Inv (TLC exit 12)",
+    "oracle": "independent currency table, separate Pow10 lookup, OracleParse and OracleFormat mirroring exact minor-unit and canonical-format semantics without calling the implementation predicates; mutant-oracle-non-identity proves the oracle is not an identity copy",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
+    "docs": "docs/TLA_MONEY_PARSE.md",
+    "artifacts": [
+      "specs/weregild_money_parse.tla",
+      "specs/weregild_money_parse.cfg",
+      "specs/weregild_money_parse-mutant-malformed-accepted.cfg",
+      "specs/weregild_money_parse-mutant-parse-loses-precision.cfg",
+      "specs/weregild_money_parse-mutant-format-not-parseable.cfg",
+      "specs/weregild_money_parse-mutant-negative-zero.cfg",
+      "specs/weregild_money_parse-mutant-rounding-accepted.cfg",
+      "specs/weregild_money_parse-mutant-oracle-non-identity.cfg",
+      "tools/tla_money_parse.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_MONEY_PARSE.md"
+    ],
+    "fixed_defects": []
+  }
+}
