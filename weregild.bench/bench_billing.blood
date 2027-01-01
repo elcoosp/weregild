@@ -172,6 +172,35 @@ pub fn bench_pdf_render_invoice_60(mut b: std.perf.Bencher) -> u64 {
     last
 }
 
+priv fn bh_statement_doc() -> weregild.billing.StatementDoc {
+    let payments: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+    payments.push(weregild.Payment.new("2026-05-20", bh_eur("40.00"), "INV-1"))
+    payments.push(weregild.Payment.new("2026-05-21", bh_eur("10.00"), "INV-2"))
+    let invoices: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    let inv1: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("INV-1", move weregild.currency.EUR {}).add_line(bh_line("services", "1", "100.00", 0u32)) ?? weregild.invoice.Invoice.new("BROKEN", move weregild.currency.EUR {})
+    invoices.push(inv1.issue() ?? inv1)
+    let inv2: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("INV-2", move weregild.currency.EUR {}).add_line(bh_line("services", "1", "50.00", 0u32)) ?? weregild.invoice.Invoice.new("BROKEN", move weregild.currency.EUR {})
+    invoices.push(inv2.issue() ?? inv2)
+    let recon: weregild.Reconciliation = weregild.settle(payments, invoices) ?? weregild.Reconciliation { settlements: Vec.new<weregild.Settlement>(), unapplied_minor: 0i64 }
+    let items: Vec<weregild.AgingItem> = Vec.new<weregild.AgingItem>()
+    items.push(weregild.AgingItem { invoice_number: "INV-1", due_date: "2026-06-01", gross_minor: 10000i64, paid_minor: 4000i64 })
+    items.push(weregild.AgingItem { invoice_number: "INV-2", due_date: "2026-05-15", gross_minor: 5000i64, paid_minor: 1000i64 })
+    let report: weregild.AgingReport = weregild.aging(items, "2026-06-01") ?? weregild.AgingReport { as_of: "2026-06-01", buckets: Vec.new<weregild.AgingBucket>(), total_minor: 0i64 }
+    weregild.billing.statement_doc("Acme GmbH", recon, report, move weregild.currency.EUR {}) ?? weregild.billing.StatementDoc {
+        customer: "", as_of: "", currency: "", lines: Vec.new<str>(), totals: Vec.new<str>()
+    }
+}
+
+pub fn bench_billing_render_statement(mut b: std.perf.Bencher) -> u64 {
+    let doc = bh_statement_doc()
+    let last: u64 = 0u64
+    while b.step() {
+        let bytes = weregild.billing.render_statement(doc)
+        last = bytes.len()
+    }
+    last
+}
+
 pub fn bench_audit_verify_100(mut b: std.perf.Bencher) -> u64 {
     let log = weregild.AuditLog.new()
     let i: u64 = 0u64

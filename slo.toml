@@ -120,6 +120,12 @@ budget_ns_store_load_anchor = 2274
 # from the wave-22 47-row baseline save (--samples 8 --warmup-ms 50 --min-ms 50 --save
 # bench/baseline.json) taken while the shared machine was at load average 70-90. Existing
 # budgets above are unchanged (never lowered).
+# W84 budget (nanoseconds per bench iteration, arm64 Mac mini): ceil(3 x measured median)
+# from the wave-84 lane-B statement-row run with --samples 8 --warmup-ms 50 --min-ms 50
+# --save bench/baseline.json (load average 56-58 on the shared machine). Existing budgets
+# above are unchanged (never lowered).
+# median 9189.33 ns: render_statement of a two-invoice statement PDF (weregild.billing)
+budget_ns_billing_render_statement = 27568
 # median 59.51 ns: Money.parse of "1234.56" (weregild.money)
 budget_ns_money_parse = 179
 # median 156.52 ns: Money.write into a reused Bytes buffer (weregild.money)
