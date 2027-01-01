@@ -457,7 +457,7 @@ artifact = "proof/wer38_fees.json"
 artifact_hash = "sha256:fcd6a1d30c0ed9873b99d2064b988c7c0690e0bca2a27ad682f34ab137ce4c7f"
 gate = "G6"
 status = "proven"
-extra_artifacts = ["proof/smt/wer38_settle_bound.smt2"]
+extra_artifacts = ["proof/smt/wer38_settle_bound.smt2", "proof/smt/wer38_fee_bound.smt2"]
 
 [[inv]]
 id = "WER-39"

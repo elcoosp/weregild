@@ -8,7 +8,7 @@ This lane adds machine-checked SMT proofs for the arithmetic core of WER-06,
 WER-07, WER-11 and WER-12. They are **unbounded integer** proofs (`QF_NIA` over
 `Z`), not bitvector proofs and not bounded enumerations; every quantified
 statement is proved over all integers in the stated domain (see §4 for the
-overflow caveat). All 252 `(check-sat)` obligations across the 37-file suite answer `unsat`.
+overflow caveat). All 258 `(check-sat)` obligations across the 38-file suite answer `unsat`.
 
 ## 1. What is proved
 
@@ -27,7 +27,7 @@ overflow caveat). All 252 `(check-sat)` obligations across the 37-file suite ans
 | WER-11 | `proof/smt/wer11_tax_monotone.smt2` | 2 | `gross = net + round(net·bps/10000)`: `gross ≥ net` for `net ≥ 0, bps ≥ 0`; `gross` is non-decreasing in `net`; every rounding mode. |
 | WER-12 | `proof/smt/wer12_proration_bounds.smt2` | 2 | For `amount A ≥ 0`, `total T > 0`, `0 ≤ kept K ≤ T`: `0 ≤ round(A·K/T) ≤ A`; full-period identity `round(A·T/T) = A` (`K = T`); every rounding mode. |
 
-Total for the whole current suite: 37 files, 252 obligations, 0 `sat`, 0 `unknown`.
+Total for the whole current suite: 38 files, 258 obligations, 0 `sat`, 0 `unknown`.
 The table above lists the arithmetic-core files (WER-06/07/11/12); later lanes add WER-01,
 02, 04, 05, 08, 13-16, 19, 22, 23, 24, 26-31, 34, 38 and 40 files with the same `unsat` outcome.
 
@@ -121,7 +121,7 @@ unsat wer07_allocate_n2.smt2 (4 checks)
 unsat wer07_allocate_n8.smt2 (4 checks)
 unsat wer07_allocate_n9.smt2 (4 checks)
 ...
-files=37 checks=252 failed=0
+files=38 checks=258 failed=0
 ```
 
 An individual file can also be checked with
@@ -356,3 +356,17 @@ performance claim: n = 5 ≈ 4–10 s, n = 6 ≈ 4 s, n = 8 ≈ 41 s, n = 9 ≈ 
 parsing into an integer day count `d`; the calendar-date validation and
 `days_past_due` civil-day arithmetic are covered by the WER-40 tests, and the
 proof assumes unbounded integers (same `i64` caveat as §5).
+
+## 14. Wave 82 lane B addition: WER-38 fee bounds
+
+| INV | file | checks | statement |
+|---|---|---:|---|
+| WER-38 | `proof/smt/wer38_fee_bound.smt2` | 6 | Unbounded-integer model of the fee computation in `reconcile.settle_with_fee`: for a payment `A >= 1` and an accepted rate `0 <= bps <= 10000`, the fee `F = round(bps/10000 * A)` is encoded as the Euclidean quotient of `bps*A + d` by `10000` with a rounding adjustment `0 <= d < 10000` (`bps*A + d = 10000*F + R`, `0 <= R < 10000`), which covers half-even, half-up and down in one bound. Proved: `0 <= F <= A`; `(A - F) + F = A`; the net is non-negative and the caller's `net > 0` guard is exactly `F < A`; a rate above `10000` bps always has `F >= A`, so the `net > 0` guard fails and no valid call has `bps > 10000`; a zero rate leaves the payment untouched (`F = 0`, net `= A`); and for `bps1 <= bps2` with the same rounding adjustment `d`, `F1 <= F2` (monotone rate). |
+
+`sh proof/smt/run.sh` reports `files=38 checks=258 failed=0` under Z3 `5.5.0 - 64 bit`.
+Each obligation's preconditions plus body were checked satisfiable in a temporary copy
+(6 `sat`, removed, not committed), so the `unsat` answers are not vacuous. Because
+`bps*A` is a symbolic product the file uses `(set-logic QF_NIA)`; the model abstracts
+the decimal fee computation into an integer `F` and assumes unbounded integers (same
+`i64` caveat as §5). The rounding-mode equality and `std.Malformed` paths are covered by
+the WER-38 unit tests (`weregild/fee_tests.blood`).
