@@ -416,12 +416,12 @@ id = "WER-35"
 statement = "Reconciliation journal persistence and resume: a Reconciliation saved through the store reloads exactly (invoice number, gross, paid, outstanding, unapplied), a resumable journal seeds each invoice's already-paid amount before new payments are applied with WER-34 rules, and both paths refuse an inconsistent or foreign journal — a paid amount above the gross, an outstanding amount that is not gross minus paid, a foreign currency, a count mismatch, a missing section, a duplicate settlement row, or a prior naming an absent, duplicated or differently-priced invoice."
 tier = "T3"
 target = "T2"
-mechanism = "atomic @recon store section in weregild.store (build/save/load with the same size caps, escaping and currency check as the other sections) plus reconcile.resume over the WER-34 settlement core; 44 assertions in weregild.store/store_recon_tests.blood covering the round trip, a resumed two-step settlement across a restart, six tampered or foreign documents, four refused prior states and duplicate-row rejection on both paths"
+mechanism = "atomic @recon store section in weregild.store (build/save/load with the same size caps, escaping and currency check as the other sections) plus reconcile.resume over the WER-34 settlement core; 44 assertions in weregild.store/store_recon_tests.blood covering the round trip, a resumed two-step settlement across a restart, six tampered or foreign documents, four refused prior states and duplicate-row rejection on both paths; TLA+ reconciliation journal model specs/weregild_recon_journal.tla (gate tools/tla_recon_journal.sh, 9 configs) checks save/load exact roundtrip, tampered/foreign document refusal, inconsistent prior refusal against an independent prior-validity oracle, prior paid seeding before the new payment, paid bounds, outstanding conservation and agreement with an independent resume/load oracle, with tampered-paid-accepted, duplicate-row-accepted, count-mismatch-accepted, outstanding-mismatch-accepted, duplicate-prior-accepted, resume-overwrites-paid, roundtrip-mismatch and oracle-non-identity mutants"
 artifact = "proof/wer35_recon_journal.json"
 artifact_hash = "sha256:bbc63fadd5ea1ff76c8300869d632e6df3e68cec27c26c15ca98583e9333b67c"
 gate = "G6"
 status = "proven"
-extra_artifacts = []
+extra_artifacts = ["proof/tla_recon_journal.json"]
 
 [[inv]]
 id = "WER-36"
