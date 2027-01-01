@@ -133,6 +133,30 @@ pub fn FxTable.lookup(table: FxTable, code: str) -> Option<FxRate> {
     .None
 }
 
+/// The table in `tables` whose `FxTable.date` is the latest one not after `date`, or `.None`
+/// when the list is empty or every table is dated later than `date`. Dates compare as
+/// `YYYY-MM-DD` strings; when several tables carry the chosen date the last one in the list
+/// wins.
+pub fn FxTable.as_of(tables: [FxTable], date: str) -> Option<FxTable> {
+    let best: u64 = tables.len()
+    let best_date: str = ""
+    let i: u64 = 0u64
+    while i < tables.len() {
+        let d: str = FxTable.date(tables[i])
+        if d <= date {
+            if best == tables.len() || best_date <= d {
+                best = i
+                best_date = d
+            }
+        }
+        i += 1u64
+    }
+    if best == tables.len() {
+        return .None
+    }
+    .Some(tables[best].clone())
+}
+
 /// True when `code` is three ASCII capital letters.
 priv fn fx_code_ok(code: str) -> bool {
     if code.len() != 3u64 {

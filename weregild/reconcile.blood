@@ -813,6 +813,40 @@ pub fn settle_converted_dated<C: weregild.currency.Currency + std.Copy, P: wereg
     settle(converted, invoices)?
 }
 
+/// Settles invoices in `C` from payments made in another currency `P`, choosing each
+/// payment's rate table as the newest one dated on or before that payment's own date
+/// (`weregild.fx.FxTable.as_of`), then converting through the EUR cross with the single
+/// rounding of `settle_converted` and applying the `settle` rules of WER-34. A payment dated
+/// before every table, an empty table list, an unknown source or target currency code and a
+/// converted amount of zero or below all fail `std.Malformed`.
+pub fn settle_converted_as_of<C: weregild.currency.Currency + std.Copy, P: weregild.currency.Currency + std.Copy>(
+    payments: Vec<Payment<P>>,
+    invoices: Vec<weregild.invoice.Invoice<C>>,
+    tables: Vec<weregild.fx.FxTable>,
+    rounding: decimal.Rounding,
+    move cur: C
+) -> Reconciliation fails { std.Malformed, decimal.InvalidScale, std.Overflow, std.DivByZero } {
+    if tables.len() == 0u64 {
+        fail std.Malformed { at: 0u64 }
+    }
+    let converted: Vec<Payment<C>> = Vec.new<Payment<C>>()
+    let p: u64 = 0u64
+    while p < payments.len() {
+        let table: weregild.fx.FxTable = match weregild.fx.FxTable.as_of(tables.view_of(), payments[p].date.clone()) {
+            .Some(chosen) => chosen,
+            .None => fail std.Malformed { at: 0u64 },
+        }
+        let moved: weregild.money.Money<C> = weregild.fx.to_target(payments[p].amount, table, move cur, rounding)?
+        converted.push(Payment {
+            date: payments[p].date.clone(),
+            amount: moved,
+            reference: payments[p].reference.clone(),
+        })
+        p += 1u64
+    }
+    settle(converted, invoices)?
+}
+
 /// Settles invoices when each payment carries a payment-processor fee: the fee is `fee_bps`
 /// basis points of the payment, rounded once into the currency's minor unit with `rounding`,
 /// and only the net amount is applied with the `settle` rules of WER-34. A fee rate above

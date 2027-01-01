@@ -1341,3 +1341,19 @@ Two parallel lanes, integrated:
 - Docs: `docs/API.md` (fx section), `docs/LIMITS.md` §9 (custom table lifts the
   bundled-fourteen limit; still no rate feed, no triangulation beyond the EUR cross),
   `proof/API_COVERAGE.md`, `docs/TRAP_AUDIT.md` and the quoted counts.
+
+## Wave 96 — as-of FX rate selection between dated tables
+
+- **`FxTable.as_of(tables, date)`** (new, `WER-14`): the table whose date is the latest one
+  not after `date` — `YYYY-MM-DD` strings comparing bytewise — or `None` when the list is
+  empty or every table is later; on a tie the last table in the list wins.
+- **`settle_converted_as_of(payments, invoices, tables, rounding, cur)`** (new, `WER-37`):
+  like `settle_converted_dated`, but each payment converts through the newest table dated on
+  or before that payment's own date, so a caller-supplied date series (now possible with
+  `FxTable.custom`) needs no exact-date match. A payment older than every table or an empty
+  table list fails `std.Malformed`.
+- 3 new tests (910 → 913): as-of selection over two custom dated tables, the refusals
+  (payment before every table, empty list), and `FxTable.as_of` boundary/tie behaviour.
+  2 API entries (222 → 224), 6 allowlisted trap sites (243 → 249).
+- Docs: `docs/API.md`, `docs/LIMITS.md` §16, `proof/API_COVERAGE.md`, `docs/TRAP_AUDIT.md`
+  and the quoted counts.

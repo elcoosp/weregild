@@ -17,6 +17,7 @@ weregild/audit.blood:AuditLog.head:index
 weregild/audit.blood:verify_chain:index
 weregild/fx.blood:FxTable.lookup:index
 weregild/fx.blood:FxTable.custom:index
+weregild/fx.blood:FxTable.as_of:index
 weregild/invoice.blood:InvoiceBook.apply:index
 weregild/money.blood:Money.allocate:index
 weregild/money.blood:Money.sum:index
@@ -89,6 +90,7 @@ weregild/reconcile.blood:resume:index
 weregild/reconcile.blood:refund:index
 weregild/reconcile.blood:refund_recorded:index
 weregild/reconcile.blood:settle_converted_dated:index
+weregild/reconcile.blood:settle_converted_as_of:index
 weregild/reconcile.blood:settle_with_fee:index
 weregild/reconcile.blood:settle_with_fee:fallback
 weregild/reconcile.blood:settle_scheduled:fallback

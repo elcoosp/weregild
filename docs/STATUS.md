@@ -2,9 +2,9 @@
 
 Toolchain Blood 0.0.29. Proof-first: the library is defined by `inv.toml` (40 invariants),
 `SPEC.md` (frozen semantics), `weregild.model` (slow integer reference model), `PROOF_HOLES.md`
-(dependency assumptions), `docs/TRAP_AUDIT.md` (243 audited trap sites, 0 unreviewed),
+(dependency assumptions), `docs/TRAP_AUDIT.md` (249 audited trap sites, 0 unreviewed),
 `docs/LEMMAS.md` (paper proofs), `proof/` (artifacts with sha256 hashes), `proof/INV_MAP.md`
-(910 tests mapped), `docs/LIMITS.md` (honest limits).
+(913 tests mapped), `docs/LIMITS.md` (honest limits).
 
 ## CI (GitHub Actions)
 
@@ -27,9 +27,9 @@ cancelled).
 | G6 | PDF write path (WER-16) | pass |
 | G7 | hash-chained audit + anchor (WER-05/28) | pass |
 | G8 | aorte CLI + wire + store (WER-15/26) | pass |
-| G-INV | INV-id gate: 910 tests scanned, 0 missing | pass |
-| G-API | API coverage: 222/222 public functions mapped | pass |
-| G-TRAP | trap-audit gate: 243 sites, 243 allowlisted, 0 unreviewed, 0 stale | pass |
+| G-INV | INV-id gate: 913 tests scanned, 0 missing | pass |
+| G-API | API coverage: 224/224 public functions mapped | pass |
+| G-TRAP | trap-audit gate: 249 sites, 249 allowlisted, 0 unreviewed, 0 stale | pass |
 | G-DOCS | doc-counts gate: every quoted count matches the tree | pass |
 | G-SMT | z3 SMT suite: 40 files, 269 checks, all unsat | pass |
 | G-TLA | TLA+ InvoiceBook idempotency model (4 configs, main + 3 mutants; `docs/TLA_MODEL.md`) | pass |
@@ -74,7 +74,7 @@ cancelled).
 
 ## Test totals
 
-`blood test`: 910 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (10 members).
+`blood test`: 913 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (10 members).
 `blood run weregild.gates.main -- weregild`: G0 no-float OK (73 files).
 
 ## Proof-first registry (inv.toml)
@@ -165,8 +165,8 @@ bash tools/ci.sh --db /tmp/wg-ci-db --with-bench --with-cli
 ```
 
 Last full run (2027-01-01, wave 94, Blood 0.0.29, `--with-cli`, bench compare skipped):
-`PASS: weregild release gate (50 steps)` — check, lint, 910 tests, G0 no-float (73 files),
-INV-id, API coverage 222/222, trap audit 243/243, doc counts, SMT 40/269, the thirty-eight TLA+
+`PASS: weregild release gate (50 steps)` — check, lint, 913 tests, G0 no-float (73 files),
+INV-id, API coverage 224/224, trap audit 249/249, doc counts, SMT 40/269, the thirty-eight TLA+
 gates (idempotency, credit ledger, settlement, billing run, refund, lifecycle, usage
 idempotency, audit chain, allocation, VAT table, proration, store lock, ageing, fee
 settlement, cross-currency settlement, reconciliation journal, reconciliation matching,

@@ -240,3 +240,32 @@ test "fx WER-14 a caller-supplied table refuses an empty, duplicate or non-posit
     }
     assert fx_custom_refused(too_many)
 }
+
+test "fx WER-14 FxTable.as_of picks the latest table on or before the date, last one on a tie" {
+    // INV-id: WER-14
+    let tables: Vec<weregild.fx.FxTable> = Vec.new<weregild.fx.FxTable>()
+    tables.push(weregild.fx.FxTable.from_date("2026-01-05"))
+    tables.push(weregild.fx.FxTable.from_date("2026-01-10"))
+    tables.push(weregild.fx.FxTable.from_date("2026-01-10"))
+    match weregild.fx.FxTable.as_of(tables.view_of(), "2026-01-04") {
+        .None => { },
+        .Some(_) => assert false,
+    }
+    match weregild.fx.FxTable.as_of(tables.view_of(), "2026-01-05") {
+        .None => assert false,
+        .Some(t) => assert weregild.fx.FxTable.date(t) == "2026-01-05",
+    }
+    match weregild.fx.FxTable.as_of(tables.view_of(), "2026-01-09") {
+        .None => assert false,
+        .Some(t) => assert weregild.fx.FxTable.date(t) == "2026-01-05",
+    }
+    match weregild.fx.FxTable.as_of(tables.view_of(), "2026-12-31") {
+        .None => assert false,
+        .Some(t) => assert weregild.fx.FxTable.date(t) == "2026-01-10",
+    }
+    let empty: Vec<weregild.fx.FxTable> = Vec.new<weregild.fx.FxTable>()
+    match weregild.fx.FxTable.as_of(empty.view_of(), "2026-01-10") {
+        .None => { },
+        .Some(_) => assert false,
+    }
+}

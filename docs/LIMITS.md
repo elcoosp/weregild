@@ -327,7 +327,10 @@ retention and secret handling are out of scope (`docs/SECURITY.md`).
   already in the invoice currency; `settle_converted_dated` picks the table whose `FxTable.date`
   equals each payment's own date (exact match; the bundled rates are the same for every date, so
   no distinct historical rate curve is provided, a payment date with no table is refused and
-  duplicate table dates are refused). `refund_recorded` reverses a settled amount and appends a
+  duplicate table dates are refused); `settle_converted_as_of` instead picks, per payment, the
+newest table dated on or before the payment's own date (`FxTable.as_of`), refusing only a
+payment older than every table, so a caller's own date series needs no exact-date match.
+`refund_recorded` reverses a settled amount and appends a
   `RefundRecord` with a validated reason (non-empty trimmed, at most 200 bytes, no control
   bytes) and a real ISO date, re-validating the whole journal; the journal (settlements plus
   refund records) persists through `store.save_refund_journal` / `load_refund_journal`
