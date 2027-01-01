@@ -368,12 +368,12 @@ id = "WER-31"
 statement = "E-invoice XML: to_ubl emits a deterministic UBL 2.1 / EN 16931 invoice document whose tax total, legal monetary totals and per-line nets equal the invoice arithmetic exactly, whose every text field is XML-escaped (no raw '<', '>' or '&' from invoice text), and which refuses an empty or voided invoice, an empty number, an incomplete party or a malformed issue date with a declared EinvoiceError."
 tier = "T3"
 target = "T2"
-mechanism = "self-output golden and injection tests in weregild/einvoice_tests.blood (exact amount strings, line count, byte determinism, 5-char escape probe, 6 typed refusals, 11 date probes); z3 SMT-LIB2 string proof that the escape map never emits a raw '<' or '>', leaves ordinary characters unchanged and produces well-formed entities (proof/smt/wer31_einvoice_escape.smt2)"
+mechanism = "self-output golden and injection tests in weregild/einvoice_tests.blood (exact amount strings, line count, byte determinism, 5-char escape probe, 6 typed refusals, 11 date probes); z3 SMT-LIB2 string proof that the escape map never emits a raw '<' or '>', leaves ordinary characters unchanged and produces well-formed entities (proof/smt/wer31_einvoice_escape.smt2); TLA+ model specs/weregild_einvoice.tla (gate tools/tla_einvoice.sh, 8 configs) over 15 finite invoice scenarios checks the emitted UBL 2.1 element tree and parsed XML against an independent validator oracle for deterministic output, tax total and legal monetary totals equal to the invoice arithmetic, per-line nets, XML-escaped text with no raw '<' '>' and every '&' an entity, typed refusals (EmptyInvoice, MissingNumber, MissingPartyName/Vat/Country, BadIssueDate) and oracle non-identity, with unescaped-ampersand, totals-mismatch, missing-line-net, wrong-total, empty-number-accepted, nondeterministic-output and oracle-non-identity mutants"
 artifact = "proof/wer31_einvoice.json"
 artifact_hash = "sha256:940456d04268e17a3c5b783a18900bc471fcf797c2ec91577f87c806719ddcba"
 gate = "G6"
 status = "proven"
-extra_artifacts = ["proof/smt/wer31_einvoice_escape.smt2"]
+extra_artifacts = ["proof/smt/wer31_einvoice_escape.smt2", "proof/tla_einvoice.json"]
 
 [[inv]]
 id = "WER-32"
