@@ -1292,3 +1292,15 @@ Two parallel lanes, integrated:
   thirty-seven TLA+ models.
 - Totals after the merge: 907 tests, 40 invariants (32 T3, 32 proven, 30 hashed artifacts),
   API coverage 220/220, trap audit 232/232, SMT 40 files / 269 checks, 51 bench rows.
+
+## Wave 93 — release-readiness sweep
+
+- `docs/RELEASE_CHECKLIST.md` and `docs/RELEASE.md` now match the tree: 30 hashed
+  artifacts, 37 TLA+ models behind the 49-step gate, 109/109 CLI adversarial cases,
+  10 workspace members, the `glotte` pin at `v0.9.1`, and one command that runs the whole
+  gate (`bash tools/ci.sh --with-cli`).
+- Recorded the tag drift in both documents: `v0.1.0` was cut on 2026-12-28 at `6b95318`
+  (28 invariants, 683 tests, no TLA+ model), 247 commits behind `main`. The publish steps
+  now describe the real state — a private repository with `main` and `v0.1.0` pushed, no
+  GitHub release object — and recommend a fresh `v0.1.1` tag on `main`.
+- No library or test code changed; `--doc-counts`, `check` and `lint` re-verified.
