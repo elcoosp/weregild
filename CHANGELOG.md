@@ -1233,3 +1233,22 @@ Two parallel lanes, integrated:
   release gate is now 33 steps with twenty-one TLA+ models.
 - Totals after the merge: 893 tests, 40 invariants (32 T3, 32 proven, 30 hashed artifacts),
   API coverage 218/218, trap audit 232/232, SMT 40 files / 269 checks, 50 bench rows.
+
+## Wave 90 — settled-journal JSON wire codec and a settlement-statement benchmark row
+
+- **Settled journal wire** (`WER-34`, `WER-38`, `weregild.wire`):
+  `encode_settled_journal` / `decode_settled_journal` with
+  `{"settlements":[…],"unapplied_minor":0,"fees":[{"invoice_number","fee_minor"}]}`. The
+  decoder applies the reconciliation rules (unique non-empty numbers, `0 <= paid <= gross`,
+  `outstanding == gross - paid`, `unapplied >= 0`), refuses a negative fee, an empty or
+  duplicate fee invoice, a fee naming an invoice absent from the settlements, missing/extra
+  fields, wrong types and documents over 4 MiB, and keeps the duplicate check linear
+  (`std.Set<str>`). 8 new tests including a 20 000-settlement linear-time case.
+- **Benchmark**: `bench_billing_settlement_statement` times
+  `settlement_statement_text`; baseline 50 → 51 rows, `budget_ns_billing_settlement_statement
+  = 4826`.
+- **TLA+ cycle-geometry model** (`WER-24`, 8 configs) merged; the release gate is now 34
+  steps with twenty-two TLA+ models.
+- Totals after the merge: 901 tests, 40 invariants (32 T3, 32 proven, 30 hashed artifacts),
+  API coverage 220/220, trap audit 232/232, SMT 40 files / 269 checks, 51 bench rows, G0 73
+  files.

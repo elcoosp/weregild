@@ -4,7 +4,7 @@ Toolchain Blood 0.0.29. Proof-first: the library is defined by `inv.toml` (40 in
 `SPEC.md` (frozen semantics), `weregild.model` (slow integer reference model), `PROOF_HOLES.md`
 (dependency assumptions), `docs/TRAP_AUDIT.md` (232 audited trap sites, 0 unreviewed),
 `docs/LEMMAS.md` (paper proofs), `proof/` (artifacts with sha256 hashes), `proof/INV_MAP.md`
-(893 tests mapped), `docs/LIMITS.md` (honest limits).
+(901 tests mapped), `docs/LIMITS.md` (honest limits).
 
 ## CI (GitHub Actions)
 
@@ -27,8 +27,8 @@ cancelled).
 | G6 | PDF write path (WER-16) | pass |
 | G7 | hash-chained audit + anchor (WER-05/28) | pass |
 | G8 | aorte CLI + wire + store (WER-15/26) | pass |
-| G-INV | INV-id gate: 893 tests scanned, 0 missing | pass |
-| G-API | API coverage: 218/218 public functions mapped | pass |
+| G-INV | INV-id gate: 901 tests scanned, 0 missing | pass |
+| G-API | API coverage: 220/220 public functions mapped | pass |
 | G-TRAP | trap-audit gate: 232 sites, 232 allowlisted, 0 unreviewed, 0 stale | pass |
 | G-DOCS | doc-counts gate: every quoted count matches the tree | pass |
 | G-SMT | z3 SMT suite: 40 files, 269 checks, all unsat | pass |
@@ -54,11 +54,12 @@ cancelled).
 | G-TLA-CREDIT-CONSERVATION | TLA+ credit conservation model: credited bounds and journal invariants (7 configs; `docs/TLA_CREDIT_CONSERVATION.md`) | pass |
 | G-TLA-STORE-ATOMIC | TLA+ store atomic save model: write-then-rename atomicity and crash points (7 configs; `docs/TLA_STORE_ATOMIC.md`) | pass |
 | G-TLA-MONEY-SCALE | TLA+ Money minor-unit scale model: stored scale equals currency minor units, exact parse/format/arithmetic and mismatch rejection against an independent oracle (7 configs; `docs/TLA_MONEY_SCALE.md`) | pass |
+| G-TLA-CYCLE | TLA+ cycle geometry model: half-open subscription cycles, boundaries and geometry invariants (8 configs; `docs/TLA_CYCLE.md`) | pass |
 
 ## Test totals
 
-`blood test`: 893 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (10 members).
-`blood run weregild.gates.main -- weregild`: G0 no-float OK (72 files).
+`blood test`: 901 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (10 members).
+`blood run weregild.gates.main -- weregild`: G0 no-float OK (73 files).
 
 ## Proof-first registry (inv.toml)
 
@@ -148,8 +149,8 @@ bash tools/ci.sh --db /tmp/wg-ci-db --with-bench --with-cli
 ```
 
 Last full run (2027-01-01, wave 88, Blood 0.0.29, `--with-cli`, bench compare skipped):
-`PASS: weregild release gate (33 steps)` — check, lint, 893 tests, G0 no-float (72 files),
-INV-id, API coverage 218/218, trap audit 232/232, doc counts, SMT 40/269, the twenty-one TLA+
+`PASS: weregild release gate (34 steps)` — check, lint, 901 tests, G0 no-float (73 files),
+INV-id, API coverage 220/220, trap audit 232/232, doc counts, SMT 40/269, the twenty-two TLA+
 gates (idempotency, credit ledger, settlement, billing run, refund, lifecycle, usage
 idempotency, audit chain, allocation, VAT table, proration, store lock, ageing, fee
 settlement, cross-currency settlement, reconciliation journal, reconciliation matching,
