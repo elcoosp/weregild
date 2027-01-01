@@ -1,0 +1,10 @@
+// DRAFT — generated from a TLC counterexample by tools/tla/trace2blood.py.
+// Not compiled: a regression-test skeleton mapping each modelled action to its
+// Blood call (see the map file); fill in fixtures and assertions before using it.
+// Model: specs/weregild_invoice_idempotency.tla  Config: specs/weregild_invoice_idempotency-mutant-replay.cfg  Violated: invariant Inv
+test "tla trace weregild-invoice-replay" {
+    // step 1: Apply(k=k1, c=Issue)
+    // InvoiceBook.apply(k1, Issue): known key replays the recorded status without mutation; else apply and record, or fail without recording
+    // step 2: Apply(k=k1, c=Pay)
+    // InvoiceBook.apply(k1, Pay): known key replays the recorded status without mutation; else apply and record, or fail without recording
+}

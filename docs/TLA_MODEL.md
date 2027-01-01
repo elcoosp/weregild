@@ -18,6 +18,10 @@ state can assert replay/failure/rebind behavior.
 | `specs/weregild_invoice_idempotency-mutant-rebind.cfg` | mutant: rebind drops the journal (historical cross-period F-1) — must fail |
 | `tools/tla_idempotency.sh` | gate: runs all four configs and checks expected verdicts |
 | `proof/tla_invoice_idempotency.json` | gate record |
+| `specs/trace.map` | maps each model action to the Blood call it stands for (`Action<TAB>template with {param}`) |
+| `specs/traces/weregild-invoice-replay.trace.md` | worked example: the `mutant-replay` counterexample as a step table |
+| `specs/traces/weregild-invoice-replay_test.blood` | draft Blood test skeleton replayed from that trace (not compiled) |
+| `tools/tla/trace.sh`, `tools/tla/trace2blood.py` | counterexample → trace table (+ draft test) converter |
 
 ## Run
 
@@ -61,3 +65,25 @@ journal.
 - **Bounded keys/sequence.** Two keys, one bounded sequence step and a fixed valid invoice shape;
   larger histories are the exhaustive FSM and SMT obligations' domain.
 - **sTLA+ itself** is a compared translation of Java TLC, not a verified checker.
+
+## Replaying a counterexample
+
+The `mutant-replay` counterexample is committed as a step table: `Apply(k1, Issue)` records
+`k1 -> Issued`; the second `Apply(k1, Pay)` should replay the recorded status without
+mutation, but under `ReplayLookup = FALSE` it applies again and appends a duplicate
+journal entry — `WER-02` idempotency violated. Regenerate it with:
+
+```sh
+tools/tla/trace.sh specs/weregild_invoice_idempotency.tla \
+  specs/weregild_invoice_idempotency-mutant-replay.cfg \
+  --map specs/trace.map --name weregild-invoice-replay --save
+```
+
+`trace.sh` runs the pinned TLC with `-dumpTrace json` in a scratch copy (nothing is
+written into the repo), then `trace2blood.py` writes into `specs/traces/`:
+
+- `weregild-invoice-replay.trace.md` — one row per step (`#`, action, parameters, the
+  variables that changed before -> after) plus the violated invariant;
+- `weregild-invoice-replay_test.blood` — a draft test skeleton: `test "tla trace
+  weregild-invoice-replay"`, one `// step i: Action(args)` per step with the mapped Blood
+  call from `specs/trace.map` (`Apply` → `InvoiceBook.apply`). It is not compiled.
