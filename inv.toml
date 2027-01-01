@@ -356,12 +356,12 @@ id = "WER-30"
 statement = "Credit numbering and idempotency: CreditLedger.next_number issues sequential, gap-free, zero-padded numbers (PREFIX-000001, ...); a credited key replays the recorded note and a refused credit records nothing, leaving credited totals, journal and counter unchanged."
 tier = "T3"
 target = "T1"
-mechanism = "bounded sequential numbering test (PREFIX-%06d, gap-free) + replay/refusal tests over a CreditLedger journal; z3 SMT-LIB2 proof: counter gap-free and strictly increasing, format injectivity on 0..12, a repeated key leaves the credit journal and credited total unchanged, a refused note records nothing and a fresh accepted key records one entry within the gross bound (proof/smt/wer30_credit_numbering.smt2); TLA+ ledger model specs/weregild_credit_ledger.tla checks replay leaves state unchanged and keys stay unique"
+mechanism = "bounded sequential numbering test (PREFIX-%06d, gap-free) + replay/refusal tests over a CreditLedger journal; z3 SMT-LIB2 proof: counter gap-free and strictly increasing, format injectivity on 0..12, a repeated key leaves the credit journal and credited total unchanged, a refused note records nothing and a fresh accepted key records one entry within the gross bound (proof/smt/wer30_credit_numbering.smt2); TLA+ ledger model specs/weregild_credit_ledger.tla checks replay leaves state unchanged and keys stay unique; dedicated numbering/idempotency model specs/weregild_credit_number.tla (gate tools/tla_credit_number.sh, 7 configs) exhaustively checks sequential gap-free zero-padded PREFIX-000001 numbering, counter matches number, a duplicate key replays the recorded note without state change, refused credits mutate nothing, journal conservation and an independent numbering oracle, with duplicate-key-new-note, failed-credit-mutates, gap-number, duplicate-number, wrong-padding and oracle-non-identity mutants"
 artifact = ""
 artifact_hash = ""
 gate = "G2"
 status = "proven"
-extra_artifacts = ["proof/smt/wer30_credit_numbering.smt2"]
+extra_artifacts = ["proof/smt/wer30_credit_numbering.smt2", "proof/tla_credit_number.json"]
 
 [[inv]]
 id = "WER-31"

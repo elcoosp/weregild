@@ -1,0 +1,41 @@
+{
+  "gate": "TLA-CREDIT-NUMBER",
+  "content": "TLA+ model of weregild credit-note numbering and idempotency (WER-30) over one ledger with counter bounded at 5, two invoices capped at 4, two idempotency keys, a four-entry journal and four operations: sequential gap-free zero-padded numbering, counter matches number, duplicate key replays the recorded note without state change, refused credits mutate nothing, journal conservation and an independent numbering oracle, with 6 mutants",
+  "date": "2027-01-01",
+  "toolchain": "0.0.29",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-30"],
+  "evidence": {
+    "gate": "tools/tla_credit_number.sh (exit 0; 7 configs)",
+    "model": "specs/weregild_credit_number.tla",
+    "configs": [
+      "specs/weregild_credit_number.cfg",
+      "specs/weregild_credit_number-mutant-duplicate-key-new-note.cfg",
+      "specs/weregild_credit_number-mutant-failed-credit-mutates.cfg",
+      "specs/weregild_credit_number-mutant-gap-number.cfg",
+      "specs/weregild_credit_number-mutant-duplicate-number.cfg",
+      "specs/weregild_credit_number-mutant-wrong-padding.cfg",
+      "specs/weregild_credit_number-mutant-oracle-non-identity.cfg"
+    ],
+    "main": "No error has been found; 1811945 states generated, 414745 distinct states found",
+    "mutants": "duplicate-key-new-note (247/207), failed-credit-mutates (3/3), gap-number (2/2), duplicate-number (63/53), wrong-padding (1/1 initial state) and oracle-non-identity (1/1 initial state) all violate Inv (TLC exit 12)",
+    "oracle": "independent numbering oracle OracleFormat built by repeated division by ten (Digits) and Repeat zero-padding to six; implementation path ImplBodyW extracts six fixed decimal positions by powers of ten; mutant-oracle-non-identity (off by one) proves the agreement invariants are not an identity copy",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
+    "docs": "docs/TLA_CREDIT_NUMBER.md",
+    "artifacts": [
+      "specs/weregild_credit_number.tla",
+      "specs/weregild_credit_number.cfg",
+      "specs/weregild_credit_number-mutant-duplicate-key-new-note.cfg",
+      "specs/weregild_credit_number-mutant-failed-credit-mutates.cfg",
+      "specs/weregild_credit_number-mutant-gap-number.cfg",
+      "specs/weregild_credit_number-mutant-duplicate-number.cfg",
+      "specs/weregild_credit_number-mutant-wrong-padding.cfg",
+      "specs/weregild_credit_number-mutant-oracle-non-identity.cfg",
+      "tools/tla_credit_number.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_CREDIT_NUMBER.md"
+    ],
+    "fixed_defects": []
+  }
+}
