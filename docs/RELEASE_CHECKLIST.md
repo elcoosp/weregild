@@ -3,10 +3,10 @@
 Release: **0.1.0** (2026-12-28). Toolchain: Blood `0.0.29`. This checklist is verified
 against the current tree (907 tests); every ticked line names the file or command that proves it. Unticked items are not present in the tree and are not claimed.
 
-**Tag state.** The annotated tag `v0.1.0` was cut on 2026-12-28 at `6b95318` (683 tests,
-four TLA models); `main` is 246 commits ahead of it. Everything below describes `main`,
-so shipping the current tree means a fresh tag (recommended `v0.1.1`) on `main`, not a
-moved `v0.1.0`.
+**Tag state.** The annotated tag `v0.1.0` was cut on 2026-12-28 at `6b95318` (28
+invariants, 683 tests and no TLA+ model); `main` is 247 commits ahead of it. Everything
+below describes `main`, so shipping the current tree means a fresh tag (recommended
+`v0.1.1`) on `main`, not a moved `v0.1.0`.
 
 ## Licensing and top-level files
 
@@ -17,7 +17,7 @@ moved `v0.1.0`.
 - [x] `CHANGELOG.md` present (Keep-a-Changelog, 0.1.0 entry).
 - [x] `AGENTS.md`, `ARCHITECTURE.md`, `SPEC.md`, `CLAIMS.md`, `PROOF_HOLES.md` present.
 - [x] `inv.toml` present (40 invariants), `slo.toml` present, `package.lock` present,
-      `workspace.blood` present (9 members).
+      `workspace.blood` present (10 members, `examples` included).
 
 ## Required documentation
 
@@ -61,7 +61,7 @@ moved `v0.1.0`.
 
 ## Gate status (snapshot in `docs/STATUS.md`)
 
-- [x] `check` — 9 workspace members ok.
+- [x] `check` — 10 workspace members ok.
 - [x] `lint` — 0 findings.
 - [x] `test` — 907 tests passed, 0 failed; `bash tools/ci.sh --with-cli` runs 49 steps
       and prints `PASS: weregild release gate (49 steps)` on the `main` tree at `dd31d01`
@@ -88,12 +88,12 @@ moved `v0.1.0`.
 
 - [x] Repository `elcoosp/weregild` exists and is **private**; `main` and the tag
       `v0.1.0` are pushed.
-- [ ] **A tag on the shipping tree.** `v0.1.0` is 246 commits behind `main`; the release
+- [ ] **A tag on the shipping tree.** `v0.1.0` is 247 commits behind `main`; the release
       of the current tree needs a new tag (`v0.1.1`) and a version bump in
       `weregild/weregild.blood` plus the top `CHANGELOG.md` entry.
 - [ ] **A GitHub release object** for that tag (`gh release create`); notes can be the
       `CHANGELOG.md` section.
 - [ ] **Visibility** — the repository is private; making it public is a held decision.
 - [ ] **GitHub Actions** — runs are created and every job fails to start on account
-      billing (checked 2027-01-01, run 53107637988, 2 s, 0 steps). The local
+      billing (checked 2027-01-01, run 53107637988, 3 s, 0 steps). The local
       `tools/ci.sh --with-cli` run is the record of truth until that is restored.

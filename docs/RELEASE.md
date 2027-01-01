@@ -11,10 +11,10 @@ rolled back, and how its dependencies are pinned. It is the companion to
   surface (R0–R6, W2–W14). The version string lives in one place:
   `weregild/weregild.blood` (`pub const weregild.VERSION: str = "0.1.0"`), and the CLI
   reports it through `weregild version`.
-- **The `v0.1.0` tag is behind `main`.** It was cut on 2026-12-28 at `6b95318` (683
-  tests, four TLA models); `main` is 246 commits ahead. Shipping the current tree is a
-  new tag — bump `VERSION`, add the top `CHANGELOG.md` entry, tag `v0.1.1` — never a
-  moved `v0.1.0`.
+- **The `v0.1.0` tag is behind `main`.** It was cut on 2026-12-28 at `6b95318` (28
+  invariants and 683 tests, with no `.tla` model in the tree); `main` is 247 commits
+  ahead. Shipping the current tree is a new tag — bump `VERSION`, add the top
+  `CHANGELOG.md` entry, tag `v0.1.1` — never a moved `v0.1.0`.
 - `0.x` rules: a `0.MINOR.0` bump may include breaking API changes; a `0.0.PATCH` bump
   is backward compatible. From `1.0.0` onward, SemVer applies without the `0.x` carve-out.
 - A release is three synchronized facts: the `VERSION` constant, the top entry in
@@ -40,7 +40,7 @@ root with Blood `0.0.29` on `PATH`:
 export PATH="$HOME/.blood/bin:$PATH"
 DB=/tmp/wg-release-db
 
-# 1. Whole-workspace typecheck (9 members)
+# 1. Whole-workspace typecheck (10 members)
 blood --db "$DB" check
 
 # 2. Lint (expect: ok: 0 lint findings)
@@ -58,8 +58,10 @@ blood --db "$DB" run weregild.gates.main -- --inv-map \
   weregild.store weregild.fuzz weregild.bench weregild.gates
 
 # 6. Trap-site gate: every trap site is allowlisted (expect: 232 sites, 232 allowlisted)
-blood run weregild.gates.main -- --doc-counts   # quoted counts in README/CLAIMS vs the tree
 blood --db "$DB" run weregild.gates.main -- --trap-audit
+
+# 6b. Doc-count gate: quoted counts in README/CLAIMS/STATUS vs the tree
+blood --db "$DB" run weregild.gates.main -- --doc-counts
 
 # 7. API-coverage gate: every public function is mapped to an INV-id (220/220)
 blood --db "$DB" run weregild.gates.main -- --api-coverage weregild
@@ -110,7 +112,7 @@ A release is ready only when all of the following hold:
    caveats, 0 `assert` sites and 0 native `/` sites in library source (`WER-17`); the
    automated trap-site gate reports 232 sites, 232 allowlisted, 0 unreviewed, 0 stale.
 3. **Artifact hashes are current.** Every `artifact_hash` in `inv.toml` must match the
-   bytes of its `proof/` artifact. Verified for 29/29 hashed artifacts at this snapshot:
+   bytes of its `proof/` artifact. Verified for 30/30 hashed artifacts at this snapshot:
    `sha256sum proof/...` matches `inv.toml`.
 4. **No T4 without justification.** The single registry T4 entry (`WER-21`, locale
    formatting through glotte) carries a `justification` naming the external CLDR-derived
@@ -136,7 +138,7 @@ decision.
 1. Run the full gate above and confirm `PASS: weregild release gate (49 steps)`.
 2. Confirm the checklist in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) is complete.
 3. For a release of the current tree, bump the version and tag it (a new tag, because
-   `v0.1.0` is 246 commits behind and published history is never rewritten):
+   `v0.1.0` is 247 commits behind and published history is never rewritten):
 
    ```sh
    # weregild/weregild.blood: pub const weregild.VERSION: str = "0.1.1"
@@ -159,7 +161,7 @@ decision.
   commit and re-run the gate; nothing has been consumed yet. Published tags are never
   moved.
 - **After publish:** never rewrite published history. Revert the faulty commit on `main`
-  with `git revert <sha>`, ship a `0.1.1` patch release with a fresh tag, and mark the
+  with `git revert <sha>`, ship a `0.1.2` patch release with a fresh tag, and mark the
   affected `gh release` as a pre-release or edit its notes to point at the fix. If a
   dependency pin was the cause, restore the prior tag in `package.blood`, re-run
   `blood pkg lock`, and release the corrected lockfile in the patch.
