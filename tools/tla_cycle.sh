@@ -12,8 +12,8 @@
 #   mutant-contains-wrong             contains includes end_day and excludes
 #                                     start_day: must fail;
 #   mutant-saturate-wrap              saturation wraps instead of clamping: must fail;
-#   mutant-illegal-transition         Active + trial re-enters Trialing: must fail;
-#   mutant-terminal-reenters          Canceled + activate re-enters Active: must fail;
+#   mutant-wrong-target               activate and cancel swap targets: must fail;
+#   mutant-noop-cancel                cancel leaves the prior status unchanged: must fail;
 #   mutant-oracle-non-identity        the day oracle is off by one: must fail.
 #
 # TLC binary: $TLC_SH, the vendored tools/tla/tlc.sh first, then tlc.sh on PATH,
@@ -181,8 +181,8 @@ check_mutant "weregild_cycle-mutant-days-off-by-one.cfg" mutant_days_off_by_one 
 check_mutant "weregild_cycle-mutant-overlap-inverted.cfg" mutant_overlap_inverted "mutant-overlap-inverted"
 check_mutant "weregild_cycle-mutant-contains-wrong.cfg" mutant_contains_wrong "mutant-contains-wrong"
 check_mutant "weregild_cycle-mutant-saturate-wrap.cfg" mutant_saturate_wrap "mutant-saturate-wrap"
-check_mutant "weregild_cycle-mutant-illegal-transition.cfg" mutant_illegal_transition "mutant-illegal-transition"
-check_mutant "weregild_cycle-mutant-terminal-reenters.cfg" mutant_terminal_reenters "mutant-terminal-reenters"
+check_mutant "weregild_cycle-mutant-wrong-target.cfg" mutant_wrong_target "mutant-wrong-target"
+check_mutant "weregild_cycle-mutant-noop-cancel.cfg" mutant_noop_cancel "mutant-noop-cancel"
 check_mutant "weregild_cycle-mutant-oracle-non-identity.cfg" mutant_oracle_non_identity "mutant-oracle-non-identity"
 
 echo "tla gate: OK (8 configs, model $MODEL)"

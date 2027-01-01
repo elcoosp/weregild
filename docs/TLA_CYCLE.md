@@ -16,7 +16,9 @@ geometry and transition oracles.
   subtraction), `Cycle.overlap` (max start to min end, zero when disjoint, saturating
   subtraction) and `Cycle.contains` (`start_day <= day < end_day`);
 - the status machine has `Trialing`, `Active` and `Canceled` with `trial`, `activate`
-  and `cancel` commands; `ImplNext` is an if-else ladder;
+  and `cancel` commands; each command sets its target status unconditionally from any
+  prior status (`trial -> Trialing`, `activate -> Active`, `cancel -> Canceled`),
+  matching `weregild.model.ref_status_transition`; `ImplNext` is an if-else ladder;
 - `SaturationBound`, `SaturationExact` and `ExtremesSaturate` prove saturating
   subtraction stays inside `-C..C`, equals the clamp of `end_day - start_day` (never wraps)
   and maps `(-C, C)` to `C`, `(C, -C)` to `-C` and `(C, C)` to `0`.
@@ -31,13 +33,13 @@ shifts `OracleDays` by one, proving the agreement invariants are not identity co
 | File | Role |
 | --- | --- |
 | `specs/weregild_cycle.tla` | model: finite cycles and days, saturating geometry, status transitions, independent oracles and the WER-24 invariants |
-| `specs/weregild_cycle.cfg` | main config: all invariants, oracle agreement, saturation, allowed transitions and terminal absorbing |
+| `specs/weregild_cycle.cfg` | main config: all invariants, oracle agreement, saturation and the allowed command-determined transitions |
 | `specs/weregild_cycle-mutant-days-off-by-one.cfg` | mutant: days adds one day — must fail |
 | `specs/weregild_cycle-mutant-overlap-inverted.cfg` | mutant: disjoint cycles report a value and overlapping cycles report zero — must fail |
 | `specs/weregild_cycle-mutant-contains-wrong.cfg` | mutant: contains includes `end_day` and excludes `start_day` — must fail |
 | `specs/weregild_cycle-mutant-saturate-wrap.cfg` | mutant: saturation wraps instead of clamping — must fail |
-| `specs/weregild_cycle-mutant-illegal-transition.cfg` | mutant: `Active + trial` re-enters `Trialing` — must fail |
-| `specs/weregild_cycle-mutant-terminal-reenters.cfg` | mutant: `Canceled + activate` re-enters `Active` — must fail |
+| `specs/weregild_cycle-mutant-wrong-target.cfg` | mutant: `activate` and `cancel` swap target statuses — must fail |
+| `specs/weregild_cycle-mutant-noop-cancel.cfg` | mutant: `cancel` leaves the prior status unchanged — must fail |
 | `specs/weregild_cycle-mutant-oracle-non-identity.cfg` | mutant: the day oracle is off by one — must fail |
 | `tools/tla_cycle.sh` | gate: runs all eight configs, checks expected verdicts (TLC exit 12), self-tests the zero-work and missing-INVARIANT guards, and checks docs, proof JSON and the WER-24 mechanism note |
 | `proof/tla_cycle.json` | gate record |

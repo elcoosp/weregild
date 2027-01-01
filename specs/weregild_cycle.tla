@@ -10,7 +10,10 @@
     saturating subtraction;
     Cycle.contains is the half-open membership start_day <= day < end_day;
     SubscriptionStatus is Trialing | Active | Canceled with the total
-    functions trial, activate and cancel.
+    functions trial, activate and cancel; each command sets its status
+    unconditionally from any prior status (trial -> Trialing,
+    activate -> Active, cancel -> Canceled), matching
+    weregild.model.ref_status_transition.
 
   Finite abstraction:
     DAYS = -C..C with saturation bound C (mirrors the i64 range: a span
@@ -53,7 +56,8 @@
                                 (C, C) is zero
     AllowedTransitionsOnly    : every (status, command) transition equals
                                 the oracle table
-    TerminalAbsorbing         : Canceled stays Canceled under every command
+    CommandTargets            : trial -> Trialing, activate -> Active and
+                                cancel -> Canceled from every status
     StatusProgression         : every step is a member of the oracle table
 
   Mutants flip one flag at a time and must fail:
@@ -63,8 +67,8 @@
     ContainsWrong             : contains includes end_day and excludes
                                 start_day
     SaturateWrap              : saturation wraps around instead of clamping
-    IllegalTransitionAccepted : Active + trial re-enters Trialing
-    TerminalReenters          : Canceled + activate re-enters Active
+    WrongTarget               : activate and cancel swap their target status
+    NoOpCancel                : cancel leaves the prior status unchanged
     OracleNonIdentity         : the day oracle is off by one
 *)
 EXTENDS Naturals, Integers, FiniteSets
@@ -74,8 +78,8 @@ CONSTANTS
   OverlapInverted,
   ContainsWrong,
   SaturateWrap,
-  IllegalTransitionAccepted,
-  TerminalReenters,
+  WrongTarget,
+  NoOpCancel,
   OracleNonIdentity
 
 C == 3
@@ -149,11 +153,11 @@ OracleOverlap(a, b) == Cardinality(OracleDaySet(a) \cap OracleDaySet(b))
 (* Implementation status transition ladder. *)
 
 ImplNext(s, cmd) ==
-  IF s = "Canceled"
-  THEN IF TerminalReenters /\ cmd = "activate" THEN "Active" ELSE "Canceled"
-  ELSE IF cmd = "cancel" THEN "Canceled"
-  ELSE IF cmd = "trial" THEN IF IllegalTransitionAccepted THEN "Trialing" ELSE s
-  ELSE "Active"
+  IF cmd = "cancel"
+  THEN IF NoOpCancel THEN s ELSE IF WrongTarget THEN "Active" ELSE "Canceled"
+  ELSE IF cmd = "activate"
+  THEN IF WrongTarget THEN "Canceled" ELSE "Active"
+  ELSE "Trialing"
 
 (* Independent status oracle: explicit transition table. *)
 
@@ -161,11 +165,11 @@ OracleTransitions ==
   { <<"Trialing", "trial", "Trialing">>,
     <<"Trialing", "activate", "Active">>,
     <<"Trialing", "cancel", "Canceled">>,
-    <<"Active", "trial", "Active">>,
+    <<"Active", "trial", "Trialing">>,
     <<"Active", "activate", "Active">>,
     <<"Active", "cancel", "Canceled">>,
-    <<"Canceled", "trial", "Canceled">>,
-    <<"Canceled", "activate", "Canceled">>,
+    <<"Canceled", "trial", "Trialing">>,
+    <<"Canceled", "activate", "Active">>,
     <<"Canceled", "cancel", "Canceled">> }
 
 OracleNext(s, cmd) == CHOOSE r \in Statuses : <<s, cmd, r>> \in OracleTransitions
@@ -238,8 +242,11 @@ ExtremesSaturate ==
 AllowedTransitionsOnly ==
   \A s \in Statuses, cmd \in Commands: ImplNext(s, cmd) = OracleNext(s, cmd)
 
-TerminalAbsorbing ==
-  \A cmd \in Commands: ImplNext("Canceled", cmd) = "Canceled"
+CommandTargets ==
+  \A s \in Statuses:
+    /\ ImplNext(s, "trial") = "Trialing"
+    /\ ImplNext(s, "activate") = "Active"
+    /\ ImplNext(s, "cancel") = "Canceled"
 
 StatusProgression ==
   \A s \in Statuses, cmd \in Commands:
@@ -259,6 +266,6 @@ Inv ==
   /\ SaturationExact
   /\ ExtremesSaturate
   /\ AllowedTransitionsOnly
-  /\ TerminalAbsorbing
+  /\ CommandTargets
   /\ StatusProgression
 =============================================================================
