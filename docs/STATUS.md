@@ -62,6 +62,8 @@ cancelled).
 | G-TLA-OVERFLOW | TLA+ arithmetic overflow model: checked-add bounds and boundary behaviour (7 configs; `docs/TLA_OVERFLOW.md`) | pass |
 | G-TLA-PDF | TLA+ PDF well-formedness model: %PDF-1.7 header, %%EOF, byte-accurate xref offsets and pointers, /Count, /Kids, /Contents refs, /Length, exact subtotal/tax/total lines, determinism and independently re-derived validator oracles (15 configs; `docs/TLA_PDF.md`) | pass |
 | G-TLA-SINGLE-ROUNDING | TLA+ single-rounding money model: one direct rounding into minor units, exact ties, exact parse without silent rounding, output scale equals currency and output determinism against an independent oracle (7 configs; `docs/TLA_SINGLE_ROUNDING.md`) | pass |
+| G-TLA-CREDIT-NUMBER | TLA+ credit numbering and idempotency model: gap-free numbering, key replay and journal conservation (7 configs; `docs/TLA_CREDIT_NUMBER.md`) | pass |
+| G-TLA-EINVOICE | TLA+ e-invoice XML model: UBL element structure, escaping and amount agreement (15 configs; `docs/TLA_EINVOICE.md`) | pass |
 
 ## Test totals
 
@@ -156,8 +158,8 @@ bash tools/ci.sh --db /tmp/wg-ci-db --with-bench --with-cli
 ```
 
 Last full run (2027-01-01, wave 88, Blood 0.0.29, `--with-cli`, bench compare skipped):
-`PASS: weregild release gate (39 steps)` — check, lint, 905 tests, G0 no-float (73 files),
-INV-id, API coverage 220/220, trap audit 232/232, doc counts, SMT 40/269, the twenty-eight TLA+
+`PASS: weregild release gate (42 steps)` — check, lint, 905 tests, G0 no-float (73 files),
+INV-id, API coverage 220/220, trap audit 232/232, doc counts, SMT 40/269, the thirty-one TLA+
 gates (idempotency, credit ledger, settlement, billing run, refund, lifecycle, usage
 idempotency, audit chain, allocation, VAT table, proration, store lock, ageing, fee
 settlement, cross-currency settlement, reconciliation journal, reconciliation matching,

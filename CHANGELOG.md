@@ -1270,3 +1270,6 @@ Two parallel lanes, integrated:
   twenty-eight TLA+ models.
 - Totals after the merge: 905 tests, 40 invariants (32 T3, 32 proven, 30 hashed artifacts),
   API coverage 220/220, trap audit 232/232, SMT 40 files / 269 checks, 51 bench rows.
+- **TLA+ models merged**: single-rounding money (WER-06, 7 configs), credit numbering and
+  idempotency (WER-30, 7 configs) and e-invoice XML (WER-31, 15 configs); the release gate is
+  now 42 steps with thirty-one TLA+ models.
