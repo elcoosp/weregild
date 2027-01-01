@@ -286,7 +286,10 @@ pub fn statement_doc<C: weregild.currency.Currency + std.Copy>(
         if !statement_text_ok(b.label, STATEMENT_LABEL_MAX) {
             fail std.Malformed { at: 0u64 }
         }
-        bucket_sum += b.outstanding_minor
+        let next_bucket_sum: i64 = bucket_sum.checked_add(b.outstanding_minor) catch {
+            std.Overflow { .. } => fail std.Malformed { at: 0u64 },
+        }
+        bucket_sum = next_bucket_sum
         let row = std.bytes.Bytes.new()
         row.push_str(weregild.pdf.escape_pdf_text(b.label))
         row.push_str(": ")
