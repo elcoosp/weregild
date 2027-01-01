@@ -178,12 +178,20 @@ non-decreasing volume prices themselves.
   with no rate in a member state fails `weregild.vat.NoSuchRate` rather than charging 0%.
 - **FX** rates are compile-time decimal literals labelled `REFERENCE_DATE = "2026-12-24"`,
   covering 14 currencies; `FxTable.from_date` can relabel the same rates with any date.
-- **One currency code table, and the FX table is the narrower set.** The accepted ISO 4217
-  code set is `weregild.currency.known_code` (backed by `minor_units_of`, which reads each
-  marker's `minor_units`); statement decoding and the CLI use it instead of local lists. The
-  CLI `fx` command and `settle_converted` still accept only the 14 codes of the bundled FX
-  reference table (`weregild.fx.FxTable.lookup`), so a marker code outside that table (for
-  example `AUD`) is refused by those paths as an unknown currency code.
+- **One currency code table, and the bundled FX table is the narrower set.** The accepted ISO
+  4217 code set is `weregild.currency.known_code` (backed by `minor_units_of`, which reads
+  each marker's `minor_units`); statement decoding and the CLI use it instead of local
+  lists. The CLI `fx` command and any conversion with `FxTable.reference()` accept only the
+  14 codes of the bundled reference table (`weregild.fx.FxTable.lookup`), so a marker code
+  outside it (for example `AUD`) is refused as an unknown currency code. A caller-supplied
+  table (`weregild.fx.FxTable.custom(date, rates)`) lifts that: it carries up to
+  `MAX_CUSTOM_RATES` (64) rates of its own — three ASCII capital letters per code, positive
+  `per_eur`, distinct codes — and every function that takes an `FxTable` (`to_target`,
+  `to_eur`, `eur_to`, `settle_converted`, `settle_converted_dated`,
+  `settle_fees`-family paths through them) then converts by those rates. The bundled rates
+  themselves are still one snapshot: a multi-date series is the caller supplying one table
+  per date. There is no rate feed, no triangulation beyond the EUR cross and no crypto
+  assets.
 - Treat both as of their snapshot date and refresh/legally review them before real billing.
   Record the table date you actually used.
 

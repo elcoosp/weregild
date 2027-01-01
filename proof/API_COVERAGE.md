@@ -1,10 +1,10 @@
 # weregild — API-invariant coverage
 
-Generated from `API_TABLE` in `weregild.gates/api_coverage.blood` (refreshed for wave 68,
-2026-12-31, Blood 0.0.29). Doctrine: every public API must have at least one invariant
+Generated from `API_TABLE` in `weregild.gates/api_coverage.blood` (refreshed for wave 95,
+2027-01-01, Blood 0.0.29). Doctrine: every public API must have at least one invariant
 from `inv.toml`.
 
-Scope: every public function the static scan finds: **220 public functions**, all mapped
+Scope: every public function the static scan finds: **222 public functions**, all mapped
 (0 uncovered, 0 stale).
 
 ## Gate command
@@ -12,10 +12,10 @@ Scope: every public function the static scan finds: **220 public functions**, al
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
 blood --db /tmp/wg-api-db run weregild.gates.main -- --api-coverage weregild
-# API coverage gate: OK (220/220 public functions mapped, 220 entries, 0 uncovered, 0 stale)
+# API coverage gate: OK (222/222 public functions mapped, 222 entries, 0 uncovered, 0 stale)
 ```
 
-## Full mapping (220 symbols)
+## Full mapping (222 symbols)
 
 | Public symbol | INV-id(s) |
 |---|---|
@@ -51,6 +51,8 @@ blood --db /tmp/wg-api-db run weregild.gates.main -- --api-coverage weregild
 | `FxTable.from_date` | WER-14 |
 | `FxTable.date` | WER-14 |
 | `FxTable.lookup` | WER-14 |
+| `FxTable.custom` | WER-14 |
+| `FxTable.is_custom` | WER-14 |
 | `FxRate.eur_per_unit` | WER-14,WER-17 |
 | `to_target` | WER-06,WER-09,WER-14,WER-17,WER-18 |
 | `to_eur` | WER-06,WER-09,WER-14,WER-17,WER-18 |

@@ -42,26 +42,60 @@ const FX_PER_EUR: [str; 14] = [
 /// Reference date of the bundled ECB-style rate table.
 pub const REFERENCE_DATE: str = "2026-12-24"
 
+/// Largest caller-supplied rate table `FxTable.custom` accepts.
+pub const MAX_CUSTOM_RATES: u64 = 64u64
+
 /// One currency's rate against EUR: `per_eur` is the amount of `code` per 1 EUR.
 pub struct FxRate {
     pub code: str,
     pub per_eur: decimal.Decimal,
 }
 
-/// A dated reference-rate table. The rates are fixed at compile time; the date
-/// travels with the value so callers can record which snapshot they used.
+/// A dated reference-rate table: either the bundled ECB-style snapshot (the default) or a
+/// caller-supplied one (`FxTable.custom`), chosen by the caller and carried into every
+/// conversion so the rates used travel with the amount.
 pub struct FxTable {
     date: str,
+    rates: Vec<FxRate>,
 }
 
 /// The bundled ECB-style table.
 pub fn FxTable.reference() -> FxTable {
-    FxTable { date: REFERENCE_DATE }
+    FxTable { date: REFERENCE_DATE, rates: Vec.new<FxRate>() }
 }
 
 /// A table labelled with a caller-supplied date (same bundled rates).
 pub fn FxTable.from_date(date: str) -> FxTable {
-    FxTable { date: date.clone() }
+    FxTable { date: date.clone(), rates: Vec.new<FxRate>() }
+}
+
+/// A caller-supplied rate table dated `date`: the rates are used instead of the bundled
+/// snapshot, so a currency outside the bundled fourteen (AUD, for example) or a real dated
+/// rate series can be converted. Every code must be three ASCII capital letters, every
+/// `per_eur` positive and the codes distinct, with at most `MAX_CUSTOM_RATES` rows; an
+/// empty table, a bad code, a non-positive rate or a duplicate code fails `std.Malformed`.
+pub fn FxTable.custom(date: str, move rates: Vec<FxRate>) -> FxTable fails { std.Malformed } {
+    let n: u64 = rates.len()
+    if n == 0u64 || n > MAX_CUSTOM_RATES {
+        fail std.Malformed { at: 0u64 }
+    }
+    let i: u64 = 0u64
+    while i < n {
+        let code: str = rates[i].code.clone()
+        let per_eur: decimal.Decimal = rates[i].per_eur
+        if !fx_code_ok(code) || decimal.Decimal.is_negative(per_eur) || decimal.Decimal.exact_eq(per_eur, decimal.Decimal.ZERO) {
+            fail std.Malformed { at: 0u64 }
+        }
+        let j: u64 = i + 1u64
+        while j < n {
+            if rates[j].code == code {
+                fail std.Malformed { at: 0u64 }
+            }
+            j += 1u64
+        }
+        i += 1u64
+    }
+    FxTable { date: date.clone(), rates }
 }
 
 /// Date label of this rate table.
@@ -69,9 +103,25 @@ pub fn FxTable.date(table: FxTable) -> str {
     table.date.clone()
 }
 
-/// Looks up a currency by ISO 4217 code (case-sensitive). Unknown codes return `None`.
+/// True when the table carries a caller-supplied rate set rather than the bundled snapshot.
+pub fn FxTable.is_custom(table: FxTable) -> bool {
+    table.rates.len() > 0u64
+}
+
+/// Looks up a currency by ISO 4217 code (case-sensitive) in the table's own rate set:
+/// the caller's rates when the table is custom, the bundled snapshot otherwise. Unknown
+/// codes return `None`.
 pub fn FxTable.lookup(table: FxTable, code: str) -> Option<FxRate> {
-    let _ = table
+    if table.rates.len() > 0u64 {
+        let j: u64 = 0u64
+        while j < table.rates.len() {
+            if table.rates[j].code == code {
+                return .Some(FxRate { code: table.rates[j].code.clone(), per_eur: table.rates[j].per_eur })
+            }
+            j += 1u64
+        }
+        return .None
+    }
     let i: u64 = 0u64
     while i < RATE_COUNT {
         if FX_CODES[i] == code {
@@ -81,6 +131,22 @@ pub fn FxTable.lookup(table: FxTable, code: str) -> Option<FxRate> {
         i += 1u64
     }
     .None
+}
+
+/// True when `code` is three ASCII capital letters.
+priv fn fx_code_ok(code: str) -> bool {
+    if code.len() != 3u64 {
+        return false
+    }
+    let i: u64 = 0u64
+    while i < 3u64 {
+        let c: u8 = code.byte(i)
+        if c < 65u8 || c > 90u8 {
+            return false
+        }
+        i += 1u64
+    }
+    true
 }
 
 /// Reciprocal rate: how many euro one unit of this currency buys.

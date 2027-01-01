@@ -16,6 +16,7 @@ weregild/audit.blood:payload_digest:index
 weregild/audit.blood:AuditLog.head:index
 weregild/audit.blood:verify_chain:index
 weregild/fx.blood:FxTable.lookup:index
+weregild/fx.blood:FxTable.custom:index
 weregild/invoice.blood:InvoiceBook.apply:index
 weregild/money.blood:Money.allocate:index
 weregild/money.blood:Money.sum:index

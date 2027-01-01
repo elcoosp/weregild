@@ -1323,3 +1323,21 @@ Two parallel lanes, integrated:
 - Docs: `docs/API.md`, `docs/LIMITS.md` §16 (what ingest still does not do),
   `docs/TRAP_AUDIT.md`, `proof/INV_MAP.md` (908 tests), and the quoted counts in the six
   gated documents.
+
+## Wave 95 — a caller-supplied FX rate table
+
+- **`FxTable.custom(date, rates)`** (new, `WER-14`): a rate table of the caller's own,
+  replacing the bundled ECB-style snapshot, so a currency outside the bundled fourteen
+  (AUD, for example) or a real dated rate series converts through every function that takes
+  an `FxTable` (`to_target`, `to_eur`, `eur_to`, `settle_converted`, `settle_converted_dated`).
+  The table validates 1..=64 rates: three ASCII capital letters per code, a positive
+  `per_eur`, distinct codes — an empty table, a bad code, a non-positive rate or a duplicate
+  fails `std.Malformed`. **`FxTable.is_custom`** reports which rate set a table carries.
+- `FxTable` now carries its rate set (`Vec<FxRate>`), so `FxTable.lookup` reads the caller's
+  rates when the table is custom and the bundled snapshot otherwise; `reference()` and
+  `from_date()` are unchanged in behaviour.
+- 2 new tests (908 → 910): an AUD conversion through a custom table with a round trip, and
+  the refusal cases. 2 API entries (220 → 222), 6 allowlisted trap sites (237 → 243).
+- Docs: `docs/API.md` (fx section), `docs/LIMITS.md` §9 (custom table lifts the
+  bundled-fourteen limit; still no rate feed, no triangulation beyond the EUR cross),
+  `proof/API_COVERAGE.md`, `docs/TRAP_AUDIT.md` and the quoted counts.

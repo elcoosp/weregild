@@ -721,11 +721,14 @@ pub struct FxRate {
     pub per_eur: decimal.Decimal
 }
 
-pub struct FxTable { date: str }   // date is private
+pub struct FxTable { date: str, rates: Vec<FxRate> }   // both fields are private
 ```
 
 The bundled table covers 14 codes (`EUR USD GBP CHF JPY SEK NOK DKK PLN CZK HUF RON BGN KWD`)
-as exact decimal literals parsed at lookup time.
+as exact decimal literals parsed at lookup time. A caller-supplied table (`FxTable.custom`)
+replaces that snapshot: it carries up to `MAX_CUSTOM_RATES` (64) rates of its own, so a
+currency outside the bundled fourteen (AUD, for example) or a real dated rate series can be
+converted by every function that takes an `FxTable`.
 
 `FxRate.eur_per_unit`, `to_target` and `eur_to` carry T1 `ensures` clauses: reciprocal
 non-negativity for a non-negative rate, the target scale, and the EUR-target identity case.
@@ -735,7 +738,9 @@ non-negativity for a non-negative rate, the target scale, and the EUR-target ide
 | `pub fn FxTable.reference() -> FxTable` | The bundled ECB-style table labelled `REFERENCE_DATE`. |
 | `pub fn FxTable.from_date(date: str) -> FxTable` | A table labelled with a caller-supplied date (same bundled rates). |
 | `pub fn FxTable.date(table: FxTable) -> str` | Date label of this rate table. |
-| `pub fn FxTable.lookup(table: FxTable, code: str) -> Option<FxRate>` | Looks up a currency by ISO 4217 code (case-sensitive); unknown codes return `None`. |
+| `pub fn FxTable.custom(date: str, move rates: Vec<FxRate>) -> FxTable fails { std.Malformed }` | A caller-supplied rate table dated `date`: its own rates replace the bundled snapshot. Every code must be three ASCII capital letters, every `per_eur` positive and the codes distinct, with 1..=64 rows; an empty table, a bad code, a non-positive rate or a duplicate code fails `std.Malformed`. |
+| `pub fn FxTable.is_custom(table: FxTable) -> bool` | True when the table carries a caller-supplied rate set rather than the bundled snapshot. |
+| `pub fn FxTable.lookup(table: FxTable, code: str) -> Option<FxRate>` | Looks up a currency by ISO 4217 code (case-sensitive) in the table's own rates — the caller's when it is custom, the bundled snapshot otherwise; unknown codes return `None`. |
 | `pub fn FxRate.eur_per_unit(rate: FxRate) -> decimal.Decimal fails { std.DivByZero, std.Overflow }` | Reciprocal rate: how many euro one unit of this currency buys. |
 | `pub fn to_target<C1, C2>(amount: weregild.money.Money<C1>, table: FxTable, move target: C2, rounding: decimal.Rounding) -> weregild.money.Money<C2> fails { decimal.InvalidScale, std.DivByZero, std.Overflow, std.Malformed }` | Converts through the EUR cross rate, rounding exactly once into the target's minor units; unknown source or target fails `std.Malformed`. |
 | `pub fn to_eur<C1>(amount: weregild.money.Money<C1>, table: FxTable, rounding: decimal.Rounding) -> weregild.money.Money<weregild.currency.EUR> fails { decimal.InvalidScale, std.DivByZero, std.Overflow, std.Malformed }` | Converts any table currency into euro. |

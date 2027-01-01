@@ -166,3 +166,71 @@ test "format zero and negative amounts" {
     assert weregild.format.format_money(fx_eur(-5i64), "en") == "-EUR0.05"
     assert weregild.format.format_money_fallback(fx_eur(-5i64)) == "EUR -0.05"
 }
+
+priv fn fx_aud(minor: i64) -> weregild.money.Money<weregild.currency.AUD> {
+    weregild.money.Money.from_minor(minor, move weregild.currency.AUD {}) ?? weregild.money.Money.zero(move weregild.currency.AUD {})
+}
+
+priv fn fx_rate(code: str, per_eur: str) -> weregild.fx.FxRate {
+    weregild.fx.FxRate { code: code.clone(), per_eur: decimal.Decimal.parse(per_eur) ?? decimal.Decimal.ZERO }
+}
+
+priv fn fx_custom_refused(move rates: Vec<weregild.fx.FxRate>) -> bool {
+    try {
+        let _ = weregild.fx.FxTable.custom("2026-12-24", move rates)?
+        false
+    } catch {
+        std.Malformed { .. } => true
+    }
+}
+
+test "fx WER-14 a caller-supplied table converts a currency outside the bundled snapshot" {
+    // INV-id: WER-14
+    let rates: Vec<weregild.fx.FxRate> = Vec.new<weregild.fx.FxRate>()
+    rates.push(fx_rate("EUR", "1"))
+    rates.push(fx_rate("AUD", "1.65"))
+    let table = weregild.fx.FxTable.custom("2026-12-24", move rates) ?? weregild.fx.FxTable.reference()
+    assert weregild.fx.FxTable.is_custom(table)
+    assert weregild.fx.FxTable.date(table) == "2026-12-24"
+    assert table.lookup("AUD") is .Some(_)
+    assert table.lookup("USD") is .None
+    let eur = weregild.fx.to_eur(fx_aud(10000i64), table, .HalfEven) ?? fx_eur(0)
+    assert weregild.money.Money.format(eur) == "EUR 60.61"
+    let back = weregild.fx.to_target(eur, table, move weregild.currency.AUD {}, .HalfEven) ?? fx_aud(0)
+    assert weregild.money.Money.format(back) == "AUD 100.01"
+    let reference = weregild.fx.FxTable.reference()
+    assert !weregild.fx.FxTable.is_custom(reference)
+    assert reference.lookup("AUD") is .None
+}
+
+test "fx WER-14 a caller-supplied table refuses an empty, duplicate or non-positive rate set" {
+    // INV-id: WER-14
+    assert fx_custom_refused(Vec.new<weregild.fx.FxRate>())
+    let dup: Vec<weregild.fx.FxRate> = Vec.new<weregild.fx.FxRate>()
+    dup.push(fx_rate("AUD", "1.65"))
+    dup.push(fx_rate("AUD", "1.70"))
+    assert fx_custom_refused(dup)
+    let zero: Vec<weregild.fx.FxRate> = Vec.new<weregild.fx.FxRate>()
+    zero.push(fx_rate("AUD", "0"))
+    assert fx_custom_refused(zero)
+    let negative: Vec<weregild.fx.FxRate> = Vec.new<weregild.fx.FxRate>()
+    negative.push(fx_rate("AUD", "-1.65"))
+    assert fx_custom_refused(negative)
+    let short: Vec<weregild.fx.FxRate> = Vec.new<weregild.fx.FxRate>()
+    short.push(fx_rate("AU", "1.65"))
+    assert fx_custom_refused(short)
+    let lower: Vec<weregild.fx.FxRate> = Vec.new<weregild.fx.FxRate>()
+    lower.push(fx_rate("aud", "1.65"))
+    assert fx_custom_refused(lower)
+    let too_many: Vec<weregild.fx.FxRate> = Vec.new<weregild.fx.FxRate>()
+    let k: u64 = 0u64
+    while k < 65u64 {
+        let b = std.bytes.Bytes.new()
+        b.push_byte((65u64 + k / 26u64).to_u8())
+        b.push_byte((65u64 + k % 26u64).to_u8())
+        b.push_byte(65u8)
+        too_many.push(fx_rate(b.to_str() ?? "", "1"))
+        k += 1u64
+    }
+    assert fx_custom_refused(too_many)
+}
