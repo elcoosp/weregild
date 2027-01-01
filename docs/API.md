@@ -1092,7 +1092,7 @@ issued <Money.format(total)>`.
 |---|---|
 | `pub fn lock_exclusive(path: str) -> StoreGuard needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | Opens or creates `<path>.oslock` and takes a non-blocking exclusive OS advisory lock (`FlockMode.ExclusiveNonBlocking`); a competing holder fails `std.Malformed` (`IoKind.WouldBlock`). The kernel releases it on process death. Independent from `<path>.lock`. |
 | `pub fn unlock_exclusive(move guard: StoreGuard) -> () needs { std.sys.Fs } fails { std.sys.IoError }` | Releases the OS advisory lock (`FlockMode.Unlock`) and closes its descriptor. |
-| `pub fn acquire_lock(path: str) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | Creates `<path>.lock` with an exclusive create and writes a holder token (`pid=… nonce=…`); a live lock fails `std.Malformed`. The ten `*_locked` writers listed below take it; the plain `save_*` writers do not (`WER-39`). |
+| `pub fn acquire_lock(path: str) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | Creates `<path>.lock` with an exclusive create and writes a holder token (`pid=… nonce=…`); a live lock fails `std.Malformed`. The eleven `*_locked` writers listed below take it; the plain `save_*` writers do not (`WER-39`). |
 | `pub fn release_lock(path: str) -> () needs { std.sys.Fs } fails { std.sys.IoError }` | Removes the lock file; releasing when none exists succeeds. |
 | `pub fn lock_is_held(path: str) -> bool needs { std.sys.Fs }` | True when `<path>.lock` exists. |
 | `pub fn acquire_lock_ttl(path: str, ttl_ms: u64) -> () needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, std.Malformed }` | Like `acquire_lock` but records the creation wall time (`std.time.wall_ns`) in the lock file and steals a lock whose recorded age exceeds `ttl_ms`; a lock without a readable `created_ns` record or younger than `ttl_ms` fails `std.Malformed`. The steal is not atomic (see `docs/LIMITS.md` §10). |
@@ -1106,6 +1106,7 @@ issued <Money.format(total)>`.
 | `pub fn save_anchor_locked(path: str, anchor: weregild.Anchor) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | `save_anchor` under `<path>.lock`. |
 | `pub fn save_reconciliation_locked<C>(path: str, recon: weregild.Reconciliation, move cur: C) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | `save_reconciliation` under `<path>.lock`. |
 | `pub fn save_refund_journal_locked<C>(path: str, journal: weregild.RefundJournal, move cur: C) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | `save_refund_journal` under `<path>.lock`. |
+| `pub fn save_statement_locked(path: str, doc: weregild.billing.StatementDoc) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | `save_statement` under `<path>.lock`. |
 
 ---
 
@@ -1114,7 +1115,7 @@ issued <Money.format(total)>`.
 Durable, deterministic, atomic file persistence adapter (`caps: [.Fs, .Clock]`). File format and
 recovery contract are documented in [STORE.md](STORE.md); the on-disk header is
 `WEREGILD-STORE<TAB>1` with tab-separated sections `@invoice`, `@book`, `@events`,
-`@audit`, `@credit`, `@recon` and `@refunds`. External audit anchors use a separate four-line file, header
+`@audit`, `@credit`, `@recon`, `@refunds` and `@statement`. External audit anchors use a separate four-line file, header
 `WEREGILD-ANCHOR<TAB>1` (`HEAD`, `SIZE`, `MAC` rows).
 Documents over 16 MiB, lines over 128 KiB and escaped text fields over 64 KiB are refused
 with `std.Malformed`; declared section counts are range-checked before arithmetic so a
@@ -1151,6 +1152,8 @@ pub struct AuditFile {
 | `pub fn load_credit_ledger<C>(path: str, move cur: C) -> weregild.credit.CreditLedger<C> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | Loads a credit ledger; the stored code must match `cur`; tampered views or notes, duplicate keys or a counter at `u64::MAX` fail `std.Malformed`. |
 | `pub fn save_refund_journal<C>(path: str, journal: weregild.RefundJournal, move cur: C) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | Writes the `@refunds` section atomically: currency code, unapplied total, one `SETTLE` row per settlement and one `REFUND` row per refund record (invoice, amount, reason, date) in input order. Refuses a settlement with a negative gross, paid outside `0..=gross`, outstanding not `gross - paid`, an empty or duplicate invoice number; a refund record with an empty invoice number, non-positive amount, invalid reason or non-calendar date; and a negative unapplied total (`WER-36`). |
 | `pub fn load_refund_journal<C>(path: str, move cur: C) -> weregild.RefundJournal needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | Loads a refund journal from an `@refunds` section; the stored currency code must match `cur`, and a corrupt or truncated file, a count mismatch, a duplicate settlement invoice, an invalid date or reason, a non-positive refund amount or an unparseable amount fails `std.Malformed` (`WER-36`). |
+| `pub fn save_statement(path: str, doc: weregild.billing.StatementDoc) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | Writes the `@statement` section atomically: one line carrying the JSON wire form from `weregild.billing.encode_statement`. The JSON is checked through `decode_statement` before writing, so a customer, `as_of` date, currency code or control byte the codec refuses, and a JSON line past the store cap, fail `std.Malformed` (`WER-26`, `WER-34`, `WER-40`). |
+| `pub fn load_statement(path: str) -> weregild.billing.StatementDoc needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | Loads a statement from an `@statement` section and decodes it through `weregild.billing.decode_statement`; a missing header or section, a section with zero or extra rows, malformed or non-JSON text, a bad `as_of` date, an unknown currency code, a control byte, a missing or extra field and an over-cap document fail `std.Malformed` (`WER-26`, `WER-34`, `WER-40`). |
 | `pub fn save_anchor(path: str, anchor: weregild.Anchor) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | Writes an external audit anchor atomically in the four-line format `WEREGILD-ANCHOR<TAB>1` / `HEAD<TAB><64 hex>` / `SIZE<TAB><u64>` / `MAC<TAB><64 hex>` (file <= 512 bytes, line <= 128 bytes). |
 | `pub fn load_anchor(path: str) -> weregild.Anchor needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed }` | Loads an anchor, rejecting wrong magic/version, line count, line/file size, non-hex or non-canonical digest hex and bad size text with `std.Malformed`. The mac is **not** re-verified on load: callers confirm with `weregild.Anchor.verify(anchor, log, key)`. |
 

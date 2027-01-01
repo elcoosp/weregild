@@ -52,8 +52,11 @@ namespace weregild.store
 // A file carries only the sections it needs: `save_invoice` writes `@invoice`,
 // `save_events` writes `@events`, `save_audit` writes `@audit`,
 // `save_invoice_with_audit` writes `@invoice` followed by `@audit`, `save_book`
-// writes `@book`, `save_reconciliation` writes `@recon` and `save_refund_journal`
-// writes `@refunds`. Sections may appear in any order, at most once each. Decimal amounts and quantities are exact
+// writes `@book`, `save_reconciliation` writes `@recon`, `save_refund_journal`
+// writes `@refunds` and `save_statement` writes `@statement`, which carries the
+// JSON wire form of a `weregild.billing.StatementDoc` on one line
+// (`weregild.billing.encode_statement`, decoded back through `decode_statement`).
+// Sections may appear in any order, at most once each. Decimal amounts and quantities are exact
 // decimal text (`Decimal.to_str`), never floats. Currency codes are validated as
 // three uppercase ASCII letters and, on load, must match the caller's `cur`.
 // Text fields (descriptions, numbers, event ids, event metrics, audit payloads)
@@ -111,7 +114,8 @@ priv struct Doc {
     book: Option<Vec<str>>,
     credit: Option<Vec<str>>,
     recon: Option<Vec<str>>,
-    refunds: Option<Vec<str>>
+    refunds: Option<Vec<str>>,
+    statement: Option<Vec<str>>
 }
 
 priv struct RawAudit {
@@ -288,6 +292,8 @@ priv fn split_doc(text: str) -> Option<Doc> {
     let has_rc: bool = false
     let rf: Vec<str> = Vec.new<str>()
     let has_rf: bool = false
+    let st: Vec<str> = Vec.new<str>()
+    let has_st: bool = false
     let has_inv: bool = false
     let has_evs: bool = false
     let has_aud: bool = false
@@ -344,6 +350,12 @@ priv fn split_doc(text: str) -> Option<Doc> {
             }
             has_rf = true
             section = 7u64
+        } else if line == "@statement" {
+            if has_st {
+                return .None
+            }
+            has_st = true
+            section = 8u64
         } else if line.starts_with("@") {
             return .None
         } else if section == 1u64 {
@@ -360,6 +372,8 @@ priv fn split_doc(text: str) -> Option<Doc> {
             rc.push(line)
         } else if section == 7u64 {
             rf.push(line)
+        } else if section == 8u64 {
+            st.push(line)
         } else {
             return .None
         }
@@ -372,7 +386,8 @@ priv fn split_doc(text: str) -> Option<Doc> {
         book: if has_bk { .Some(bk) } else { .None },
         credit: if has_cr { .Some(cr) } else { .None },
         recon: if has_rc { .Some(rc) } else { .None },
-        refunds: if has_rf { .Some(rf) } else { .None }
+        refunds: if has_rf { .Some(rf) } else { .None },
+        statement: if has_st { .Some(st) } else { .None }
     })
 }
 
@@ -1994,6 +2009,63 @@ pub fn load_refund_journal<C: weregild.currency.Currency + std.Copy>(
     }
 }
 
+// --- Statement -------------------------------------------------------------
+
+/// Saves a customer statement atomically as its JSON wire form in the `@statement`
+/// section (one line from `weregild.billing.encode_statement`). The JSON is checked
+/// through `weregild.billing.decode_statement` before writing, so an empty or
+/// over-long customer, a control byte, a malformed `as_of` date and an unknown
+/// currency code fail `std.Malformed`, and the store's size caps apply.
+pub fn save_statement(
+    path: str,
+    doc: weregild.billing.StatementDoc
+) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let json: str = weregild.billing.encode_statement(doc)
+    try {
+        let checked: weregild.billing.StatementDoc = weregild.billing.decode_statement(json.clone())?
+        let _ = checked
+    } catch {
+        std.json.Bad { .. } => fail std.Malformed { at: 0u64 },
+        std.Malformed { .. } => fail std.Malformed { at: 0u64 }
+    }
+    let out: str = header()
+    push_line(mut out, "@statement")
+    out.push(json)
+    out.push("\n")
+    validate_doc(out)?
+    durable_write(path, std.bytes.of_str(out))?
+}
+
+/// Loads a customer statement from a stored document (`@statement` section) by
+/// decoding its JSON wire form through `weregild.billing.decode_statement`; a
+/// missing header or section, a section with zero or extra rows, malformed JSON
+/// and any document the codec refuses (bad `as_of`, unknown currency, control
+/// byte, missing or extra field) fail `std.Malformed`.
+pub fn load_statement(path: str) -> weregild.billing.StatementDoc needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let text: str = std.sys.Fs.read_text(path)?
+    let doc: Doc = match split_doc(text) {
+        .Some(d) => d,
+        .None => fail std.Malformed { at: 0u64 }
+    }
+    let rows: Vec<str> = match doc.statement {
+        .Some(v) => v,
+        .None => fail std.Malformed { at: 0u64 }
+    }
+    if rows.len() != 1u64 {
+        fail std.Malformed { at: 0u64 }
+    }
+    let json: str = ""
+    for row in rows {
+        json = row
+    }
+    try {
+        weregild.billing.decode_statement(json)?
+    } catch {
+        std.json.Bad { .. } => fail std.Malformed { at: 0u64 },
+        std.Malformed { .. } => fail std.Malformed { at: 0u64 }
+    }
+}
+
 /// Parses a non-negative minor-unit amount: digits only, at most `i64::MAX`.
 priv fn parse_minor_opt(text: str) -> Option<i64> {
     let n: u64 = match parse_u64_opt(text) {
@@ -2212,6 +2284,16 @@ pub fn save_refund_journal_locked<C: weregild.currency.Currency + std.Copy>(
     acquire_lock(path)?
     defer release_lock(path)?
     save_refund_journal(path, journal, move cur)?
+}
+
+/// `save_statement` under the single-writer lock.
+pub fn save_statement_locked(
+    path: str,
+    doc: weregild.billing.StatementDoc
+) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    acquire_lock(path)?
+    defer release_lock(path)?
+    save_statement(path, doc)?
 }
 
 /// Tries to create `<path>.lock` exclusively; `.None` when the lock already exists.

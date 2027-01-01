@@ -1,0 +1,200 @@
+namespace weregild.store
+
+// Statement persistence (`@statement` section): a StatementDoc survives a save/load round
+// trip byte-exact, the locked writer leaves no lock, the loader refuses every corrupt or
+// non-JSON document, and a statement past the store caps is refused (WER-26, WER-34, WER-40).
+
+priv fn sst_empty() -> weregild.billing.StatementDoc {
+    weregild.billing.StatementDoc {
+        customer: "", as_of: "", currency: "", lines: Vec.new<str>(), totals: Vec.new<str>()
+    }
+}
+
+priv fn sst_doc() -> weregild.billing.StatementDoc {
+    let settlements: Vec<weregild.Settlement> = Vec.new<weregild.Settlement>()
+    settlements.push(weregild.Settlement {
+        number: "INV-1",
+        gross_minor: 10000i64,
+        paid_minor: 4000i64,
+        outstanding_minor: 6000i64
+    })
+    let recon: weregild.Reconciliation = weregild.Reconciliation { settlements: settlements, unapplied_minor: 250i64 }
+    let buckets: Vec<weregild.AgingBucket> = Vec.new<weregild.AgingBucket>()
+    buckets.push(weregild.AgingBucket { label: "current", count: 1u64, outstanding_minor: 6000i64 })
+    let report: weregild.AgingReport = weregild.AgingReport { as_of: "2026-06-01", buckets: buckets, total_minor: 6000i64 }
+    weregild.billing.statement_doc("Acme GmbH", recon, report, move weregild.currency.EUR {}) ?? sst_empty()
+}
+
+priv fn sst_same(a: weregild.billing.StatementDoc, b: weregild.billing.StatementDoc) -> bool {
+    if !(a.customer == b.customer && a.as_of == b.as_of && a.currency == b.currency) {
+        return false
+    }
+    if !(a.lines.len() == b.lines.len() && a.totals.len() == b.totals.len()) {
+        return false
+    }
+    let i: u64 = 0u64
+    while i < a.lines.len() {
+        if !(a.lines[i] == b.lines[i]) {
+            return false
+        }
+        i += 1u64
+    }
+    let j: u64 = 0u64
+    while j < a.totals.len() {
+        if !(a.totals[j] == b.totals[j]) {
+            return false
+        }
+        j += 1u64
+    }
+    true
+}
+
+priv fn sst_rejected(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        let _ = weregild.store.load_statement(path)?
+        false
+    } catch {
+        std.Malformed { .. } => true
+        std.sys.IoError { .. } => false
+    }
+}
+
+priv fn sst_save_rejected(path: str, doc: weregild.billing.StatementDoc) -> bool needs { std.sys.Fs } {
+    try {
+        weregild.store.save_statement(path, doc)?
+        false
+    } catch {
+        std.Malformed { .. } => true
+        std.sys.IoError { .. } => false
+    }
+}
+
+priv fn sst_repeat(chunk: str, count: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    while i < count {
+        out.push_str(chunk)
+        i += 1u64
+    }
+    out.to_str() ?? ""
+}
+
+test "store statement round trips byte-exact" {
+    // INV-id: WER-26, WER-34, WER-40
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-sst-rt")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path = "${dir}/statement.wg"
+        weregild.store.save_statement(path, sst_doc())?
+        let first_bytes: str = std.sys.Fs.read_text(path)?
+        assert first_bytes.starts_with("WEREGILD-STORE\t1\n@statement\n{")
+        assert first_bytes.contains("\"customer\":\"Acme GmbH\"")
+        let back: weregild.billing.StatementDoc = weregild.store.load_statement(path)?
+        assert sst_same(back, sst_doc())
+        let again = "${dir}/statement-again.wg"
+        weregild.store.save_statement(again, back)?
+        assert std.sys.Fs.read_text(again)? == first_bytes
+        let second: weregild.billing.StatementDoc = weregild.store.load_statement(again)?
+        assert sst_same(second, back)
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store statement locked writer matches plain bytes and leaves no lock" {
+    // INV-id: WER-26, WER-34
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-sst-locked")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let plain = "${dir}/plain.wg"
+        let locked = "${dir}/locked.wg"
+        weregild.store.save_statement(plain, sst_doc())?
+        weregild.store.save_statement_locked(locked, sst_doc())?
+        assert std.sys.Fs.read_text(plain)? == std.sys.Fs.read_text(locked)?
+        assert !weregild.store.lock_is_held(locked)
+        let back: weregild.billing.StatementDoc = weregild.store.load_statement(locked)?
+        assert sst_same(back, sst_doc())
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store statement loader refuses corrupt and non-JSON documents" {
+    // INV-id: WER-26, WER-34, WER-40
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-sst-tamper")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let good = "${dir}/good.wg"
+        weregild.store.save_statement(good, sst_doc())?
+        let good_text: str = std.sys.Fs.read_text(good)?
+        std.sys.Fs.write_atomic("${dir}/bad-date.wg", std.bytes.of_str(std.text.replace(good_text, "2026-06-01", "2026-02-30")))?
+        assert sst_rejected("${dir}/bad-date.wg")
+        std.sys.Fs.write_atomic("${dir}/bad-cur.wg", std.bytes.of_str(std.text.replace(good_text, "\"currency\":\"EUR\"", "\"currency\":\"ZZZ\"")))?
+        assert sst_rejected("${dir}/bad-cur.wg")
+        std.sys.Fs.write_atomic("${dir}/extra.wg", std.bytes.of_str(std.text.replace(good_text, "\"totals\":[", "\"extra\":1,\"totals\":[")))?
+        assert sst_rejected("${dir}/extra.wg")
+        std.sys.Fs.write_atomic("${dir}/truncated.wg", std.bytes.of_str(good_text[0u64..good_text.len() - 6u64].clone()))?
+        assert sst_rejected("${dir}/truncated.wg")
+        std.sys.Fs.write_atomic("${dir}/not-json.wg", std.bytes.of_str("WEREGILD-STORE\t1\n@statement\nnot json\n"))?
+        assert sst_rejected("${dir}/not-json.wg")
+        std.sys.Fs.write_atomic("${dir}/no-section.wg", std.bytes.of_str("WEREGILD-STORE\t1\n@refunds\nCUR\tEUR\n"))?
+        assert sst_rejected("${dir}/no-section.wg")
+        std.sys.Fs.write_atomic("${dir}/two-rows.wg", std.bytes.of_str("WEREGILD-STORE\t1\n@statement\n{}\n{}\n"))?
+        assert sst_rejected("${dir}/two-rows.wg")
+    } catch {
+        _ => assert false
+    }
+    }
+}
+
+test "store statement save refuses a document past the store caps" {
+    // INV-id: WER-26, WER-34
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+    try {
+        let tmp = std.r#test.TempDir.with_prefix("wg-sst-cap")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let lines: Vec<str> = Vec.new<str>()
+        let row: str = sst_repeat("a", 120u64)
+        let i: u64 = 0u64
+        while i < 1500u64 {
+            lines.push(row.clone())
+            i += 1u64
+        }
+        let big = weregild.billing.StatementDoc {
+            customer: "Acme",
+            as_of: "2026-06-01",
+            currency: "EUR",
+            lines: lines,
+            totals: Vec.new<str>()
+        }
+        assert sst_save_rejected("${dir}/big.wg", big)
+        let bad_date = weregild.billing.StatementDoc {
+            customer: "Acme",
+            as_of: "2026-13-40",
+            currency: "EUR",
+            lines: Vec.new<str>(),
+            totals: Vec.new<str>()
+        }
+        assert sst_save_rejected("${dir}/bad-date.wg", bad_date)
+        let bad_cur = weregild.billing.StatementDoc {
+            customer: "Acme",
+            as_of: "2026-06-01",
+            currency: "ZZZ",
+            lines: Vec.new<str>(),
+            totals: Vec.new<str>()
+        }
+        assert sst_save_rejected("${dir}/bad-cur.wg", bad_cur)
+    } catch {
+        _ => assert false
+    }
+    }
+}

@@ -64,6 +64,11 @@ REFUNDS<TAB><count u64>
 REFUND<TAB><escaped invoice number><TAB><amount minor><TAB><escaped reason><TAB><escaped date>
 ```
 
+```
+@statement
+<JSON wire form of a StatementDoc, one line from weregild.billing.encode_statement>
+```
+
 Which writer emits which section:
 
 | Function | Sections written |
@@ -74,6 +79,7 @@ Which writer emits which section:
 | `save_invoice_with_audit` | `@invoice`, then `@audit` |
 | `save_reconciliation` | `@recon` |
 | `save_refund_journal` | `@refunds` |
+| `save_statement` | `@statement` |
 
 `NUMBER`, line descriptions, event ids/metrics, audit payloads and the `@refunds` invoice
 numbers, reasons and dates escape backslash, tab,
