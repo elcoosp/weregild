@@ -83,7 +83,7 @@ pub fn FxTable.custom(date: str, move rates: Vec<FxRate>) -> FxTable fails { std
     while i < n {
         let code: str = rates[i].code.clone()
         let per_eur: decimal.Decimal = rates[i].per_eur
-        if !fx_code_ok(code) || decimal.Decimal.is_negative(per_eur) || decimal.Decimal.exact_eq(per_eur, decimal.Decimal.ZERO) {
+        if !fx_code_ok(code) || !decimal.Decimal.is_positive(per_eur) {
             fail std.Malformed { at: 0u64 }
         }
         let j: u64 = i + 1u64
