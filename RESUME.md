@@ -61,9 +61,9 @@ the parties and the issue date the domain types do not carry). A hand-written XM
 date, currency, both parties, the lines and the declared totals; every amount, VAT rate
 text, VAT breakdown row and line net is checked against the exact line arithmetic and
 anything the model cannot carry fails a declared `UblError` (17 variants, `NoLines` and
-`AmountMismatch` included). 6 test blocks / 79 assertions, one z3 proof
+`AmountMismatch` included). 6 test blocks / 85 assertions, one z3 proof
 (`proof/smt/wer41_ubl_import.smt2`, 6 checks), tests 928, invariants 41 (T3 33, proven 33),
-API 228, trap sites 290, SMT 41 files / 275 checks. Limits: `docs/LIMITS.md` §"Wave 105",
+API 228, trap sites 295, SMT 41 files / 275 checks. Limits: `docs/LIMITS.md` §"Wave 105",
 tokenizer totality hole H-11.
 
 ## Next candidates, in order of expected value

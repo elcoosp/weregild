@@ -57,7 +57,7 @@ blood --db "$DB" run weregild.gates.main -- --inv-map \
   weregild weregild.model weregild.pdf weregild.cli weregild.billing \
   weregild.store weregild.fuzz weregild.bench weregild.gates
 
-# 6. Trap-site gate: every trap site is allowlisted (expect: 293 sites, 293 allowlisted)
+# 6. Trap-site gate: every trap site is allowlisted (expect: 295 sites, 295 allowlisted)
 blood --db "$DB" run weregild.gates.main -- --trap-audit
 
 # 6b. Doc-count gate: quoted counts in README/CLAIMS/STATUS vs the tree
@@ -110,7 +110,7 @@ A release is ready only when all of the following hold:
    T2 1 (`WER-17`), T3 33, T4 1 (`WER-21`). No tier is above its declared target.
 2. **No open trap caveats.** `docs/TRAP_AUDIT.md` reports 186 classified sites, 0 open
    caveats, 0 `assert` sites and 0 native `/` sites in library source (`WER-17`); the
-   automated trap-site gate reports 293 sites, 293 allowlisted, 0 unreviewed, 0 stale.
+   automated trap-site gate reports 295 sites, 295 allowlisted, 0 unreviewed, 0 stale.
 3. **Artifact hashes are current.** Every `artifact_hash` in `inv.toml` must match the
    bytes of its `proof/` artifact. Verified for 31/31 hashed artifacts at this snapshot:
    `sha256sum proof/...` matches `inv.toml`.

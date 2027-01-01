@@ -178,7 +178,7 @@ sh proof/smt/run.sh                                             # 41 files / 275
 > carry a breaking API change.
 
 - Toolchain: Blood 0.0.29 (`workspace.blood`), macOS arm64 in CI.
-- Tests: 928 passing, 0 failing; API coverage 228/228; trap audit 293/293 allowlisted; G0 no-float 74 files; SMT
+- Tests: 928 passing, 0 failing; API coverage 228/228; trap audit 295/295 allowlisted; G0 no-float 74 files; SMT
   41 files / 275 checks unsat; benchmarks 51 rows with `slo.toml` budgets.
 - Honest limits are listed in [docs/LIMITS.md](docs/LIMITS.md); the ones that matter most:
   the audit anchor is a keyed digest, not a signature; the allocation conservation proof

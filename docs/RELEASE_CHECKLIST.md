@@ -27,7 +27,7 @@ against the current tree (928 tests); every ticked line names the file or comman
 - [x] `docs/FUZZING.md` — tape suite and coag campaign.
 - [x] `docs/SMT_PROOFS.md` — Z3 SMT-LIB2 machine-checked proofs.
 - [x] `docs/TRAP_AUDIT.md` — totality/trap audit (186 classified sites, 0 open; automated
-      trap-audit gate 293 sites, 293 allowlisted).
+      trap-audit gate 295 sites, 295 allowlisted).
 - [x] `docs/STORE.md` — durable store format and limitations.
 - [x] `docs/STATUS.md`, `docs/LEMMAS.md`, `docs/FORMATS.md`, `docs/CONTRACTS.md`.
 - [x] `docs/RELEASE.md` — versioning, gate list, readiness criteria, publish, rollback, pins.
@@ -46,7 +46,7 @@ against the current tree (928 tests); every ticked line names the file or comman
 - [x] Artifact hashes current: all 31 hashed artifacts in `inv.toml` match the SHA-256 of
       their `proof/` file (verified by recomputation; the `--doc-counts` gate recomputes
       the count as 31).
-- [x] `docs/TRAP_AUDIT.md` summary: 293 sites, 186 classified, 0 open caveats, 0 `assert`,
+- [x] `docs/TRAP_AUDIT.md` summary: 295 sites, 186 classified, 0 open caveats, 0 `assert`,
       0 native `/` in library source.
 - [x] `proof/TIER_AUDIT.md` and `proof/API_COVERAGE.md` present.
 - [x] `proof/INV_MAP.md` present (928 tests mapped, 0 missing INV-id).
@@ -64,7 +64,7 @@ against the current tree (928 tests); every ticked line names the file or comman
 - [x] `test` — 928 tests passed, 0 failed; `bash tools/ci.sh --with-cli` runs 53 steps
       and prints `PASS: weregild release gate (53 steps)` on the `main` tree at `f24d6b2`
       (wave 92 run, log `/tmp/wg-ci-92b.log` on the build host).
-- [x] Trap-audit gate (`--trap-audit`) — 293 sites, 293 allowlisted, 0 unreviewed, 0 stale.
+- [x] Trap-audit gate (`--trap-audit`) — 295 sites, 295 allowlisted, 0 unreviewed, 0 stale.
 - [x] G0 no-float gate — `blood run weregild.gates.main -- weregild` green (73 files
       scanned).
 - [x] INV-id gate (`--inv-map` over all 9 members) — 928 tests scanned, 0 missing.

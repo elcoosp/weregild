@@ -270,7 +270,7 @@ helpers reached only from `ensures`. There are still no native `/` division or
 
 ## Wave 105 — UBL 2.1 import (WER-41)
 
-`weregild.einvoice.xml_parse` and its helpers add 25 trap sites (293 in the library, all
+`weregild.einvoice.xml_parse` and its helpers add 27 trap sites (295 in the library, all
 allowlisted, 0 unreviewed, 0 stale at the gate). Every one is a byte-length-guarded index
 or a range-checked narrow cast:
 
@@ -283,7 +283,8 @@ or a range-checked narrow cast:
 | `xe_child`, `xe_children` | index | `i < el.children.len()` loop condition |
 | `xe_path` | index | `i < path.len()` loop condition |
 | `xe_check_names` | index | `last = queue.len() - 1` after a `queue.len() > 0` check; `k < names.len()` |
-| `ubl_check_currency_ids` | index | `ve > n` fails `BadXml` before `text[vs..ve]` |
+| `xe_currency_attr` | index | the attribute scan reads `inner[i..k]` and `inner[value_start..j]` only after `k < n`, a quote check and `j < n`; the walk stays inside `[0, n]` |
+| `ubl_check_currency_ids` | index | tree walk (queue) — the same guarded `queue.len() - 1` after a `len() > 0` check |
 | `ubl_bps` | cast | `bps.to_u32()` after the explicit `bps > 100000000` refusal |
 
 The proof-hole entry for the tokenizer's totality is H-11 in `PROOF_HOLES.md`.

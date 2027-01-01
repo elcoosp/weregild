@@ -50,6 +50,9 @@ priv fn ui_err(xml: str) -> str {
         weregild.einvoice.UblError.BadXml => {
             name = "BadXml"
         },
+        weregild.einvoice.UblError.DuplicateElement => {
+            name = "DuplicateElement"
+        },
         weregild.einvoice.UblError.UnsupportedEntity => {
             name = "UnsupportedEntity"
         },
@@ -132,6 +135,9 @@ priv fn ui_cn_err(xml: str) -> str {
         },
         weregild.einvoice.UblError.BadXml => {
             name = "BadXml"
+        },
+        weregild.einvoice.UblError.DuplicateElement => {
+            name = "DuplicateElement"
         },
         weregild.einvoice.UblError.NoLines => {
             name = "NoLines"
@@ -326,6 +332,12 @@ test "einvoice ubl import refuses a document it cannot map" {
     assert ui_err(xml.replace("<cbc:IssueDate>2026-12-31</cbc:IssueDate>", "<cbc:IssueDate>2026-12-31</cbc:IssueDate><cbc:Note>free text</cbc:Note>")) == "UnsupportedElement"
     assert ui_err(xml.replace("<cbc:Name>Hosting</cbc:Name>", "<cbc:Name>Hosting &nbsp; x</cbc:Name>")) == "UnsupportedEntity"
     assert ui_err(xml.replace("<cbc:Name>Hosting</cbc:Name>", "<cbc:Name>Hosting &#65;</cbc:Name>")) == "UnsupportedEntity"
+    assert ui_err(xml.replace("</Invoice>", "<cac:TaxTotal><cbc:TaxAmount currencyID=\"EUR\">999.00</cbc:TaxAmount></cac:TaxTotal></Invoice>")) == "DuplicateElement"
+    assert ui_err(xml.replace("<cbc:TaxAmount currencyID=\"EUR\">34.99</cbc:TaxAmount>", "<cbc:TaxAmount currencyID=\"EUR\">34.99</cbc:TaxAmount><cbc:TaxAmount currencyID=\"EUR\">999.00</cbc:TaxAmount>")) == "DuplicateElement"
+    assert ui_err(xml.replace("<cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>", "<cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode><cbc:DocumentCurrencyCode>USD</cbc:DocumentCurrencyCode>")) == "DuplicateElement"
+    assert ui_err(xml.replace("currencyID=\"EUR\"", "currencyID='EUR'")) == "ok"
+    assert ui_err(xml.replace("currencyID=\"EUR\"", "currencyID='USD'")) == "CurrencyMismatch"
+    assert ui_err(xml.replace("<cac:TaxCategory><cbc:ID>S</cbc:ID>", "<cac:TaxCategory><cbc:ID>Z</cbc:ID>")) == "UnsupportedTaxCategory"
     assert ui_err(xml.replace("</Invoice>", "")) == "BadXml"
     assert ui_err("<!DOCTYPE Invoice>$xml") == "BadXml"
     assert ui_err(xml.replace("<cbc:Note>", "").replace("<cac:InvoiceLine>", "<![CDATA[x]]><cac:InvoiceLine>")) == "BadXml"

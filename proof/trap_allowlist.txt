@@ -133,3 +133,4 @@ weregild/einvoice.blood:xe_check_names:index
 weregild/einvoice.blood:ubl_check_currency_ids:index
 weregild/einvoice.blood:ubl_bps:cast
 weregild/einvoice.blood:ubl_check_totals:index
+weregild/einvoice.blood:xe_currency_attr:index

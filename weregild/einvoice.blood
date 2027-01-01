@@ -31,6 +31,7 @@ pub enum EinvoiceError {
 pub enum UblError {
     NotUbl
     BadXml
+    DuplicateElement
     BadIssueDate
     MissingNumber
     UnsupportedEntity
@@ -444,11 +445,12 @@ pub struct ImportedCreditNote<C: weregild.currency.Currency + std.Copy> {
 priv struct XmlElement {
     name: str
     text: str
+    cur_id: str
     children: Vec<XmlElement>
 }
 
 priv fn xe_new(name: str) -> XmlElement {
-    XmlElement { name: name.clone(), text: "", children: Vec.new<XmlElement>() }
+    XmlElement { name: name.clone(), text: "", cur_id: "", children: Vec.new<XmlElement>() }
 }
 
 priv fn xe_ws(c: u8) -> bool {
@@ -527,6 +529,55 @@ priv fn xe_attrs_ok(inner: str, from: u64) -> bool {
         }
     }
     true
+}
+
+/// The value of the `currencyID` attribute of a start tag, in either quote style, or an
+/// empty string when the tag carries none (WER-41).
+priv fn xe_currency_attr(inner: str, from: u64) -> str {
+    let n: u64 = inner.len()
+    let i: u64 = from
+    while i < n {
+        if xe_ws(inner.byte(i)) {
+            i += 1u64
+        } else {
+            let k: u64 = i
+            while k < n && inner.byte(k) != 61u8 && !xe_ws(inner.byte(k)) {
+                k += 1u64
+            }
+            if k + 1u64 >= n { return "" }
+            let q: u8 = inner.byte(k + 1u64)
+            if q != 34u8 && q != 39u8 { return "" }
+            let value_start: u64 = k + 2u64
+            let j: u64 = value_start
+            while j < n && inner.byte(j) != q {
+                j += 1u64
+            }
+            if j >= n { return "" }
+            if inner[i..k].clone() == "currencyID" {
+                return inner[value_start..j].clone()
+            }
+            i = j + 1u64
+        }
+    }
+    ""
+}
+
+/// Refuses a document that names another currency in any `currencyID` attribute, whatever
+/// the attribute's quote style (WER-41).
+priv fn ubl_check_currency_ids(root: XmlElement, code: str) fails { UblError } {
+    let queue: Vec<XmlElement> = Vec.new<XmlElement>()
+    queue.push(root.clone())
+    while queue.len() > 0u64 {
+        let last: u64 = queue.len() - 1u64
+        let node: XmlElement = queue[last].clone()
+        queue.truncate(last)
+        if !node.cur_id.is_empty() {
+            if !(node.cur_id.clone() == code) { fail UblError.CurrencyMismatch }
+        }
+        for child in node.children.clone() {
+            queue.push(child.clone())
+        }
+    }
 }
 
 /// Replaces the five predefined XML entities with their characters. A character reference
@@ -626,6 +677,7 @@ priv fn xml_parse(text: str) -> XmlElement fails { UblError } {
                 if elements > MAX_EINVOICE_ELEMENTS { fail UblError.BadXml }
                 if stack.len() >= MAX_XML_DEPTH { fail UblError.BadXml }
                 let el: XmlElement = xe_new(name)
+                el.cur_id = xe_currency_attr(inner, name.len())
                 if selfclose {
                     if stack.len() == 0u64 {
                         if have_root { fail UblError.BadXml }
@@ -661,13 +713,20 @@ priv fn xml_parse(text: str) -> XmlElement fails { UblError } {
 }
 
 /// First child of `el` named `name`.
-priv fn xe_child(el: XmlElement, name: str) -> Option<XmlElement> {
+priv fn xe_child(el: XmlElement, name: str) -> Option<XmlElement> fails { UblError } {
     let i: u64 = 0u64
+    let hits: u64 = 0u64
+    let found: XmlElement = xe_new("")
     while i < el.children.len() {
-        if el.children[i].name == name { return .Some(el.children[i].clone()) }
+        if el.children[i].name == name {
+            hits += 1u64
+            if hits > 1u64 { fail UblError.DuplicateElement }
+            found = el.children[i].clone()
+        }
         i += 1u64
     }
-    .None
+    if hits == 0u64 { return .None }
+    .Some(found)
 }
 
 /// Every child of `el` named `name`, in document order.
@@ -682,11 +741,11 @@ priv fn xe_children(el: XmlElement, name: str) -> Vec<XmlElement> {
 }
 
 /// The element reached by following `path` of child names from `el`.
-priv fn xe_path(el: XmlElement, path: [str]) -> Option<XmlElement> {
+priv fn xe_path(el: XmlElement, path: [str]) -> Option<XmlElement> fails { UblError } {
     let cur: XmlElement = el.clone()
     let i: u64 = 0u64
     while i < path.len() {
-        let next: Option<XmlElement> = xe_child(cur, path[i])
+        let next: Option<XmlElement> = xe_child(cur, path[i])?
         let step: str = ""
         match next {
             .Some(child) => { cur = child }
@@ -701,7 +760,7 @@ priv fn xe_path(el: XmlElement, path: [str]) -> Option<XmlElement> {
 /// Trimmed text at `path`, or the declared `UblError` when the element is absent or
 /// its content is blank.
 priv fn xe_require_text(el: XmlElement, path: [str], err: UblError) -> str fails { UblError } {
-    let found: Option<XmlElement> = xe_path(el, path)
+    let found: Option<XmlElement> = xe_path(el, path)?
     let value: str = match found {
         .Some(node) => xe_trim(node.text),
         .None => "",
@@ -809,30 +868,11 @@ priv fn ubl_credit_note_names() -> Vec<str> {
     names
 }
 
-/// Refuses a document that names another currency in any `currencyID` attribute.
-priv fn ubl_check_currency_ids(text: str, code: str) fails { UblError } {
-    let mark: str = "currencyID=\""
-    let n: u64 = text.len()
-    let i: u64 = 0u64
-    let done: bool = false
-    while i < n && !done {
-        let e: u64 = xe_find(text, i, mark)
-        if e > n {
-            done = true
-        } else {
-            let vs: u64 = e + mark.len()
-            let ve: u64 = xe_find(text, vs, "\"")
-            if ve > n { fail UblError.BadXml }
-            if !(text[vs..ve].clone() == code) { fail UblError.CurrencyMismatch }
-            i = ve + 1u64
-        }
-    }
-}
 
 /// Reads one trade party at `root_name`, refusing a missing party or a missing name, VAT id
 /// or country.
 priv fn ubl_party(doc: XmlElement, root_name: str) -> Party fails { UblError } {
-    let base: Option<XmlElement> = xe_path(doc, [root_name.clone(), "cac:Party"])
+    let base: Option<XmlElement> = xe_path(doc, [root_name.clone(), "cac:Party"])?
     let party: XmlElement = match base {
         .Some(node) => node,
         .None => fail UblError.MissingParty,
@@ -948,7 +988,7 @@ priv fn ubl_check_totals<C: weregild.currency.Currency + std.Copy>(doc: XmlEleme
     if !weregild.money.Money.exact_eq(ubl_money(in_str, cur)?, totals.total) { fail UblError.AmountMismatch }
     let pay_str: str = xe_require_text(doc, ["cac:LegalMonetaryTotal", "cbc:PayableAmount"], UblError.AmountMismatch)?
     if !weregild.money.Money.exact_eq(ubl_money(pay_str, cur)?, totals.total) { fail UblError.AmountMismatch }
-    let holder: Option<XmlElement> = xe_child(doc, "cac:TaxTotal")
+    let holder: Option<XmlElement> = xe_child(doc, "cac:TaxTotal")?
     let tax_total: XmlElement = match holder {
         .Some(node) => node,
         .None => fail UblError.AmountMismatch,
@@ -959,6 +999,8 @@ priv fn ubl_check_totals<C: weregild.currency.Currency + std.Copy>(doc: XmlEleme
     for row in rows.clone() {
         let pct: str = xe_require_text(row, ["cac:TaxCategory", "cbc:Percent"], UblError.AmountMismatch)?
         let bps: u32 = ubl_bps(pct)?
+        let row_category: str = xe_require_text(row, ["cac:TaxCategory", "cbc:ID"], UblError.AmountMismatch)?
+        if !(row_category == "S") { fail UblError.UnsupportedTaxCategory }
         row_rates.push(bps)
         let base_str: str = xe_require_text(row, ["cbc:TaxableAmount"], UblError.AmountMismatch)?
         let row_tax_str: str = xe_require_text(row, ["cbc:TaxAmount"], UblError.AmountMismatch)?
@@ -1018,7 +1060,7 @@ pub fn parse_ubl<C: weregild.currency.Currency + std.Copy>(text: str, move cur: 
     if !valid_issue_date(issue_date) { fail UblError.BadIssueDate }
     let code: str = xe_require_text(doc, ["cbc:DocumentCurrencyCode"], UblError.MissingCurrency)?
     if !(code == cur.code()) { fail UblError.CurrencyMismatch }
-    ubl_check_currency_ids(text, code)?
+    ubl_check_currency_ids(doc, code)?
     let seller: Party = ubl_party(doc, "cac:AccountingSupplierParty")?
     let buyer: Party = ubl_party(doc, "cac:AccountingCustomerParty")?
     let line_els: Vec<XmlElement> = xe_children(doc, "cac:InvoiceLine")
@@ -1052,7 +1094,7 @@ pub fn parse_ubl_credit_note<C: weregild.currency.Currency + std.Copy>(text: str
     if !valid_issue_date(issue_date) { fail UblError.BadIssueDate }
     let code: str = xe_require_text(doc, ["cbc:DocumentCurrencyCode"], UblError.MissingCurrency)?
     if !(code == cur.code()) { fail UblError.CurrencyMismatch }
-    ubl_check_currency_ids(text, code)?
+    ubl_check_currency_ids(doc, code)?
     let seller: Party = ubl_party(doc, "cac:AccountingSupplierParty")?
     let buyer: Party = ubl_party(doc, "cac:AccountingCustomerParty")?
     let line_els: Vec<XmlElement> = xe_children(doc, "cac:CreditNoteLine")

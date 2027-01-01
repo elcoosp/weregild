@@ -29,7 +29,7 @@ cancelled).
 | G8 | aorte CLI + wire + store (WER-15/26) | pass |
 | G-INV | INV-id gate: 928 tests scanned, 0 missing | pass |
 | G-API | API coverage: 228/228 public functions mapped | pass |
-| G-TRAP | trap-audit gate: 293 sites, 293 allowlisted, 0 unreviewed, 0 stale | pass |
+| G-TRAP | trap-audit gate: 295 sites, 295 allowlisted, 0 unreviewed, 0 stale | pass |
 | G-DOCS | doc-counts gate: every quoted count matches the tree | pass |
 | G-SMT | z3 SMT suite: 41 files, 275 checks, all unsat | pass |
 | G-TLA | TLA+ InvoiceBook idempotency model (4 configs, main + 3 mutants; `docs/TLA_MODEL.md`) | pass |
@@ -170,7 +170,7 @@ bash tools/ci.sh --db /tmp/wg-ci-db --with-bench --with-cli
 
 Last full run (2027-01-01, wave 94, Blood 0.0.29, `--with-cli`, bench compare skipped):
 `PASS: weregild release gate (53 steps)` — check, lint, 928 tests, G0 no-float (74 files),
-INV-id, API coverage 228/228, trap audit 293/293, doc counts, SMT 41/275, the forty-one TLA+
+INV-id, API coverage 228/228, trap audit 295/295, doc counts, SMT 41/275, the forty-one TLA+
 gates (idempotency, credit ledger, settlement, billing run, refund, lifecycle, usage
 idempotency, audit chain, allocation, VAT table, proration, store lock, ageing, fee
 settlement, cross-currency settlement, reconciliation journal, reconciliation matching,

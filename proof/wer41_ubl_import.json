@@ -2,8 +2,8 @@
   "inv": "WER-41",
   "tier": "T3",
   "method": "round-trip and refusal tests over the UBL 2.1 importer: to_ubl / to_ubl_credit_note output is read back by parse_ubl / parse_ubl_credit_note and every field (document id, issue date, currency, both parties, per-line description, quantity, unit price, VAT rate, and the exact totals) is asserted equal; tampered and unrepresentable documents are asserted to fail the declared UblError",
-  "domain": "6 test blocks over EUR, JPY, escaped-text and 12-line invoices, one credit note, one indented single-quoted document and 27 refusal cases (wrong root, missing id, bad date, foreign currency, mismatched currencyID, missing party field, non-S tax category, non-hundredth VAT percent, bad quantity, bad amount scale, tampered line net, tampered tax total, unknown element, unknown entity, character reference, truncated document, DOCTYPE, CDATA, empty input, unclosed tag, line-less document)",
-  "checks": 79,
+  "domain": "6 test blocks over EUR, JPY, escaped-text and 12-line invoices, one credit note, one indented single-quoted document and 33 refusal cases (wrong root, missing id, bad date, foreign currency, mismatched currencyID, missing party field, non-S tax category, non-hundredth VAT percent, bad quantity, bad amount scale, tampered line net, tampered tax total, unknown element, unknown entity, character reference, truncated document, DOCTYPE, CDATA, empty input, unclosed tag, line-less document)",
+  "checks": 85,
   "failures": 0,
   "test_files": [
     "weregild/einvoice_import_tests.blood"
@@ -16,6 +16,7 @@
     "parse_ubl_credit_note(to_ubl_credit_note(note, ...)) reproduces the credit note number, referenced invoice, line and parties; an invoice is not read as a credit note and the reverse",
     "an indented document with comments, single-quoted attributes and surrounding whitespace is read",
     "every unrepresentable document fails the declared UblError instead of being silently dropped (27 refusal cases)",
-    "z3 SMT-LIB2 proof of the entity round trip and the VAT percent text round trip (proof/smt/wer41_ubl_import.smt2, 6 checks, all unsat)"
+    "a single-quoted currencyID naming the document currency is accepted",
+    "a duplicated scalar element, a single-quoted currencyID naming another currency and a VAT breakdown row with a non-S tax category are refused (DuplicateElement, CurrencyMismatch, UnsupportedTaxCategory)"
   ]
 }

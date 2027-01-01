@@ -446,7 +446,10 @@ read here, or any element outside the mapped name set is refused with
 XML parser with DTD support: a DOCTYPE, a CDATA section, a processing instruction inside
 the body and any entity other than the five predefined ones (a numeric character
 reference included) fail `UblError.BadXml` / `UblError.UnsupportedEntity`. Documents are
-capped at 4 MiB, 100000 elements and 16 levels of nesting. The importer reads the
+capped at 4 MiB, 100000 elements and 16 levels of nesting. An element the model reads
+once (the document id, the issue date, the currency code, the tax total, a party field, a
+line's quantity, price, category or net) may appear only once: a second one fails
+`UblError.DuplicateElement` rather than the first being read and the rest dropped. The importer reads the
 monetary totals as a consistency check on the lines, not as the source of truth: the
 returned invoice recomputes its totals from its lines, and a declared amount that
 disagrees fails `UblError.AmountMismatch`. A document with no line fails `NoLines` — an
