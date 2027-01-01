@@ -1,0 +1,45 @@
+{
+  "gate": "TLA-ANCHOR",
+  "content": "TLA+ model of weregild external audit anchor (WER-28): Anchor { head, size, keyed mac } sealed over a log verifies iff the key is non-empty, the log verifies, the log's Merkle root and length equal the anchored ones and the keyed digest matches; rollback, extension, rewrite, wrong key, empty key, invalid log and tampered mac are rejected, checked against an independent oracle",
+  "date": "2027-01-01",
+  "toolchain": "0.0.29",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-28"],
+  "evidence": {
+    "gate": "tools/tla_anchor.sh (exit 0; 9 configs)",
+    "model": "specs/weregild_anchor.tla",
+    "configs": [
+      "specs/weregild_anchor.cfg",
+      "specs/weregild_anchor-mutant-rollback.cfg",
+      "specs/weregild_anchor-mutant-extension.cfg",
+      "specs/weregild_anchor-mutant-rewrite.cfg",
+      "specs/weregild_anchor-mutant-ignoremac.cfg",
+      "specs/weregild_anchor-mutant-wrongkey.cfg",
+      "specs/weregild_anchor-mutant-emptykey.cfg",
+      "specs/weregild_anchor-mutant-invalidlog.cfg",
+      "specs/weregild_anchor-mutant-oracle-non-identity.cfg"
+    ],
+    "main": "No error has been found; 14196 states generated, 1330 distinct states found",
+    "mutants": "rollback (74/71), extension (34/33), rewrite (78/75), ignoremac (37/36), wrongkey (8/8), emptykey (6/6), invalidlog (31/31) and oracle-non-identity (1/1 initial state) all violate Inv (TLC exit 12)",
+    "oracle": "independent ReferenceVerify re-derives root (right-to-left fold) and mac (generic parts join) without reusing Root/Mac/Verify; mutant-oracle-non-identity (inverted) proves the agreement invariant is not an identity copy",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
+    "docs": "docs/TLA_ANCHOR.md",
+    "artifacts": [
+      "specs/weregild_anchor.tla",
+      "specs/weregild_anchor.cfg",
+      "specs/weregild_anchor-mutant-rollback.cfg",
+      "specs/weregild_anchor-mutant-extension.cfg",
+      "specs/weregild_anchor-mutant-rewrite.cfg",
+      "specs/weregild_anchor-mutant-ignoremac.cfg",
+      "specs/weregild_anchor-mutant-wrongkey.cfg",
+      "specs/weregild_anchor-mutant-emptykey.cfg",
+      "specs/weregild_anchor-mutant-invalidlog.cfg",
+      "specs/weregild_anchor-mutant-oracle-non-identity.cfg",
+      "tools/tla_anchor.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_ANCHOR.md"
+    ],
+    "fixed_defects": []
+  }
+}

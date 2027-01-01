@@ -64,6 +64,7 @@ cancelled).
 | G-TLA-SINGLE-ROUNDING | TLA+ single-rounding money model: one direct rounding into minor units, exact ties, exact parse without silent rounding, output scale equals currency and output determinism against an independent oracle (7 configs; `docs/TLA_SINGLE_ROUNDING.md`) | pass |
 | G-TLA-CREDIT-NUMBER | TLA+ credit numbering and idempotency model: gap-free numbering, key replay and journal conservation (7 configs; `docs/TLA_CREDIT_NUMBER.md`) | pass |
 | G-TLA-EINVOICE | TLA+ e-invoice XML model: UBL element structure, escaping and amount agreement (15 configs; `docs/TLA_EINVOICE.md`) | pass |
+| G-TLA-ANCHOR | TLA+ external audit anchor model: verify iff root+size+keyed mac match, rollback/extension/rewrite/wrong-key rejected against an independent oracle (9 configs; `docs/TLA_ANCHOR.md`) | pass |
 
 ## Test totals
 
