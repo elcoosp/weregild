@@ -49,7 +49,8 @@ value so `mutant-oracle-non-identity` proves agreement is not an identity copy.
 | `specs/weregild_locale_parse-mutant-wrong-digits-accepted.cfg` | mutant: non-ASCII digits normalise to the wrong digit — must fail |
 | `specs/weregild_locale_parse-mutant-sub-minor-rounds.cfg` | mutant: sub-minor digits round instead of `Inexact` — must fail |
 | `specs/weregild_locale_parse-mutant-oracle-non-identity.cfg` | mutant: independent oracle value off by one — must fail |
-| `tools/tla_locale_parse.sh` | gate: runs all seven configs, checks expected verdicts (TLC exit 12), self-tests the zero-work and missing-INVARIANT guards, and checks docs, proof JSON and the WER-32 mechanism note |
+| `specs/weregild_locale_parse-mutant-trim-regressed.cfg` | mutant: implementation trim table drops NBSP/NNBSP — must fail |
+| `tools/tla_locale_parse.sh` | gate: runs all eight configs, checks expected verdicts (TLC exit 12), self-tests the zero-work and missing-INVARIANT guards, and checks docs, proof JSON and the WER-32 mechanism note |
 | `proof/tla_locale_parse.json` | gate record |
 
 ## Run
@@ -95,6 +96,7 @@ and the `inv.toml` WER-32 mechanism note citing the model and the gate.
 | `weregild_locale_parse-mutant-wrong-digits-accepted.cfg` | `Inv` violated (expected) | 681 / 681 |
 | `weregild_locale_parse-mutant-sub-minor-rounds.cfg` | `Inv` violated (expected) | 181 / 181 |
 | `weregild_locale_parse-mutant-oracle-non-identity.cfg` | `Inv` violated (expected) | 1 / 1 |
+| `weregild_locale_parse-mutant-trim-regressed.cfg` | `Inv` violated (expected) | 312 / 312 |
 
 Run on 2027-01-01 with sTLA+ v1.14.0 / TLC 2026.12.16 on macOS arm64.
 

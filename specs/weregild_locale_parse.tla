@@ -62,6 +62,7 @@
     WrongDigits              : non-ASCII digits normalise to the wrong digit
     SubMinorRounds           : sub-minor digits are rounded instead of Inexact
     WrongOracle              : the independent oracle value is off by one
+    TrimRegressed            : the implementation trim table drops NBSP/NNBSP
 *)
 EXTENDS Naturals, Integers, Sequences, FiniteSets
 
@@ -71,7 +72,8 @@ CONSTANTS
   RepeatedMarkerAccepted,
   WrongDigits,
   SubMinorRounds,
-  WrongOracle
+  WrongOracle,
+  TrimRegressed
 
 (* ---------------- finite locales, currencies and token tables ------------- *)
 
@@ -92,6 +94,8 @@ FwDigitSet == {FwDigits[i] : i \in 1..10}
 NonAsciiDigitTokens == ArDigitSet \cup FaDigitSet \cup DevDigitSet \cup FwDigitSet
 
 ImplTrimTokens == {"SP", "NBSP", "NNBSP", "LRM", "RLM"}
+OracleTrimTokens == {"SP", "NBSP", "NNBSP", "LRM", "RLM"}
+ImplTrimTable == IF TrimRegressed THEN {"SP"} ELSE ImplTrimTokens
 MarkerTokens == {"EUR", "KWD", "EURS", "KWDS", "USD", "US$", "GBP", "JPY"}
 
 IdxOf(seq, t) == CHOOSE i \in 1..Len(seq) : seq[i] = t
@@ -110,7 +114,7 @@ ImplGroupTokens(loc) ==
 
 ImplIsAsciiDigit(t) == t \in AsciiDigitSet
 ImplIsGroupTok(loc, t) == t \in ImplGroupTokens(loc)
-ImplIsTrimTok(t) == t \in ImplTrimTokens
+ImplIsTrimTok(t) == t \in ImplTrimTable
 
 ImplDigitVal(t) == IdxOf(AsciiDigits, t) - 1
 ImplAsciiDigit(d) == AsciiDigits[d + 1]
@@ -370,13 +374,13 @@ OracleNormSeq(s) ==
 RECURSIVE OracleTrimL(_, _)
 OracleTrimL(s, i) ==
   IF i > Len(s) THEN i
-  ELSE IF s[i] \in ImplTrimTokens THEN OracleTrimL(s, i + 1)
+  ELSE IF s[i] \in OracleTrimTokens THEN OracleTrimL(s, i + 1)
   ELSE i
 
 RECURSIVE OracleTrimR(_, _)
 OracleTrimR(s, i) ==
   IF i < 1 THEN i
-  ELSE IF s[i] \in ImplTrimTokens THEN OracleTrimR(s, i - 1)
+  ELSE IF s[i] \in OracleTrimTokens THEN OracleTrimR(s, i - 1)
   ELSE i
 
 OracleTrim(s) ==

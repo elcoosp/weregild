@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tools/tla_locale_parse.sh — TLC gate for specs/weregild_locale_parse.tla.
 #
-# Runs seven configs with the pinned sTLA+ TLC (no JVM):
+# Runs eight configs with the pinned sTLA+ TLC (no JVM):
 #   main                                  locale-aware amount parsing (WER-32)
 #                                         over five locales, two currencies and
 #                                         a finite input catalogue: accepted
@@ -15,7 +15,8 @@
 #   mutant-repeated-marker-accepted       every matching marker is stripped: must fail;
 #   mutant-wrong-digits-accepted          non-ASCII digits normalise to the wrong digit: must fail;
 #   mutant-sub-minor-rounds               sub-minor digits round instead of Inexact: must fail;
-#   mutant-oracle-non-identity            the independent oracle value is off by one: must fail.
+#   mutant-oracle-non-identity            the independent oracle value is off by one: must fail;
+#   mutant-trim-regressed                 the implementation trim table drops NBSP/NNBSP: must fail.
 #
 # TLC binary: $TLC_SH, the vendored tools/tla/tlc.sh first, then tlc.sh on PATH,
 #   or ~/.capy/artifacts/captain-bloody/scripts/tlc.sh (pinned sTLA+ v1.14.0).
@@ -154,8 +155,8 @@ selftest_guards
 
 shopt -s nullglob
 CONFIGS=("$CFG_DIR"/weregild_locale_parse*.cfg)
-if [[ "${#CONFIGS[@]}" -lt 7 ]]; then
-  fail "expected at least 7 locale-parse configs, found ${#CONFIGS[@]} (zero work is a failure)"
+if [[ "${#CONFIGS[@]}" -lt 8 ]]; then
+  fail "expected at least 8 locale-parse configs, found ${#CONFIGS[@]} (zero work is a failure)"
 fi
 
 require_invariant "weregild_locale_parse.cfg"
@@ -185,5 +186,6 @@ check_mutant "weregild_locale_parse-mutant-repeated-marker-accepted.cfg" mutant_
 check_mutant "weregild_locale_parse-mutant-wrong-digits-accepted.cfg" mutant_wrong_digits_accepted "mutant-wrong-digits-accepted"
 check_mutant "weregild_locale_parse-mutant-sub-minor-rounds.cfg" mutant_sub_minor_rounds "mutant-sub-minor-rounds"
 check_mutant "weregild_locale_parse-mutant-oracle-non-identity.cfg" mutant_oracle_non_identity "mutant-oracle-non-identity"
+check_mutant "weregild_locale_parse-mutant-trim-regressed.cfg" mutant_trim_regressed "mutant-trim-regressed"
 
-echo "tla gate: OK (7 configs, model $MODEL)"
+echo "tla gate: OK (8 configs, model $MODEL)"
