@@ -110,6 +110,7 @@ run_step "SMT proofs" sh proof/smt/run.sh
 run_step "TLA+ idempotency model" bash tools/tla_idempotency.sh
 run_step "TLA+ credit-ledger model" bash tools/tla_credit_ledger.sh
 run_step "TLA+ credit conservation model" bash tools/tla_credit_conservation.sh
+run_step "TLA+ credit numbering model" bash tools/tla_credit_number.sh
 run_step "TLA+ settlement model" bash tools/tla_settlement.sh
 run_step "TLA+ billing-run model" bash tools/tla_billing_run.sh
 run_step "TLA+ refund model" bash tools/tla_refund.sh
