@@ -28,6 +28,12 @@ priv fn cii_invoice_xml() -> str {
     weregild.einvoice.to_ubl(c, cii_seller(), cii_buyer(), "2026-12-31") ?? ""
 }
 
+priv fn cii_invoice_xml_named(number: str) -> str {
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new(number.clone(), move weregild.currency.EUR {})
+    let a: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(cii_line("Consulting", "2", "25.00", 2000u32)) ?? inv
+    weregild.einvoice.to_ubl(a, cii_seller(), cii_buyer(), "2026-12-31") ?? ""
+}
+
 priv fn cii_credit_xml() -> str {
     let lines: Vec<weregild.invoice.LineItem<weregild.currency.EUR>> = Vec.new<weregild.invoice.LineItem<weregild.currency.EUR>>()
     lines.push(cii_line("Hosting refund", "1", "19.99", 2000u32))
@@ -265,5 +271,46 @@ test "cli store save-credit-note and show-credit-note round-trip a UBL credit no
             _ => ?,
         }
         assert not_a_note
+    }
+}
+
+test "cli store import-invoice adopts a UBL invoice into a book file" {
+    // INV-id: WER-41, WER-26, WER-02
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let tmp = std.r#test.TempDir.with_prefix("wg-cli-book")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let book_path: str = "${std.r#test.TempDir.path(tmp)}/book.wg"
+        let xml: str = cii_invoice_xml()
+        let first: str = store_import_invoice_text(xml, book_path)?
+        assert first.starts_with("book: adopted INV-000001 sequence=0 applied=0 in ")
+        let book = weregild.store.load_book(book_path, move weregild.currency.EUR {})?
+        assert book.current().number == "INV-000001"
+        assert book.current().lines.len() == 3u64
+        assert book.current().status == weregild.invoice.InvoiceStatus.Issued
+        assert book.sequence() == 0u64
+        assert book.applied_count() == 0u64
+        let second: str = store_import_invoice_text(cii_invoice_xml_named("INV-000002"), book_path)?
+        assert second.starts_with("book: adopted INV-000002 sequence=0 applied=0 in ")
+        let book2 = weregild.store.load_book(book_path, move weregild.currency.EUR {})?
+        assert book2.current().number == "INV-000002"
+        assert book2.current().lines.len() == 1u64
+        let wrong_root: bool = try {
+            let _ = store_import_invoice_text(cii_credit_xml(), book_path)?
+            false
+        } catch {
+            std.Malformed { .. } => true,
+            _ => ?,
+        }
+        assert wrong_root
+        let not_a_book: str = "${std.r#test.TempDir.path(tmp)}/notabook.wg"
+        std.sys.Fs.write_atomic(not_a_book, std.bytes.of_str("not a weregild store book"))?
+        let refused: bool = try {
+            let _ = store_import_invoice_text(xml, not_a_book)?
+            false
+        } catch {
+            std.Malformed { .. } => true,
+            _ => ?,
+        }
+        assert refused
     }
 }

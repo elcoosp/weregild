@@ -73,6 +73,13 @@ pub enum Command {
         @cli.Command(long: "out", help: "Path of the weregild store invoice file to write", default: "")
         out: str,
     },
+    @cli.Command(help: "Adopt a UBL 2.1 invoice document as the current invoice of a store book")
+    StoreImportInvoice {
+        @cli.Command(long: "ubl", help: "Path of the UBL XML document to read", default: "")
+        ubl: str,
+        @cli.Command(long: "book", help: "Path of the weregild store book file to adopt into", default: "")
+        book: str,
+    },
     @cli.Command(help: "Save a UBL 2.1 credit note document into a weregild store note file")
     StoreSaveCreditNote {
         @cli.Command(long: "ubl", help: "Path of the UBL XML document to read", default: "")
@@ -1178,6 +1185,32 @@ priv fn dispatch(cmd: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails {
             }
             0u8
         },
+        .StoreImportInvoice { ubl, book } => {
+            if ubl.len() == 0u64 || book.len() == 0u64 {
+                std.sys.Stdio.eprintln("store-import-invoice error: --ubl and --book are required")
+                return 1u8
+            }
+            let text: str = std.sys.Fs.read_text(ubl) catch {
+                _ => {
+                    std.sys.Stdio.eprintln("store-import-invoice error: cannot read '${echo_arg(ubl)}'")
+                    return 1u8
+                },
+            }
+            let body: str = try {
+                store_import_invoice_text(text, book)?
+            } catch {
+                std.sys.IoError { .. } => {
+                    std.sys.Stdio.eprintln("store-import-invoice error: cannot read or write '${echo_arg(book)}'")
+                    return 1u8
+                },
+                std.Malformed { .. } => {
+                    std.sys.Stdio.eprintln("store-import-invoice error: the document cannot be read as a UBL 2.1 Invoice, or the book file is not a weregild store book in EUR")
+                    return 1u8
+                },
+            }
+            std.sys.Stdio.write_out(body)?
+            0u8
+        },
         .Credit { out, invoice, number, amount, gross, pdf } => {
             let credit_amount: weregild.money.Money<weregild.currency.EUR> = match parse_eur(amount) {
                 .Some(m) => m,
@@ -2217,4 +2250,47 @@ priv fn credit_status_label(status: weregild.credit.CreditStatus) -> str {
         weregild.credit.CreditStatus.Issued => "Issued",
         weregild.credit.CreditStatus.Void => "Void",
     }
+}
+
+/// Parses a UBL 2.1 `Invoice` document and adopts it as the current invoice of the store
+/// book at `book_path`: an existing book keeps its number sequence counter and applied-key
+/// journal (`InvoiceBook.rebind`), a path with no book yet starts a fresh
+/// `InvoiceBook.new`. The book is written with `weregild.store.save_book` and the
+/// confirmation line carries the invoice number, the sequence counter and the journal size
+/// (WER-02, WER-22, WER-26, WER-41).
+priv fn store_import_invoice_text(text: str, book_path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let read: weregild.einvoice.ImportedInvoice<weregild.currency.EUR> = try {
+        weregild.einvoice.parse_ubl(text, move weregild.currency.EUR {})?
+    } catch {
+        weregild.einvoice.UblError.NotUbl => fail std.Malformed { at: 0u64 },
+        weregild.einvoice.UblError.BadXml => fail std.Malformed { at: 0u64 },
+        weregild.einvoice.UblError.DuplicateElement => fail std.Malformed { at: 0u64 },
+        weregild.einvoice.UblError.BadIssueDate => fail std.Malformed { at: 0u64 },
+        weregild.einvoice.UblError.MissingNumber => fail std.Malformed { at: 0u64 },
+        weregild.einvoice.UblError.UnsupportedEntity => fail std.Malformed { at: 0u64 },
+        weregild.einvoice.UblError.TooLarge => fail std.Malformed { at: 0u64 },
+        weregild.einvoice.UblError.MissingCurrency => fail std.Malformed { at: 0u64 },
+        weregild.einvoice.UblError.CurrencyMismatch => fail std.Malformed { at: 0u64 },
+        weregild.einvoice.UblError.MissingParty => fail std.Malformed { at: 0u64 },
+        weregild.einvoice.UblError.MissingLineField => fail std.Malformed { at: 0u64 },
+        weregild.einvoice.UblError.BadQuantity => fail std.Malformed { at: 0u64 },
+        weregild.einvoice.UblError.BadAmount => fail std.Malformed { at: 0u64 },
+        weregild.einvoice.UblError.BadTaxRate => fail std.Malformed { at: 0u64 },
+        weregild.einvoice.UblError.UnsupportedTaxCategory => fail std.Malformed { at: 0u64 },
+        weregild.einvoice.UblError.NoLines => fail std.Malformed { at: 0u64 },
+        weregild.einvoice.UblError.AmountMismatch => fail std.Malformed { at: 0u64 },
+        weregild.einvoice.UblError.UnsupportedElement => fail std.Malformed { at: 0u64 },
+        decimal.InvalidScale { .. } => fail std.Malformed { at: 0u64 },
+        std.Overflow { .. } => fail std.Malformed { at: 0u64 },
+    }
+    let exists: bool = std.sys.Fs.exists(book_path)?
+    let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = match exists {
+        true => {
+            let loaded: weregild.invoice.InvoiceBook<weregild.currency.EUR> = weregild.store.load_book(book_path, move weregild.currency.EUR {})?
+            loaded.rebind(read.invoice)
+        }
+        false => weregild.invoice.InvoiceBook.new(read.invoice),
+    }
+    weregild.store.save_book(book_path, book)?
+    "book: adopted ${echo_arg(book.current().number)} sequence=${book.sequence()} applied=${book.applied_count()} in ${echo_arg(book_path)}\n"
 }

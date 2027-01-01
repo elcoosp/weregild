@@ -201,6 +201,12 @@ check "store-show-credit-note refuses an invoice file" 1 "not a weregild store c
 check "store-save-credit-note refuses an invoice document" 1 "cannot be read as a UBL 2.1 CreditNote" store-save-credit-note --ubl "$WORK/einvoice.xml" --out "$WORK/note2.wg"
 check "store-save-credit-note requires its paths" 1 "--ubl and --out are required" store-save-credit-note
 check "store-show-credit-note requires a file" 1 "--file is required" store-show-credit-note
+check "store-import-invoice adopts a ubl invoice into a book" 0 "book: adopted INV/2026 & <x> sequence=0 applied=0" store-import-invoice --ubl "$WORK/einvoice.xml" --book "$WORK/book.wg"
+check_text_file "store-import-invoice book section" "@book" "$WORK/book.wg"
+check_text_file "store-import-invoice book current line" "CURRENT" "$WORK/book.wg"
+check "store-import-invoice refuses a credit note document" 1 "cannot be read as a UBL 2.1 Invoice" store-import-invoice --ubl "$WORK/note.xml" --book "$WORK/book.wg"
+check "store-import-invoice refuses a file that is not a book" 1 "is not a weregild store book" store-import-invoice --ubl "$WORK/einvoice.xml" --book "$WORK/stored.wg"
+check "store-import-invoice requires its paths" 1 "--ubl and --book are required" store-import-invoice
 check "credit prints the outstanding balance" 0 "credit: invoice=INV-2026-001 credited=EUR 24.00 outstanding=EUR 148.80" credit
 check "credit writes the ledger json" 0 "wrote credit ledger JSON" credit --out "$WORK/credit.json"
 check_text_file "credit json carries the view" '"credited":{"schema":1,"currency":"EUR","amount":"24.00"}' "$WORK/credit.json"

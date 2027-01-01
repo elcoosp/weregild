@@ -18,14 +18,14 @@ Toolchain: `export PATH="$HOME/.blood/bin:$PATH"` (Blood 0.0.30); z3 at `/opt/ho
 ```
 blood check            -> ok
 blood lint             -> 0 findings
-blood test             -> 936 passed, 0 failed
+blood test             -> 937 passed, 0 failed
 blood run weregild.gates.main -- weregild                     -> G0 no-float OK (74 files)
-blood run weregild.gates.main -- --inv-map <9 members>        -> OK (936 tests scanned)
+blood run weregild.gates.main -- --inv-map <9 members>        -> OK (937 tests scanned)
 blood run weregild.gates.main -- --api-coverage weregild      -> OK (228/228)
 blood run weregild.gates.main -- --trap-audit                 -> OK (295 sites, 295 allowlisted)
 blood run weregild.gates.main -- --doc-counts                 -> OK (quoted counts match the tree)
 sh proof/smt/run.sh                                           -> files=41 checks=275 failed=0
-bash tools/cli_adversarial.sh <cli-binary>                    -> 133 passed, 0 failed
+bash tools/cli_adversarial.sh <cli-binary>                    -> 139 passed, 0 failed
 ```
 
 Use an isolated db dir per lane: `blood --db /tmp/wg-<lane>-db ...`.
@@ -96,6 +96,14 @@ currency, line count, exact totals) or the wire JSON. 5 CLI tests, 8 new adversa
 (number, credited invoice number, status, lines in the `@invoice` line-row shape); the CLI
 gains `store-save-credit-note --ubl PATH --out PATH` and `store-show-credit-note --file PATH
 [--json] [--out PATH]`. 3 tests (2 store, 1 CLI), 8 new adversarial cases (133/133), tests 936.
+
+## Wave 110 — `store-import-invoice`: adopt a UBL invoice into a store book (WER-41, WER-26, WER-02)
+
+`weregild store-import-invoice --ubl PATH --book PATH` parses the UBL invoice and adopts it
+as the book's current invoice: an existing book keeps its sequence counter and applied-key
+journal (`InvoiceBook.rebind`), a fresh path starts `InvoiceBook.new`; the book is written
+with `save_book` and the command prints `book: adopted INV-… sequence=N applied=M in PATH`.
+1 CLI test, 6 new adversarial cases (139/139), tests 937.
 
 ## Next candidates, in order of expected value
 

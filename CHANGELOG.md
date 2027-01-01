@@ -33,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Credit-note persistence**: `weregild.store.save_credit_note` / `load_credit_note` write
   and read a `@note` section (number, credited invoice number, status, lines), with
   `weregild store-save-credit-note` and `weregild store-show-credit-note` over them.
+- **`weregild store-import-invoice --ubl PATH --book PATH`**: adopts an imported UBL
+  invoice as the current invoice of a store book, keeping an existing book's number
+  sequence counter and applied-key journal (`InvoiceBook.rebind`) or starting a fresh one.
 
 ## [0.1.1] - 2027-01-01
 
