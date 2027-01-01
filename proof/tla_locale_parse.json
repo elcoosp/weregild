@@ -1,0 +1,43 @@
+{
+  "gate": "TLA-LOCALE-PARSE",
+  "content": "TLA+ model of weregild locale-aware amount parsing (WER-32) over five finite locales (en-US, fr-FR, de-CH, hi-IN, ar-EG), two currencies (EUR 2, KWD 3) and 75 finite token strings: accepted values exact against an independent oracle, non-ASCII Arabic-Indic/Extended Arabic-Indic/Devanagari/fullwidth digits and the Arabic decimal separator normalised value-preservingly, malformed Latin/Indian grouping and mixed separator kinds rejected, one leading or trailing own-currency marker stripped, foreign and repeated markers rejected, empty/sign-only inputs rejected, and non-zero sub-minor digits refused Inexact, with bad-grouping-accepted, foreign-marker-accepted, repeated-marker-accepted, wrong-digits-accepted, sub-minor-rounds, oracle-non-identity and trim-regressed mutants",
+  "date": "2027-01-01",
+  "toolchain": "0.0.29",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-32"],
+  "evidence": {
+    "gate": "tools/tla_locale_parse.sh (exit 0; 8 configs)",
+    "model": "specs/weregild_locale_parse.tla",
+    "configs": [
+      "specs/weregild_locale_parse.cfg",
+      "specs/weregild_locale_parse-mutant-bad-grouping-accepted.cfg",
+      "specs/weregild_locale_parse-mutant-foreign-marker-accepted.cfg",
+      "specs/weregild_locale_parse-mutant-repeated-marker-accepted.cfg",
+      "specs/weregild_locale_parse-mutant-wrong-digits-accepted.cfg",
+      "specs/weregild_locale_parse-mutant-sub-minor-rounds.cfg",
+      "specs/weregild_locale_parse-mutant-oracle-non-identity.cfg",
+      "specs/weregild_locale_parse-mutant-trim-regressed.cfg"
+    ],
+    "main": "No error has been found; 751 states generated, 750 distinct states found",
+    "mutants": "bad-grouping-accepted (2/2), foreign-marker-accepted (256/256), repeated-marker-accepted (411/411), wrong-digits-accepted (681/681), sub-minor-rounds (181/181), oracle-non-identity (1/1) and trim-regressed (312/312) all violate Inv (TLC exit 12)",
+    "oracle": "OracleClassify independently trims, strips one marker, normalises, splits, validates group lengths from a collected group-length list with separate Latin and Indian rules, computes the value from explicit positional weights and checks extra fraction digits individually; mutant-oracle-non-identity proves the oracle is not an identity copy",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
+    "docs": "docs/TLA_LOCALE_PARSE.md",
+    "artifacts": [
+      "specs/weregild_locale_parse.tla",
+      "specs/weregild_locale_parse.cfg",
+      "specs/weregild_locale_parse-mutant-bad-grouping-accepted.cfg",
+      "specs/weregild_locale_parse-mutant-foreign-marker-accepted.cfg",
+      "specs/weregild_locale_parse-mutant-repeated-marker-accepted.cfg",
+      "specs/weregild_locale_parse-mutant-wrong-digits-accepted.cfg",
+      "specs/weregild_locale_parse-mutant-sub-minor-rounds.cfg",
+      "specs/weregild_locale_parse-mutant-oracle-non-identity.cfg",
+      "specs/weregild_locale_parse-mutant-trim-regressed.cfg",
+      "tools/tla_locale_parse.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_LOCALE_PARSE.md"
+    ],
+    "fixed_defects": []
+  }
+}
