@@ -223,6 +223,42 @@ pub fn bench_store_statement_roundtrip(mut b: std.perf.Bencher) -> u64 {
     }
 }
 
+priv fn bh_settled_journal() -> weregild.SettledJournal {
+    let empty: weregild.SettledJournal = weregild.SettledJournal {
+        reconciliation: weregild.Reconciliation { settlements: Vec.new<weregild.Settlement>(), unapplied_minor: 0i64 },
+        fees: Vec.new<weregild.FeeRecord>(),
+    }
+    let payments: Vec<weregild.Payment<weregild.currency.EUR>> = Vec.new<weregild.Payment<weregild.currency.EUR>>()
+    payments.push(weregild.Payment.new("2026-01-05", bh_eur("97.10"), "INV-A"))
+    payments.push(weregild.Payment.new("2026-01-06", bh_eur("50.00"), "INV-B"))
+    let invoices: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    let inv_a: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("INV-A", move weregild.currency.EUR {}).add_line(bh_line("services", "1", "100.00", 0u32)) ?? weregild.invoice.Invoice.new("BROKEN", move weregild.currency.EUR {})
+    invoices.push(inv_a.issue() ?? inv_a)
+    let inv_b: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("INV-B", move weregild.currency.EUR {}).add_line(bh_line("services", "1", "50.00", 0u32)) ?? weregild.invoice.Invoice.new("BROKEN", move weregild.currency.EUR {})
+    invoices.push(inv_b.issue() ?? inv_b)
+    let sched: weregild.FeeSchedule = weregild.FeeSchedule { bps: 290u32, floor_minor: 0i64 }
+    try {
+        weregild.settle_fees(payments, invoices, sched, .HalfEven, move weregild.currency.EUR {})?
+    } catch {
+        std.Malformed { .. } => empty,
+        decimal.InvalidScale { .. } => empty,
+        std.Overflow { .. } => empty,
+        std.DivByZero => empty,
+    }
+}
+
+// Settlement statement of a SettledJournal built once via weregild.settle_fees.
+// INV-id: WER-38, WER-34
+pub fn bench_billing_settlement_statement(mut b: std.perf.Bencher) -> u64 {
+    let journal = bh_settled_journal()
+    let last: u64 = 0u64
+    while b.step() {
+        let text = weregild.billing.settlement_statement_text(journal)
+        last = text.len()
+    }
+    last
+}
+
 pub fn bench_audit_verify_100(mut b: std.perf.Bencher) -> u64 {
     let log = weregild.AuditLog.new()
     let i: u64 = 0u64
