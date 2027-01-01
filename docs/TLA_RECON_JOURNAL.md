@@ -30,8 +30,10 @@ tamper kinds plus none, and four prior kinds (`none`, `absent`, `gross-mismatch`
 
 The independent oracle never calls an implementation predicate: `ORowPaid` folds the prior
 settlement rows, `OracleResume` computes the seeded capacities and the reference-first
-allocation by direct arithmetic, and `OracleLoad` re-derives the accepted document
-conditions with set quantifiers. `LoadOracleAgreement` and `ResumeOracleAgreement` compare
+allocation by direct arithmetic, `OracleLoad` re-derives the accepted document conditions
+with set quantifiers, and `PriorOracle` independently re-derives prior validity so
+`TamperedPriorRejected` compares resume acceptance against the oracle rather than against its
+own validation predicate. `LoadOracleAgreement` and `ResumeOracleAgreement` compare
 the implementation against the oracle, and the `mutant-oracle-non-identity` config shows the
 oracle is not an identity copy.
 
@@ -43,6 +45,7 @@ oracle is not an identity copy.
 | `specs/weregild_recon_journal-mutant-duplicate-row-accepted.cfg` | mutant: load accepts duplicate rows — must fail |
 | `specs/weregild_recon_journal-mutant-count-mismatch-accepted.cfg` | mutant: load accepts a count mismatch — must fail |
 | `specs/weregild_recon_journal-mutant-outstanding-mismatch-accepted.cfg` | mutant: load accepts outstanding /= gross - paid — must fail |
+| `specs/weregild_recon_journal-mutant-duplicate-prior-accepted.cfg` | mutant: resume accepts a duplicate prior row — must fail |
 | `specs/weregild_recon_journal-mutant-resume-overwrites-paid.cfg` | mutant: resume ignores the prior paid seed — must fail |
 | `specs/weregild_recon_journal-mutant-roundtrip-mismatch.cfg` | mutant: load corrupts the reloaded unapplied total — must fail |
 | `specs/weregild_recon_journal-mutant-oracle-non-identity.cfg` | mutant: the independent oracle is off by one — must fail |
@@ -70,7 +73,8 @@ and the `inv.toml` WER-35 mechanism note citing the model and the gate.
 - `LoadedRowsBound`: every accepted loaded row has `0 <= paid <= gross` and
   `outstanding = gross - paid`.
 - `LoadOracleAgreement`: load acceptance agrees with the independent document oracle.
-- `TamperedPriorRejected`: every inconsistent prior is refused.
+- `TamperedPriorRejected`: resume acceptance equals the independent `PriorOracle`, so every
+  inconsistent prior is refused.
 - `ResumeSeedsPaid`: a resumable journal keeps the prior paid amount before applying the new
   payment.
 - `ResumePaidBounds`: `0 <= resumed paid <= gross` on every invoice.
@@ -89,6 +93,7 @@ and the `inv.toml` WER-35 mechanism note citing the model and the gate.
 | `weregild_recon_journal-mutant-duplicate-row-accepted.cfg` | `Inv` violated (expected) | 3751 / 3751 |
 | `weregild_recon_journal-mutant-count-mismatch-accepted.cfg` | `Inv` violated (expected) | 2251 / 2251 |
 | `weregild_recon_journal-mutant-outstanding-mismatch-accepted.cfg` | `Inv` violated (expected) | 1501 / 1501 |
+| `weregild_recon_journal-mutant-duplicate-prior-accepted.cfg` | `Inv` violated (expected) | 16051 / 16051 |
 | `weregild_recon_journal-mutant-resume-overwrites-paid.cfg` | `Inv` violated (expected) | 302 / 302 |
 | `weregild_recon_journal-mutant-roundtrip-mismatch.cfg` | `Inv` violated (expected) | 1 / 1 |
 | `weregild_recon_journal-mutant-oracle-non-identity.cfg` | `Inv` violated (expected) | 301 / 301 |

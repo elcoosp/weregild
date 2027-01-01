@@ -7,7 +7,7 @@
   "status": "green",
   "inv_ids": ["WER-35"],
   "evidence": {
-    "gate": "tools/tla_recon_journal.sh (exit 0; 8 configs)",
+    "gate": "tools/tla_recon_journal.sh (exit 0; 9 configs)",
     "model": "specs/weregild_recon_journal.tla",
     "configs": [
       "specs/weregild_recon_journal.cfg",
@@ -15,13 +15,14 @@
       "specs/weregild_recon_journal-mutant-duplicate-row-accepted.cfg",
       "specs/weregild_recon_journal-mutant-count-mismatch-accepted.cfg",
       "specs/weregild_recon_journal-mutant-outstanding-mismatch-accepted.cfg",
+      "specs/weregild_recon_journal-mutant-duplicate-prior-accepted.cfg",
       "specs/weregild_recon_journal-mutant-resume-overwrites-paid.cfg",
       "specs/weregild_recon_journal-mutant-roundtrip-mismatch.cfg",
       "specs/weregild_recon_journal-mutant-oracle-non-identity.cfg"
     ],
     "main": "No error has been found; 21001 states generated, 21000 distinct states found",
-    "mutants": "tampered-paid-accepted (5/5), duplicate-row-accepted (3751/3751), count-mismatch-accepted (2251/2251), outstanding-mismatch-accepted (1501/1501), resume-overwrites-paid (302/302), roundtrip-mismatch (1/1) and oracle-non-identity (301/301) all violate Inv (TLC exit 12)",
-    "oracle": "independent prior fold (ORowPaid), direct-arithmetic reference-first resume oracle (OracleResume) and set-quantified document oracle (OracleLoad) never call the implementation predicates; mutant-oracle-non-identity proves the oracle is not an identity copy",
+    "mutants": "tampered-paid-accepted (5/5), duplicate-row-accepted (3751/3751), count-mismatch-accepted (2251/2251), outstanding-mismatch-accepted (1501/1501), duplicate-prior-accepted (16051/16051), resume-overwrites-paid (302/302), roundtrip-mismatch (1/1) and oracle-non-identity (301/301) all violate Inv (TLC exit 12)",
+    "oracle": "independent prior fold (ORowPaid), direct-arithmetic reference-first resume oracle (OracleResume), set-quantified document oracle (OracleLoad) and set-quantified prior-validity oracle (PriorOracle) never call the implementation predicates; mutant-oracle-non-identity proves the oracle is not an identity copy and mutant-duplicate-prior-accepted proves prior acceptance is checked against the independent oracle",
     "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
     "docs": "docs/TLA_RECON_JOURNAL.md",
     "artifacts": [
@@ -31,6 +32,7 @@
       "specs/weregild_recon_journal-mutant-duplicate-row-accepted.cfg",
       "specs/weregild_recon_journal-mutant-count-mismatch-accepted.cfg",
       "specs/weregild_recon_journal-mutant-outstanding-mismatch-accepted.cfg",
+      "specs/weregild_recon_journal-mutant-duplicate-prior-accepted.cfg",
       "specs/weregild_recon_journal-mutant-resume-overwrites-paid.cfg",
       "specs/weregild_recon_journal-mutant-roundtrip-mismatch.cfg",
       "specs/weregild_recon_journal-mutant-oracle-non-identity.cfg",

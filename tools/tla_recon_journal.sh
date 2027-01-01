@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tools/tla_recon_journal.sh — TLC gate for specs/weregild_recon_journal.tla.
 #
-# Runs eight configs with the pinned sTLA+ TLC (no JVM):
+# Runs nine configs with the pinned sTLA+ TLC (no JVM):
 #   main                                  reconciliation journal persistence and resume
 #                                         invariants (save/load exact roundtrip,
 #                                         tampered/foreign documents rejected,
@@ -13,6 +13,7 @@
 #   mutant-duplicate-row-accepted         load accepts duplicate settlement rows: must fail;
 #   mutant-count-mismatch-accepted        load accepts a count disagreeing with rows: must fail;
 #   mutant-outstanding-mismatch-accepted  load accepts outstanding /= gross - paid: must fail;
+#   mutant-duplicate-prior-accepted       resume accepts a duplicate prior row: must fail;
 #   mutant-resume-overwrites-paid         resume ignores the prior paid seed: must fail;
 #   mutant-roundtrip-mismatch             load corrupts the reloaded unapplied total: must fail;
 #   mutant-oracle-non-identity            the independent oracle is off by one: must fail.
@@ -154,8 +155,8 @@ selftest_guards
 
 shopt -s nullglob
 CONFIGS=("$CFG_DIR"/weregild_recon_journal*.cfg)
-if [[ "${#CONFIGS[@]}" -lt 8 ]]; then
-  fail "expected at least 8 recon-journal configs, found ${#CONFIGS[@]} (zero work is a failure)"
+if [[ "${#CONFIGS[@]}" -lt 9 ]]; then
+  fail "expected at least 9 recon-journal configs, found ${#CONFIGS[@]} (zero work is a failure)"
 fi
 
 require_invariant "weregild_recon_journal.cfg"
@@ -183,8 +184,9 @@ check_mutant "weregild_recon_journal-mutant-tampered-paid-accepted.cfg" mutant_t
 check_mutant "weregild_recon_journal-mutant-duplicate-row-accepted.cfg" mutant_duplicate_row_accepted "mutant-duplicate-row-accepted"
 check_mutant "weregild_recon_journal-mutant-count-mismatch-accepted.cfg" mutant_count_mismatch_accepted "mutant-count-mismatch-accepted"
 check_mutant "weregild_recon_journal-mutant-outstanding-mismatch-accepted.cfg" mutant_outstanding_mismatch_accepted "mutant-outstanding-mismatch-accepted"
+check_mutant "weregild_recon_journal-mutant-duplicate-prior-accepted.cfg" mutant_duplicate_prior_accepted "mutant-duplicate-prior-accepted"
 check_mutant "weregild_recon_journal-mutant-resume-overwrites-paid.cfg" mutant_resume_overwrites_paid "mutant-resume-overwrites-paid"
 check_mutant "weregild_recon_journal-mutant-roundtrip-mismatch.cfg" mutant_roundtrip_mismatch "mutant-roundtrip-mismatch"
 check_mutant "weregild_recon_journal-mutant-oracle-non-identity.cfg" mutant_oracle_non_identity "mutant-oracle-non-identity"
 
-echo "tla gate: OK (8 configs, model $MODEL)"
+echo "tla gate: OK (9 configs, model $MODEL)"

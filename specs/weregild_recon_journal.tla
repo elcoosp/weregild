@@ -50,7 +50,9 @@
     LoadedRowsBound         : every accepted loaded row has 0 <= paid <= gross
                               and outstanding = gross - paid
     LoadOracleAgreement     : load acceptance agrees with the oracle
-    TamperedPriorRejected   : every inconsistent prior is refused
+    TamperedPriorRejected   : resume acceptance agrees with the independent
+                              prior-validity oracle (every inconsistent prior
+                              is refused)
     ResumeSeedsPaid         : a resumable journal keeps the prior paid amount
                               before applying the new payment
     ResumePaidBounds        : 0 <= resumed paid <= gross on every invoice
@@ -65,6 +67,7 @@
     DuplicateAccepted            : load accepts duplicate settlement rows
     CountMismatchAccepted        : load accepts a count disagreeing with rows
     OutstandingMismatchAccepted  : load accepts outstanding /= gross - paid
+    DuplicatePriorAccepted       : resume accepts a duplicate prior row
     ResumeOverwritesPaid         : resume ignores the prior paid seed
     RoundtripMismatch            : load corrupts the reloaded unapplied total
     WrongOracle                  : the independent oracle is off by one
@@ -76,6 +79,7 @@ CONSTANTS
   DuplicateAccepted,
   CountMismatchAccepted,
   OutstandingMismatchAccepted,
+  DuplicatePriorAccepted,
   ResumeOverwritesPaid,
   RoundtripMismatch,
   WrongOracle
@@ -221,7 +225,19 @@ ResumeValid(inp) ==
           /\ rows[i].number \in InvoiceNumbers
           /\ rows[i].gross = GrossOf(rows[i].number)
           /\ 0 <= rows[i].paid /\ rows[i].paid <= rows[i].gross
-     /\ UniqueRows(rows)
+     /\ (DuplicatePriorAccepted \/ UniqueRows(rows))
+
+(* Independent prior-validity oracle: set-quantified over the prior rows and
+   separate from ResumeValid so a validation regression cannot be masked. *)
+PriorOracle(inp) ==
+  LET rows == PriorRows(inp)
+  IN /\ inp.amount > 0
+     /\ \A r \in {rows[i] : i \in 1..Len(rows)} :
+          /\ r.number \in InvoiceNumbers
+          /\ r.gross = GrossOf(r.number)
+          /\ 0 <= r.paid /\ r.paid <= r.gross
+     /\ \A i, j \in 1..Len(rows) :
+          (i /= j) => rows[i].number /= rows[j].number
 
 ImplSeed(inp, n) ==
   IF ResumeOverwritesPaid THEN 0 ELSE PriorPaidFor(inp, n)
@@ -393,7 +409,7 @@ LoadOracleAgreement ==
   loadOk = OracleLoad(Doc(Inp))
 
 TamperedPriorRejected ==
-  resumedOk = ResumeValid(Inp)
+  resumedOk = PriorOracle(Inp)
 
 ResumeSeedsPaid ==
   resumedOk =>
