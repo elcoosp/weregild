@@ -68,7 +68,9 @@ Benchmarks are recorded as interleaved ABBA ratios in `docs/PERF.md` against
   release-gate job at step 51 on a stale benchmark checksum
   (`CHECKSUM_MISMATCH weregild.bench.bench_billing_run baseline expected=1384 got=1458`,
   the PDF VAT breakdown rows wave 102 added). `bench/baseline.json` was refreshed from the
-  wave-104 tree (`docs/PERF.md` §"Wave 104"). The local 53-step gate remains the record of
-  truth: it, not the hosted run, is what the numbers above are measured from.
+  wave-104 tree (`docs/PERF.md` §"Wave 104") and the next run `53141318692` on that fix
+  (`328dcf1`) is green in both jobs (release gate 53 steps, SMT campaign). The local
+  53-step gate remains the record of truth: it, not the hosted run, is what the numbers
+  above are measured from.
 - `docs/LIMITS.md` lists what weregild does not claim — the ones a release reader should
   know first are repeated in the README and in the `v0.1.1` release notes.
