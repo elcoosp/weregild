@@ -1,0 +1,41 @@
+{
+  "gate": "TLA-RECONCILE-MATCH",
+  "content": "TLA+ model of weregild bank-statement reconciliation matching (WER-33) over four finite invoices A, B, C, D and two payments: exact reference-and-amount match preferred over a unique amount match, ambiguous and unknown payments unmatched, only Issued invoices settled and each invoice settled at most once, checked against an independent set-based oracle and a second deterministic scan order",
+  "date": "2027-01-01",
+  "toolchain": "0.0.29",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-33"],
+  "evidence": {
+    "gate": "tools/tla_reconcile_match.sh (exit 0; 7 configs)",
+    "model": "specs/weregild_reconcile_match.tla",
+    "configs": [
+      "specs/weregild_reconcile_match.cfg",
+      "specs/weregild_reconcile_match-mutant-amount-preferred-over-ref.cfg",
+      "specs/weregild_reconcile_match-mutant-duplicate-invoice-settled.cfg",
+      "specs/weregild_reconcile_match-mutant-ambiguous-accepted.cfg",
+      "specs/weregild_reconcile_match-mutant-unknown-matched.cfg",
+      "specs/weregild_reconcile_match-mutant-non-issued-settled.cfg",
+      "specs/weregild_reconcile_match-mutant-oracle-non-identity.cfg"
+    ],
+    "main": "No error has been found; 901 states generated, 900 distinct states found",
+    "mutants": "amount-preferred-over-ref (1/1), duplicate-invoice-settled (1/1), ambiguous-accepted (9/9), unknown-matched (41/41), non-issued-settled (22/22) and oracle-non-identity (1/1) all violate Inv (TLC exit 12)",
+    "oracle": "independent set-quantified candidate sets (OracleExactSet, OracleAmountSet), exact-then-unique-amount OracleChoose and a reverse-scan AltResult never call the implementation predicates; mutant-oracle-non-identity proves the oracle is not an identity copy",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
+    "docs": "docs/TLA_RECONCILE_MATCH.md",
+    "artifacts": [
+      "specs/weregild_reconcile_match.tla",
+      "specs/weregild_reconcile_match.cfg",
+      "specs/weregild_reconcile_match-mutant-amount-preferred-over-ref.cfg",
+      "specs/weregild_reconcile_match-mutant-duplicate-invoice-settled.cfg",
+      "specs/weregild_reconcile_match-mutant-ambiguous-accepted.cfg",
+      "specs/weregild_reconcile_match-mutant-unknown-matched.cfg",
+      "specs/weregild_reconcile_match-mutant-non-issued-settled.cfg",
+      "specs/weregild_reconcile_match-mutant-oracle-non-identity.cfg",
+      "tools/tla_reconcile_match.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_RECONCILE_MATCH.md"
+    ],
+    "fixed_defects": []
+  }
+}
