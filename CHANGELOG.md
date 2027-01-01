@@ -1103,3 +1103,7 @@ Two parallel lanes, integrated:
   `specs/weregild_settlement.tla` alongside its proof artifact.
 - Totals after the merge: 835 tests, 40 invariants (32 T3, 32 proven, 30 hashed artifacts),
   API coverage 212/212, trap audit 188/188, SMT 38 files / 258 checks, G0 70 files.
+- Review fix: `decode_reconciliation` now checks duplicate invoice numbers through a
+  `std.Set<str>` instead of a nested scan, so a 20 000-settlement journal decodes in linear
+  time (a large-journal regression test was added). TLA+ ageing-buckets model merged
+  (`WER-40`, 7 configs); the release gate is now 25 steps with thirteen TLA+ models.
