@@ -165,8 +165,8 @@ bash tools/ci.sh --db /tmp/wg-ci-db --with-bench --with-cli
 ```
 
 Last full run (2027-01-01, wave 94, Blood 0.0.29, `--with-cli`, bench compare skipped):
-`PASS: weregild release gate (49 steps)` — check, lint, 908 tests, G0 no-float (73 files),
-INV-id, API coverage 220/220, trap audit 237/237, doc counts, SMT 40/269, the thirty-seven TLA+
+`PASS: weregild release gate (50 steps)` — check, lint, 908 tests, G0 no-float (73 files),
+INV-id, API coverage 220/220, trap audit 237/237, doc counts, SMT 40/269, the thirty-eight TLA+
 gates (idempotency, credit ledger, settlement, billing run, refund, lifecycle, usage
 idempotency, audit chain, allocation, VAT table, proration, store lock, ageing, fee
 settlement, cross-currency settlement, reconciliation journal, reconciliation matching,

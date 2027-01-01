@@ -63,8 +63,8 @@ below describes `main`, so shipping the current tree means a fresh tag (recommen
 
 - [x] `check` — 10 workspace members ok.
 - [x] `lint` — 0 findings.
-- [x] `test` — 908 tests passed, 0 failed; `bash tools/ci.sh --with-cli` runs 49 steps
-      and prints `PASS: weregild release gate (49 steps)` on the `main` tree at `dd31d01`
+- [x] `test` — 908 tests passed, 0 failed; `bash tools/ci.sh --with-cli` runs 50 steps
+      and prints `PASS: weregild release gate (50 steps)` on the `main` tree at `f24d6b2`
       (wave 92 run, log `/tmp/wg-ci-92b.log` on the build host).
 - [x] Trap-audit gate (`--trap-audit`) — 237 sites, 237 allowlisted, 0 unreviewed, 0 stale.
 - [x] G0 no-float gate — `blood run weregild.gates.main -- weregild` green (73 files
@@ -72,7 +72,7 @@ below describes `main`, so shipping the current tree means a fresh tag (recommen
 - [x] INV-id gate (`--inv-map` over all 9 members) — 908 tests scanned, 0 missing.
 - [x] API-coverage gate (`--api-coverage weregild`) — 220/220 mapped, 0 uncovered,
       0 stale.
-- [x] TLA+ models — 37 gates (`tools/tla_*.sh`, all wired as `run_step` entries in
+- [x] TLA+ models — 38 gates (`tools/tla_*.sh`, all wired as `run_step` entries in
       `tools/ci.sh`), every config reaching its expected verdict; one `docs/TLA_*.md` per
       model, starting with idempotency, credit ledger, settlement and billing run.
 - [x] SMT proofs — `sh proof/smt/run.sh`, 40 files / 269 checks, 0 failures, all
