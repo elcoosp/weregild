@@ -9,7 +9,7 @@
 #
 # Requires Blood 0.0.29 on PATH (or in $HOME/.blood/bin), z3 for proof/smt/run.sh and
 # tools/tla_idempotency.sh, tools/tla_credit_ledger.sh, tools/tla_settlement.sh,
-# tools/tla_billing_run.sh, tools/tla_refund.sh, tools/tla_lifecycle.sh, tools/tla_usage_idempotency.sh, tools/tla_audit_chain.sh, tools/tla_allocation.sh, tools/tla_vat.sh, tools/tla_proration.sh, tools/tla_store_lock.sh, tools/tla_ageing.sh, tools/tla_fee.sh, tools/tla_fx_settle.sh, tools/tla_recon_journal.sh, tools/tla_reconcile_match.sh (sTLA+ TLC pinned by the Captain).
+# tools/tla_billing_run.sh, tools/tla_refund.sh, tools/tla_lifecycle.sh, tools/tla_usage_idempotency.sh, tools/tla_audit_chain.sh, tools/tla_allocation.sh, tools/tla_vat.sh, tools/tla_proration.sh, tools/tla_store_lock.sh, tools/tla_ageing.sh, tools/tla_fee.sh, tools/tla_fx_settle.sh, tools/tla_recon_journal.sh, tools/tla_reconcile_match.sh, tools/tla_credit_conservation.sh (sTLA+ TLC pinned by the Captain).
 
 # tools/tla_billing_run.sh, tools/tla_refund.sh, tools/tla_lifecycle.sh, tools/tla_usage_idempotency.sh, tools/tla_audit_chain.sh, tools/tla_allocation.sh, tools/tla_vat.sh, tools/tla_proration.sh, tools/tla_store_lock.sh, tools/tla_ageing.sh, tools/tla_fx_settle.sh (sTLA+ TLC pinned by the Captain).
 set -euo pipefail
@@ -109,6 +109,7 @@ run_step "doc-counts gate" "${BLOOD[@]}" run weregild.gates.main -- --doc-counts
 run_step "SMT proofs" sh proof/smt/run.sh
 run_step "TLA+ idempotency model" bash tools/tla_idempotency.sh
 run_step "TLA+ credit-ledger model" bash tools/tla_credit_ledger.sh
+run_step "TLA+ credit conservation model" bash tools/tla_credit_conservation.sh
 run_step "TLA+ settlement model" bash tools/tla_settlement.sh
 run_step "TLA+ billing-run model" bash tools/tla_billing_run.sh
 run_step "TLA+ refund model" bash tools/tla_refund.sh
