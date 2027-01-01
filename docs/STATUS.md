@@ -50,9 +50,9 @@ cancelled).
 | G-TLA-FX-SETTLE | TLA+ cross-currency settlement model: single-rounding conversion and settlement bounds against an independent oracle (8 configs; `docs/TLA_FX_SETTLE.md`) | pass |
 | G-TLA-RECON-JOURNAL | TLA+ reconciliation journal model: resume, prior validation and journal invariants (9 configs; `docs/TLA_RECON_JOURNAL.md`) | pass |
 | G-TLA-RECONCILIATION-MATCH | TLA+ reconciliation matching model: payment to invoice matching, uniqueness and unapplied money (7 configs; `docs/TLA_RECONCILE_MATCH.md`) | pass |
-| G-TLA-INVOICE-NUMBER | TLA+ invoice numbering model: gap-free sequence and format (9 configs; `docs/TLA_INVOICE_NUMBER.md`) | pass |
 | G-TLA-CREDIT-CONSERVATION | TLA+ credit conservation model: credited bounds and journal invariants (7 configs; `docs/TLA_CREDIT_CONSERVATION.md`) | pass |
 | G-TLA-STORE-ATOMIC | TLA+ store atomic save model: write-then-rename atomicity and crash points (7 configs; `docs/TLA_STORE_ATOMIC.md`) | pass |
+| G-TLA-MONEY-SCALE | TLA+ Money minor-unit scale model: stored scale equals currency minor units, exact parse/format/arithmetic and mismatch rejection against an independent oracle (7 configs; `docs/TLA_MONEY_SCALE.md`) | pass |
 
 ## Test totals
 
