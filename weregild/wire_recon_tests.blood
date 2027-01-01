@@ -27,7 +27,7 @@ priv fn wr_recorded(json: str) -> bool {
 }
 
 priv fn wr_two_invoice_json() -> str {
-    "{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":10000,\"paid_minor\":4000,\"outstanding_minor\":6000},{\"number\":\"INV-2\",\"gross_minor\":5000,\"paid_minor\":5000,\"outstanding_minor\":0}],\"unapplied_minor\":250}"
+    "{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":10000,\"paid_minor\":4000,\"outstanding_minor\":6000},{\"number\":\"INV-2\",\"gross_minor\":5000,\"paid_minor\":5000,\"outstanding_minor\":0}],\"unapplied_minor\":250}"
 }
 
 test "reconciliation wire round-trips a two-invoice journal byte-identically" {
@@ -52,7 +52,7 @@ test "reconciliation wire round-trips the settle output" {
     let invoices: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
     let recon: weregild.Reconciliation = weregild.settle(Vec.new<weregild.Payment<weregild.currency.EUR>>(), invoices) ?? weregild.Reconciliation { settlements: Vec.new<weregild.Settlement>(), unapplied_minor: -1i64 }
     let json = weregild.wire.encode_reconciliation(recon)
-    assert json == "{\"settlements\":[],\"unapplied_minor\":0}"
+    assert json == "{\"schema\":1,\"settlements\":[],\"unapplied_minor\":0}"
     let back = weregild.wire.decode_reconciliation(json) ?? weregild.Reconciliation { settlements: Vec.new<weregild.Settlement>(), unapplied_minor: -1i64 }
     assert back.settlements.len() == 0u64
     assert back.unapplied_minor == 0i64
@@ -61,27 +61,27 @@ test "reconciliation wire round-trips the settle output" {
 
 test "reconciliation wire decode refuses an empty or duplicate settlement number" {
     // INV-id: WER-34
-    assert wr_refused("{\"settlements\":[{\"number\":\"\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0}")
-    assert wr_refused("{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100},{\"number\":\"INV-1\",\"gross_minor\":200,\"paid_minor\":0,\"outstanding_minor\":200}],\"unapplied_minor\":0}")
+    assert wr_refused("{\"schema\":1,\"settlements\":[{\"number\":\"\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0}")
+    assert wr_refused("{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100},{\"number\":\"INV-1\",\"gross_minor\":200,\"paid_minor\":0,\"outstanding_minor\":200}],\"unapplied_minor\":0}")
 }
 
 test "reconciliation wire decode refuses negative amounts and paid above gross" {
     // INV-id: WER-34
     // Negative gross (paid zero, outstanding matching a zero gross so only the sign fires).
-    assert wr_refused("{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":-100,\"paid_minor\":0,\"outstanding_minor\":-100}],\"unapplied_minor\":0}")
+    assert wr_refused("{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":-100,\"paid_minor\":0,\"outstanding_minor\":-100}],\"unapplied_minor\":0}")
     // Negative paid.
-    assert wr_refused("{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":-1,\"outstanding_minor\":101}],\"unapplied_minor\":0}")
+    assert wr_refused("{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":-1,\"outstanding_minor\":101}],\"unapplied_minor\":0}")
     // Paid above gross (outstanding arithmetic still consistent at -1).
-    assert wr_refused("{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":101,\"outstanding_minor\":-1}],\"unapplied_minor\":0}")
-    assert wr_refused("{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":101,\"outstanding_minor\":0}],\"unapplied_minor\":0}")
+    assert wr_refused("{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":101,\"outstanding_minor\":-1}],\"unapplied_minor\":0}")
+    assert wr_refused("{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":101,\"outstanding_minor\":0}],\"unapplied_minor\":0}")
     // Negative unapplied_minor.
-    assert wr_refused("{\"settlements\":[],\"unapplied_minor\":-1}")
+    assert wr_refused("{\"schema\":1,\"settlements\":[],\"unapplied_minor\":-1}")
 }
 
 test "reconciliation wire decode refuses outstanding that is not gross minus paid" {
     // INV-id: WER-34, WER-38
-    assert wr_refused("{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":10000,\"paid_minor\":4000,\"outstanding_minor\":5000}],\"unapplied_minor\":0}")
-    assert wr_refused("{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":10000,\"paid_minor\":4000,\"outstanding_minor\":7000}],\"unapplied_minor\":0}")
+    assert wr_refused("{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":10000,\"paid_minor\":4000,\"outstanding_minor\":5000}],\"unapplied_minor\":0}")
+    assert wr_refused("{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":10000,\"paid_minor\":4000,\"outstanding_minor\":7000}],\"unapplied_minor\":0}")
 }
 
 test "reconciliation wire decode refuses missing extra and wrongly typed fields" {
@@ -90,18 +90,18 @@ test "reconciliation wire decode refuses missing extra and wrongly typed fields"
         "",
         "{",
         "[]",
-        "{\"settlements\":[]}",
-        "{\"unapplied_minor\":0}",
-        "{\"settlements\":[{\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0}",
-        "{\"settlements\":[{\"number\":\"INV-1\",\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0}",
-        "{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"outstanding_minor\":100}],\"unapplied_minor\":0}",
-        "{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0}],\"unapplied_minor\":0}",
-        "{\"settlements\":[{\"number\":1,\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0}",
-        "{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":\"100\",\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0}",
-        "{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100,\"extra\":1}],\"unapplied_minor\":0}",
-        "{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":\"0\"}",
-        "{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0,\"extra\":1}",
-        "{\"settlements\":{},\"unapplied_minor\":0}"
+        "{\"schema\":1,\"settlements\":[]}",
+        "{\"schema\":1,\"unapplied_minor\":0}",
+        "{\"schema\":1,\"settlements\":[{\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0}",
+        "{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0}",
+        "{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"outstanding_minor\":100}],\"unapplied_minor\":0}",
+        "{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0}],\"unapplied_minor\":0}",
+        "{\"schema\":1,\"settlements\":[{\"number\":1,\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0}",
+        "{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":\"100\",\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0}",
+        "{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100,\"extra\":1}],\"unapplied_minor\":0}",
+        "{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":\"0\"}",
+        "{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0,\"extra\":1}",
+        "{\"schema\":1,\"settlements\":{},\"unapplied_minor\":0}"
     ]
     for text in bad {
         try {
@@ -116,14 +116,14 @@ test "reconciliation wire decode refuses missing extra and wrongly typed fields"
 
 test "reconciliation wire decode accepts a fully paid and an over-free journal" {
     // INV-id: WER-34, WER-38
-    assert wr_recorded("{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":0,\"paid_minor\":0,\"outstanding_minor\":0}],\"unapplied_minor\":0}")
-    assert wr_recorded("{\"settlements\":[],\"unapplied_minor\":12345}")
+    assert wr_recorded("{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":0,\"paid_minor\":0,\"outstanding_minor\":0}],\"unapplied_minor\":0}")
+    assert wr_recorded("{\"schema\":1,\"settlements\":[],\"unapplied_minor\":12345}")
 }
 
 test "reconciliation wire decodes a large journal in linear time and still refuses a duplicate" {
     // INV-id: WER-34
     let n: u64 = 20000u64
-    let text: str = "{\"settlements\":["
+    let text: str = "{\"schema\":1,\"settlements\":["
     let i: u64 = 0u64
     while i < n {
         if i > 0u64 {
@@ -136,6 +136,30 @@ test "reconciliation wire decodes a large journal in linear time and still refus
     let back = weregild.wire.decode_reconciliation(json) ?? weregild.Reconciliation { settlements: Vec.new<weregild.Settlement>(), unapplied_minor: -1i64 }
     assert back.settlements.len() == n
     assert back.settlements[n - 1u64].number == "INV-19999"
-    let dup: str = "{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100},{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0}"
+    let dup: str = "{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100},{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0}"
     assert wr_refused(dup)
+}
+
+priv fn wr_version_malformed(json: str) -> bool {
+    try {
+        let _ = weregild.wire.decode_reconciliation(json)?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+        std.json.Bad { .. } => false,
+    }
+}
+
+test "reconciliation wire decode refuses a missing non-integer or unknown schema version" {
+    // INV-id: WER-34, WER-38
+    // Missing schema in a document that otherwise decodes.
+    assert wr_version_malformed("{\"settlements\":[],\"unapplied_minor\":0}")
+    // A string schema is not the integer version.
+    assert wr_version_malformed("{\"schema\":\"1\",\"settlements\":[],\"unapplied_minor\":0}")
+    // Unknown versions: one below, zero, one above.
+    assert wr_version_malformed("{\"schema\":-1,\"settlements\":[],\"unapplied_minor\":0}")
+    assert wr_version_malformed("{\"schema\":0,\"settlements\":[],\"unapplied_minor\":0}")
+    assert wr_version_malformed("{\"schema\":2,\"settlements\":[],\"unapplied_minor\":0}")
+    // Version 1 is the only accepted schema.
+    assert wr_recorded("{\"schema\":1,\"settlements\":[],\"unapplied_minor\":0}")
 }

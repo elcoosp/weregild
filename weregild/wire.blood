@@ -14,9 +14,14 @@ namespace weregild.wire
 //   credit ledger: {"seq":0,"credited":[{"invoice_number":"INV-000001","gross":<money>,"credited":<money>}],"journal":[{"key":"...","note":<credit note>}]}
 //   usage event: {"id":"...","metric":"...","quantity":"3.50","at":1700000000}
 //   audit entry: {"seq":0,"prev":"<64 hex>","hash":"<64 hex>","payload_hash":"<64 hex>"}
-//   aging report: {"as_of":"2026-06-01","buckets":[{"label":"current","count":0,"outstanding_minor":0},...],"total_minor":0}
-//   reconciliation: {"settlements":[{"number":"INV-1","gross_minor":10000,"paid_minor":4000,"outstanding_minor":6000}],"unapplied_minor":0}
-//   settled journal: {"settlements":[...],"unapplied_minor":0,"fees":[{"invoice_number":"INV-1","fee_minor":30}]}
+//   aging report: {"schema":1,"as_of":"2026-06-01","buckets":[{"label":"current","count":0,"outstanding_minor":0},...],"total_minor":0}
+//   reconciliation: {"schema":1,"settlements":[{"number":"INV-1","gross_minor":10000,"paid_minor":4000,"outstanding_minor":6000}],"unapplied_minor":0}
+//   settled journal: {"schema":1,"settlements":[...],"unapplied_minor":0,"fees":[{"invoice_number":"INV-1","fee_minor":30}]}
+//
+// The aging report, reconciliation and settled journal carry the top-level `"schema":1`
+// field as their first key; `decode_*` refuses a document that omits it, gives it a
+// non-integer value or names any other version with `std.Malformed` (breaking wire
+// change, docs/LIMITS.md section 12).
 //
 // `amount` always carries exactly the currency's minor-unit digits when encoded. Decoding
 // accepts a shorter exact fractional part (padded with zeros) and refuses digits beyond the
@@ -32,6 +37,26 @@ pub const MAX_DECODE_BYTES: u64 = 4194304u64
 
 priv fn decode_size_ok(json: str) -> bool {
     json.len() <= MAX_DECODE_BYTES
+}
+
+/// Wire schema version carried by the newest documents (`docs/LIMITS.md` section 12).
+priv const WIRE_SCHEMA_TEXT: str = "1"
+
+/// The `"schema":1` field every versioned encoder writes first.
+priv fn schema_field() -> Option<std.json.Value> {
+    .Some(.Number { value: std.json.Number { text: WIRE_SCHEMA_TEXT } })
+}
+
+/// True only for the integer schema version this module writes; an absent field, a
+/// non-number (a string "1" included) and any other version are all refused.
+priv fn schema_ok(field: Option<std.json.Value>) -> bool {
+    match field {
+        .Some(found) => match found {
+            .Number { value } => value.text == WIRE_SCHEMA_TEXT,
+            _ => false,
+        },
+        .None => false,
+    }
 }
 
 /// Semantic validation failure of a wire payload. JSON syntax errors surface as
@@ -153,6 +178,7 @@ priv struct AgingBucketJson {
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
 priv struct AgingReportJson {
+    schema: Option<std.json.Value>
     as_of: str
     buckets: Vec<AgingBucketJson>
     total_minor: i64
@@ -595,8 +621,8 @@ priv fn aging_label_at(index: u64) -> str {
 }
 
 /// Encodes an ageing report as
-/// `{"as_of":"2026-06-01","buckets":[{"label":"current","count":0,"outstanding_minor":0},...],"total_minor":0}`
-/// with the five buckets in their fixed order.
+/// `{"schema":1,"as_of":"2026-06-01","buckets":[{"label":"current","count":0,"outstanding_minor":0},...],"total_minor":0}`
+/// with the schema version first and the five buckets in their fixed order.
 pub fn encode_aging_report(report: weregild.AgingReport) -> str
     ensures { r => r.starts_with("{") && r.ends_with("}") } {
     let buckets: Vec<AgingBucketJson> = Vec.with_capacity<AgingBucketJson>(report.buckets.len())
@@ -604,6 +630,7 @@ pub fn encode_aging_report(report: weregild.AgingReport) -> str
         buckets.push(AgingBucketJson { label: b.label.clone(), count: b.count, outstanding_minor: b.outstanding_minor })
     }
     let body = AgingReportJson {
+        schema: schema_field(),
         as_of: report.as_of.clone(),
         buckets: buckets,
         total_minor: report.total_minor,
@@ -615,12 +642,17 @@ pub fn encode_aging_report(report: weregild.AgingReport) -> str
 /// `as_of`, a bucket label that is unknown, duplicated or out of the fixed order, a negative
 /// `outstanding_minor` or `total_minor`, a bucket sum that differs from `total_minor`, a
 /// missing `buckets` entry or any missing/extra field. Missing or wrongly typed fields and
-/// an impossible count fail `std.json.Bad`.
+/// an impossible count fail `std.json.Bad`. The document must carry the integer
+/// `"schema":1` field first: a missing schema, a non-integer schema (a string "1"
+/// included) and any unknown version (0, -1, 2, ...) fail `std.Malformed`.
 pub fn decode_aging_report(json: str) -> weregild.AgingReport fails { std.json.Bad, std.Malformed } {
     if !decode_size_ok(json) {
         fail std.Malformed { at: 0u64 }
     }
     let parsed: AgingReportJson = std.json.decode<AgingReportJson>(json)?
+    if !schema_ok(parsed.schema) {
+        fail std.Malformed { at: 0u64 }
+    }
     let _ = weregild.days_past_due(parsed.as_of, parsed.as_of)?
     if parsed.total_minor < 0i64 {
         fail std.Malformed { at: 0u64 }
@@ -668,13 +700,14 @@ priv struct SettlementJson {
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
 priv struct ReconciliationJson {
+    schema: Option<std.json.Value>
     settlements: Vec<SettlementJson>
     unapplied_minor: i64
 }
 
 /// Encodes a settlement journal as
-/// `{"settlements":[{"number":"INV-1","gross_minor":10000,"paid_minor":4000,"outstanding_minor":6000}],"unapplied_minor":0}`
-/// with settlements in input order.
+/// `{"schema":1,"settlements":[{"number":"INV-1","gross_minor":10000,"paid_minor":4000,"outstanding_minor":6000}],"unapplied_minor":0}`
+/// with the schema version first and settlements in input order.
 pub fn encode_reconciliation(recon: weregild.Reconciliation) -> str
     ensures { r => r.starts_with("{") && r.ends_with("}") } {
     let settlements: Vec<SettlementJson> = Vec.with_capacity<SettlementJson>(recon.settlements.len())
@@ -686,7 +719,7 @@ pub fn encode_reconciliation(recon: weregild.Reconciliation) -> str
             outstanding_minor: st.outstanding_minor,
         })
     }
-    let body = ReconciliationJson { settlements, unapplied_minor: recon.unapplied_minor }
+    let body = ReconciliationJson { schema: schema_field(), settlements, unapplied_minor: recon.unapplied_minor }
     std.json.encode(body)
 }
 
@@ -694,11 +727,17 @@ pub fn encode_reconciliation(recon: weregild.Reconciliation) -> str
 /// (`WER-34`, `WER-38`): a non-unique or empty settlement number, a negative gross, paid
 /// or unapplied amount, a paid amount above the gross, an outstanding amount that is not
 /// `gross_minor - paid_minor`, a missing/extra field or a wrong type. Round trip is exact.
+/// The document must carry the integer `"schema":1` field first: a missing schema, a
+/// non-integer schema (a string "1" included) and any unknown version (0, -1, 2, ...)
+/// fail `std.Malformed`.
 pub fn decode_reconciliation(json: str) -> weregild.Reconciliation fails { std.json.Bad, std.Malformed } {
     if !decode_size_ok(json) {
         fail std.Malformed { at: 0u64 }
     }
     let parsed: ReconciliationJson = std.json.decode<ReconciliationJson>(json)?
+    if !schema_ok(parsed.schema) {
+        fail std.Malformed { at: 0u64 }
+    }
     if parsed.unapplied_minor < 0i64 {
         fail std.Malformed { at: 0u64 }
     }
@@ -738,14 +777,16 @@ priv struct FeeRecordJson {
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
 priv struct SettledJournalJson {
+    schema: Option<std.json.Value>
     settlements: Vec<SettlementJson>
     unapplied_minor: i64
     fees: Vec<FeeRecordJson>
 }
 
 /// Encodes a settled journal as
-/// `{"settlements":[{"number":"INV-1","gross_minor":10000,"paid_minor":4000,"outstanding_minor":6000}],"unapplied_minor":0,"fees":[{"invoice_number":"INV-1","fee_minor":30}]}`
-/// with settlements in input order and one fee record per entry in `fees`.
+/// `{"schema":1,"settlements":[{"number":"INV-1","gross_minor":10000,"paid_minor":4000,"outstanding_minor":6000}],"unapplied_minor":0,"fees":[{"invoice_number":"INV-1","fee_minor":30}]}`
+/// with the schema version first, settlements in input order and one fee record per
+/// entry in `fees`.
 pub fn encode_settled_journal(j: weregild.SettledJournal) -> str
     ensures { r => r.starts_with("{") && r.ends_with("}") } {
     let settlements: Vec<SettlementJson> = Vec.with_capacity<SettlementJson>(j.reconciliation.settlements.len())
@@ -765,6 +806,7 @@ pub fn encode_settled_journal(j: weregild.SettledJournal) -> str
         })
     }
     let body = SettledJournalJson {
+        schema: schema_field(),
         settlements,
         unapplied_minor: j.reconciliation.unapplied_minor,
         fees,
@@ -777,13 +819,18 @@ pub fn encode_settled_journal(j: weregild.SettledJournal) -> str
 /// unique number, a non-negative gross, `0 <= paid <= gross`, an outstanding amount equal
 /// to `gross_minor - paid_minor`, a non-negative unapplied amount), a negative fee, an
 /// empty or duplicate fee invoice number, a fee naming an invoice absent from the
-/// settlements, an input over 4 MiB, or a missing/extra field or wrong type. The
-/// duplicate checks use `std.Set` so decoding stays linear. Round trip is exact.
+/// settlements, an input over 4 MiB, or a missing/extra field or wrong type, and a
+/// missing, non-integer or unknown `"schema"` version (0, -1, 2, ...), which fails
+/// `std.Malformed`. The duplicate checks use `std.Set` so decoding stays linear. Round
+/// trip is exact.
 pub fn decode_settled_journal(json: str) -> weregild.SettledJournal fails { std.json.Bad, std.Malformed } {
     if !decode_size_ok(json) {
         fail std.Malformed { at: 0u64 }
     }
     let parsed: SettledJournalJson = std.json.decode<SettledJournalJson>(json)?
+    if !schema_ok(parsed.schema) {
+        fail std.Malformed { at: 0u64 }
+    }
     if parsed.unapplied_minor < 0i64 {
         fail std.Malformed { at: 0u64 }
     }

@@ -229,14 +229,25 @@ display names; format uses ISO codes, not symbols. Formatting is not locale-awar
 anything beyond currency (no plural rules, no date formatting). Custom currencies with
 `minor_units > 4` do not format correctly through the glotte fraction cap.
 
-## 12. Wire JSON: 4 MiB decode cap, unauthenticated, no schema version
+## 12. Wire JSON: 4 MiB decode cap, unauthenticated, schema version 1 on the newest documents
 
 - Every public decoder rejects inputs larger than `weregild.wire.MAX_DECODE_BYTES`
   (4 MiB = 4,194,304 bytes) with `std.Malformed`.
 - `encode_*` is **uncapped**: a caller can encode a document that `decode_*` will refuse.
   Split or stream documents over 4 MiB at the application boundary.
-- Wire JSON is syntactic, not authenticated or encrypted; it carries no signature/MAC and
-  no schema version. An encoded document can be edited to any valid value of the same type.
+- The ageing report, reconciliation, settled journal and statement documents carry a
+  top-level `"schema":1` integer as their **first** key (`encode_aging_report`,
+  `encode_reconciliation`, `encode_settled_journal`, `encode_statement`), and their
+  decoders require it: a document without the field that would otherwise decode, a
+  non-integer schema (a string `"1"` included) and any unknown version (`0`, `-1`, `2`,
+  ...) fail `std.Malformed`. This is a **breaking wire change**: documents written before
+  the field existed are now refused, so re-encode them through the current encoders rather
+  than feeding them to the decoders. The remaining documents (money, line item, totals,
+  invoice, book, credit note, credit ledger, usage event, audit entry) are unchanged and
+  still carry no schema version.
+- Wire JSON is syntactic, not authenticated or encrypted; it carries no signature/MAC even
+  with the schema version, so an encoded document can be edited to any valid value of the
+  same type. The version only pins the field set and order, not integrity or provenance.
 - The codecs validate currency, status, scale and types strictly (`deny_unknown_fields`,
   sub-minor digits refused, no silent rounding), but business invariants (idempotency keys,
   totals) must be checked after decoding.

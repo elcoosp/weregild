@@ -431,16 +431,38 @@ pub fn settlement_statement_text(journal: weregild.SettledJournal) -> str {
     out
 }
 
-/// JSON wire form of a statement (`WER-34`, `WER-40`): the same five fields as
-/// `StatementDoc`, in fixed order, with escaped strings carried verbatim.
+/// JSON wire form of a statement (`WER-34`, `WER-40`): the `"schema":1` version field
+/// first, then the same five fields as `StatementDoc`, in fixed order, with escaped
+/// strings carried verbatim.
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
 priv struct StatementJson {
+    schema: Option<std.json.Value>
     customer: str
     as_of: str
     currency: str
     lines: Vec<str>
     totals: Vec<str>
+}
+
+/// Statement wire schema version (`docs/LIMITS.md` section 12).
+priv const STATEMENT_SCHEMA_TEXT: str = "1"
+
+/// The `"schema":1` field every statement document carries first.
+priv fn statement_schema_field() -> Option<std.json.Value> {
+    .Some(.Number { value: std.json.Number { text: STATEMENT_SCHEMA_TEXT } })
+}
+
+/// True only for the integer statement schema version this module writes; an absent
+/// field, a non-number (a string "1" included) and any other version are refused.
+priv fn statement_schema_ok(field: Option<std.json.Value>) -> bool {
+    match field {
+        .Some(found) => match found {
+            .Number { value } => value.text == STATEMENT_SCHEMA_TEXT,
+            _ => false,
+        },
+        .None => false,
+    }
 }
 
 priv fn statement_plain_ok(text: str) -> bool {
@@ -458,11 +480,13 @@ priv fn statement_currency_ok(code: str) -> bool {
 }
 
 /// Encodes a customer statement as
-/// `{"customer":"...","as_of":"YYYY-MM-DD","currency":"EUR","lines":[...],"totals":[...]}`,
-/// carrying every field exactly as the document holds it (WER-34, WER-40).
+/// `{"schema":1,"customer":"...","as_of":"YYYY-MM-DD","currency":"EUR","lines":[...],"totals":[...]}`,
+/// carrying the schema version first and every field exactly as the document holds it
+/// (WER-34, WER-40).
 pub fn encode_statement(doc: StatementDoc) -> str
     ensures { r => r.starts_with("{") && r.ends_with("}") } {
     let body = StatementJson {
+        schema: statement_schema_field(),
         customer: doc.customer.clone(),
         as_of: doc.as_of.clone(),
         currency: doc.currency.clone(),
@@ -474,14 +498,18 @@ pub fn encode_statement(doc: StatementDoc) -> str
 
 /// Decodes the JSON wire form of a statement into `StatementDoc`. A document over 4 MiB,
 /// an empty or over-200-byte customer, a control character in the customer or in a line,
-/// a malformed `as_of` date and an unknown currency code fail `std.Malformed`; malformed
-/// JSON, a missing or extra field and a wrong field type fail `std.json.Bad` (WER-34,
-/// WER-40).
+/// a malformed `as_of` date, an unknown currency code, a missing, non-integer (a string
+/// "1" included) or unknown `"schema"` version (0, -1, 2, ...) fail `std.Malformed`;
+/// malformed JSON, a missing or extra field and a wrong field type fail `std.json.Bad`
+/// (WER-34, WER-40).
 pub fn decode_statement(json: str) -> StatementDoc fails { std.json.Bad, std.Malformed } {
     if json.len() > weregild.wire.MAX_DECODE_BYTES {
         fail std.Malformed { at: 0u64 }
     }
     let parsed: StatementJson = std.json.decode<StatementJson>(json)?
+    if !statement_schema_ok(parsed.schema) {
+        fail std.Malformed { at: 0u64 }
+    }
     if !statement_text_ok(parsed.customer, STATEMENT_CUSTOMER_MAX) {
         fail std.Malformed { at: 0u64 }
     }

@@ -27,7 +27,7 @@ priv fn ws_empty_journal() -> weregild.SettledJournal {
 }
 
 priv fn ws_two_json() -> str {
-    "{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":10000,\"paid_minor\":4000,\"outstanding_minor\":6000},{\"number\":\"INV-2\",\"gross_minor\":5000,\"paid_minor\":5000,\"outstanding_minor\":0}],\"unapplied_minor\":250,\"fees\":[{\"invoice_number\":\"INV-1\",\"fee_minor\":30},{\"invoice_number\":\"INV-2\",\"fee_minor\":15}]}"
+    "{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":10000,\"paid_minor\":4000,\"outstanding_minor\":6000},{\"number\":\"INV-2\",\"gross_minor\":5000,\"paid_minor\":5000,\"outstanding_minor\":0}],\"unapplied_minor\":250,\"fees\":[{\"invoice_number\":\"INV-1\",\"fee_minor\":30},{\"invoice_number\":\"INV-2\",\"fee_minor\":15}]}"
 }
 
 priv fn ws_eur(minor: i64) -> weregild.money.Money<weregild.currency.EUR> {
@@ -60,7 +60,7 @@ test "settled journal wire round-trips the empty settle_fees output" {
     let invoices: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
     let journal: weregild.SettledJournal = weregild.settle_fees(Vec.new<weregild.Payment<weregild.currency.EUR>>(), invoices, weregild.FeeSchedule { bps: 0u32, floor_minor: 0i64 }, .HalfEven, move weregild.currency.EUR {}) ?? ws_empty_journal()
     let json = weregild.wire.encode_settled_journal(journal)
-    assert json == "{\"settlements\":[],\"unapplied_minor\":0,\"fees\":[]}"
+    assert json == "{\"schema\":1,\"settlements\":[],\"unapplied_minor\":0,\"fees\":[]}"
     let back = weregild.wire.decode_settled_journal(json) ?? ws_empty_journal()
     assert back.reconciliation.settlements.len() == 0u64
     assert back.reconciliation.unapplied_minor == 0i64
@@ -90,32 +90,32 @@ test "settled journal wire round-trips settle_fees with a recorded fee" {
 test "settled journal wire decode refuses every settlement rule violation" {
     // INV-id: WER-34
     // Empty settlement number.
-    assert ws_refused("{\"settlements\":[{\"number\":\"\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0,\"fees\":[]}")
+    assert ws_refused("{\"schema\":1,\"settlements\":[{\"number\":\"\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0,\"fees\":[]}")
     // Duplicate settlement number.
-    assert ws_refused("{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100},{\"number\":\"INV-1\",\"gross_minor\":200,\"paid_minor\":0,\"outstanding_minor\":200}],\"unapplied_minor\":0,\"fees\":[]}")
+    assert ws_refused("{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100},{\"number\":\"INV-1\",\"gross_minor\":200,\"paid_minor\":0,\"outstanding_minor\":200}],\"unapplied_minor\":0,\"fees\":[]}")
     // Negative gross.
-    assert ws_refused("{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":-100,\"paid_minor\":0,\"outstanding_minor\":-100}],\"unapplied_minor\":0,\"fees\":[]}")
+    assert ws_refused("{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":-100,\"paid_minor\":0,\"outstanding_minor\":-100}],\"unapplied_minor\":0,\"fees\":[]}")
     // Negative paid.
-    assert ws_refused("{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":-1,\"outstanding_minor\":101}],\"unapplied_minor\":0,\"fees\":[]}")
+    assert ws_refused("{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":-1,\"outstanding_minor\":101}],\"unapplied_minor\":0,\"fees\":[]}")
     // Paid above gross.
-    assert ws_refused("{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":101,\"outstanding_minor\":-1}],\"unapplied_minor\":0,\"fees\":[]}")
-    assert ws_refused("{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":101,\"outstanding_minor\":0}],\"unapplied_minor\":0,\"fees\":[]}")
+    assert ws_refused("{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":101,\"outstanding_minor\":-1}],\"unapplied_minor\":0,\"fees\":[]}")
+    assert ws_refused("{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":101,\"outstanding_minor\":0}],\"unapplied_minor\":0,\"fees\":[]}")
     // Outstanding not equal to gross - paid.
-    assert ws_refused("{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":10000,\"paid_minor\":4000,\"outstanding_minor\":5000}],\"unapplied_minor\":0,\"fees\":[]}")
+    assert ws_refused("{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":10000,\"paid_minor\":4000,\"outstanding_minor\":5000}],\"unapplied_minor\":0,\"fees\":[]}")
     // Negative unapplied_minor.
-    assert ws_refused("{\"settlements\":[],\"unapplied_minor\":-1,\"fees\":[]}")
+    assert ws_refused("{\"schema\":1,\"settlements\":[],\"unapplied_minor\":-1,\"fees\":[]}")
 }
 
 test "settled journal wire decode refuses every fee rule violation" {
     // INV-id: WER-38
     // Negative fee.
-    assert ws_refused("{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":10000,\"paid_minor\":4000,\"outstanding_minor\":6000}],\"unapplied_minor\":0,\"fees\":[{\"invoice_number\":\"INV-1\",\"fee_minor\":-1}]}")
+    assert ws_refused("{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":10000,\"paid_minor\":4000,\"outstanding_minor\":6000}],\"unapplied_minor\":0,\"fees\":[{\"invoice_number\":\"INV-1\",\"fee_minor\":-1}]}")
     // Empty fee invoice number.
-    assert ws_refused("{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":10000,\"paid_minor\":4000,\"outstanding_minor\":6000}],\"unapplied_minor\":0,\"fees\":[{\"invoice_number\":\"\",\"fee_minor\":30}]}")
+    assert ws_refused("{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":10000,\"paid_minor\":4000,\"outstanding_minor\":6000}],\"unapplied_minor\":0,\"fees\":[{\"invoice_number\":\"\",\"fee_minor\":30}]}")
     // Duplicate fee invoice.
-    assert ws_refused("{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":10000,\"paid_minor\":4000,\"outstanding_minor\":6000}],\"unapplied_minor\":0,\"fees\":[{\"invoice_number\":\"INV-1\",\"fee_minor\":30},{\"invoice_number\":\"INV-1\",\"fee_minor\":15}]}")
+    assert ws_refused("{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":10000,\"paid_minor\":4000,\"outstanding_minor\":6000}],\"unapplied_minor\":0,\"fees\":[{\"invoice_number\":\"INV-1\",\"fee_minor\":30},{\"invoice_number\":\"INV-1\",\"fee_minor\":15}]}")
     // Fee naming an invoice absent from the settlements.
-    assert ws_refused("{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":10000,\"paid_minor\":4000,\"outstanding_minor\":6000}],\"unapplied_minor\":0,\"fees\":[{\"invoice_number\":\"INV-2\",\"fee_minor\":30}]}")
+    assert ws_refused("{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":10000,\"paid_minor\":4000,\"outstanding_minor\":6000}],\"unapplied_minor\":0,\"fees\":[{\"invoice_number\":\"INV-2\",\"fee_minor\":30}]}")
 }
 
 test "settled journal wire decode refuses missing extra and wrongly typed fields" {
@@ -124,19 +124,19 @@ test "settled journal wire decode refuses missing extra and wrongly typed fields
         "",
         "{",
         "[]",
-        "{\"settlements\":[],\"unapplied_minor\":0}",
-        "{\"settlements\":[],\"fees\":[]}",
-        "{\"unapplied_minor\":0,\"fees\":[]}",
-        "{\"settlements\":[{\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0,\"fees\":[]}",
-        "{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":\"0\",\"fees\":[]}",
-        "{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":\"100\",\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0,\"fees\":[]}",
-        "{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100,\"extra\":1}],\"unapplied_minor\":0,\"fees\":[]}",
-        "{\"settlements\":[],\"unapplied_minor\":0,\"fees\":[],\"extra\":1}",
-        "{\"settlements\":[],\"unapplied_minor\":0,\"fees\":{}}",
-        "{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0,\"fees\":[{\"invoice_number\":\"INV-1\"}]}",
-        "{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0,\"fees\":[{\"fee_minor\":30}]}",
-        "{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0,\"fees\":[{\"invoice_number\":\"INV-1\",\"fee_minor\":\"30\"}]}",
-        "{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0,\"fees\":[{\"invoice_number\":\"INV-1\",\"fee_minor\":30,\"extra\":1}]}"
+        "{\"schema\":1,\"settlements\":[],\"unapplied_minor\":0}",
+        "{\"schema\":1,\"settlements\":[],\"fees\":[]}",
+        "{\"schema\":1,\"unapplied_minor\":0,\"fees\":[]}",
+        "{\"schema\":1,\"settlements\":[{\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0,\"fees\":[]}",
+        "{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":\"0\",\"fees\":[]}",
+        "{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":\"100\",\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0,\"fees\":[]}",
+        "{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100,\"extra\":1}],\"unapplied_minor\":0,\"fees\":[]}",
+        "{\"schema\":1,\"settlements\":[],\"unapplied_minor\":0,\"fees\":[],\"extra\":1}",
+        "{\"schema\":1,\"settlements\":[],\"unapplied_minor\":0,\"fees\":{}}",
+        "{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0,\"fees\":[{\"invoice_number\":\"INV-1\"}]}",
+        "{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0,\"fees\":[{\"fee_minor\":30}]}",
+        "{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0,\"fees\":[{\"invoice_number\":\"INV-1\",\"fee_minor\":\"30\"}]}",
+        "{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0,\"fees\":[{\"invoice_number\":\"INV-1\",\"fee_minor\":30,\"extra\":1}]}"
     ]
     for text in bad {
         try {
@@ -159,7 +159,7 @@ test "settled journal wire decode refuses a document over the 4 MiB cap" {
         i += 1u64
     }
     let over: str = buf.to_str() ?? ""
-    let json: str = "{\"settlements\":[{\"number\":\"${over}\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0,\"fees\":[]}"
+    let json: str = "{\"schema\":1,\"settlements\":[{\"number\":\"${over}\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0,\"fees\":[]}"
     assert json.len() > 4194304u64
     try {
         let _ = weregild.wire.decode_settled_journal(json)?
@@ -173,7 +173,7 @@ test "settled journal wire decode refuses a document over the 4 MiB cap" {
 test "settled journal wire decodes a large journal in linear time and still refuses a duplicate fee" {
     // INV-id: WER-34, WER-38
     let n: u64 = 20000u64
-    let text: str = "{\"settlements\":["
+    let text: str = "{\"schema\":1,\"settlements\":["
     let fees: str = "],\"unapplied_minor\":0,\"fees\":["
     let i: u64 = 0u64
     while i < n {
@@ -192,6 +192,30 @@ test "settled journal wire decodes a large journal in linear time and still refu
     assert back.fees.len() == n
     assert back.fees[n - 1u64].invoice_number == "INV-19999"
     assert weregild.wire.encode_settled_journal(back) == json
-    let dup_s: str = "{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0,\"fees\":[{\"invoice_number\":\"INV-1\",\"fee_minor\":1},{\"invoice_number\":\"INV-1\",\"fee_minor\":2}]}"
+    let dup_s: str = "{\"schema\":1,\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0,\"fees\":[{\"invoice_number\":\"INV-1\",\"fee_minor\":1},{\"invoice_number\":\"INV-1\",\"fee_minor\":2}]}"
     assert ws_refused(dup_s)
+}
+
+priv fn ws_version_malformed(json: str) -> bool {
+    try {
+        let _ = weregild.wire.decode_settled_journal(json)?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+        std.json.Bad { .. } => false,
+    }
+}
+
+test "settled journal wire decode refuses a missing non-integer or unknown schema version" {
+    // INV-id: WER-34, WER-38
+    // Missing schema in a document that otherwise decodes.
+    assert ws_version_malformed("{\"settlements\":[],\"unapplied_minor\":0,\"fees\":[]}")
+    // A string schema is not the integer version.
+    assert ws_version_malformed("{\"schema\":\"1\",\"settlements\":[],\"unapplied_minor\":0,\"fees\":[]}")
+    // Unknown versions: one below, zero, one above.
+    assert ws_version_malformed("{\"schema\":-1,\"settlements\":[],\"unapplied_minor\":0,\"fees\":[]}")
+    assert ws_version_malformed("{\"schema\":0,\"settlements\":[],\"unapplied_minor\":0,\"fees\":[]}")
+    assert ws_version_malformed("{\"schema\":2,\"settlements\":[],\"unapplied_minor\":0,\"fees\":[]}")
+    // Version 1 is the only accepted schema.
+    assert !ws_refused("{\"schema\":1,\"settlements\":[],\"unapplied_minor\":0,\"fees\":[]}")
 }

@@ -38,7 +38,7 @@ test "cli aging parses csv rows and prints one line per bucket plus a total" {
 test "cli aging --json prints the wire report" {
     // INV-id: WER-40
     let text: str = aging_cli_output(ca_csv(), "2026-06-01", true) ?? ""
-    assert text == "{\"as_of\":\"2026-06-01\",\"buckets\":[{\"label\":\"current\",\"count\":1,\"outstanding_minor\":10000},{\"label\":\"1-30\",\"count\":1,\"outstanding_minor\":4000},{\"label\":\"31-60\",\"count\":1,\"outstanding_minor\":3000},{\"label\":\"61-90\",\"count\":1,\"outstanding_minor\":2000},{\"label\":\"90+\",\"count\":1,\"outstanding_minor\":1000}],\"total_minor\":20000}\n"
+    assert text == "{\"schema\":1,\"as_of\":\"2026-06-01\",\"buckets\":[{\"label\":\"current\",\"count\":1,\"outstanding_minor\":10000},{\"label\":\"1-30\",\"count\":1,\"outstanding_minor\":4000},{\"label\":\"31-60\",\"count\":1,\"outstanding_minor\":3000},{\"label\":\"61-90\",\"count\":1,\"outstanding_minor\":2000},{\"label\":\"90+\",\"count\":1,\"outstanding_minor\":1000}],\"total_minor\":20000}\n"
     let back = weregild.wire.decode_aging_report(text.trim()) ?? weregild.AgingReport { as_of: "", buckets: Vec.new<weregild.AgingBucket>(), total_minor: -1i64 }
     assert back.total_minor == 20000i64
     assert back.buckets.len() == 5u64
