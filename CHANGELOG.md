@@ -1252,3 +1252,21 @@ Two parallel lanes, integrated:
 - Totals after the merge: 901 tests, 40 invariants (32 T3, 32 proven, 30 hashed artifacts),
   API coverage 220/220, trap audit 232/232, SMT 40 files / 269 checks, 51 bench rows, G0 73
   files.
+
+## Wave 91 — wire schema version, documentation consistency sweep, three more TLA models
+
+- **Wire schema version** (`WER-15`, `WER-34`, `WER-38`, `WER-40`): the newest JSON documents
+  — the ageing report, the reconciliation, the settled journal and the statement — now carry
+  `"schema":1` as their first field, and their decoders refuse a missing field, a
+  non-integer value or an unknown version with `std.Malformed`. This is a breaking wire
+  change (documents without the field are refused); `docs/LIMITS.md` §12 and
+  `docs/SECURITY.md` now say the field pins the field set and order, not integrity.
+- **Documentation consistency sweep**: stale pin references (`glotte v0.4.0` → `v0.9.1`,
+  `v0.8.0`, aorte, Blood pins), stale public-function counts (179 → 220), limit statements
+  that later waves closed (fsync, locked writers, per-settlement fees, refund records,
+  statement persistence) and the security threat table were brought in line with the tree.
+- **TLA+ models**: wire round-trip (`WER-15`, 7 configs), Money.parse totality (`WER-08`,
+  7 configs) and locale parsing (`WER-32`, 7 configs); the release gate is now 39 steps with
+  twenty-eight TLA+ models.
+- Totals after the merge: 905 tests, 40 invariants (32 T3, 32 proven, 30 hashed artifacts),
+  API coverage 220/220, trap audit 232/232, SMT 40 files / 269 checks, 51 bench rows.
