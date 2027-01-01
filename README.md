@@ -12,7 +12,7 @@
     <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.1.0-blue?style=flat-square" alt="Version 0.1.0"/></a>
     <a href="LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square" alt="License: MIT OR Apache-2.0"/></a>
     <a href="workspace.blood"><img src="https://img.shields.io/badge/blood-0.0.29-B3122E?style=flat-square" alt="Blood toolchain 0.0.29"/></a>
-    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-855%20passing-brightgreen?style=flat-square" alt="Tests passing"/></a>
+    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-862%20passing-brightgreen?style=flat-square" alt="Tests passing"/></a>
     <a href="CLAIMS.md"><img src="https://img.shields.io/badge/unsafe-0-brightgreen?style=flat-square" alt="Zero unsafe"/></a>
     <a href="inv.toml"><img src="https://img.shields.io/badge/proof-40%20invariants-B3122E?style=flat-square" alt="32 proven invariants"/></a>
   </p>
@@ -62,7 +62,7 @@ replay: pay=REPLAYED applied_keys=2 status=Paid
 proration: 10/30 of EUR 300.00 = EUR 100.00
 usage: api_calls quantity=25.00 tiers=2 [EUR 1.00,EUR 0.75] charge=EUR 1.75 ingest=Accepted/Duplicate/Accepted
 fx: EUR 480.00 -> USD 519.50
-audit: entries=2 verified=true digest=93a19dacdb7229dd1968553a0d3a5489228b86f931e2f038b3ea36ab861fdb27
+audit: entries=2 verified=true digest=93a19dacdb7229dd1968623a0d3a5489228b86f931e2f038b3ea36ab861fdb27
 billing: INV-2026-002 applied=true lines=2 subtotal=EUR 201.75 tax=EUR 40.35 total=EUR 263.10
 pdf: wrote /tmp/wg-example.pdf bytes=1321
 store: reloaded INV-2026-002 status=Issued lines=2 total=EUR 263.10
@@ -176,7 +176,7 @@ sh proof/smt/run.sh                                             # 39 files / 263
 > change before a tagged release.
 
 - Toolchain: Blood 0.0.29 (`workspace.blood`), macOS arm64 in CI.
-- Tests: 855 passing, 0 failing; API coverage 212/212; trap audit 188/188 allowlisted; G0 no-float 70 files; SMT
+- Tests: 862 passing, 0 failing; API coverage 216/216; trap audit 199/199 allowlisted; G0 no-float 71 files; SMT
   39 files / 263 checks unsat; benchmarks 49 rows with `slo.toml` budgets.
 - Honest limits are listed in [docs/LIMITS.md](docs/LIMITS.md) (no `fsync`, keyed digest not
   HMAC for the anchor, allocation proof for n = 2..4 only, locale decimal parsing for ASCII digits

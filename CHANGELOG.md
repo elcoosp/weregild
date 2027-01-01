@@ -1148,3 +1148,19 @@ Two parallel lanes, integrated:
   `budget_ns_billing_render_statement = 27568`).
 - Totals after the merge: 855 tests, 40 invariants (32 T3, 32 proven, 30 hashed artifacts),
   API coverage 212/212, trap audit 188/188, SMT 39 files / 263 checks, 49 bench rows.
+
+## Wave 85 — one currency table, payment-terms date arithmetic
+
+- **Currency codes from one table** (`WER-03`, `WER-18`): `currency.known_code(code)` and
+  `currency.minor_units_of(code)` read the 27 `Currency` markers through a single match arm
+  per marker, so adding a currency is a marker plus one arm. `billing.statement_currency_ok`
+  uses it, and the CLI's `known_currency` (the 14-code FX reference set) now derives from
+  `FxTable.reference().lookup` instead of a hand-written list. 3 new tests.
+- **Payment terms** (`WER-40`): `aging.add_days(date, days)` (signed proleptic-Gregorian day
+  offset built on the existing calendar code; a result outside year 1..9999 fails
+  `std.Malformed`) and `aging.due_date(issue_date, terms_days)`. 4 new test blocks covering
+  month-end, leap-day and year-end shifts, negative offsets, a 400-year round trip against
+  `days_past_due` and out-of-range refusals.
+- Totals after the merge: 862 tests, 40 invariants (32 T3, 32 proven, 30 hashed artifacts),
+  API coverage 216/216, trap audit 199/199, SMT 39 files / 263 checks, 49 bench rows, G0 71
+  files.
