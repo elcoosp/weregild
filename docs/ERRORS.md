@@ -369,9 +369,10 @@ Infallible: `FxTable.reference`, `FxTable.from_date`, `FxTable.date`, `FxTable.l
 | `decode_usage_event` | `{ std.json.Bad, std.Malformed, std.Overflow, decimal.Inexact, weregild.usage.UsageError }` | JSON or exact quantity parse error; `UsageEvent.new` validation (`EmptyId`, `EmptyMetric`, `NonPositiveQuantity`). |
 | `decode_audit_entry` | `{ std.json.Bad, std.Malformed, merkle.Error }` | Oversized input (`> 4 MiB`) is `std.Malformed`; JSON error; digest fields not 64 valid hex digits. |
 | `decode_aging_report` | `{ std.json.Bad, std.Malformed }` | Oversized input (`> 4 MiB`) is `std.Malformed`; JSON syntax/type error or a missing/extra field or a negative count is `std.json.Bad`; a malformed `as_of`, a negative outstanding or total, an unknown/duplicate/reordered bucket label, a bucket sum different from `total_minor` or a wrong bucket count is `std.Malformed`. |
+| `decode_reconciliation` | `{ std.json.Bad, std.Malformed }` | Oversized input (`> 4 MiB`) is `std.Malformed`; JSON syntax/type error or a missing/extra field is `std.json.Bad`; an empty or duplicate settlement number, a negative gross, paid or unapplied amount, a paid amount above the gross or an outstanding amount that is not `gross_minor - paid_minor` is `std.Malformed`. |
 
 Infallible: `encode_money`, `encode_line_item`, `encode_totals`, `encode_invoice`,
-`encode_usage_event`, `encode_audit_entry`, `encode_aging_report` (each carries a `{ ... }` `ensures`).
+`encode_usage_event`, `encode_audit_entry`, `encode_aging_report`, `encode_reconciliation` (each carries a `{ ... }` `ensures`).
 
 ### `weregild.billing`
 

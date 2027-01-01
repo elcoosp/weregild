@@ -15,6 +15,7 @@ namespace weregild.wire
 //   usage event: {"id":"...","metric":"...","quantity":"3.50","at":1700000000}
 //   audit entry: {"seq":0,"prev":"<64 hex>","hash":"<64 hex>","payload_hash":"<64 hex>"}
 //   aging report: {"as_of":"2026-06-01","buckets":[{"label":"current","count":0,"outstanding_minor":0},...],"total_minor":0}
+//   reconciliation: {"settlements":[{"number":"INV-1","gross_minor":10000,"paid_minor":4000,"outstanding_minor":6000}],"unapplied_minor":0}
 //
 // `amount` always carries exactly the currency's minor-unit digits when encoded. Decoding
 // accepts a shorter exact fractional part (padded with zeros) and refuses digits beyond the
@@ -652,4 +653,79 @@ pub fn decode_aging_report(json: str) -> weregild.AgingReport fails { std.json.B
         buckets: buckets,
         total_minor: parsed.total_minor,
     }
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct SettlementJson {
+    number: str
+    gross_minor: i64
+    paid_minor: i64
+    outstanding_minor: i64
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct ReconciliationJson {
+    settlements: Vec<SettlementJson>
+    unapplied_minor: i64
+}
+
+/// Encodes a settlement journal as
+/// `{"settlements":[{"number":"INV-1","gross_minor":10000,"paid_minor":4000,"outstanding_minor":6000}],"unapplied_minor":0}`
+/// with settlements in input order.
+pub fn encode_reconciliation(recon: weregild.Reconciliation) -> str
+    ensures { r => r.starts_with("{") && r.ends_with("}") } {
+    let settlements: Vec<SettlementJson> = Vec.with_capacity<SettlementJson>(recon.settlements.len())
+    for st in recon.settlements {
+        settlements.push(SettlementJson {
+            number: st.number.clone(),
+            gross_minor: st.gross_minor,
+            paid_minor: st.paid_minor,
+            outstanding_minor: st.outstanding_minor,
+        })
+    }
+    let body = ReconciliationJson { settlements, unapplied_minor: recon.unapplied_minor }
+    std.json.encode(body)
+}
+
+/// Decodes a settlement journal, refusing any document the store would refuse
+/// (`WER-34`, `WER-38`): a non-unique or empty settlement number, a negative gross, paid
+/// or unapplied amount, a paid amount above the gross, an outstanding amount that is not
+/// `gross_minor - paid_minor`, a missing/extra field or a wrong type. Round trip is exact.
+pub fn decode_reconciliation(json: str) -> weregild.Reconciliation fails { std.json.Bad, std.Malformed } {
+    if !decode_size_ok(json) {
+        fail std.Malformed { at: 0u64 }
+    }
+    let parsed: ReconciliationJson = std.json.decode<ReconciliationJson>(json)?
+    if parsed.unapplied_minor < 0i64 {
+        fail std.Malformed { at: 0u64 }
+    }
+    let settlements: Vec<weregild.Settlement> = Vec.with_capacity<weregild.Settlement>(parsed.settlements.len())
+    let seen: Vec<str> = Vec.new<str>()
+    for sj in parsed.settlements {
+        let owned: SettlementJson = sj.clone()
+        if owned.number.len() == 0u64 {
+            fail std.Malformed { at: 0u64 }
+        }
+        if owned.gross_minor < 0i64 || owned.paid_minor < 0i64 || owned.paid_minor > owned.gross_minor {
+            fail std.Malformed { at: 0u64 }
+        }
+        if owned.outstanding_minor != owned.gross_minor - owned.paid_minor {
+            fail std.Malformed { at: 0u64 }
+        }
+        for prev in seen {
+            if prev == owned.number {
+                fail std.Malformed { at: 0u64 }
+            }
+        }
+        seen.push(owned.number.clone())
+        settlements.push(weregild.Settlement {
+            number: owned.number,
+            gross_minor: owned.gross_minor,
+            paid_minor: owned.paid_minor,
+            outstanding_minor: owned.outstanding_minor,
+        })
+    }
+    weregild.Reconciliation { settlements, unapplied_minor: parsed.unapplied_minor }
 }

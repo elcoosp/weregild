@@ -946,6 +946,8 @@ document larger than the cap must be split at the application boundary.
 | `pub fn decode_audit_entry(json: str) -> weregild.AuditEntry fails { std.json.Bad, std.Malformed, merkle.Error }` | Decodes an audit entry; digest fields must be 64 valid hex digits; input over 4 MiB fails `std.Malformed`. |
 | `pub fn encode_aging_report(report: weregild.AgingReport) -> str` | Encodes `{"as_of":"2026-06-01","buckets":[{"label":"current","count":0,"outstanding_minor":0},...],"total_minor":0}` with the five buckets in fixed order. |
 | `pub fn decode_aging_report(json: str) -> weregild.AgingReport fails { std.json.Bad, std.Malformed }` | Decodes an ageing report, refusing any document that contradicts WER-40: a malformed `as_of`, an unknown/duplicate/reordered bucket label, a negative outstanding or total, a bucket sum different from `total_minor`, a wrong bucket count, or a missing/extra field. Round trip is exact. |
+| `pub fn encode_reconciliation(recon: weregild.Reconciliation) -> str` | Encodes `{"settlements":[{"number":"INV-1","gross_minor":10000,"paid_minor":4000,"outstanding_minor":6000}],"unapplied_minor":0}` with settlements in input order. |
+| `pub fn decode_reconciliation(json: str) -> weregild.Reconciliation fails { std.json.Bad, std.Malformed }` | Decodes a settlement journal, refusing any document the store would refuse (WER-34, WER-38): an empty or duplicate settlement number, a negative gross/paid/unapplied amount, a paid amount above the gross, an outstanding amount that is not `gross_minor - paid_minor`, a missing/extra field or a wrong type. Round trip is exact. |
 
 ---
 

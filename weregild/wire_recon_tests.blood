@@ -1,0 +1,121 @@
+namespace weregild
+
+// WER-34, WER-38 — JSON wire codec for the settlement journal: encode_reconciliation
+// emits the fixed field order and decode_reconciliation refuses any document the store
+// would refuse (empty or duplicate number, negative gross/paid/unapplied, paid above
+// gross, outstanding not gross - paid, missing or wrongly typed field). Round trip is
+// exact.
+
+priv fn wr_refused(json: str) -> bool {
+    try {
+        let _ = weregild.wire.decode_reconciliation(json)?
+        false
+    } catch {
+        std.json.Bad { .. } => true,
+        std.Malformed { .. } => true,
+    }
+}
+
+priv fn wr_recorded(json: str) -> bool {
+    try {
+        let _ = weregild.wire.decode_reconciliation(json)?
+        true
+    } catch {
+        std.json.Bad { .. } => false,
+        std.Malformed { .. } => false,
+    }
+}
+
+priv fn wr_two_invoice_json() -> str {
+    "{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":10000,\"paid_minor\":4000,\"outstanding_minor\":6000},{\"number\":\"INV-2\",\"gross_minor\":5000,\"paid_minor\":5000,\"outstanding_minor\":0}],\"unapplied_minor\":250}"
+}
+
+test "reconciliation wire round-trips a two-invoice journal byte-identically" {
+    // INV-id: WER-34
+    let json = wr_two_invoice_json()
+    let back = weregild.wire.decode_reconciliation(json) ?? weregild.Reconciliation { settlements: Vec.new<weregild.Settlement>(), unapplied_minor: -1i64 }
+    assert back.settlements.len() == 2u64
+    assert back.settlements[0u64].number == "INV-1"
+    assert back.settlements[0u64].gross_minor == 10000i64
+    assert back.settlements[0u64].paid_minor == 4000i64
+    assert back.settlements[0u64].outstanding_minor == 6000i64
+    assert back.settlements[1u64].number == "INV-2"
+    assert back.settlements[1u64].gross_minor == 5000i64
+    assert back.settlements[1u64].paid_minor == 5000i64
+    assert back.settlements[1u64].outstanding_minor == 0i64
+    assert back.unapplied_minor == 250i64
+    assert weregild.wire.encode_reconciliation(back) == json
+}
+
+test "reconciliation wire round-trips the settle output" {
+    // INV-id: WER-34
+    let invoices: Vec<weregild.invoice.Invoice<weregild.currency.EUR>> = Vec.new<weregild.invoice.Invoice<weregild.currency.EUR>>()
+    let recon: weregild.Reconciliation = weregild.settle(Vec.new<weregild.Payment<weregild.currency.EUR>>(), invoices) ?? weregild.Reconciliation { settlements: Vec.new<weregild.Settlement>(), unapplied_minor: -1i64 }
+    let json = weregild.wire.encode_reconciliation(recon)
+    assert json == "{\"settlements\":[],\"unapplied_minor\":0}"
+    let back = weregild.wire.decode_reconciliation(json) ?? weregild.Reconciliation { settlements: Vec.new<weregild.Settlement>(), unapplied_minor: -1i64 }
+    assert back.settlements.len() == 0u64
+    assert back.unapplied_minor == 0i64
+    assert weregild.wire.encode_reconciliation(back) == json
+}
+
+test "reconciliation wire decode refuses an empty or duplicate settlement number" {
+    // INV-id: WER-34
+    assert wr_refused("{\"settlements\":[{\"number\":\"\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0}")
+    assert wr_refused("{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100},{\"number\":\"INV-1\",\"gross_minor\":200,\"paid_minor\":0,\"outstanding_minor\":200}],\"unapplied_minor\":0}")
+}
+
+test "reconciliation wire decode refuses negative amounts and paid above gross" {
+    // INV-id: WER-34
+    // Negative gross (paid zero, outstanding matching a zero gross so only the sign fires).
+    assert wr_refused("{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":-100,\"paid_minor\":0,\"outstanding_minor\":-100}],\"unapplied_minor\":0}")
+    // Negative paid.
+    assert wr_refused("{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":-1,\"outstanding_minor\":101}],\"unapplied_minor\":0}")
+    // Paid above gross (outstanding arithmetic still consistent at -1).
+    assert wr_refused("{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":101,\"outstanding_minor\":-1}],\"unapplied_minor\":0}")
+    assert wr_refused("{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":101,\"outstanding_minor\":0}],\"unapplied_minor\":0}")
+    // Negative unapplied_minor.
+    assert wr_refused("{\"settlements\":[],\"unapplied_minor\":-1}")
+}
+
+test "reconciliation wire decode refuses outstanding that is not gross minus paid" {
+    // INV-id: WER-34, WER-38
+    assert wr_refused("{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":10000,\"paid_minor\":4000,\"outstanding_minor\":5000}],\"unapplied_minor\":0}")
+    assert wr_refused("{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":10000,\"paid_minor\":4000,\"outstanding_minor\":7000}],\"unapplied_minor\":0}")
+}
+
+test "reconciliation wire decode refuses missing extra and wrongly typed fields" {
+    // INV-id: WER-38
+    let bad: [str] = [
+        "",
+        "{",
+        "[]",
+        "{\"settlements\":[]}",
+        "{\"unapplied_minor\":0}",
+        "{\"settlements\":[{\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0}",
+        "{\"settlements\":[{\"number\":\"INV-1\",\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0}",
+        "{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"outstanding_minor\":100}],\"unapplied_minor\":0}",
+        "{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0}],\"unapplied_minor\":0}",
+        "{\"settlements\":[{\"number\":1,\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0}",
+        "{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":\"100\",\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0}",
+        "{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100,\"extra\":1}],\"unapplied_minor\":0}",
+        "{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":\"0\"}",
+        "{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}],\"unapplied_minor\":0,\"extra\":1}",
+        "{\"settlements\":{},\"unapplied_minor\":0}"
+    ]
+    for text in bad {
+        try {
+            let _ = weregild.wire.decode_reconciliation(text)?
+            assert false
+        } catch {
+            std.json.Bad { .. } => assert true,
+            _ => assert false
+        }
+    }
+}
+
+test "reconciliation wire decode accepts a fully paid and an over-free journal" {
+    // INV-id: WER-34, WER-38
+    assert wr_recorded("{\"settlements\":[{\"number\":\"INV-1\",\"gross_minor\":0,\"paid_minor\":0,\"outstanding_minor\":0}],\"unapplied_minor\":0}")
+    assert wr_recorded("{\"settlements\":[],\"unapplied_minor\":12345}")
+}
