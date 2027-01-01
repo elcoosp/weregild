@@ -126,6 +126,12 @@ budget_ns_store_load_anchor = 2274
 # above are unchanged (never lowered).
 # median 9189.33 ns: render_statement of a two-invoice statement PDF (weregild.billing)
 budget_ns_billing_render_statement = 27568
+# W87 budget (nanoseconds per bench iteration, arm64 Mac mini): ceil(3 x measured median)
+# from the wave-87 lane-B statement store row with --samples 8 --warmup-ms 50 --min-ms 50
+# (load average 75-78 on the shared machine). Existing budgets above are unchanged (never
+# lowered).
+# median 42197.14 ns: save_statement + load_statement of a two-invoice StatementDoc over MemFs (weregild.store)
+budget_ns_store_statement_roundtrip = 126592
 # median 59.51 ns: Money.parse of "1234.56" (weregild.money)
 budget_ns_money_parse = 179
 # median 156.52 ns: Money.write into a reused Bytes buffer (weregild.money)
