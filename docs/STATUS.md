@@ -70,6 +70,7 @@ cancelled).
 | G-TLA-EINVOICE | TLA+ e-invoice XML model: UBL element structure, escaping and amount agreement (15 configs; `docs/TLA_EINVOICE.md`) | pass |
 | G-TLA-TOTALS | TLA+ invoice totals conservation model: subtotal = sum(line net), tax = sum(line tax), total = sum(line gross) = subtotal + tax exactly in minor units, single per-line rounding and no drift loss against an independent oracle (7 configs; `docs/TLA_TOTALS.md`) | pass |
 | G-TLA-ANCHOR | TLA+ external audit anchor model: verify iff root+size+keyed mac match, rollback/extension/rewrite/wrong-key rejected against an independent oracle (9 configs; `docs/TLA_ANCHOR.md`) | pass |
+| G-TLA-INV-SCANNER | TLA+ INV-id scanner model: title/preceding/body id counting, dedup and near-miss rejection against an independent line-level oracle (8 configs; `docs/TLA_INV_SCANNER.md`) | pass |
 
 ## Test totals
 
