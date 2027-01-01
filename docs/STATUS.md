@@ -38,6 +38,7 @@ cancelled).
 | G-TLA-BILLING | TLA+ billing run model: conservation, replay identity, failed-run no-record and distinct invoice keys (6 configs; `docs/TLA_BILLING_RUN.md`) | pass |
 | G-TLA-REFUND | TLA+ refund ledger model: conservation, paid monotonicity, refund bound, record append-only and failed-refund no-mutation (5 configs; `docs/TLA_REFUND.md`) | pass |
 | G-TLA-LIFECYCLE | TLA+ invoice lifecycle and numbering model (6 configs; `docs/TLA_LIFECYCLE.md`) | pass |
+| G-TLA-INVOICE-NUMBER | TLA+ invoice-book numbering model: per-book sequential gap-free zero-padded issuance, concurrent issuance, persistence, width/overflow bounds and an independent numbering oracle (9 configs; `docs/TLA_INVOICE_NUMBER.md`) | pass |
 | G-TLA-USAGE | TLA+ usage idempotency model: duplicate and conflicting events, window totals (6 configs; `docs/TLA_USAGE_IDEMPOTENCY.md`) | pass |
 | G-TLA-AUDIT | TLA+ audit chain model: append-only hash chain, tamper detection (7 configs; `docs/TLA_AUDIT_CHAIN.md`) | pass |
 | G-TLA-ALLOC | TLA+ allocation model: largest-remainder allocation conservation and tie rules (8 configs; `docs/TLA_ALLOCATION.md`) | pass |
