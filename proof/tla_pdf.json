@@ -1,0 +1,39 @@
+{
+  "gate": "TLA-PDF",
+  "content": "TLA+ model of weregild PDF 1.7 well-formedness (WER-16) over 40 finite invoice scenarios (8 row counts x 5 amount shapes): header %PDF-1.7, trailing %%EOF, object layout, byte-accurate xref offsets and startxref/trailer pointers, expected page count, exact subtotal/tax/total lines, deterministic renders, and agreement with an independent validator oracle; wrong-header, missing-eof, wrong-xref-offset, missing-totals, nondeterministic-timestamp and oracle-non-identity mutants each violate Inv",
+  "date": "2027-01-01",
+  "toolchain": "0.0.29",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-16"],
+  "evidence": {
+    "gate": "tools/tla_pdf.sh (exit 0; 7 configs)",
+    "model": "specs/weregild_pdf.tla",
+    "configs": [
+      "specs/weregild_pdf.cfg",
+      "specs/weregild_pdf-mutant-wrong-header.cfg",
+      "specs/weregild_pdf-mutant-missing-eof.cfg",
+      "specs/weregild_pdf-mutant-wrong-xref-offset.cfg",
+      "specs/weregild_pdf-mutant-missing-totals.cfg",
+      "specs/weregild_pdf-mutant-nondeterministic-timestamp.cfg",
+      "specs/weregild_pdf-mutant-oracle-non-identity.cfg"
+    ],
+    "main": "No error has been found; 41 states generated, 40 distinct states found",
+    "mutants": "wrong-header, missing-eof, wrong-xref-offset, missing-totals, nondeterministic-timestamp and oracle-non-identity all violate Inv in the initial state",
+    "docs": "docs/TLA_PDF.md",
+    "artifacts": [
+      "specs/weregild_pdf.tla",
+      "specs/weregild_pdf.cfg",
+      "specs/weregild_pdf-mutant-wrong-header.cfg",
+      "specs/weregild_pdf-mutant-missing-eof.cfg",
+      "specs/weregild_pdf-mutant-wrong-xref-offset.cfg",
+      "specs/weregild_pdf-mutant-missing-totals.cfg",
+      "specs/weregild_pdf-mutant-nondeterministic-timestamp.cfg",
+      "specs/weregild_pdf-mutant-oracle-non-identity.cfg",
+      "tools/tla_pdf.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_PDF.md"
+    ],
+    "fixed_defects": []
+  }
+}
