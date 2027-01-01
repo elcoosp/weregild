@@ -1,0 +1,108 @@
+namespace weregild.store
+
+// WER-26, WER-41 — the `@note` store section: a credit note saved with `save_credit_note`
+// loads back field for field, and a document that is not a well-formed `@note` section is
+// refused.
+
+priv fn cn_eur(text: str) -> weregild.money.Money<weregild.currency.EUR> {
+    weregild.money.Money.parse(text, move weregild.currency.EUR {}) ?? weregild.money.Money.zero(move weregild.currency.EUR {})
+}
+
+priv fn cn_line(description: str, quantity: str, unit_price: str, vat_bps: u32) -> weregild.invoice.LineItem<weregild.currency.EUR> {
+    let q: decimal.Decimal = decimal.Decimal.parse(quantity) ?? decimal.Decimal.ZERO
+    weregild.invoice.LineItem.new(description, q, cn_eur(unit_price), vat_bps)
+}
+
+priv fn cn_refuses(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    try {
+        let _ = weregild.store.load_credit_note(path, move weregild.currency.EUR {})?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+        _ => ?,
+    }
+}
+
+priv fn cn_note(number: str, invoice: str, status: weregild.credit.CreditStatus) -> weregild.credit.CreditNote<weregild.currency.EUR> {
+    let lines: Vec<weregild.invoice.LineItem<weregild.currency.EUR>> = Vec.new<weregild.invoice.LineItem<weregild.currency.EUR>>()
+    lines.push(cn_line("Hosting\trefund \\ x", "1.5", "19.99", 2000u32))
+    lines.push(cn_line("Support", "2", "10.00", 1000u32))
+    weregild.credit.CreditNote { number: number.clone(), invoice_number: invoice.clone(), status, lines: lines.clone(), cur: move weregild.currency.EUR {} }
+}
+
+test "credit note store round-trips every field through the @note section" {
+    // INV-id: WER-26, WER-41
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let tmp = std.r#test.TempDir.with_prefix("wg-cn-store")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path: str = "${dir}/note.wg"
+        let note: weregild.credit.CreditNote<weregild.currency.EUR> = cn_note("CN-\t2026/1\\x", "INV-000001", weregild.credit.CreditStatus.Issued)
+        weregild.store.save_credit_note(path, note)?
+        let back: weregild.credit.CreditNote<weregild.currency.EUR> = weregild.store.load_credit_note(path, move weregild.currency.EUR {})?
+        assert back.number == "CN-\t2026/1\\x"
+        assert back.invoice_number == "INV-000001"
+        assert back.status == weregild.credit.CreditStatus.Issued
+        assert back.lines.len() == 2u64
+        assert back.lines[0u64].description == "Hosting\trefund \\ x"
+        assert decimal.Decimal.to_str(back.lines[0u64].quantity) == "1.5"
+        assert weregild.money.Money.format(back.lines[0u64].unit_price) == "EUR 19.99"
+        assert back.lines[0u64].vat_bps == 2000u32
+        assert back.lines[1u64].vat_bps == 1000u32
+        let before: weregild.invoice.Totals<weregild.currency.EUR> = note.totals() ?? weregild.invoice.Totals { subtotal: cn_eur("0.00"), tax: cn_eur("0.00"), total: cn_eur("0.00") }
+        let after: weregild.invoice.Totals<weregild.currency.EUR> = back.totals() ?? weregild.invoice.Totals { subtotal: cn_eur("0.00"), tax: cn_eur("0.00"), total: cn_eur("0.00") }
+        assert weregild.money.Money.format(after.total) == weregild.money.Money.format(before.total)
+        let voided: weregild.credit.CreditNote<weregild.currency.EUR> = cn_note("CN-2", "INV-000001", weregild.credit.CreditStatus.Void)
+        weregild.store.save_credit_note("${dir}/void.wg", voided)?
+        let vback: weregild.credit.CreditNote<weregild.currency.EUR> = weregild.store.load_credit_note("${dir}/void.wg", move weregild.currency.EUR {})?
+        assert vback.status == weregild.credit.CreditStatus.Void
+        let draft: weregild.credit.CreditNote<weregild.currency.EUR> = weregild.credit.CreditNote.new("CN-3", "INV-000002", move weregild.currency.EUR {})
+        weregild.store.save_credit_note("${dir}/draft.wg", draft)?
+        let dback: weregild.credit.CreditNote<weregild.currency.EUR> = weregild.store.load_credit_note("${dir}/draft.wg", move weregild.currency.EUR {})?
+        assert dback.status == weregild.credit.CreditStatus.Draft
+        assert dback.lines.len() == 0u64
+        assert dback.number == "CN-3"
+    }
+}
+
+test "credit note store refuses a document that is not a @note section" {
+    // INV-id: WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let tmp = std.r#test.TempDir.with_prefix("wg-cn-store-bad")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path: str = "${dir}/note.wg"
+        weregild.store.save_credit_note(path, cn_note("CN-1", "INV-1", weregild.credit.CreditStatus.Issued))?
+        let good: str = std.sys.Fs.read_text(path)?
+        let inv_path: str = "${dir}/inv.wg"
+        let inv: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("INV-1", move weregild.currency.EUR {})
+        weregild.store.save_invoice(inv_path, inv)?
+        assert cn_refuses(inv_path)?
+        assert !cn_refuses(path)?
+        let cases: [str; 5] = [
+            good.replace("STATUS\tIssued", "STATUS\tPaid"),
+            good.replace("LINES\t2", "LINES\t3"),
+            good.replace("CUR\tEUR", "CUR\tUSD"),
+            good.replace("INVOICE\tINV-1", "INVOICEX\tINV-1"),
+            good.replace("LINE\tHosting", "ROW\tHosting"),
+        ]
+        let k: u64 = 0u64
+        while k < 5u64 {
+            let bad_path: str = "${dir}/bad-${k}.wg"
+            std.sys.Fs.write_atomic(bad_path, std.bytes.of_str(cases[k].clone()))?
+            assert cn_refuses(bad_path)?
+            k += 1u64
+        }
+        let truncated: str = "${dir}/trunc.wg"
+        std.sys.Fs.write_atomic(truncated, std.bytes.of_str("WEREGILD-STORE\t1\n@note\nCUR\tEUR\n"))?
+        assert cn_refuses(truncated)?
+        let invoice_loader: bool = try {
+            let _ = weregild.store.load_invoice(path, move weregild.currency.EUR {})?
+            false
+        } catch {
+            std.Malformed { .. } => true,
+            _ => ?,
+        }
+        assert invoice_loader
+    }
+}

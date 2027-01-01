@@ -12,7 +12,7 @@
     <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.1.1-blue?style=flat-square" alt="Version 0.1.1"/></a>
     <a href="LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square" alt="License: MIT OR Apache-2.0"/></a>
     <a href="workspace.blood"><img src="https://img.shields.io/badge/blood-0.0.30-B3122E?style=flat-square" alt="Blood toolchain 0.0.30"/></a>
-    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-933%20passing-brightgreen?style=flat-square" alt="Tests passing"/></a>
+    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-936%20passing-brightgreen?style=flat-square" alt="Tests passing"/></a>
     <a href="CLAIMS.md"><img src="https://img.shields.io/badge/unsafe-0-brightgreen?style=flat-square" alt="Zero unsafe"/></a>
     <a href="inv.toml"><img src="https://img.shields.io/badge/proof-41%20invariants-B3122E?style=flat-square" alt="33 proven invariants"/></a>
   </p>
@@ -145,6 +145,8 @@ CLI commands (`weregild.cli`):
 | `weregild einvoice-import --file P [--json] [--out P] [--save P]` | Read a UBL 2.1 invoice or credit note: summary line, the wire JSON with `--json`, or a `weregild.store` invoice file with `--save` |
 | `weregild store-save-invoice --ubl P --out P` | Save a UBL 2.1 invoice document into a `weregild.store` invoice file |
 | `weregild store-show-invoice --file P [--json] [--out P]` | Print a stored invoice's summary line, or its wire JSON with `--json` |
+| `weregild store-save-credit-note --ubl P --out P` | Save a UBL 2.1 credit note document into a `weregild.store` note file |
+| `weregild store-show-credit-note --file P [--json] [--out P]` | Print a stored credit note's summary line, or its wire JSON with `--json` |
 | `weregild credit [--out P] [--pdf P] [--invoice INV] [--number CN] [--amount A] [--gross G]` | Credit part of an invoice, print the balance, optionally write the ledger JSON and the credit note PDF |
 
 See [docs/API.md](docs/API.md) for the full public API and [docs/EXAMPLES.md](docs/EXAMPLES.md)
@@ -181,7 +183,7 @@ sh proof/smt/run.sh                                             # 41 files / 275
 > carry a breaking API change.
 
 - Toolchain: Blood 0.0.30 (`workspace.blood`), macOS arm64 in CI.
-- Tests: 933 passing, 0 failing; API coverage 228/228; trap audit 295/295 allowlisted; G0 no-float 74 files; SMT
+- Tests: 936 passing, 0 failing; API coverage 228/228; trap audit 295/295 allowlisted; G0 no-float 74 files; SMT
   41 files / 275 checks unsat; benchmarks 51 rows with `slo.toml` budgets.
 - Honest limits are listed in [docs/LIMITS.md](docs/LIMITS.md); the ones that matter most:
   the audit anchor is a keyed digest, not a signature; the allocation conservation proof

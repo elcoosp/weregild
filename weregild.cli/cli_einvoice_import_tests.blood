@@ -228,3 +228,42 @@ test "cli store show-invoice prints the summary and wire JSON of a stored invoic
         assert missing
     }
 }
+
+test "cli store save-credit-note and show-credit-note round-trip a UBL credit note" {
+    // INV-id: WER-41, WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let tmp = std.r#test.TempDir.with_prefix("wg-cli-cn")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path: str = "${std.r#test.TempDir.path(tmp)}/note.wg"
+        let cxml: str = cii_credit_xml()
+        let saved: str = store_save_credit_note_text(cxml, path)?
+        assert saved.starts_with("saved credit note CN-000001 to ")
+        let text: str = store_show_credit_output(path, false)?
+        assert text == "credit note: CN-000001 invoice=INV-000001 status=Issued currency=EUR lines=1 total=EUR 23.99\n"
+        let json: str = store_show_credit_output(path, true)?
+        let back = weregild.wire.decode_credit_note(json.trim(), move weregild.currency.EUR {}) ?? weregild.credit.CreditNote.new("", "", move weregild.currency.EUR {})
+        assert back.number == "CN-000001"
+        assert back.invoice_number == "INV-000001"
+        assert back.lines.len() == 1u64
+        let invoice_xml: str = cii_invoice_xml()
+        let wrong_root: bool = try {
+            let _ = store_save_credit_note_text(invoice_xml, "${path}.2")?
+            false
+        } catch {
+            std.Malformed { .. } => true,
+            _ => ?,
+        }
+        assert wrong_root
+        let inv_path: str = "${std.r#test.TempDir.path(tmp)}/inv.wg"
+        let inv_saved: str = einvoice_import_save(invoice_xml, inv_path)?
+        assert inv_saved.starts_with("saved invoice INV-000001 to ")
+        let not_a_note: bool = try {
+            let _ = store_show_credit_output(inv_path, false)?
+            false
+        } catch {
+            std.Malformed { .. } => true,
+            _ => ?,
+        }
+        assert not_a_note
+    }
+}

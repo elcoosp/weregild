@@ -64,7 +64,16 @@ namespace weregild.store
 // writes `@refunds`, `save_settled_journal` writes `@settled` and `save_statement`
 // writes `@statement`, which carries the
 // JSON wire form of a `weregild.billing.StatementDoc` on one line
-// (`weregild.billing.encode_statement`, decoded back through `decode_statement`).
+// (`weregild.billing.encode_statement`, decoded back through `decode_statement`), and
+// `save_credit_note` writes `@note`:
+//
+//   @note
+//   CUR<TAB><currency code>
+//   NUMBER<TAB><escaped credit note number>
+//   INVOICE<TAB><escaped credited invoice number>
+//   STATUS<TAB>Draft|Issued|Void
+//   LINES<TAB><count>
+//   LINE<TAB><escaped description><TAB><quantity decimal><TAB><unit amount decimal><TAB><vat bps>
 // Sections may appear in any order, at most once each. Decimal amounts and quantities are exact
 // decimal text (`Decimal.to_str`), never floats. Currency codes are validated as
 // three uppercase ASCII letters and, on load, must match the caller's `cur`.
@@ -125,7 +134,8 @@ priv struct Doc {
     recon: Option<Vec<str>>,
     refunds: Option<Vec<str>>,
     settled: Option<Vec<str>>,
-    statement: Option<Vec<str>>
+    statement: Option<Vec<str>>,
+    note: Option<Vec<str>>
 }
 
 priv struct RawAudit {
@@ -306,6 +316,8 @@ priv fn split_doc(text: str) -> Option<Doc> {
     let has_se: bool = false
     let st: Vec<str> = Vec.new<str>()
     let has_st: bool = false
+    let nt: Vec<str> = Vec.new<str>()
+    let has_nt: bool = false
     let has_inv: bool = false
     let has_evs: bool = false
     let has_aud: bool = false
@@ -374,6 +386,12 @@ priv fn split_doc(text: str) -> Option<Doc> {
             }
             has_se = true
             section = 9u64
+        } else if line == "@note" {
+            if has_nt {
+                return .None
+            }
+            has_nt = true
+            section = 10u64
         } else if line.starts_with("@") {
             return .None
         } else if section == 1u64 {
@@ -394,6 +412,8 @@ priv fn split_doc(text: str) -> Option<Doc> {
             st.push(line)
         } else if section == 9u64 {
             se.push(line)
+        } else if section == 10u64 {
+            nt.push(line)
         } else {
             return .None
         }
@@ -408,7 +428,8 @@ priv fn split_doc(text: str) -> Option<Doc> {
         recon: if has_rc { .Some(rc) } else { .None },
         refunds: if has_rf { .Some(rf) } else { .None },
         settled: if has_se { .Some(se) } else { .None },
-        statement: if has_st { .Some(st) } else { .None }
+        statement: if has_st { .Some(st) } else { .None },
+        note: if has_nt { .Some(nt) } else { .None }
     })
 }
 
@@ -2652,4 +2673,160 @@ pub fn acquire_lock_ttl(path: str, ttl_ms: u64) -> () needs { std.sys.Fs, std.sy
             write_lock_token(path, fd, .Some(std.time.wall_ns()))?
         }
     }
+}
+
+// --- Credit note -----------------------------------------------------------
+
+/// The `@note` section body of a credit note: currency, number, referenced invoice
+/// number, status, line count and one `LINE` row per credited line, in the same row shape
+/// the `@invoice` section uses.
+priv fn build_note_body<C: weregild.currency.Currency + std.Copy>(
+    note: weregild.credit.CreditNote<C>
+) -> str fails { std.Malformed } {
+    let code: str = note.cur.code()
+    if !valid_currency_code(code) {
+        fail std.Malformed { at: 0u64 }
+    }
+    let out: str = ""
+    push_line(mut out, "CUR\t${code}")
+    let number_field: str = fit_field(note.number)?
+    push_line(mut out, "NUMBER\t${number_field}")
+    let invoice_field: str = fit_field(note.invoice_number)?
+    push_line(mut out, "INVOICE\t${invoice_field}")
+    push_line(mut out, "STATUS\t${credit_status_text(note.status)}")
+    let n: u64 = note.lines.len()
+    push_line(mut out, "LINES\t${n}")
+    for line in note.lines {
+        let q: str = decimal.Decimal.to_str(line.quantity)
+        let amount: str = decimal.Decimal.to_str(weregild.money.Money.amount(line.unit_price))
+        let description_field: str = fit_field(line.description)?
+        out.push("LINE\t")
+        out.push(description_field)
+        out.push("\t")
+        out.push(q)
+        out.push("\t")
+        out.push(amount)
+        out.push("\t")
+        std.text.push_u64(mut out, line.vat_bps.to_u64())
+        out.push("\n")
+    }
+    out
+}
+
+/// The whole `@note` section, header line included.
+priv fn build_note_section<C: weregild.currency.Currency + std.Copy>(
+    note: weregild.credit.CreditNote<C>
+) -> str fails { std.Malformed } {
+    let out: str = ""
+    push_line(mut out, "@note")
+    out.push(build_note_body(note)?)
+    out
+}
+
+/// Reads the `@note` section rows back into a credit note; any missing, reordered or
+/// duplicated row, a foreign currency, an unknown status, a line count that disagrees with
+/// the rows and an unparseable amount fail `std.Malformed`.
+priv fn parse_note_section<C: weregild.currency.Currency + std.Copy>(
+    move rows: Vec<str>,
+    move cur: C
+) -> weregild.credit.CreditNote<C> fails { std.Malformed } {
+    if rows.len() < 5u64 {
+        fail std.Malformed { at: 0u64 }
+    }
+    let row0: str = rows[0].clone()
+    let r0: Vec<str> = row0.split("\t")
+    if r0.len() != 2u64 || r0[0] != "CUR" {
+        fail std.Malformed { at: 0u64 }
+    }
+    let stored_code: str = r0[1].clone()
+    if !valid_currency_code(stored_code) || stored_code != cur.code() {
+        fail std.Malformed { at: 0u64 }
+    }
+    let row1: str = rows[1].clone()
+    let r1: Vec<str> = row1.split("\t")
+    if r1.len() != 2u64 || r1[0] != "NUMBER" {
+        fail std.Malformed { at: 0u64 }
+    }
+    let number: str = match unesc(r1[1].clone()) {
+        .Some(v) => v,
+        .None => fail std.Malformed { at: 0u64 }
+    }
+    let row2: str = rows[2].clone()
+    let r2: Vec<str> = row2.split("\t")
+    if r2.len() != 2u64 || r2[0] != "INVOICE" {
+        fail std.Malformed { at: 0u64 }
+    }
+    let invoice_number: str = match unesc(r2[1].clone()) {
+        .Some(v) => v,
+        .None => fail std.Malformed { at: 0u64 }
+    }
+    let row3: str = rows[3].clone()
+    let r3: Vec<str> = row3.split("\t")
+    if r3.len() != 2u64 || r3[0] != "STATUS" {
+        fail std.Malformed { at: 0u64 }
+    }
+    let status: weregild.credit.CreditStatus = match credit_status_opt(r3[1].clone()) {
+        .Some(v) => v,
+        .None => fail std.Malformed { at: 0u64 }
+    }
+    let row4: str = rows[4].clone()
+    let r4: Vec<str> = row4.split("\t")
+    if r4.len() != 2u64 || r4[0] != "LINES" {
+        fail std.Malformed { at: 0u64 }
+    }
+    let count: u64 = match parse_u64_opt(r4[1].clone()) {
+        .Some(v) => v,
+        .None => fail std.Malformed { at: 0u64 }
+    }
+    if count > rows.len() {
+        fail std.Malformed { at: 0u64 }
+    }
+    if rows.len() != 5u64 + count {
+        fail std.Malformed { at: 0u64 }
+    }
+    let lines: Vec<weregild.invoice.LineItem<C>> = Vec.with_capacity(count)
+    let i: u64 = 0u64
+    for row in move rows {
+        if i < 5u64 {
+            i += 1u64
+        } else {
+            let cur_i: C = cur
+            let item = line_item_row<C>(row, move cur_i)?
+            lines.push(item)
+            i += 1u64
+        }
+    }
+    weregild.credit.CreditNote { number, invoice_number, status, lines, cur }
+}
+
+/// Saves a credit note atomically as an `@note` section. The file holds only that section,
+/// so `load_credit_note` reads it back and no other loader accepts it.
+pub fn save_credit_note<C: weregild.currency.Currency + std.Copy>(
+    path: str,
+    note: weregild.credit.CreditNote<C>
+) -> () needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let body: str = build_note_section(note)?
+    let text: str = header()
+    text.push(body)
+    validate_doc(text)?
+    durable_write(path, std.bytes.of_str(text))?
+}
+
+/// Loads a credit note from a stored document (`@note` section). The stored currency code
+/// must match `cur`; a document without a `@note` section or with a malformed one fails
+/// `std.Malformed`.
+pub fn load_credit_note<C: weregild.currency.Currency + std.Copy>(
+    path: str,
+    move cur: C
+) -> weregild.credit.CreditNote<C> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let text: str = std.sys.Fs.read_text(path)?
+    let doc: Doc = match split_doc(text) {
+        .Some(d) => d,
+        .None => fail std.Malformed { at: 0u64 }
+    }
+    let rows: Vec<str> = match doc.note {
+        .Some(v) => v,
+        .None => fail std.Malformed { at: 0u64 }
+    }
+    parse_note_section<C>(rows, move cur)?
 }

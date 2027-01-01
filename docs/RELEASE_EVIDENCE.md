@@ -29,7 +29,7 @@ Final result: **exit 0**, `PASS: weregild release gate (53 steps)`. Measured out
 | TLA+ models | 41 gates, every one ending `tla gate: OK (N configs, model ...)` | 0 |
 | CLI build | `ok: built weregild.cli.main -> .../weregild` | 0 |
 | CLI version smoke | `weregild 0.1.1` | 0 |
-| CLI adversarial table | `cli adversarial: 125 passed, 0 failed` | 0 |
+| CLI adversarial table | `cli adversarial: 133 passed, 0 failed` | 0 |
 
 The benchmark compare step is skipped in that run (`--with-bench` not passed): the host
 had sat at load 30–40 all day, so no absolute timing from this window is publishable.

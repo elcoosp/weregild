@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   store-show-invoice --file PATH [--json] [--out PATH]`**: the persisted invoice now has a
   CLI writer over the UBL importer and a reader over `weregild.store.load_invoice`, printing
   the id, status, currency, line count and exact totals (or the wire JSON).
+- **Credit-note persistence**: `weregild.store.save_credit_note` / `load_credit_note` write
+  and read a `@note` section (number, credited invoice number, status, lines), with
+  `weregild store-save-credit-note` and `weregild store-show-credit-note` over them.
 
 ## [0.1.1] - 2027-01-01
 
