@@ -7,7 +7,7 @@ block inside the test body, deduplicating ids in first-seen order, and it must
 never accept a near-miss token (`WER-`, `WER-06x`, `WEB-06`, `WER-06_`,
 `_WER-06`, `wer-06`, `WER--06`, `WER.06`). This model gives `tokenize`,
 `collect_inv_ids` and `scan_tests` an explicit finite state-machine check
-against an independent line-level oracle.
+against an independent ordered line-level oracle.
 
 `specs/weregild_inv_scanner.tla` models `weregild.gates/invmap.blood`:
 
@@ -32,21 +32,29 @@ against an independent line-level oracle.
 
 The finite abstraction has a table of candidate texts (valid single, multi and
 duplicate ids, punctuation boundaries, mixed near-miss plus valid, plain
-comments, a comment-only decoy and nine near-miss classes) and a table of 45
+comments, a comment-only decoy and nine near-miss classes) and a table of 47
 abstract source fixtures built from six line templates. The fixtures reach
 the boundaries: blank line breaking the preceding comment block, inline
 comments not counted, nearby blank lines inside the body, a second body block
 ignored, a body comment after a code line, a trailing inline comment on the
 test line, an id repeated across the title, preceding and body fields or
 across two comment lines, two tests sharing a preceding comment, a
-comment-only decoy, and an empty body.
+comment-only decoy, an empty body, and the first-seen field and line order
+across title, preceding and two body comment lines.
 
-The independent oracle is table-driven and line-level: `OracleTextIds` maps a
-text label to its expected id set without calling the character scanner, and
-`OracleScan` decides test lines, preceding comment runs and the first body
-comment run from line kinds and adjacency instead of the token stream and
-line-number walk. `MutWrongOracle` adds a bogus id to the oracle, proving
-`OracleAgreement` is not an identity copy.
+The independent oracle is table-driven, ordered and line-level: the
+`ORACLE-BEGIN`/`ORACLE-END` block owns `OracleTextIdsSeq` (a label to ordered
+expected id sequence table) and its own dedup helpers, and calls no scanner
+symbol (`CollectIds`, the tokenizer, `ScanTests`, the `TextChars` fixture table
+or any scanner mutant flag). `OracleScan` decides test lines, preceding comment
+runs and the first body comment run from line kinds and adjacency instead of
+the token stream and line-number walk, and returns the exact first-seen id
+sequence: title ids, nearest preceding comment line first, then the body block
+top-down. `OracleAgreement` compares that ordered sequence, not just the set.
+`MutWrongOracle` adds a bogus id to the oracle, proving `OracleAgreement` is
+not an identity copy; `MutFieldOrder` flips the scanner's field precedence
+(body, preceding, title) so the id set still matches but the order does not,
+and only the ordered oracle agreement catches it.
 
 | File | Role |
 | --- | --- |
@@ -60,8 +68,9 @@ line-number walk. `MutWrongOracle` adds a bogus id to the oracle, proving
 | `specs/weregild_inv_scanner-mutant-ignore-body.cfg` | mutant: body ids not collected — must fail |
 | `specs/weregild_inv_scanner-mutant-no-dedup.cfg` | mutant: cross-field dedup dropped, so a repeated id appears twice — must fail |
 | `specs/weregild_inv_scanner-mutant-body-inline.cfg` | mutant: body block ignores the standalone flag and takes a trailing comment on the test line — must fail |
+| `specs/weregild_inv_scanner-mutant-field-order.cfg` | mutant: scanner collects body, preceding then title, flipping first-seen order while the id set matches — must fail only via ordered oracle agreement |
 | `specs/weregild_inv_scanner-mutant-oracle-non-identity.cfg` | mutant: the independent oracle gains a bogus id — must fail |
-| `tools/tla_inv_scanner.sh` | gate: runs all ten configs, checks expected verdicts, docs, proof JSON and the WER-25 mechanism note |
+| `tools/tla_inv_scanner.sh` | gate: runs all eleven configs, checks expected verdicts, docs, proof JSON, the WER-25 mechanism note, oracle structural independence and oracle load-bearing self-tests |
 | `proof/tla_inv_scanner.json` | gate record |
 
 ## Run
@@ -72,8 +81,11 @@ line-number walk. `MutWrongOracle` adds a bogus id to the oracle, proving
 
 The gate uses the vendored pinned sTLA+ runner at `tools/tla/tlc.sh` (override with
 `TLC_SH=...`). It fails on zero work, requires `INVARIANT Inv` in every config, requires
-each mutant to exit 12 with `Error: Invariant Inv is violated`, self-tests the zero-work
-and missing-INVARIANT guards, and requires `docs/TLA_INV_SCANNER.md`,
+each mutant to exit 12 with `Error: Invariant Inv is violated`, and self-tests the
+zero-work and missing-INVARIANT guards. It also checks that the `ORACLE-BEGIN`/`ORACLE-END`
+block calls no scanner symbol (and that the check rejects a leaking oracle), and self-tests
+that `OracleAgreement` is load-bearing: the field-order mutant fails with the clause and
+escapes when the clause is removed from `Inv`. It requires `docs/TLA_INV_SCANNER.md`,
 `proof/tla_inv_scanner.json` and the `inv.toml` WER-25 mechanism note citing the model and
 the gate.
 
@@ -88,8 +100,8 @@ the gate.
   in the test body is found.
 - `NearMissRejected`: no near-miss text yields any id token.
 - `NoDuplicateIds`: a test's id list has no duplicates.
-- `OracleAgreement`: per-test scanner ids equal the independent oracle (line and id
-  set) on every fixture.
+- `OracleAgreement`: per-test scanner id sequence equals the independent ordered oracle
+  (line and ordered id sequence) on every fixture.
 - `TypeOk`: the cyclic cursor, source and derived tokens/scans stay in sync with the
   fixture table.
 - `Inv`: conjunction of the above.
@@ -112,5 +124,10 @@ Each mutant enables one scanner or oracle defect and is expected to violate `Inv
   and `NoDuplicateIds` fails;
 - `MutBodyInline` drops the standalone flag from the body block, so a trailing
   comment on the test line after `{` is counted and `OracleAgreement` fails;
+- `MutFieldOrder` collects the body field first, then the preceding block, then the
+  title, so the id set is unchanged but the first-seen sequence flips;
+  `TitleIdCounted`, `PrecedingCommentIdCounted`, `BodyCommentIdCounted`,
+  `NearMissRejected`, `NoDuplicateIds` and `TestDetection` all still hold, so only
+  ordered `OracleAgreement` fails (the previous set-based oracle passed this mutant);
 - `MutWrongOracle` adds a bogus id to the independent oracle, breaking
   `OracleAgreement`.
