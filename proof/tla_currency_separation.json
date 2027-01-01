@@ -1,0 +1,41 @@
+{
+  "gate": "TLA-CURRENCY-SEPARATION",
+  "content": "TLA+ model of weregild currency separation (WER-03) over typed Money<C> handles in {USD, EUR, JPY}: add, sub, mul, div and compare over two handles are accepted only when their currencies match, a cross-currency operation is refused typed with reason TypeMismatch, the accepted result carries the operand currency, no conversion is smuggled, and every predicate agrees with an independent currency-type oracle",
+  "date": "2027-01-01",
+  "toolchain": "0.0.29",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-03"],
+  "evidence": {
+    "gate": "tools/tla_currency_separation.sh (exit 0; 7 configs)",
+    "model": "specs/weregild_currency_separation.tla",
+    "configs": [
+      "specs/weregild_currency_separation.cfg",
+      "specs/weregild_currency_separation-mutant-cross-currency-add-accepted.cfg",
+      "specs/weregild_currency_separation-mutant-sub-accepts-mismatch.cfg",
+      "specs/weregild_currency_separation-mutant-compare-mismatch-accepted.cfg",
+      "specs/weregild_currency_separation-mutant-result-wrong-currency.cfg",
+      "specs/weregild_currency_separation-mutant-conversion-accepted.cfg",
+      "specs/weregild_currency_separation-mutant-oracle-non-identity.cfg"
+    ],
+    "main": "No error has been found; 721 states generated, 720 distinct states found",
+    "mutants": "cross-currency-add-accepted (2/2), sub-accepts-mismatch (146/146), compare-mismatch-accepted (578/578), result-wrong-currency (14/14), conversion-accepted (2/2) and oracle-non-identity (1/1) all violate Inv (TLC exit 12)",
+    "oracle": "independent OracleTypesMatch, separate value-op table OracleValue and OracleOp for acceptance, result type and amount, without calling the implementation predicates; mutant-oracle-non-identity proves the oracle is not an identity copy",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
+    "docs": "docs/TLA_CURRENCY_SEPARATION.md",
+    "artifacts": [
+      "specs/weregild_currency_separation.tla",
+      "specs/weregild_currency_separation.cfg",
+      "specs/weregild_currency_separation-mutant-cross-currency-add-accepted.cfg",
+      "specs/weregild_currency_separation-mutant-sub-accepts-mismatch.cfg",
+      "specs/weregild_currency_separation-mutant-compare-mismatch-accepted.cfg",
+      "specs/weregild_currency_separation-mutant-result-wrong-currency.cfg",
+      "specs/weregild_currency_separation-mutant-conversion-accepted.cfg",
+      "specs/weregild_currency_separation-mutant-oracle-non-identity.cfg",
+      "tools/tla_currency_separation.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_CURRENCY_SEPARATION.md"
+    ],
+    "fixed_defects": []
+  }
+}
