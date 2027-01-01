@@ -1,0 +1,43 @@
+{
+  "gate": "TLA-CYCLE",
+  "content": "TLA+ model of weregild cycle geometry and subscription status (WER-24) over finite days -3..3 and all 49 cycles including direct extreme literals: exact days/overlap/contains on cycles accepted by Cycle.new against an independent step-counting, offset-search and set-intersection oracle, saturating subtraction that clamps without wrapping, the allowed command-determined Trialing/Active/Canceled transition table matching ref_status_transition, and sensitivity mutants for off-by-one days, inverted overlap, wrong contains, saturate wrap, wrong transition target, no-op cancel and a non-identity oracle.",
+  "date": "2027-01-01",
+  "toolchain": "0.0.29",
+  "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
+  "status": "green",
+  "inv_ids": ["WER-24"],
+  "evidence": {
+    "gate": "tools/tla_cycle.sh (exit 0; 8 configs)",
+    "model": "specs/weregild_cycle.tla",
+    "configs": [
+      "specs/weregild_cycle.cfg",
+      "specs/weregild_cycle-mutant-days-off-by-one.cfg",
+      "specs/weregild_cycle-mutant-overlap-inverted.cfg",
+      "specs/weregild_cycle-mutant-contains-wrong.cfg",
+      "specs/weregild_cycle-mutant-saturate-wrap.cfg",
+      "specs/weregild_cycle-mutant-wrong-target.cfg",
+      "specs/weregild_cycle-mutant-noop-cancel.cfg",
+      "specs/weregild_cycle-mutant-oracle-non-identity.cfg"
+    ],
+    "main": "No error has been found; 2753 distinct states",
+    "mutants": "days-off-by-one, overlap-inverted, contains-wrong, saturate-wrap, wrong-target, noop-cancel and oracle-non-identity all violate Inv (TLC exit 12)",
+    "oracle": "OracleDays counts by recursion, OracleContains searches offsets 0..C-1, OracleOverlap is the cardinality of the oracle day-set intersection and OracleTransitions is an explicit status table; mutant-oracle-non-identity proves agreement is not an identity copy",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
+    "docs": "docs/TLA_CYCLE.md",
+    "artifacts": [
+      "specs/weregild_cycle.tla",
+      "specs/weregild_cycle.cfg",
+      "specs/weregild_cycle-mutant-days-off-by-one.cfg",
+      "specs/weregild_cycle-mutant-overlap-inverted.cfg",
+      "specs/weregild_cycle-mutant-contains-wrong.cfg",
+      "specs/weregild_cycle-mutant-saturate-wrap.cfg",
+      "specs/weregild_cycle-mutant-wrong-target.cfg",
+      "specs/weregild_cycle-mutant-noop-cancel.cfg",
+      "specs/weregild_cycle-mutant-oracle-non-identity.cfg",
+      "tools/tla_cycle.sh",
+      "tools/tla/tlc.sh",
+      "docs/TLA_CYCLE.md"
+    ],
+    "fixed_defects": []
+  }
+}
