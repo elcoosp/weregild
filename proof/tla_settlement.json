@@ -1,27 +1,35 @@
 {
   "gate": "TLA-SETTLEMENT",
-  "content": "TLA+ model of weregild payment settlement and refunds (WER-34/36/38) over two invoices with gross 4 and 3 minor units, payments 1..4, refunds 1..3, references in {none,1,2} and at most four operations: reference-first cascade, outstanding cap and refund cap keep every balance inside [0, gross] and the settled total inside the total gross",
-  "date": "2026-12-31",
-  "toolchain": "0.0.29",
+  "content": "TLA+ model of weregild payment settlement and refunds (WER-34/36/38) over two invoices with gross 4 and 3 minor units, payments 1..4, refunds 1..3, references in {none,1,2} and at most four operations: reference-first cascade, outstanding cap and refund cap keep every balance inside [0, gross] and the settled total inside the total gross, checked against a structurally independent oracle",
+  "date": "2027-01-02",
+  "toolchain": "0.0.30",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
   "status": "green",
   "inv_ids": ["WER-34", "WER-36", "WER-38"],
   "evidence": {
-    "gate": "tools/tla_settlement.sh (exit 0; 3 configs)",
+    "gate": "tools/tla_settlement.sh (exit 0; 6 configs)",
     "model": "specs/weregild_settlement.tla",
     "configs": [
       "specs/weregild_settlement.cfg",
       "specs/weregild_settlement-mutant-over-settle.cfg",
-      "specs/weregild_settlement-mutant-over-refund.cfg"
+      "specs/weregild_settlement-mutant-over-refund.cfg",
+      "specs/weregild_settlement-mutant-ignore-reference.cfg",
+      "specs/weregild_settlement-mutant-wrong-cascade-order.cfg",
+      "specs/weregild_settlement-mutant-drop-remainder.cfg"
     ],
     "main": "No error has been found; 740 states generated, 69 distinct states found",
-    "mutants": "over-settle (13/9) and over-refund (14/10) both violate Inv",
+    "mutants": "over-settle (13/9), over-refund (14/10), ignore-reference (10/6), wrong-cascade-order (2/2) and drop-remainder (17/13) all violate Inv (TLC exit 12); the three cascade mutants keep the bounds and are caught only by OracleAgreement, and each escaped the previous bounds-only model (no error on its HEAD model)",
+    "oracle": "structurally independent ORACLE block with its own invoice set (OInv), unary gross table (OGross1, OGross2, OGross), capped take and reference-first cascade (ORoom, OTake, OPayStep, OAfterPay), refund rule (OAfterRefund) and agreement predicate (OAgrees), calling no implementation helper and using neither \\div nor %; OracleAgreement checks the implementation balances against the oracle balances recomputed from the same operation inputs",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail, the oracle-independence guard rejects a doctored oracle that calls an implementation helper, and OracleAgreement is load-bearing (ignore-reference fails with the clause and model-checks clean once the clause is removed from Inv)",
     "docs": "docs/TLA_SETTLEMENT.md",
     "artifacts": [
       "specs/weregild_settlement.tla",
       "specs/weregild_settlement.cfg",
       "specs/weregild_settlement-mutant-over-settle.cfg",
       "specs/weregild_settlement-mutant-over-refund.cfg",
+      "specs/weregild_settlement-mutant-ignore-reference.cfg",
+      "specs/weregild_settlement-mutant-wrong-cascade-order.cfg",
+      "specs/weregild_settlement-mutant-drop-remainder.cfg",
       "tools/tla_settlement.sh",
       "tools/tla/tlc.sh",
       "docs/TLA_SETTLEMENT.md"
