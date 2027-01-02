@@ -120,6 +120,27 @@ pub enum Command {
         @cli.Command(long: "to", help: "Window end (unix seconds, exclusive); omit to take every event", default: "")
         to: str,
     },
+    @cli.Command(help: "Export a weregild store invoice file as a UBL 2.1 e-invoice XML document")
+    ExportUbl {
+        @cli.Command(long: "file", help: "Path of the weregild store invoice file to export", default: "")
+        file: str,
+        @cli.Command(long: "seller", help: "Seller name", default: "Weregild SARL")
+        seller: str,
+        @cli.Command(long: "seller-vat", help: "Seller VAT id", default: "FR12345678901")
+        seller_vat: str,
+        @cli.Command(long: "seller-country", help: "Seller ISO alpha-2 country", default: "FR")
+        seller_country: str,
+        @cli.Command(long: "buyer", help: "Buyer name", default: "Client GmbH")
+        buyer: str,
+        @cli.Command(long: "buyer-vat", help: "Buyer VAT id", default: "DE987654321")
+        buyer_vat: str,
+        @cli.Command(long: "buyer-country", help: "Buyer ISO alpha-2 country", default: "DE")
+        buyer_country: str,
+        @cli.Command(long: "date", help: "Issue date YYYY-MM-DD", default: "2026-12-31")
+        date: str,
+        @cli.Command(long: "out", help: "Write the XML to this path; omit to print it", default: "")
+        out: str,
+    },
     @cli.Command(help: "Rate usage events from a JSON lines file and issue one invoice for the rated usage")
     UsageInvoice {
         @cli.Command(long: "events", help: "Path of a file holding one wire usage event JSON per line", default: "")
@@ -1334,6 +1355,82 @@ priv fn dispatch(cmd: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails {
                 },
             }
             std.sys.Stdio.write_out(body)?
+            0u8
+        },
+        .ExportUbl { file, seller, seller_vat, seller_country, buyer, buyer_vat, buyer_country, date, out } => {
+            if file.len() == 0u64 {
+                std.sys.Stdio.eprintln("export-ubl error: --file is required")
+                return 1u8
+            }
+            let spec: UblExportCli = UblExportCli {
+                path: file.clone(),
+                seller: seller.clone(),
+                seller_vat: seller_vat.clone(),
+                seller_country: seller_country.clone(),
+                buyer: buyer.clone(),
+                buyer_vat: buyer_vat.clone(),
+                buyer_country: buyer_country.clone(),
+                date: date.clone()
+            }
+            let xml: str = try {
+                export_ubl_text(spec)?
+            } catch {
+                std.sys.IoError { .. } => {
+                    std.sys.Stdio.eprintln("export-ubl error: cannot read '${echo_arg(file)}'")
+                    return 1u8
+                },
+                std.Malformed { .. } => {
+                    std.sys.Stdio.eprintln("export-ubl error: the file is not a weregild store invoice in EUR")
+                    return 1u8
+                },
+                std.Overflow { .. } => {
+                    std.sys.Stdio.eprintln("export-ubl error: amount out of range")
+                    return 1u8
+                },
+                decimal.InvalidScale { .. } => {
+                    std.sys.Stdio.eprintln("export-ubl error: invalid decimal scale")
+                    return 1u8
+                },
+                weregild.einvoice.EinvoiceError.EmptyInvoice => {
+                    std.sys.Stdio.eprintln("export-ubl error: the invoice has no lines or is void")
+                    return 1u8
+                },
+                weregild.einvoice.EinvoiceError.MissingNumber => {
+                    std.sys.Stdio.eprintln("export-ubl error: the invoice number is blank")
+                    return 1u8
+                },
+                weregild.einvoice.EinvoiceError.MissingPartyName => {
+                    std.sys.Stdio.eprintln("export-ubl error: a party name is blank")
+                    return 1u8
+                },
+                weregild.einvoice.EinvoiceError.MissingPartyVat => {
+                    std.sys.Stdio.eprintln("export-ubl error: a party VAT id is blank")
+                    return 1u8
+                },
+                weregild.einvoice.EinvoiceError.MissingPartyCountry => {
+                    std.sys.Stdio.eprintln("export-ubl error: a party country is blank")
+                    return 1u8
+                },
+                weregild.einvoice.EinvoiceError.BadIssueDate => {
+                    std.sys.Stdio.eprintln("export-ubl error: invalid issue date '${echo_arg(date)}' (expected YYYY-MM-DD)")
+                    return 1u8
+                },
+                weregild.einvoice.EinvoiceError.InvalidCharacter => {
+                    std.sys.Stdio.eprintln("export-ubl error: a text field contains a character XML forbids")
+                    return 1u8
+                },
+            }
+            if out.len() > 0u64 {
+                std.sys.Fs.write_atomic(out, std.bytes.of_str(xml)) catch {
+                    _ => {
+                        std.sys.Stdio.eprintln("export-ubl error: cannot write '${echo_arg(out)}'")
+                        return 1u8
+                    },
+                }
+                std.sys.Stdio.write_out("wrote e-invoice XML to ${echo_arg(out)}\n")?
+            } else {
+                std.sys.Stdio.write_out(xml)?
+            }
             0u8
         },
         .UsageInvoice { events, metric, tiers, mode, number, customer, from, to, out } => {
@@ -2728,4 +2825,29 @@ priv fn usage_invoice_output(text: str, spec: UsageInvoiceCli, out: str) -> str 
         weregild.store.save_invoice(out, invoice)?
     }
     "usage-invoice: number=${spec.number} customer=${spec.customer} metric=${spec.plan.metric} events=${ingest.accepted + ingest.duplicate} quantity=${decimal.Decimal.to_str(rated.quantity)} charge=${weregild.money.Money.format(rated.total)} lines=${invoice.line_count()} subtotal=${weregild.money.Money.format(outcome.totals.subtotal)} tax=${weregild.money.Money.format(outcome.totals.tax)} total=${weregild.money.Money.format(outcome.totals.total)}\n"
+}
+
+/// The store invoice file, parties and issue date an `export-ubl` invocation renders.
+priv struct UblExportCli {
+    path: str,
+    seller: str,
+    seller_vat: str,
+    seller_country: str,
+    buyer: str,
+    buyer_vat: str,
+    buyer_country: str,
+    date: str
+}
+
+/// Loads the store invoice at `spec.path` (`weregild.store.load_invoice`) and renders it as a
+/// UBL 2.1 Invoice document (`weregild.einvoice.to_ubl`) with the two parties and the issue
+/// date of `spec` (WER-31, WER-26).
+priv fn export_ubl_text(spec: UblExportCli) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.Overflow, decimal.InvalidScale, weregild.einvoice.EinvoiceError } {
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.store.load_invoice(spec.path, move weregild.currency.EUR {})?
+    weregild.einvoice.to_ubl(
+        inv,
+        weregild.einvoice.Party.new(spec.seller, spec.seller_vat, spec.seller_country),
+        weregild.einvoice.Party.new(spec.buyer, spec.buyer_vat, spec.buyer_country),
+        spec.date,
+    )?
 }

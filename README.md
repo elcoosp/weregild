@@ -12,7 +12,7 @@
     <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.1.1-blue?style=flat-square" alt="Version 0.1.1"/></a>
     <a href="LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square" alt="License: MIT OR Apache-2.0"/></a>
     <a href="workspace.blood"><img src="https://img.shields.io/badge/blood-0.0.30-B3122E?style=flat-square" alt="Blood toolchain 0.0.30"/></a>
-    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-940%20passing-brightgreen?style=flat-square" alt="Tests passing"/></a>
+    <a href="docs/STATUS.md"><img src="https://img.shields.io/badge/tests-941%20passing-brightgreen?style=flat-square" alt="Tests passing"/></a>
     <a href="CLAIMS.md"><img src="https://img.shields.io/badge/unsafe-0-brightgreen?style=flat-square" alt="Zero unsafe"/></a>
     <a href="inv.toml"><img src="https://img.shields.io/badge/proof-41%20invariants-B3122E?style=flat-square" alt="33 proven invariants"/></a>
   </p>
@@ -151,6 +151,7 @@ CLI commands (`weregild.cli`):
 | `weregild audit-verify --file P` | Verify a store audit chain against its payloads: entry count, payload count and head hash |
 | `weregild usage-rate --events P [--metric M] [--tiers S] [--mode graduated\|volume] [--from T] [--to T]` | Rate wire usage events against an increasing `up_to:price` tier table: accepted/duplicate counts, quantity, per-tier lines and charge |
 | `weregild usage-invoice --events P [--metric M] [--tiers S] [--mode graduated\|volume] [--number N] [--customer C] [--from T] [--to T] [--out P]` | Rate wire usage events and issue one invoice for the rated charge, optionally saved as a store invoice file |
+| `weregild export-ubl --file P [--seller S --seller-vat V --seller-country C] [--buyer B --buyer-vat V --buyer-country C] [--date D] [--out P]` | Export a store invoice file as a UBL 2.1 e-invoice XML document |
 | `weregild credit [--out P] [--pdf P] [--invoice INV] [--number CN] [--amount A] [--gross G]` | Credit part of an invoice, print the balance, optionally write the ledger JSON and the credit note PDF |
 
 See [docs/API.md](docs/API.md) for the full public API and [docs/EXAMPLES.md](docs/EXAMPLES.md)
@@ -187,7 +188,7 @@ sh proof/smt/run.sh                                             # 41 files / 275
 > carry a breaking API change.
 
 - Toolchain: Blood 0.0.30 (`workspace.blood`), macOS arm64 in CI.
-- Tests: 940 passing, 0 failing; API coverage 228/228; trap audit 295/295 allowlisted; G0 no-float 74 files; SMT
+- Tests: 941 passing, 0 failing; API coverage 228/228; trap audit 295/295 allowlisted; G0 no-float 74 files; SMT
   41 files / 275 checks unsat; benchmarks 51 rows with `slo.toml` budgets.
 - Honest limits are listed in [docs/LIMITS.md](docs/LIMITS.md); the ones that matter most:
   the audit anchor is a keyed digest, not a signature; the allocation conservation proof

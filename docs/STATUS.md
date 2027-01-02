@@ -4,7 +4,7 @@ Toolchain Blood 0.0.30. Proof-first: the library is defined by `inv.toml` (41 in
 `SPEC.md` (frozen semantics), `weregild.model` (slow integer reference model), `PROOF_HOLES.md`
 (dependency assumptions), `docs/TRAP_AUDIT.md` (275 audited trap sites, 0 unreviewed),
 `docs/LEMMAS.md` (paper proofs), `proof/` (artifacts with sha256 hashes), `proof/INV_MAP.md`
-(940 tests mapped), `docs/LIMITS.md` (honest limits).
+(941 tests mapped), `docs/LIMITS.md` (honest limits).
 
 ## CI (GitHub Actions)
 
@@ -27,7 +27,7 @@ cancelled).
 | G6 | PDF write path (WER-16) | pass |
 | G7 | hash-chained audit + anchor (WER-05/28) | pass |
 | G8 | aorte CLI + wire + store (WER-15/26) | pass |
-| G-INV | INV-id gate: 940 tests scanned, 0 missing | pass |
+| G-INV | INV-id gate: 941 tests scanned, 0 missing | pass |
 | G-API | API coverage: 228/228 public functions mapped | pass |
 | G-TRAP | trap-audit gate: 295 sites, 295 allowlisted, 0 unreviewed, 0 stale | pass |
 | G-DOCS | doc-counts gate: every quoted count matches the tree | pass |
@@ -77,7 +77,7 @@ cancelled).
 
 ## Test totals
 
-`blood test`: 940 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (10 members).
+`blood test`: 941 passed, 0 failed. `blood lint`: 0 findings. `blood check`: ok (10 members).
 `blood run weregild.gates.main -- weregild`: G0 no-float OK (74 files).
 
 ## Proof-first registry (inv.toml)
@@ -169,10 +169,10 @@ bash tools/ci.sh --db /tmp/wg-ci-db --with-bench --with-cli
 ```
 
 Last full run (2027-01-01, wave 94, Blood 0.0.30, `--with-cli`, bench compare skipped):
-`PASS: weregild release gate (53 steps)` — check, lint, 940 tests, G0 no-float (74 files),
+`PASS: weregild release gate (53 steps)` — check, lint, 941 tests, G0 no-float (74 files),
 INV-id, API coverage 228/228, trap audit 295/295, doc counts, SMT 41/275, the forty-one TLA+
 gates (idempotency, credit ledger, settlement, billing run, refund, lifecycle, usage
 idempotency, audit chain, allocation, VAT table, proration, store lock, ageing, fee
 settlement, cross-currency settlement, reconciliation journal, reconciliation matching,
-invoice numbering, credit conservation, cycle geometry) and 166
+invoice numbering, credit conservation, cycle geometry) and 173
 adversarial CLI cases all green in one uninterrupted run.

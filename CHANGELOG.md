@@ -47,6 +47,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the rated usage charge becomes the usage line of an invoice issued through
   `weregild.billing.run` (French domestic customer, standard VAT), printed as number, events,
   quantity, charge, subtotal, tax and total, and optionally saved as a store invoice file.
+- **`weregild export-ubl --file PATH [--seller ...] [--buyer ...] [--date YYYY-MM-DD] [--out PATH]`**:
+  the UBL 2.1 export path (`weregild.einvoice.to_ubl`) reaches the CLI — a store invoice file
+  becomes an e-invoice XML document that `einvoice-import` reads back, closing the
+  usage → invoice → store → UBL loop.
 
 ## [0.1.1] - 2027-01-01
 

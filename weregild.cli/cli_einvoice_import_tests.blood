@@ -467,3 +467,65 @@ test "cli usage-invoice issues one invoice for rated wire usage" {
         assert bad_plan
     }
 }
+
+test "cli export-ubl renders a store invoice as UBL that einvoice-import reads back" {
+    // INV-id: WER-31, WER-26, WER-41
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let tmp = std.r#test.TempDir.with_prefix("wg-cli-xu")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let store_path: str = "${std.r#test.TempDir.path(tmp)}/invoice.wg"
+        let events: str = "{\"schema\":1,\"id\":\"e1\",\"metric\":\"api_calls\",\"quantity\":\"150\",\"at\":1000}\n"
+        let _ = usage_invoice_output(events, UsageInvoiceCli { plan: UsageCliPlan { metric: "api_calls", tiers: "100:1.00,inf:0.75", mode: "graduated" }, number: "INV-2026-301", customer: "Usage Co", from: 0u64, to: std.u64.MAX }, store_path)?
+        let xml: str = export_ubl_text(UblExportCli {
+            path: store_path.clone(),
+            seller: "Weregild SARL",
+            seller_vat: "FR12345678901",
+            seller_country: "FR",
+            buyer: "Client GmbH",
+            buyer_vat: "DE987654321",
+            buyer_country: "DE",
+            date: "2026-12-31"
+        }) ?? ""
+        assert xml.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Invoice ")
+        assert xml.contains("<cbc:ID>INV-2026-301</cbc:ID>")
+        assert xml.contains("<cbc:IssueDate>2026-12-31</cbc:IssueDate>")
+        let back: weregild.einvoice.ImportedInvoice<weregild.currency.EUR> = weregild.einvoice.parse_ubl(xml, move weregild.currency.EUR {})?
+        assert back.invoice.number == "INV-2026-301"
+        let totals: weregild.invoice.Totals<weregild.currency.EUR> = back.invoice.totals() ?? weregild.invoice.Totals { subtotal: cii_eur("0.00"), tax: cii_eur("0.00"), total: cii_eur("0.00") }
+        assert weregild.money.Money.format(totals.total) == "EUR 165.00"
+        let bad_date: bool = try {
+            let _ = export_ubl_text(UblExportCli {
+                path: store_path.clone(),
+                seller: "Weregild SARL",
+                seller_vat: "FR12345678901",
+                seller_country: "FR",
+                buyer: "Client GmbH",
+                buyer_vat: "DE987654321",
+                buyer_country: "DE",
+                date: "31/12/2026"
+            })?
+            false
+        } catch {
+            weregild.einvoice.EinvoiceError.BadIssueDate => true,
+            _ => ?,
+        }
+        assert bad_date
+        let bad_party: bool = try {
+            let _ = export_ubl_text(UblExportCli {
+                path: store_path.clone(),
+                seller: "Weregild SARL",
+                seller_vat: "",
+                seller_country: "FR",
+                buyer: "Client GmbH",
+                buyer_vat: "DE987654321",
+                buyer_country: "DE",
+                date: "2026-12-31"
+            })?
+            false
+        } catch {
+            weregild.einvoice.EinvoiceError.MissingPartyVat => true,
+            _ => ?,
+        }
+        assert bad_party
+    }
+}

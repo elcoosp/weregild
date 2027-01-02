@@ -235,6 +235,13 @@ check "usage-invoice refuses a missing events file" 1 "cannot read" usage-invoic
 check "usage-invoice requires --events" 1 "--events is required" usage-invoice
 check "usage-invoice requires --number" 1 "--number is required" usage-invoice --events "$WORK/usage.ndjson" --number ""
 check "usage-invoice requires --customer" 1 "--customer is required" usage-invoice --events "$WORK/usage.ndjson" --customer ""
+check "export-ubl renders a store invoice as UBL" 0 "<cbc:ID>INV-2026-201</cbc:ID>" export-ubl --file "$WORK/usage-invoice.wg"
+check "export-ubl writes the XML to --out" 0 "wrote e-invoice XML to" export-ubl --file "$WORK/usage-invoice.wg" --out "$WORK/invoice.ubl.xml"
+check "export-ubl output is read back by einvoice-import" 0 "INV-2026-201" einvoice-import --file "$WORK/invoice.ubl.xml"
+check "export-ubl refuses a missing file" 1 "--file is required" export-ubl
+check "export-ubl refuses a bad issue date" 1 "invalid issue date" export-ubl --file "$WORK/usage-invoice.wg" --date 31/12/2026
+check "export-ubl refuses a blank seller VAT id" 1 "party VAT id is blank" export-ubl --file "$WORK/usage-invoice.wg" --seller-vat ""
+check "export-ubl refuses a non-store file" 1 "not a weregild store invoice" export-ubl --file "$WORK/usage.ndjson"
 check "credit prints the outstanding balance" 0 "credit: invoice=INV-2026-001 credited=EUR 24.00 outstanding=EUR 148.80" credit
 check "credit writes the ledger json" 0 "wrote credit ledger JSON" credit --out "$WORK/credit.json"
 check_text_file "credit json carries the view" '"credited":{"schema":1,"currency":"EUR","amount":"24.00"}' "$WORK/credit.json"
