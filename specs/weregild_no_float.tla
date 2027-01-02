@@ -19,27 +19,30 @@
   Finite abstraction:
     Chars uses symbolic characters: QT ("), BS (\), SL (/), NL (newline),
     CR (carriage return), HS (#), SP (space), "=", ".", "(", ")", "_", ASCII
-    letters and digits. A table of 36 source fixtures covers: bare and all six
+    letters and digits. A table of 38 source fixtures covers: bare and all six
     forbidden tokens, duplicate occurrences, prefix/suffix/embedded/underscore/
     mixed-case/digit near-miss identifiers, digit-adjacent tokens, punctuation
     boundaries, // comments (with and without newline, three slashes, a quote
     inside, CR not ending the comment), a single slash not being a comment,
     strings (basic, sentence, escaped quote, escaped backslash, multiline,
-    unterminated), raw strings (basic, inner quote, inner quote then code,
-    unterminated, r# not followed by a quote), and combined comment/string/code
-    sources.
+    unterminated), a backslash outside a string (not an escape), raw strings
+    (basic, inner quote, inner quote then code, unterminated, r# not followed
+    by a quote), and combined comment/string/code sources.
 
   Independent oracle:
-    OracleHits maps every fixture label to its expected hit sequence by hand,
-    without running the byte scanner (fixture expectations from the real
-    scanner's rules above). OracleIdentHit is the forbidden-token membership
-    test over a finite candidate identifier set (forbidden tokens plus near
-    misses), independent of MatchLabel. MutWrongOracle appends a bogus "f64"
-    expectation to the clean fixture, proving agreement is not an identity copy.
+    The ORACLE-BEGIN/ORACLE-END block owns the oracle outright and calls no
+    scanner symbol (Scan, Skip*, Ident*, MatchLabel, HitAppend, the token
+    constants, the fixture table or any scanner mutant flag). Its OracleHits
+    table maps every fixture label to its expected hit sequence by hand; its
+    own OracleIdentHit membership test and OracleCandidates set restate the
+    forbidden-token decision independently of MatchLabel. MutWrongOracle
+    appends a bogus "f64" expectation to the clean fixture, proving agreement
+    is not an identity copy. The gate checks the block structurally and
+    self-tests that OracleAgreement is load-bearing.
 
   Main config checks:
     TypeOk                    : cursor, fixture and hits stay in sync
-    OracleAgreement           : hits equal the independent OracleHits table
+    OracleAgreement           : hits equal the independent oracle's expected table
     CommentSkipped            : comment-only fixtures produce no hit
     StringSkipped             : string-only fixtures produce no hit
     RawStringSkipped          : raw-string-only fixtures produce no hit
@@ -60,6 +63,9 @@
     MutCaseInsensitive        : tokens match case-insensitively
     MutCommentAcrossNewline   : a line comment runs past the newline to EOF
     MutSingleSlashComment     : a single slash starts a line comment
+    MutBackslashEscape        : a backslash escapes the next byte everywhere,
+                                outside strings too, hiding \f64 (only the
+                                ordered oracle agreement catches it)
     MutWrongOracle            : the independent oracle gains a bogus hit
 *)
 EXTENDS Naturals, Sequences, FiniteSets
@@ -73,6 +79,7 @@ CONSTANTS
   MutCaseInsensitive,
   MutCommentAcrossNewline,
   MutSingleSlashComment,
+  MutBackslashEscape,
   MutWrongOracle
 
 QT == <<"QT">>
@@ -98,23 +105,6 @@ DigitChars == {"0","1","2","3","4","5","6","7","8","9"}
 
 IsIdentStart(c) == c \in UpperLetters \/ c \in LowerLetters \/ c = "_"
 IsIdentCont(c) == IsIdentStart(c) \/ c \in DigitChars
-
-ForbiddenTokenSet == {TokF32, TokF64, TokToF32, TokToF64, TokFromF32, TokFromF64}
-
-CandidateTokens ==
-  {TokF32, TokF64, TokToF32, TokToF64, TokFromF32, TokFromF64,
-   TokF64 \o <<"x">>, <<"x">> \o TokF64,
-   TokF32 \o <<"_">>, <<"_">> \o TokF32,
-   TokF64 \o <<"_","e","x","t","r","a">>,
-   TokToF64 \o <<"x">>,
-   <<"m","y","_">> \o TokToF64,
-   TokFromF32 \o <<"_">>,
-   <<"F","6","4">>, <<"F","3","2">>,
-   <<"T","o","_","f","6","4">>, <<"F","R","O","M","_","F","6","4">>,
-   <<"f","_","6","4">>, <<"f","3">>, <<"6","4">>,
-   TokF64 \o TokF64}
-
-OracleIdentHit(tok) == tok \in ForbiddenTokenSet
 
 Lower(c) ==
   IF c = "F" THEN "f"
@@ -203,6 +193,8 @@ ScanFrom(buf, i, acc) ==
        THEN ScanFrom(buf, SkipString(buf, i), acc)
   ELSE IF IsRawAt(buf, i) /\ ~MutNoRawStringSkip
        THEN ScanFrom(buf, SkipRaw(buf, i), acc)
+  ELSE IF MutBackslashEscape /\ buf[i] = "BS"
+       THEN ScanFrom(buf, i + 2, acc)
   ELSE IF IsIdentStart(buf[i])
        THEN LET j == IdentEnd(buf, i)
             IN LET tok == SubSeq(buf, i, j - 1)
@@ -270,6 +262,8 @@ Fixtures == <<
    src |-> QT \o <<"a">> \o BS \o QT \o SP \o TokF64 \o QT],
   [lbl |-> "string_escape_backslash",
    src |-> QT \o <<"a">> \o BS \o BS \o QT \o SP \o TokF64],
+  [lbl |-> "backslash_before_token",
+   src |-> BS \o TokF64],
   [lbl |-> "string_then_code",
    src |-> QT \o TokF64 \o QT \o SP \o TokF32],
   [lbl |-> "string_unterminated",
@@ -294,7 +288,46 @@ Fixtures == <<
    src |-> SL \o SL \o SP \o QT \o TokF64 \o NL \o QT \o TokF32 \o QT \o SP \o TokToF64]
 >>
 
-PureOracleHits(lbl) ==
+(* ORACLE-BEGIN *)
+(* Oracle-owned fixture-hit table, token decision and candidates; by
+   construction this block calls no scanner predicate, token constant,
+   fixture-table or scanner mutant flag. *)
+
+OTokF32 == <<"f","3","2">>
+OTokF64 == <<"f","6","4">>
+OTokToF32 == <<"t","o","_","f","3","2">>
+OTokToF64 == <<"t","o","_","f","6","4">>
+OTokFromF32 == <<"f","r","o","m","_","f","3","2">>
+OTokFromF64 == <<"f","r","o","m","_","f","6","4">>
+
+OracleForbidden ==
+  {OTokF32, OTokF64, OTokToF32, OTokToF64, OTokFromF32, OTokFromF64}
+
+OracleIdentHit(tok) == tok \in OracleForbidden
+
+OracleExactLabel(tok) ==
+  IF tok = OTokF32 THEN "f32"
+  ELSE IF tok = OTokF64 THEN "f64"
+  ELSE IF tok = OTokToF32 THEN "to_f32"
+  ELSE IF tok = OTokToF64 THEN "to_f64"
+  ELSE IF tok = OTokFromF32 THEN "from_f32"
+  ELSE IF tok = OTokFromF64 THEN "from_f64"
+  ELSE ""
+
+OracleCandidates ==
+  {OTokF32, OTokF64, OTokToF32, OTokToF64, OTokFromF32, OTokFromF64,
+   OTokF64 \o <<"x">>, <<"x">> \o OTokF64,
+   OTokF32 \o <<"_">>, <<"_">> \o OTokF32,
+   OTokF64 \o <<"_","e","x","t","r","a">>,
+   OTokToF64 \o <<"x">>,
+   <<"m","y","_">> \o OTokToF64,
+   OTokFromF32 \o <<"_">>,
+   <<"F","6","4">>, <<"F","3","2">>,
+   <<"T","o","_","f","6","4">>, <<"F","R","O","M","_","F","6","4">>,
+   <<"f","_","6","4">>, <<"f","3">>, <<"6","4">>,
+   OTokF64 \o OTokF64}
+
+OracleHits(lbl) ==
   CASE lbl = "empty" -> <<>>
     [] lbl = "clean" -> <<>>
     [] lbl = "bare_f64" -> <<"f64">>
@@ -321,6 +354,7 @@ PureOracleHits(lbl) ==
     [] lbl = "string_sentence" -> <<>>
     [] lbl = "string_escape_quote" -> <<>>
     [] lbl = "string_escape_backslash" -> <<"f64">>
+    [] lbl = "backslash_before_token" -> <<"f64">>
     [] lbl = "string_then_code" -> <<"f32">>
     [] lbl = "string_unterminated" -> <<>>
     [] lbl = "string_spanning_newline" -> <<"f64">>
@@ -334,10 +368,11 @@ PureOracleHits(lbl) ==
     [] lbl = "combo" -> <<"to_f64">>
     [] TRUE -> <<"bogus-fixture-label">>
 
-OracleHits(lbl) ==
+OracleExpected(lbl) ==
   IF MutWrongOracle /\ lbl = "clean"
-  THEN Append(PureOracleHits(lbl), "f64")
-  ELSE PureOracleHits(lbl)
+  THEN Append(OracleHits(lbl), "f64")
+  ELSE OracleHits(lbl)
+(* ORACLE-END *)
 
 Labels == [p \in 1..Len(Fixtures) |-> Fixtures[p].lbl]
 
@@ -368,7 +403,7 @@ TypeOk ==
   /\ idx \in 1..Len(Fixtures)
   /\ hits = Scan(Cur.src)
 
-OracleAgreement == hits = OracleHits(CurLbl)
+OracleAgreement == hits = OracleExpected(CurLbl)
 
 CommentSkipped == CurLbl \in CommentSkippedLabels => hits = <<>>
 
@@ -385,10 +420,11 @@ SlashNotComment == CurLbl = "single_slash" => hits = <<"f64">>
 EscapedQuoteStaysInString == CurLbl = "string_escape_quote" => hits = <<>>
 
 IdentDecisionExact ==
-  \A tok \in CandidateTokens : (MatchLabel(tok) # "") = OracleIdentHit(tok)
+  \A tok \in OracleCandidates : (MatchLabel(tok) # "") = OracleIdentHit(tok)
 
 Inv ==
   /\ TypeOk
+  (* oracle-load-bearing-clause *)
   /\ OracleAgreement
   /\ CommentSkipped
   /\ StringSkipped

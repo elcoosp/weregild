@@ -1,13 +1,15 @@
 {
   "gate": "TLA-NO-FLOAT",
-  "content": "TLA+ model of the weregild no-float scanner (WER-10): occurrences of f32, f64, to_f32, to_f64, from_f32 and from_f64 are counted in order with duplicates, // comments and double-quoted and raw strings are skipped, near-miss identifiers are rejected, and the result matches an independent fixture oracle across 37 finite source fixtures",
-  "date": "2027-01-01",
-  "toolchain": "0.0.29",
+  "content": "TLA+ model of the weregild no-float scanner (WER-10): occurrences of f32, f64, to_f32, to_f64, from_f32 and from_f64 are counted in order with duplicates, // comments and double-quoted and raw strings are skipped, a backslash outside a string is not an escape, near-miss identifiers are rejected, and the result matches a structurally independent fixture oracle across 38 finite source fixtures",
+  "date": "2027-01-02",
+  "toolchain": "0.0.30",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
   "status": "green",
-  "inv_ids": ["WER-10"],
+  "inv_ids": [
+    "WER-10"
+  ],
   "evidence": {
-    "gate": "tools/tla_no_float.sh (exit 0; 10 configs)",
+    "gate": "tools/tla_no_float.sh (exit 0; 11 configs)",
     "model": "specs/weregild_no_float.tla",
     "configs": [
       "specs/weregild_no_float.cfg",
@@ -19,12 +21,13 @@
       "specs/weregild_no_float-mutant-case-insensitive.cfg",
       "specs/weregild_no_float-mutant-comment-across-newline.cfg",
       "specs/weregild_no_float-mutant-single-slash-comment.cfg",
+      "specs/weregild_no_float-mutant-backslash-escape.cfg",
       "specs/weregild_no_float-mutant-oracle-non-identity.cfg"
     ],
-    "main": "No error has been found; 38 states generated, 37 distinct states found",
-    "mutants": "no-comment-skip, no-string-skip, no-escape-skip, no-raw-string-skip, accept-near-miss, case-insensitive, comment-across-newline, single-slash-comment and oracle-non-identity all violate Inv (TLC exit 12)",
-    "oracle": "independent fixture table OracleHits (hand-written expected hit sequences per source fixture) and OracleIdentHit membership test over a finite candidate identifier set re-derive expected results without reusing Scan or MatchLabel; mutant-oracle-non-identity adds a bogus hit and proves agreement is not an identity copy",
-    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
+    "main": "No error has been found; 39 states generated, 38 distinct states found",
+    "mutants": "no-comment-skip (16/16), no-string-skip (23/23), no-escape-skip (25/25), no-raw-string-skip (33/33), accept-near-miss (1/1), case-insensitive (1/1), comment-across-newline (17/17), single-slash-comment (22/22), backslash-escape (27/27) and oracle-non-identity (2/2) all violate Inv (TLC exit 12); backslash-escape lets a backslash escape the next byte outside strings too, hiding code f64 while every other invariant stays true, so only ordered OracleAgreement catches it on the backslash_before_token fixture (the previous 37-fixture model passed this mutant with no error)",
+    "oracle": "the ORACLE-BEGIN/ORACLE-END block owns the fixture-hit table OracleHits, its own OracleExactLabel token table, its own OracleIdentHit membership test and OracleCandidates set, and OracleExpected, re-deriving every expected hit sequence without calling Scan, Skip*, Ident*, MatchLabel, HitAppend, the scanner token constants, the Fixtures table or any scanner mutant flag; mutant-oracle-non-identity adds a bogus hit and proves agreement is not an identity copy; the gate statically checks oracle independence and self-tests the check against a leaking oracle",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail; oracle self-test verifies the backslash-escape mutant fails only via OracleAgreement and escapes when the clause is removed from Inv",
     "docs": "docs/TLA_NO_FLOAT.md",
     "artifacts": [
       "specs/weregild_no_float.tla",
@@ -37,6 +40,7 @@
       "specs/weregild_no_float-mutant-case-insensitive.cfg",
       "specs/weregild_no_float-mutant-comment-across-newline.cfg",
       "specs/weregild_no_float-mutant-single-slash-comment.cfg",
+      "specs/weregild_no_float-mutant-backslash-escape.cfg",
       "specs/weregild_no_float-mutant-oracle-non-identity.cfg",
       "tools/tla_no_float.sh",
       "tools/tla/tlc.sh",
