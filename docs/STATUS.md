@@ -43,7 +43,7 @@ cancelled).
 | G-TLA-AUDIT | TLA+ audit chain model: append-only hash chain, tamper detection (7 configs; `docs/TLA_AUDIT_CHAIN.md`) | pass |
 | G-TLA-ALLOC | TLA+ allocation model: largest-remainder allocation conservation, floor/ceil bounds, non-negativity and independent oracle agreement with oracle independence and load-bearing self-tests (10 configs; `docs/TLA_ALLOCATION.md`) | pass |
 | G-TLA-VAT | TLA+ VAT table model: EU-27 codes and rate ranges, net/tax/gross and treatment tags against an independent oracle (11 configs; `docs/TLA_VAT.md`) | pass |
-| G-TLA-PRORATION | TLA+ proration bounds model: bounds, full-period identity, DivByZero, monotonicity and an independent oracle across all 7 rounding modes (7 configs; `docs/TLA_PRORATION.md`) | pass |
+| G-TLA-PRORATION | TLA+ proration bounds model: bounds, full-period identity, DivByZero, monotonicity and a structurally independent exact oracle across all 7 rounding modes, with oracle independence and load-bearing self-tests (9 configs; `docs/TLA_PRORATION.md`) | pass |
 | G-TLA-STORE-LOCK | TLA+ store single-writer lock model: one holder, failed-acquire no-mutation, idempotent release and accurate reporting against an independent oracle (7 configs; `docs/TLA_STORE_LOCK.md`) | pass |
 | G-TLA-AGEING | TLA+ ageing buckets model: bucket partition, totals and boundaries (7 configs; `docs/TLA_AGEING.md`) | pass |
 | G-TLA-CYCLE | TLA+ cycle geometry and subscription status model: exact days/overlap/contains, saturation, allowed transitions (8 configs; `docs/TLA_CYCLE.md`) | pass |

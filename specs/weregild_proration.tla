@@ -12,7 +12,8 @@
     amounts x 7 rounding modes x (total, kept) pairs with totals
     {0,1,2,3,4,5,7,8} and every kept in 0..total, scanned by a deterministic
     index counter. Each reachable state is one proration input with its result
-    and declared failure.
+    and declared failure. Amounts reach past the 4-digit minor cap (10000) so a
+    saturation bug cannot hide under the previous 9999 ceiling.
 
   Main config checks against an independent exact oracle:
     TypeOk          : state domains and bounds
@@ -24,19 +25,29 @@
     OracleAgreement : result equals the independent oracle
     Inv             : conjunction of the above
 
-  Oracle disagreement (non-identity): the oracle chooses the integer k that
-  minimises |amount * kept - k * total| (or the floor/ceiling extreme), with
-  ties decided by parity or direction, over a bounded candidate window. It
-  never calls the implementation rounding predicate. WrongOracle makes the
-  oracle off by one, showing OracleAgreement is not an identity copy.
+  Independent oracle:
+    The ORACLE-BEGIN/ORACLE-END block owns the oracle outright and calls no
+    implementation symbol (ImplRound, ImplProrate, the input tables, the scan
+    or any implementation mutant flag), and uses neither \div nor %. It finds
+    the floor k by exact multiplication inequalities (k*total <= amount*kept
+    and (k+1)*total > amount*kept) over its own candidate window, then selects
+    the mode result by on-product remainder comparisons and a multiplication
+    parity test. WrongOracle perturbs the oracle by one, showing
+    OracleAgreement is not an identity copy. The gate checks the block
+    structurally and self-tests that OracleAgreement is load-bearing.
 
   Mutants flip one flag at a time and must fail:
-    CeilOverBound     : Ceiling returns q + 1 even on exact division
-    NegativeResult    : Floor of a non-exact share returns q - 1
-    FullPeriodOffByOne: full period returns amount + 1
-    WrongRoundingMode : every mode truncates (ignores the requested mode)
-    DivByZeroAccepted : total = 0 returns 0 instead of failing DivByZero
-    WrongOracle       : the oracle itself is off by one
+    CeilOverBound      : Ceiling returns q + 1 even on exact division
+    NegativeResult     : Floor of a non-exact share returns q - 1
+    FullPeriodOffByOne : full period returns amount + 1
+    WrongRoundingMode  : every mode truncates (ignores the requested mode)
+    DivByZeroAccepted  : total = 0 returns 0 instead of failing DivByZero
+    TieAlwaysUp        : HalfEven ties always round up, never to even (only
+                         OracleAgreement catches it)
+    MinorCappedAt9999  : results above 9999 saturate to 9999 (inert over the
+                         previous 9999-ceiling input space; the added amount
+                         10000 exposes it)
+    WrongOracle        : the oracle itself is off by one
 *)
 EXTENDS Naturals, Integers, Sequences, FiniteSets
 
@@ -46,9 +57,11 @@ CONSTANTS
   FullPeriodOffByOne,
   WrongRoundingMode,
   DivByZeroAccepted,
+  TieAlwaysUp,
+  MinorCappedAt9999,
   WrongOracle
 
-Amounts == <<0, 1, 2, 3, 5, 7, 10, 13, 100, 108, 1234, 9999>>
+Amounts == <<0, 1, 2, 3, 5, 7, 10, 13, 100, 108, 1234, 9999, 10000>>
 
 Modes ==
   <<"HalfEven", "HalfAwayFromZero", "HalfTowardZero",
@@ -97,6 +110,7 @@ ImplRound(num, den, mode) ==
           [] mode = "HalfEven" ->
             IF 2 * r > den THEN q + 1
             ELSE IF 2 * r < den THEN q
+            ELSE IF TieAlwaysUp THEN q + 1
             ELSE IF q % 2 = 0 THEN q ELSE q + 1
           [] mode = "HalfAwayFromZero" ->
             IF 2 * r >= den THEN q + 1 ELSE q
@@ -109,43 +123,43 @@ ImplProrate(amount, kept, total, mode) ==
        THEN [ok |-> TRUE, minor |-> 0, failure |-> "None"]
        ELSE [ok |-> FALSE, minor |-> 0, failure |-> "DivByZero"]
   ELSE LET base == ImplRound(amount * kept, total, mode)
-           val == IF FullPeriodOffByOne /\ kept = total THEN base + 1 ELSE base
+           bump == IF FullPeriodOffByOne /\ kept = total THEN base + 1 ELSE base
+           val == IF MinorCappedAt9999 /\ bump > 9999 THEN 9999 ELSE bump
        IN [ok |-> TRUE, minor |-> val, failure |-> "None"]
 
-(* Independent exact oracle: choose the winning integer candidate by distance
-   or extremal ordering over multiplication comparisons, never by quotient. *)
-OracleCandidates(num, den) == 0..((num \div den) + 1)
+(* ORACLE-BEGIN *)
+(* Independent exact oracle: own candidate window, floor by multiplication
+   inequalities, mode by on-product remainder comparison and multiplication
+   parity test; by construction this block calls no implementation operator,
+   input table or implementation mutant flag and uses neither \div nor %. *)
 
-OracleDist(num, den, k) ==
-  IF num >= k * den THEN num - k * den ELSE k * den - num
+OracleCandidates(amount) == 0..amount
 
-OracleBest(num, den, k, mode) ==
-  \A j \in OracleCandidates(num, den) :
-    CASE mode = "Ceiling" ->
-           (k * den >= num) /\ ((j * den < num) \/ k <= j)
-      [] mode = "Floor" ->
-           (k * den <= num) /\ ((j * den > num) \/ k >= j)
-      [] mode = "TowardZero" ->
-           (k * den <= num) /\ ((j * den > num) \/ k >= j)
-      [] mode = "AwayFromZero" ->
-           (k * den >= num) /\ ((j * den < num) \/ k <= j)
-      [] mode = "HalfEven" ->
-           OracleDist(num, den, k) <= OracleDist(num, den, j)
-           /\ (OracleDist(num, den, k) < OracleDist(num, den, j)
-               \/ k = j \/ k % 2 = 0)
-      [] mode = "HalfAwayFromZero" ->
-           OracleDist(num, den, k) <= OracleDist(num, den, j)
-           /\ (OracleDist(num, den, k) < OracleDist(num, den, j) \/ k >= j)
-      [] mode = "HalfTowardZero" ->
-           OracleDist(num, den, k) <= OracleDist(num, den, j)
-           /\ (OracleDist(num, den, k) < OracleDist(num, den, j) \/ k <= j)
+OracleFloor(amount, kept, total) ==
+  CHOOSE k \in OracleCandidates(amount) :
+    k * total <= amount * kept /\ (k + 1) * total > amount * kept
 
-OracleRound(num, den, mode) ==
-  CHOOSE k \in OracleCandidates(num, den) : OracleBest(num, den, k, mode)
+OracleParityEven(k) == \E m \in 0..k : 2 * m = k
+
+OracleRound(amount, kept, total, mode) ==
+  LET k == OracleFloor(amount, kept, total)
+      exact == k * total = amount * kept
+      twice == 2 * (amount * kept - k * total)
+  IN CASE mode = "Floor" -> k
+        [] mode = "Ceiling" -> IF exact THEN k ELSE k + 1
+        [] mode = "TowardZero" -> k
+        [] mode = "AwayFromZero" -> IF exact THEN k ELSE k + 1
+        [] mode = "HalfEven" ->
+             IF twice > total THEN k + 1
+             ELSE IF twice < total THEN k
+             ELSE IF OracleParityEven(k) THEN k ELSE k + 1
+        [] mode = "HalfAwayFromZero" -> IF twice >= total THEN k + 1 ELSE k
+        [] mode = "HalfTowardZero" -> IF twice > total THEN k + 1 ELSE k
 
 OracleProrate(amount, kept, total, mode) ==
-  LET val == OracleRound(amount * kept, total, mode)
+  LET val == OracleRound(amount, kept, total, mode)
   IN IF WrongOracle THEN val + 1 ELSE val
+(* ORACLE-END *)
 
 VARIABLES
   idx,
@@ -168,7 +182,7 @@ TypeOk ==
   /\ kept <= total
   /\ ok \in BOOLEAN
   /\ failure \in {"None", "DivByZero"}
-  /\ minor \in -1..10000
+  /\ minor \in -1..10001
 
 Init ==
   LET inp == InputAt(0)
@@ -222,5 +236,6 @@ Inv ==
   /\ ZeroKeptZero
   /\ DivByZeroOk
   /\ Monotone
+  (* oracle-load-bearing-clause *)
   /\ OracleAgreement
 =============================================================================
