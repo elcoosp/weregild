@@ -34,7 +34,7 @@ cancelled).
 | G-SMT | z3 SMT suite: 41 files, 275 checks, all unsat | pass |
 | G-TLA | TLA+ InvoiceBook idempotency model (4 configs, main + 3 mutants; `docs/TLA_MODEL.md`) | pass |
 | G-TLA-CREDIT | TLA+ credit-ledger model: gross bound, journal conservation, replay, key uniqueness (4 configs; `docs/TLA_CREDIT_LEDGER.md`) | pass |
-| G-TLA-SETTLE | TLA+ settlement model: balance bounds over a reference-first cascade and refunds (3 configs, main + 2 mutants; `docs/TLA_SETTLEMENT.md`) | pass |
+| G-TLA-SETTLE | TLA+ settlement model: balance bounds over a reference-first cascade and refunds against a structurally independent oracle, with oracle independence and load-bearing self-tests (6 configs; `docs/TLA_SETTLEMENT.md`) | pass |
 | G-TLA-BILLING | TLA+ billing run model: conservation, replay identity, failed-run no-record and distinct invoice keys (6 configs; `docs/TLA_BILLING_RUN.md`) | pass |
 | G-TLA-REFUND | TLA+ refund ledger model: conservation, paid monotonicity, refund bound, record append-only and failed-refund no-mutation (5 configs; `docs/TLA_REFUND.md`) | pass |
 | G-TLA-LIFECYCLE | TLA+ invoice lifecycle and numbering model (6 configs; `docs/TLA_LIFECYCLE.md`) | pass |
