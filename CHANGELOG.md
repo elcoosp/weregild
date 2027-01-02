@@ -36,6 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`weregild store-import-invoice --ubl PATH --book PATH`**: adopts an imported UBL
   invoice as the current invoice of a store book, keeping an existing book's number
   sequence counter and applied-key journal (`InvoiceBook.rebind`) or starting a fresh one.
+- **`weregild audit-verify --file PATH`**: re-derives a stored audit chain from its payloads
+  (`weregild.store.load_audit_checked`) and prints the entry count, the payload count and the
+  head hash, refusing a tampered chain with exit 1.
 
 ## [0.1.1] - 2027-01-01
 

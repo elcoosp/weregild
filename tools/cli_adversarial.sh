@@ -207,6 +207,9 @@ check_text_file "store-import-invoice book current line" "CURRENT" "$WORK/book.w
 check "store-import-invoice refuses a credit note document" 1 "cannot be read as a UBL 2.1 Invoice" store-import-invoice --ubl "$WORK/note.xml" --book "$WORK/book.wg"
 check "store-import-invoice refuses a file that is not a book" 1 "is not a weregild store book" store-import-invoice --ubl "$WORK/einvoice.xml" --book "$WORK/stored.wg"
 check "store-import-invoice requires its paths" 1 "--ubl and --book are required" store-import-invoice
+check "audit-verify refuses a store file without an audit chain" 1 "not a weregild store file with an audit chain" audit-verify --file "$WORK/stored.wg"
+check "audit-verify refuses a missing file" 1 "cannot read" audit-verify --file "$WORK/nope.wg"
+check "audit-verify requires a file" 1 "--file is required" audit-verify
 check "credit prints the outstanding balance" 0 "credit: invoice=INV-2026-001 credited=EUR 24.00 outstanding=EUR 148.80" credit
 check "credit writes the ledger json" 0 "wrote credit ledger JSON" credit --out "$WORK/credit.json"
 check_text_file "credit json carries the view" '"credited":{"schema":1,"currency":"EUR","amount":"24.00"}' "$WORK/credit.json"

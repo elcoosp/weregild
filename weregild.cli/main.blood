@@ -105,6 +105,11 @@ pub enum Command {
         @cli.Command(long: "out", help: "Write the output to this path; omit to print it", default: "")
         out: str,
     },
+    @cli.Command(help: "Verify a weregild store audit chain file and print its entry count and head")
+    AuditVerify {
+        @cli.Command(long: "file", help: "Path of the weregild store file carrying the audit chain", default: "")
+        file: str,
+    },
     @cli.Command(help: "Credit part of an invoice and print the ledger balance")
     Credit {
         @cli.Command(long: "out", help: "Write the credit ledger JSON here; omit to skip", default: "")
@@ -1211,6 +1216,30 @@ priv fn dispatch(cmd: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails {
             std.sys.Stdio.write_out(body)?
             0u8
         },
+        .AuditVerify { file } => {
+            if file.len() == 0u64 {
+                std.sys.Stdio.eprintln("audit-verify error: --file is required")
+                return 1u8
+            }
+            let body: str = try {
+                audit_verify_output(file)?
+            } catch {
+                std.sys.IoError { .. } => {
+                    std.sys.Stdio.eprintln("audit-verify error: cannot read '${echo_arg(file)}'")
+                    return 1u8
+                },
+                std.Malformed { .. } => {
+                    std.sys.Stdio.eprintln("audit-verify error: the file is not a weregild store file with an audit chain")
+                    return 1u8
+                },
+                weregild.store.StoreError.Tampered => {
+                    std.sys.Stdio.eprintln("audit-verify error: the audit chain does not verify against its payloads (tampered)")
+                    return 1u8
+                },
+            }
+            std.sys.Stdio.write_out(body)?
+            0u8
+        },
         .Credit { out, invoice, number, amount, gross, pdf } => {
             let credit_amount: weregild.money.Money<weregild.currency.EUR> = match parse_eur(amount) {
                 .Some(m) => m,
@@ -2293,4 +2322,19 @@ priv fn store_import_invoice_text(text: str, book_path: str) -> str needs { std.
     }
     weregild.store.save_book(book_path, book)?
     "book: adopted ${echo_arg(book.current().number)} sequence=${book.sequence()} applied=${book.applied_count()} in ${echo_arg(book_path)}\n"
+}
+
+/// Runs an `audit-verify` invocation over a weregild store file: the chain is re-derived
+/// from the stored payloads by `weregild.store.load_audit_checked`, which fails
+/// `StoreError.Tampered` when an entry, a link or a payload disagrees with the chain. On
+/// success the line carries the entry count, the payload count and the head entry hash
+/// (WER-05, WER-26).
+priv fn audit_verify_output(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, weregild.store.StoreError } {
+    let file: weregild.store.AuditFile = weregild.store.load_audit_checked(path)?
+    let head: str = if file.entries.len() == 0u64 {
+        "none"
+    } else {
+        file.entries[file.entries.len() - 1u64].hash.to_hex()
+    }
+    "audit: entries=${file.entries.len()} payloads=${file.payloads.len()} verified=true head=${head}\n"
 }

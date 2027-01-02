@@ -314,3 +314,46 @@ test "cli store import-invoice adopts a UBL invoice into a book file" {
         assert refused
     }
 }
+
+test "cli audit-verify reports a stored audit chain and refuses a tampered one" {
+    // INV-id: WER-05, WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let tmp = std.r#test.TempDir.with_prefix("wg-cli-audit")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let path: str = "${dir}/audit.wg"
+        let log: weregild.AuditLog = weregild.AuditLog.new()
+        let _ = log.append("invoice INV-000001 issued")
+        let _ = log.append("invoice INV-000001 paid")
+        weregild.store.save_audit(path, log)?
+        let text: str = audit_verify_output(path)?
+        assert text.starts_with("audit: entries=2 payloads=2 verified=true head=")
+        assert text.ends_with("\n")
+        let raw: str = std.sys.Fs.read_text(path)?
+        let tampered_path: str = "${dir}/tampered.wg"
+        std.sys.Fs.write_atomic(tampered_path, std.bytes.of_str(raw.replace("issued", "issuXd")))?
+        let tampered: bool = try {
+            let _ = audit_verify_output(tampered_path)?
+            false
+        } catch {
+            weregild.store.StoreError.Tampered => true,
+            _ => ?,
+        }
+        assert tampered
+        let empty_path: str = "${dir}/empty.wg"
+        weregild.store.save_audit(empty_path, weregild.AuditLog.new())?
+        let empty_text: str = audit_verify_output(empty_path)?
+        assert empty_text == "audit: entries=0 payloads=0 verified=true head=none\n"
+        let inv_path: str = "${dir}/inv.wg"
+        let inv: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("INV-1", move weregild.currency.EUR {})
+        weregild.store.save_invoice(inv_path, inv)?
+        let not_audit: bool = try {
+            let _ = audit_verify_output(inv_path)?
+            false
+        } catch {
+            std.Malformed { .. } => true,
+            _ => ?,
+        }
+        assert not_audit
+    }
+}
