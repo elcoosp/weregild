@@ -178,11 +178,15 @@ test "settled journal wire decodes a large journal in linear time and still refu
     let i: u64 = 0u64
     while i < n {
         if i > 0u64 {
-            text = "${text},"
-            fees = "${fees},"
+            text.push(",")
+            fees.push(",")
         }
-        text = "${text}{\"number\":\"INV-${i}\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}"
-        fees = "${fees}{\"invoice_number\":\"INV-${i}\",\"fee_minor\":1}"
+        text.push("{\"number\":\"INV-")
+        std.text.push_u64(mut text, i)
+        text.push("\",\"gross_minor\":100,\"paid_minor\":0,\"outstanding_minor\":100}")
+        fees.push("{\"invoice_number\":\"INV-")
+        std.text.push_u64(mut fees, i)
+        fees.push("\",\"fee_minor\":1}")
         i += 1u64
     }
     let json: str = "${text}${fees}]}"
