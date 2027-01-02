@@ -1,13 +1,13 @@
 {
   "gate": "TLA-VAT",
-  "content": "TLA+ model of weregild EU-27 VAT table validity (WER-11) over all 27 member states x 6 categories x 5 treatments x 15 net amounts: unique codes, in-range bps, gross = net + tax, zero tax and treatment tags for reverse charge/export/exempt, checked against an independent oracle",
-  "date": "2027-01-01",
+  "content": "TLA+ model of weregild EU-27 VAT table validity (WER-11) over all 27 member states x 6 categories x 5 treatments x 15 net amounts: unique codes, in-range bps, gross = net + tax, zero tax and treatment tags for reverse charge/export/exempt, checked against a structurally independent oracle",
+  "date": "2027-01-02",
   "toolchain": "0.0.29",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
   "status": "green",
   "inv_ids": ["WER-11"],
   "evidence": {
-    "gate": "tools/tla_vat.sh (exit 0; 11 configs)",
+    "gate": "tools/tla_vat.sh (exit 0; 12 configs)",
     "model": "specs/weregild_vat.tla",
     "configs": [
       "specs/weregild_vat.cfg",
@@ -20,12 +20,13 @@
       "specs/weregild_vat-mutant-missing-rate-zero.cfg",
       "specs/weregild_vat-mutant-missing-tag.cfg",
       "specs/weregild_vat-mutant-wrong-rounding.cfg",
+      "specs/weregild_vat-mutant-wrong-table-rate.cfg",
       "specs/weregild_vat-mutant-wrong-oracle.cfg"
     ],
     "main": "No error has been found; 12151 states generated, 12150 distinct states found",
-    "mutants": "duplicate-code (1/1 initial state), out-of-range-bps (1/1 initial state), gross-off-by-one (1/1 initial state), reverse-charge-taxable (16/16), export-taxable (46/46), exempt-taxable (61/61), missing-rate-zero (151/151), missing-tag (16/16), wrong-rounding (4/4), wrong-oracle (1/1 initial state) all violate Inv (TLC exit 12)",
-    "oracle": "independent distance-minimising tie-to-even tax oracle, independent zero-rate and availability predicates, and separate rate and tag maps; mutant-wrong-oracle proves the oracle is not an identity copy",
-    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
+    "mutants": "duplicate-code (1/1 initial state), out-of-range-bps (1/1 initial state), gross-off-by-one (1/1 initial state), reverse-charge-taxable (16/16), export-taxable (46/46), exempt-taxable (61/61), missing-rate-zero (151/151), missing-tag (16/16), wrong-rounding (4/4), wrong-table-rate (1/1 initial state; only OracleAgreement catches it, missed by the previous model), wrong-oracle (1/1 initial state) all violate Inv (TLC exit 12)",
+    "oracle": "structurally independent ORACLE block with its own literal EU-27 rate table (ORows), own availability, zero-rate and tag maps and own nearest-integer tie-to-even tax search, using neither \\div nor % and calling no implementation helper, table or mutant flag; OracleTableAgrees checks the implementation table against the oracle table; mutant-wrong-oracle proves the oracle is not an identity copy",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail, the oracle-independence guard rejects an oracle that calls an implementation helper, and OracleAgreement is load-bearing (wrong-table-rate fails with the clause and passes once the clause is removed from Inv)",
     "docs": "docs/TLA_VAT.md",
     "artifacts": [
       "specs/weregild_vat.tla",
@@ -39,6 +40,7 @@
       "specs/weregild_vat-mutant-missing-rate-zero.cfg",
       "specs/weregild_vat-mutant-missing-tag.cfg",
       "specs/weregild_vat-mutant-wrong-rounding.cfg",
+      "specs/weregild_vat-mutant-wrong-table-rate.cfg",
       "specs/weregild_vat-mutant-wrong-oracle.cfg",
       "tools/tla_vat.sh",
       "tools/tla/tlc.sh",

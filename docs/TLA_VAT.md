@@ -3,7 +3,7 @@
 `WER-11` covers the EU-27 VAT table: unique member-state codes, in-range basis points,
 category and treatment rate selection, and `gross = net + tax` with zero tax and the
 treatment tag for reverse charge, export and exemption. This model checks the table and
-the tax application against an independent oracle.
+the tax application against a structurally independent oracle.
 
 `specs/weregild_vat.tla` models `weregild/vat.blood` (`EU27`, `rule_for`,
 `effective_rate`, `row_valid`, `table_valid`) and `weregild/tax.blood` (`tax_on`, `apply`):
@@ -23,14 +23,22 @@ the tax application against an independent oracle.
 
 The finite abstraction covers all 27 member states x 6 categories x 5 treatments x 15 net
 amounts (`0..100`), scanned by a deterministic index counter, so every reachable state is
-one transaction input with its rate, tax, gross and tag. The independent oracle computes
-the tax by choosing the integer quotient of `net * bps / 10000` that is nearest in absolute
-distance with ties to even over a bounded candidate range, and keeps its own rate and tag
-maps rather than reusing the implementation predicate.
+one transaction input with its rate, tax, gross and tag.
+
+The oracle lives in its own `(* ORACLE-BEGIN *)` / `(* ORACLE-END *)` block and is
+structurally independent: it owns a literal EU-27 rate table (`ORows`), its own availability,
+zero-rate and tag maps (`OHasRow`, `OZeroRated`, `OCategoryHasRate`, `OAvailable`,
+`ORateBps`, `OTag`) and its own tax rounder (`OTax`: nearest integer by absolute distance
+over a bounded candidate window with ties to even decided by a multiplication parity test,
+so the block contains neither `\div` nor `%`). It calls no implementation helper, reads no
+implementation table, and ignores every implementation mutant flag except `WrongOracle`.
+`OracleTableAgrees` compares the implementation table against the oracle's literal table,
+so the rate data itself is checked rather than mirrored; `OracleAgreement` bundles that
+data check with the per-result rate, tax, gross and tag agreement.
 
 | File | Role |
 | --- | --- |
-| `specs/weregild_vat.tla` | model: EU-27 rows, row/category lookup, tax and gross, oracle, WER-11 invariants |
+| `specs/weregild_vat.tla` | model: EU-27 rows, row/category lookup, tax and gross, ORACLE block, WER-11 invariants |
 | `specs/weregild_vat.cfg` | main config: table validity, arithmetic and oracle agreement |
 | `specs/weregild_vat-mutant-duplicate-code.cfg` | mutant: row 2 reuses row 1's code — must fail |
 | `specs/weregild_vat-mutant-out-of-range-bps.cfg` | mutant: row 1 standard rate is 5001 bps — must fail |
@@ -41,8 +49,9 @@ maps rather than reusing the implementation predicate.
 | `specs/weregild_vat-mutant-missing-rate-zero.cfg` | mutant: an absent optional rate becomes available at 0% — must fail |
 | `specs/weregild_vat-mutant-missing-tag.cfg` | mutant: zero-rated treatments lose their tag — must fail |
 | `specs/weregild_vat-mutant-wrong-rounding.cfg` | mutant: tax truncates instead of rounding half-even — must fail |
+| `specs/weregild_vat-mutant-wrong-table-rate.cfg` | mutant: row 2 standard rate is 2000 bps instead of 2100 — still valid, unique and availability-preserving, so only oracle agreement catches it — must fail |
 | `specs/weregild_vat-mutant-wrong-oracle.cfg` | mutant: the oracle itself is off by one (non-identity oracle) — must fail |
-| `tools/tla_vat.sh` | gate: runs all eleven configs, checks expected verdicts, docs, proof JSON and the WER-11 mechanism note |
+| `tools/tla_vat.sh` | gate: runs all twelve configs, checks expected verdicts, docs, proof JSON, the WER-11 mechanism note, and self-tests oracle independence and load-bearing |
 | `proof/tla_vat.json` | gate record |
 
 ## Run
@@ -54,8 +63,11 @@ maps rather than reusing the implementation predicate.
 The gate uses the vendored pinned sTLA+ runner at `tools/tla/tlc.sh` (override with
 `TLC_SH=...`). TLC exits 12 on an invariant violation. It fails on zero work, requires
 `INVARIANT Inv` in every config, and requires `docs/TLA_VAT.md`, `proof/tla_vat.json` and
-the `inv.toml` WER-11 mechanism note citing the model and the gate. It also self-tests
-that the zero-work and missing-INVARIANT guards fail.
+the `inv.toml` WER-11 mechanism note citing the model and the gate. It self-tests that the
+zero-work and missing-INVARIANT guards fail, that the oracle-independence guard rejects an
+oracle that calls an implementation helper, and that `OracleAgreement` is load-bearing:
+the wrong-table-rate mutant fails with the clause and model-checks clean once the clause
+is removed from `Inv`.
 
 ## Invariants checked (main config)
 
@@ -66,13 +78,14 @@ that the zero-work and missing-INVARIANT guards fail.
 - `ZeroTaxTagged`: reverse charge, export and exemption each yield `tax = 0`, `bps = 0`
   and their own treatment tag, checked per treatment independently of the oracle predicate.
 - `AvailabilityOk`: a result exists exactly when the member-state row exists and the
-  category has a rate (or the treatment is zero-rated), checked against an independent
-  availability oracle; a missing optional rate is never silently 0%.
+  category has a rate (or the treatment is zero-rated), checked against the oracle's own
+  availability map; a missing optional rate is never silently 0%.
 - `TagOk`: every result carries its treatment tag.
-- `OracleAgreement`: rate, tax, gross and tag equal the independent oracle.
+- `OracleAgreement`: the implementation table, and each result's rate, tax, gross and tag,
+  equal the independent oracle.
 - `TypeOk`: state domains and bounds.
 
-## Results (2027-01-01, sTLA+ v1.14.0 / TLC 2026.12.16, macOS arm64)
+## Results (2027-01-02, sTLA+ v1.14.0 / TLC 2026.12.16, macOS arm64)
 
 | Config | Verdict | States generated / distinct |
 | --- | --- | --- |
@@ -86,4 +99,5 @@ that the zero-work and missing-INVARIANT guards fail.
 | mutant-missing-rate-zero | Inv violated | 151 / 151 |
 | mutant-missing-tag | Inv violated | 16 / 16 |
 | mutant-wrong-rounding | Inv violated | 4 / 4 |
+| mutant-wrong-table-rate | Inv violated (initial state) | 1 / 1 |
 | mutant-wrong-oracle | Inv violated (initial state) | 1 / 1 |
