@@ -54,6 +54,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`weregild export-ubl-credit-note --file PATH [--seller ...] [--buyer ...] [--date YYYY-MM-DD] [--out PATH]`**:
   the UBL 2.1 CreditNote export (`weregild.einvoice.to_ubl_credit_note`) reaches the CLI — a
   store credit note file becomes a credit note XML document that `einvoice-import` reads back.
+- **`weregild audit-append --file PATH --payload TEXT`**: appends a payload to a store audit
+  chain file (rebuilt into an `AuditLog` and rewritten through `weregild.store.append_audit`),
+  printing the same entry/payload/head line as `audit-verify`; refuses a file that carries any
+  section other than the audit chain rather than dropping it, and refuses a tampered chain.
 - **Fix**: the UBL importer's entity unescaper split multi-byte UTF-8 characters byte by byte,
   so a party name such as `Böhme & Söhne` trapped the importer (`utf8_boundary`) — a regression
   the `export-ubl` roundtrip surfaced. It now copies each UTF-8 sequence whole.

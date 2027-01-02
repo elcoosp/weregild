@@ -332,6 +332,17 @@ check "settlement refuses a missing journal" 1 "settlement error:" settlement --
 check "settlement refuses a corrupt journal" 1 "settlement error:" settlement --journal "$WORK/settled-corrupt.wg"
 check "settlement without --journal is a usage error" 2 "required arguments" settlement
 
+check "audit-append starts an audit chain file" 0 "audit: entries=1 payloads=1 verified=true head=" audit-append --file "$WORK/chain.wg" --payload "first entry"
+check "audit-append appends a second entry" 0 "audit: entries=2 payloads=2 verified=true head=" audit-append --file "$WORK/chain.wg" --payload "second entry"
+check "audit-append chain verifies" 0 "audit: entries=2 payloads=2 verified=true head=" audit-verify --file "$WORK/chain.wg"
+check "audit-append keeps a tabbed payload verifiable" 0 "audit: entries=3 payloads=3 verified=true head=" audit-append --file "$WORK/chain.wg" --payload "$(printf 'tab\tand newline')"
+check "audit-append refuses a file with other sections" 1 "not a weregild store audit chain" audit-append --file "$WORK/usage-invoice.wg" --payload "x"
+cp "$WORK/chain.wg" "$WORK/chain-tampered.wg"
+LC_ALL=C sed -i.bak -e 's/first entry/first entrY/' "$WORK/chain-tampered.wg"
+check "audit-append refuses a tampered chain" 1 "does not verify" audit-append --file "$WORK/chain-tampered.wg" --payload "x"
+check "audit-append requires --file" 1 "--file is required" audit-append
+check "audit-append requires --payload" 1 "--payload is required" audit-append --file "$WORK/chain.wg"
+
 echo "cli adversarial: ${PASS} passed, ${FAIL} failed"
 
 if [ "$FAIL" -ne 0 ]; then

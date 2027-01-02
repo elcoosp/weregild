@@ -25,7 +25,7 @@ blood run weregild.gates.main -- --api-coverage weregild      -> OK (228/228)
 blood run weregild.gates.main -- --trap-audit                 -> OK (295 sites, 295 allowlisted)
 blood run weregild.gates.main -- --doc-counts                 -> OK (quoted counts match the tree)
 sh proof/smt/run.sh                                           -> files=41 checks=275 failed=0
-bash tools/cli_adversarial.sh <cli-binary>                    -> 181 passed, 0 failed
+bash tools/cli_adversarial.sh <cli-binary>                    -> 189 passed, 0 failed
 ```
 
 Use an isolated db dir per lane: `blood --db /tmp/wg-<lane>-db ...`.
@@ -147,6 +147,14 @@ cases (175/175), tests 942.
 `weregild.einvoice.to_ubl_credit_note`, printing the XML or writing it to `--out`; the result
 is read back by `weregild einvoice-import --file`. 1 CLI test, 6 new adversarial cases
 (181/181), tests 943.
+
+## Wave 116 — `audit-append`: extend a store audit chain from the CLI (WER-26)
+
+`weregild audit-append --file PATH --payload TEXT` rebuilds the stored chain into an
+`AuditLog`, appends the payload and writes it through `weregild.store.append_audit`, printing
+the same summary line as `audit-verify`. It refuses a file that holds any section other than
+the audit chain (the rewrite keeps only the audit section), a tampered chain and a payload too
+large to store. 1 CLI test, 8 new adversarial cases (189/189), tests 944.
 
 ## Next candidates, in order of expected value
 

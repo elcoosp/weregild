@@ -183,6 +183,13 @@ pub enum Command {
         @cli.Command(long: "out", help: "Save the issued invoice into a weregild store file at this path", default: "")
         out: str,
     },
+    @cli.Command(help: "Append a payload to a weregild store audit chain file and print the new chain head")
+    AuditAppend {
+        @cli.Command(long: "file", help: "Path of the weregild store audit chain file (created when it does not exist)", default: "")
+        file: str,
+        @cli.Command(long: "payload", help: "Payload text to append to the chain", default: "")
+        payload: str,
+    },
     @cli.Command(help: "Verify a weregild store audit chain file and print its entry count and head")
     AuditVerify {
         @cli.Command(long: "file", help: "Path of the weregild store file carrying the audit chain", default: "")
@@ -1288,6 +1295,34 @@ priv fn dispatch(cmd: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails {
                 },
                 std.Malformed { .. } => {
                     std.sys.Stdio.eprintln("store-import-invoice error: the document cannot be read as a UBL 2.1 Invoice, or the book file is not a weregild store book in EUR")
+                    return 1u8
+                },
+            }
+            std.sys.Stdio.write_out(body)?
+            0u8
+        },
+        .AuditAppend { file, payload } => {
+            if file.len() == 0u64 {
+                std.sys.Stdio.eprintln("audit-append error: --file is required")
+                return 1u8
+            }
+            if payload.len() == 0u64 {
+                std.sys.Stdio.eprintln("audit-append error: --payload is required")
+                return 1u8
+            }
+            let body: str = try {
+                audit_append_output(file, payload)?
+            } catch {
+                std.sys.IoError { .. } => {
+                    std.sys.Stdio.eprintln("audit-append error: cannot read '${echo_arg(file)}'")
+                    return 1u8
+                },
+                std.Malformed { .. } => {
+                    std.sys.Stdio.eprintln("audit-append error: the file is not a weregild store audit chain, or the payload is too large to store")
+                    return 1u8
+                },
+                weregild.store.StoreError.Tampered => {
+                    std.sys.Stdio.eprintln("audit-append error: the stored audit chain does not verify")
                     return 1u8
                 },
             }
@@ -2708,12 +2743,46 @@ priv fn store_import_invoice_text(text: str, book_path: str) -> str needs { std.
 /// (WER-05, WER-26).
 priv fn audit_verify_output(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, weregild.store.StoreError } {
     let file: weregild.store.AuditFile = weregild.store.load_audit_checked(path)?
+    audit_line(file)
+}
+
+/// One summary line for a verified audit chain file: entry count, payload count and the
+/// hex head of the last entry (`none` for an empty chain).
+priv fn audit_line(file: weregild.store.AuditFile) -> str {
     let head: str = if file.entries.len() == 0u64 {
         "none"
     } else {
         file.entries[file.entries.len() - 1u64].hash.to_hex()
     }
     "audit: entries=${file.entries.len()} payloads=${file.payloads.len()} verified=true head=${head}\n"
+}
+
+/// Appends `payload` to the store audit chain at `path` (WER-26): an existing chain is
+/// loaded and verified, rebuilt payload by payload into a log and extended with the new
+/// payload, and the file is rewritten through `weregild.store.append_audit`. A file that
+/// holds any section other than the audit chain is refused, because rewriting it would drop
+/// those sections. Returns the summary line of the resulting chain.
+priv fn audit_append_output(path: str, payload: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, weregild.store.StoreError } {
+    let log: weregild.AuditLog = weregild.AuditLog.new()
+    let exists: bool = std.sys.Fs.exists(path) catch {
+        _ => fail std.Malformed { at: 0u64 },
+    }
+    if exists {
+        let text: str = std.sys.Fs.read_text(path)?
+        for raw in text.split("\n") {
+            let line: str = std.text.trim(raw)
+            if line.starts_with("@") && !(line == "@audit") {
+                fail std.Malformed { at: 0u64 }
+            }
+        }
+        let file: weregild.store.AuditFile = weregild.store.load_audit_checked(path)?
+        for stored_payload in file.payloads.clone() {
+            let _ = weregild.AuditLog.append(mut log, stored_payload)
+        }
+    }
+    let _ = weregild.AuditLog.append(mut log, payload)
+    weregild.store.append_audit(path, log)?
+    audit_line(weregild.store.load_audit_checked(path)?)
 }
 
 /// Parses a non-negative integer flag value.
