@@ -1,13 +1,13 @@
 {
   "gate": "TLA-ALLOCATION",
-  "content": "TLA+ model of weregild largest-remainder allocation (WER-07) over three weights in 0..3 and budgets 0..6: conservation, floor/ceil bounds, non-negativity and deterministic tie-breaking",
-  "date": "2026-12-31",
+  "content": "TLA+ model of weregild largest-remainder allocation (WER-07) over three weights in 0..4 and budgets 0..6: conservation, floor/ceil bounds, non-negativity and agreement with a structurally independent largest-remainder oracle with oracle independence and oracle load-bearing self-tests; round-down, ceil, lost-remainder, tiebreak-reverse, extra-first, negative, complement-remainder, weight-cap (oracle-only, missed by the previous 0..3 domain) and oracle-non-identity mutants each violate Inv",
+  "date": "2027-01-02",
   "toolchain": "0.0.29",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
   "status": "green",
   "inv_ids": ["WER-07"],
   "evidence": {
-    "gate": "tools/tla_allocation.sh (exit 0; 8 configs)",
+    "gate": "tools/tla_allocation.sh (exit 0; 10 configs)",
     "model": "specs/weregild_allocation.tla",
     "configs": [
       "specs/weregild_allocation.cfg",
@@ -17,11 +17,14 @@
       "specs/weregild_allocation-mutant-tiebreak-reverse.cfg",
       "specs/weregild_allocation-mutant-extra-first.cfg",
       "specs/weregild_allocation-mutant-negative.cfg",
-      "specs/weregild_allocation-mutant-complement-remainder.cfg"
+      "specs/weregild_allocation-mutant-complement-remainder.cfg",
+      "specs/weregild_allocation-mutant-weight-cap.cfg",
+      "specs/weregild_allocation-mutant-oracle-non-identity.cfg"
     ],
-    "main": "No error has been found; 194482 states generated, 441 distinct states found",
-    "mutants": "round-down (31/31), ceil (31/31), lost-remainder (31/31), tiebreak-reverse (31/31), extra-first (31/31), negative (1/1 initial state), complement-remainder (38/38) all violate Inv",
-    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
+    "main": "No error has been found; 753425 states generated, 868 distinct states found",
+    "mutants": "round-down (38/38), ceil (38/38), lost-remainder (38/38), tiebreak-reverse (38/38), extra-first (38/38), agreement-rank complement-remainder (45/45), weight-cap (60/60) all violate Inv; negative and oracle-non-identity violate Inv in the initial state (1/1); weight-cap is caught only by OracleAgreement",
+    "oracle": "oracle-owned helpers live in ORACLE-BEGIN/ORACLE-END blocks with their own OSumUpTo/OTotalW sum, OFloorVec/ORemVec/OLeftOver arithmetic, ORanks ranking, OracleAlloc and OracleOk; the gate statically rejects any implementation symbol inside the blocks and self-tests that check against a leaking oracle",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail; oracle self-test verifies the weight-cap mutant fails only via OracleAgreement and escapes (exit 0, No error has been found) when the clause is removed from Inv",
     "docs": "docs/TLA_ALLOCATION.md",
     "artifacts": [
       "specs/weregild_allocation.tla",
@@ -33,6 +36,8 @@
       "specs/weregild_allocation-mutant-extra-first.cfg",
       "specs/weregild_allocation-mutant-negative.cfg",
       "specs/weregild_allocation-mutant-complement-remainder.cfg",
+      "specs/weregild_allocation-mutant-weight-cap.cfg",
+      "specs/weregild_allocation-mutant-oracle-non-identity.cfg",
       "tools/tla_allocation.sh",
       "tools/tla/tlc.sh",
       "docs/TLA_ALLOCATION.md"

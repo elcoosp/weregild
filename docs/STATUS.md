@@ -41,7 +41,7 @@ cancelled).
 | G-TLA-INVOICE-NUMBER | TLA+ invoice-book numbering model: per-book sequential gap-free zero-padded issuance, concurrent issuance, persistence, width/overflow bounds and an independent numbering oracle (9 configs; `docs/TLA_INVOICE_NUMBER.md`) | pass |
 | G-TLA-USAGE | TLA+ usage idempotency model: duplicate and conflicting events, window totals (6 configs; `docs/TLA_USAGE_IDEMPOTENCY.md`) | pass |
 | G-TLA-AUDIT | TLA+ audit chain model: append-only hash chain, tamper detection (7 configs; `docs/TLA_AUDIT_CHAIN.md`) | pass |
-| G-TLA-ALLOC | TLA+ allocation model: largest-remainder allocation conservation and tie rules (8 configs; `docs/TLA_ALLOCATION.md`) | pass |
+| G-TLA-ALLOC | TLA+ allocation model: largest-remainder allocation conservation, floor/ceil bounds, non-negativity and independent oracle agreement with oracle independence and load-bearing self-tests (10 configs; `docs/TLA_ALLOCATION.md`) | pass |
 | G-TLA-VAT | TLA+ VAT table model: EU-27 codes and rate ranges, net/tax/gross and treatment tags against an independent oracle (11 configs; `docs/TLA_VAT.md`) | pass |
 | G-TLA-PRORATION | TLA+ proration bounds model: bounds, full-period identity, DivByZero, monotonicity and an independent oracle across all 7 rounding modes (7 configs; `docs/TLA_PRORATION.md`) | pass |
 | G-TLA-STORE-LOCK | TLA+ store single-writer lock model: one holder, failed-acquire no-mutation, idempotent release and accurate reporting against an independent oracle (7 configs; `docs/TLA_STORE_LOCK.md`) | pass |
