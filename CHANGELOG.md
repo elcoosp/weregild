@@ -51,6 +51,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the UBL 2.1 export path (`weregild.einvoice.to_ubl`) reaches the CLI — a store invoice file
   becomes an e-invoice XML document that `einvoice-import` reads back, closing the
   usage → invoice → store → UBL loop.
+- **`weregild export-ubl-credit-note --file PATH [--seller ...] [--buyer ...] [--date YYYY-MM-DD] [--out PATH]`**:
+  the UBL 2.1 CreditNote export (`weregild.einvoice.to_ubl_credit_note`) reaches the CLI — a
+  store credit note file becomes a credit note XML document that `einvoice-import` reads back.
 - **Fix**: the UBL importer's entity unescaper split multi-byte UTF-8 characters byte by byte,
   so a party name such as `Böhme & Söhne` trapped the importer (`utf8_boundary`) — a regression
   the `export-ubl` roundtrip surfaced. It now copies each UTF-8 sequence whole.

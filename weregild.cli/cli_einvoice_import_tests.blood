@@ -530,3 +530,58 @@ test "cli export-ubl renders a store invoice as UBL that einvoice-import reads b
         assert bad_party
     }
 }
+
+test "cli export-ubl-credit-note renders a store credit note as UBL that einvoice-import reads back" {
+    // INV-id: WER-31, WER-26, WER-41
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let tmp = std.r#test.TempDir.with_prefix("wg-cli-xc")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let note_path: str = "${std.r#test.TempDir.path(tmp)}/note.wg"
+        let _ = store_save_credit_note_text(cii_credit_xml(), note_path)?
+        let xml: str = export_ubl_credit_note_text(UblExportCli {
+            path: note_path.clone(),
+            seller: "Böhme & Söhne",
+            seller_vat: "FR12345678901",
+            seller_country: "FR",
+            buyer: "Client GmbH",
+            buyer_vat: "DE987654321",
+            buyer_country: "DE",
+            date: "2026-12-31"
+        }) ?? ""
+        assert xml.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?><CreditNote xmlns=")
+        assert xml.contains("<cbc:ID>CN-000001</cbc:ID>")
+        let back: weregild.einvoice.ImportedCreditNote<weregild.currency.EUR> = weregild.einvoice.parse_ubl_credit_note(xml, move weregild.currency.EUR {})?
+        assert back.note.number == "CN-000001"
+        assert back.seller.name == "Böhme & Söhne"
+        let totals: weregild.invoice.Totals<weregild.currency.EUR> = back.note.totals() ?? weregild.invoice.Totals { subtotal: cii_eur("0.00"), tax: cii_eur("0.00"), total: cii_eur("0.00") }
+        assert weregild.money.Money.format(totals.total) == "EUR 23.99"
+        let as_invoice: bool = try {
+            let _ = export_ubl_credit_note_text(UblExportCli {
+                path: "${std.r#test.TempDir.path(tmp)}/missing.wg",
+                seller: "Weregild SARL",
+                seller_vat: "FR12345678901",
+                seller_country: "FR",
+                buyer: "Client GmbH",
+                buyer_vat: "DE987654321",
+                buyer_country: "DE",
+                date: "2026-12-31"
+            })?
+            false
+        } catch {
+            std.sys.IoError { .. } => true,
+            _ => ?,
+        }
+        assert as_invoice
+        let blank_number: str = weregild.einvoice.to_ubl_credit_note(weregild.credit.CreditNote {
+            number: "CN-000001",
+            invoice_number: " ",
+            status: weregild.credit.CreditStatus.Issued,
+            lines: Vec.new<weregild.invoice.LineItem<weregild.currency.EUR>>(),
+            cur: move weregild.currency.EUR {}
+        }, cii_seller(), cii_buyer(), "2026-12-31") catch {
+            weregild.einvoice.EinvoiceError.EmptyInvoice => "refused",
+            _ => ?,
+        }
+        assert blank_number == "refused"
+    }
+}
