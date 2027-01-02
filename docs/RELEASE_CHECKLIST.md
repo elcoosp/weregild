@@ -1,7 +1,7 @@
 # weregild — release readiness checklist
 
 Release: **0.1.1** (2027-01-01). Toolchain: Blood `0.0.30`. This checklist is verified
-against the current tree (938 tests); every ticked line names the file or command that proves it. Unticked items are not present in the tree and are not claimed.
+against the current tree (939 tests); every ticked line names the file or command that proves it. Unticked items are not present in the tree and are not claimed.
 
 **Tag state.** `v0.1.1` is cut on this tree; the earlier tag `v0.1.0` (2026-12-28, `6b95318`,
 28 invariants, 683 tests, no TLA+ model) is kept as history and never moved.
@@ -49,7 +49,7 @@ against the current tree (938 tests); every ticked line names the file or comman
 - [x] `docs/TRAP_AUDIT.md` summary: 295 sites, 186 classified, 0 open caveats, 0 `assert`,
       0 native `/` in library source.
 - [x] `proof/TIER_AUDIT.md` and `proof/API_COVERAGE.md` present.
-- [x] `proof/INV_MAP.md` present (938 tests mapped, 0 missing INV-id).
+- [x] `proof/INV_MAP.md` present (939 tests mapped, 0 missing INV-id).
 - [x] `proof/z3_proofs.json` and `proof/smt/run.sh` present; 41 `.smt2` files (275
       checks) in `proof/smt/`.
 - [x] `proof/coag_campaign.json` present (9 targets; two-seed soak 294,912 executions at
@@ -61,13 +61,13 @@ against the current tree (938 tests); every ticked line names the file or comman
 
 - [x] `check` — 10 workspace members ok.
 - [x] `lint` — 0 findings.
-- [x] `test` — 938 tests passed, 0 failed; `bash tools/ci.sh --with-cli` runs 53 steps
+- [x] `test` — 939 tests passed, 0 failed; `bash tools/ci.sh --with-cli` runs 53 steps
       and prints `PASS: weregild release gate (53 steps)` on the `main` tree at `f24d6b2`
       (wave 92 run, log `/tmp/wg-ci-92b.log` on the build host).
 - [x] Trap-audit gate (`--trap-audit`) — 295 sites, 295 allowlisted, 0 unreviewed, 0 stale.
 - [x] G0 no-float gate — `blood run weregild.gates.main -- weregild` green (73 files
       scanned).
-- [x] INV-id gate (`--inv-map` over all 9 members) — 938 tests scanned, 0 missing.
+- [x] INV-id gate (`--inv-map` over all 9 members) — 939 tests scanned, 0 missing.
 - [x] API-coverage gate (`--api-coverage weregild`) — 228/228 mapped, 0 uncovered,
       0 stale.
 - [x] TLA+ models — 41 gates (`tools/tla_*.sh`, all wired as `run_step` entries in
@@ -79,7 +79,7 @@ against the current tree (938 tests); every ticked line names the file or comman
       carries the W19 line; `--compare` passes 3/3 runs, 0 `CHECKSUM_MISMATCH`,
       0 `BENCH_REGRESSION`.
 - [x] CLI build + smoke commands documented in `README.md` and `docs/RELEASE.md`;
-      `tools/cli_adversarial.sh` passes 142/142 cases.
+      `tools/cli_adversarial.sh` passes 150/150 cases.
 - [x] Coag campaign command and evidence documented in `docs/FUZZING.md`.
 
 ## Publish state

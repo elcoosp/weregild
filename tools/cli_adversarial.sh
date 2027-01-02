@@ -210,6 +210,15 @@ check "store-import-invoice requires its paths" 1 "--ubl and --book are required
 check "audit-verify refuses a store file without an audit chain" 1 "not a weregild store file with an audit chain" audit-verify --file "$WORK/stored.wg"
 check "audit-verify refuses a missing file" 1 "cannot read" audit-verify --file "$WORK/nope.wg"
 check "audit-verify requires a file" 1 "--file is required" audit-verify
+printf '%s\n' '{"schema":1,"id":"e1","metric":"api_calls","quantity":"10","at":1000}' '{"schema":1,"id":"e2","metric":"api_calls","quantity":"140","at":1100}' '{"schema":1,"id":"e2","metric":"api_calls","quantity":"140","at":1100}' > "$WORK/usage.ndjson"
+check "usage-rate rates graduated tiers" 0 "charge=EUR 137.50" usage-rate --events "$WORK/usage.ndjson"
+check "usage-rate rates volume tiers" 0 "charge=EUR 112.50" usage-rate --events "$WORK/usage.ndjson" --mode volume
+check "usage-rate honours the window" 0 "quantity=10 tiers=1" usage-rate --events "$WORK/usage.ndjson" --to 1050
+check "usage-rate refuses a bad tier table" 1 "not a tier table" usage-rate --events "$WORK/usage.ndjson" --tiers "abc:1.00"
+check "usage-rate refuses a bad mode" 1 "not a tier table" usage-rate --events "$WORK/usage.ndjson" --mode flat
+check "usage-rate refuses a bad events file" 1 "cannot read" usage-rate --events "$WORK/nope.ndjson"
+check "usage-rate requires --events" 1 "--events is required" usage-rate
+check "usage-rate refuses an overflowing window bound" 1 "--from must be a non-negative integer" usage-rate --events "$WORK/usage.ndjson" --from 99999999999999999999999
 check "credit prints the outstanding balance" 0 "credit: invoice=INV-2026-001 credited=EUR 24.00 outstanding=EUR 148.80" credit
 check "credit writes the ledger json" 0 "wrote credit ledger JSON" credit --out "$WORK/credit.json"
 check_text_file "credit json carries the view" '"credited":{"schema":1,"currency":"EUR","amount":"24.00"}' "$WORK/credit.json"

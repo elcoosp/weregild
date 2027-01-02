@@ -105,6 +105,21 @@ pub enum Command {
         @cli.Command(long: "out", help: "Write the output to this path; omit to print it", default: "")
         out: str,
     },
+    @cli.Command(help: "Rate usage events from a JSON lines file against a tiered price plan")
+    UsageRate {
+        @cli.Command(long: "events", help: "Path of a file holding one wire usage event JSON per line", default: "")
+        events: str,
+        @cli.Command(long: "metric", help: "Metric name to rate", default: "api_calls")
+        metric: str,
+        @cli.Command(long: "tiers", help: "Tier table as up_to:price pairs, comma separated; inf for the unbounded tier", default: "100:1.00,inf:0.75")
+        tiers: str,
+        @cli.Command(long: "mode", help: "graduated or volume", default: "graduated")
+        mode: str,
+        @cli.Command(long: "from", help: "Window start (unix seconds, inclusive)", default: "0")
+        from: str,
+        @cli.Command(long: "to", help: "Window end (unix seconds, exclusive); omit to take every event", default: "")
+        to: str,
+    },
     @cli.Command(help: "Verify a weregild store audit chain file and print its entry count and head")
     AuditVerify {
         @cli.Command(long: "file", help: "Path of the weregild store file carrying the audit chain", default: "")
@@ -1240,6 +1255,66 @@ priv fn dispatch(cmd: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails {
             std.sys.Stdio.write_out(body)?
             0u8
         },
+        .UsageRate { events, metric, tiers, mode, from, to } => {
+            if events.len() == 0u64 {
+                std.sys.Stdio.eprintln("usage-rate error: --events is required")
+                return 1u8
+            }
+            let text: str = std.sys.Fs.read_text(events) catch {
+                _ => {
+                    std.sys.Stdio.eprintln("usage-rate error: cannot read '${echo_arg(events)}'")
+                    return 1u8
+                },
+            }
+            let from_value: u64 = match parse_usage_u64(from) {
+                .Some(v) => v,
+                .None => {
+                    std.sys.Stdio.eprintln("usage-rate error: --from must be a non-negative integer")
+                    return 1u8
+                },
+            }
+            let to_value: u64 = if to.len() == 0u64 {
+                std.u64.MAX
+            } else {
+                match parse_usage_u64(to) {
+                    .Some(v) => v,
+                    .None => {
+                        std.sys.Stdio.eprintln("usage-rate error: --to must be a non-negative integer")
+                        return 1u8
+                    },
+                }
+            }
+            let body: str = try {
+                usage_rate_output(text, UsageCliPlan { metric: metric.clone(), tiers: tiers.clone(), mode: mode.clone() }, from_value, to_value)?
+            } catch {
+                std.Malformed { .. } => {
+                    std.sys.Stdio.eprintln("usage-rate error: the events file is not one wire usage event per line, or the plan is not a tier table")
+                    return 1u8
+                },
+                std.Overflow { .. } => {
+                    std.sys.Stdio.eprintln("usage-rate error: quantity or amount out of range")
+                    return 1u8
+                },
+                decimal.InvalidScale { .. } => {
+                    std.sys.Stdio.eprintln("usage-rate error: invalid decimal scale")
+                    return 1u8
+                },
+                weregild.usage.UsageError.EmptyId => {
+                    std.sys.Stdio.eprintln("usage-rate error: a usage event has an empty id")
+                    return 1u8
+                },
+                weregild.usage.UsageError.EmptyMetric => {
+                    std.sys.Stdio.eprintln("usage-rate error: a usage event has an empty metric")
+                    return 1u8
+                },
+                weregild.usage.UsageError.NonPositiveQuantity => {
+                    std.sys.Stdio.eprintln("usage-rate error: a usage event carries a non-positive quantity")
+                    return 1u8
+                },
+            }
+            std.sys.Stdio.write_out(body)?
+            0u8
+        },
         .Credit { out, invoice, number, amount, gross, pdf } => {
             let credit_amount: weregild.money.Money<weregild.currency.EUR> = match parse_eur(amount) {
                 .Some(m) => m,
@@ -2337,4 +2412,115 @@ priv fn audit_verify_output(path: str) -> str needs { std.sys.Fs } fails { std.s
         file.entries[file.entries.len() - 1u64].hash.to_hex()
     }
     "audit: entries=${file.entries.len()} payloads=${file.payloads.len()} verified=true head=${head}\n"
+}
+
+/// Parses a non-negative integer flag value.
+priv fn parse_usage_u64(text: str) -> Option<u64> {
+    let n: u64 = text.len()
+    if n == 0u64 { return .None }
+    let value: u64 = 0u64
+    let i: u64 = 0u64
+    while i < n {
+        let c: u8 = text.byte(i)
+        if c < 48u8 || c > 57u8 { return .None }
+        let digit: u64 = (c - 48u8).to_u64()
+        if value > (std.u64.MAX - digit) / 10u64 { return .None }
+        value = value * 10u64 + digit
+        i += 1u64
+    }
+    .Some(value)
+}
+
+/// Builds a `PricePlan` for `metric` from `100:1.00,inf:0.75`: one `up_to:unit_price` pair per
+/// tier (`inf` marks the unbounded tier) in the order given, and the tier `mode`
+/// (`graduated` or `volume`).
+priv fn usage_plan(metric: str, tiers_spec: str, mode_text: str) -> weregild.usage.PricePlan<weregild.currency.EUR> fails { std.Malformed } {
+    let mode: weregild.usage.TierMode = if mode_text == "volume" {
+        weregild.usage.TierMode.Volume
+    } else if mode_text == "graduated" {
+        weregild.usage.TierMode.Graduated
+    } else {
+        fail std.Malformed { at: 0u64 }
+    }
+    let tiers: Vec<weregild.usage.Tier<weregild.currency.EUR>> = Vec.new<weregild.usage.Tier<weregild.currency.EUR>>()
+    for raw in tiers_spec.split(",") {
+        let part: str = std.text.trim(raw)
+        if !part.is_empty() {
+            let halves: Vec<str> = part.split(":")
+            if halves.len() != 2u64 {
+                fail std.Malformed { at: 0u64 }
+            }
+            let cap_text: str = std.text.trim(halves[0].clone())
+            let price_text: str = std.text.trim(halves[1].clone())
+            let cap: Option<decimal.Decimal> = .None
+            if !(cap_text == "inf") {
+                let parsed: decimal.Decimal = try {
+                    decimal.Decimal.parse(cap_text)?
+                } catch {
+                    _ => fail std.Malformed { at: 0u64 },
+                }
+                cap = .Some(parsed)
+            }
+            let price: weregild.money.Money<weregild.currency.EUR> = try {
+                weregild.money.Money.parse(price_text, move weregild.currency.EUR {})?
+            } catch {
+                _ => fail std.Malformed { at: 0u64 },
+            }
+            tiers.push(weregild.usage.Tier { up_to: cap, unit_price: price })
+        }
+    }
+    if tiers.len() == 0u64 {
+        fail std.Malformed { at: 0u64 }
+    }
+    weregild.usage.PricePlan { metric: metric.clone(), tiers: tiers.clone(), mode }
+}
+
+/// The metric, tier table and mode a `usage-rate` invocation rates with.
+priv struct UsageCliPlan {
+    metric: str,
+    tiers: str,
+    mode: str
+}
+
+/// Runs a `usage-rate` invocation: one wire usage event per line (`weregild.wire`), ingested
+/// into a `UsageLedger` (a repeated id counts as a duplicate; the same id with a different
+/// payload is refused) and rated over `[from, to)` with `UsageLedger.rollup`. Prints the
+/// accepted and duplicate counts, the aggregated quantity, the per-tier charge lines and the
+/// charge total in EUR (WER-13, WER-23).
+priv fn usage_rate_output(text: str, spec: UsageCliPlan, from: u64, to: u64) -> str fails { std.Malformed, std.Overflow, decimal.InvalidScale, weregild.usage.UsageError } {
+    let plan: weregild.usage.PricePlan<weregild.currency.EUR> = usage_plan(spec.metric, spec.tiers, spec.mode)?
+    let ledger: weregild.usage.UsageLedger = weregild.usage.UsageLedger.new()
+    let accepted: u64 = 0u64
+    let duplicate: u64 = 0u64
+    for raw in text.split("\n") {
+        let line: str = std.text.trim(raw)
+        if !line.is_empty() {
+            let event: weregild.usage.UsageEvent = try {
+                weregild.wire.decode_usage_event(line)?
+            } catch {
+                _ => fail std.Malformed { at: 0u64 },
+            }
+            let outcome: weregild.usage.Ingest = ledger.ingest(event)?
+            match outcome {
+                weregild.usage.Ingest.Accepted => {
+                    accepted += 1u64
+                },
+                weregild.usage.Ingest.Duplicate => {
+                    duplicate += 1u64
+                },
+                weregild.usage.Ingest.Conflict => {
+                    fail std.Malformed { at: 0u64 }
+                },
+            }
+        }
+    }
+    let rated: weregild.usage.Rated<weregild.currency.EUR> = ledger.rollup(plan, from, to, .HalfEven)?
+    let parts: str = ""
+    for line in rated.lines.clone() {
+        if !parts.is_empty() {
+            parts.push(",")
+        }
+        parts.push(weregild.money.Money.format(line))
+    }
+    "usage: metric=${echo_arg(rated.metric)} events=${accepted + duplicate} accepted=${accepted} duplicate=${duplicate} quantity=${decimal.Decimal.to_str(rated.quantity)} tiers=${rated.lines.len()} lines=[${parts}] charge=${weregild.money.Money.format(rated.total)}\n"
 }

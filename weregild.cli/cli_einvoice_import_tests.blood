@@ -357,3 +357,47 @@ test "cli audit-verify reports a stored audit chain and refuses a tampered one" 
         assert not_audit
     }
 }
+
+test "cli usage-rate rates wire usage events against a tier table" {
+    // INV-id: WER-13, WER-23
+    let events: str = "{\"schema\":1,\"id\":\"e1\",\"metric\":\"api_calls\",\"quantity\":\"10\",\"at\":1000}\n{\"schema\":1,\"id\":\"e2\",\"metric\":\"api_calls\",\"quantity\":\"140\",\"at\":1100}\n{\"schema\":1,\"id\":\"e2\",\"metric\":\"api_calls\",\"quantity\":\"140\",\"at\":1100}\n{\"schema\":1,\"id\":\"e3\",\"metric\":\"storage\",\"quantity\":\"5\",\"at\":1200}\n"
+    let graduated: str = usage_rate_output(events, UsageCliPlan { metric: "api_calls", tiers: "100:1.00,inf:0.75", mode: "graduated" }, 0u64, std.u64.MAX) ?? ""
+    assert graduated == "usage: metric=api_calls events=4 accepted=3 duplicate=1 quantity=150 tiers=2 lines=[EUR 100.00,EUR 37.50] charge=EUR 137.50\n"
+    let volume: str = usage_rate_output(events, UsageCliPlan { metric: "api_calls", tiers: "100:1.00,inf:0.75", mode: "volume" }, 0u64, std.u64.MAX) ?? ""
+    assert volume == "usage: metric=api_calls events=4 accepted=3 duplicate=1 quantity=150 tiers=1 lines=[EUR 112.50] charge=EUR 112.50\n"
+    let windowed: str = usage_rate_output(events, UsageCliPlan { metric: "api_calls", tiers: "100:1.00,inf:0.75", mode: "graduated" }, 0u64, 1050u64) ?? ""
+    assert windowed == "usage: metric=api_calls events=4 accepted=3 duplicate=1 quantity=10 tiers=1 lines=[EUR 10.00] charge=EUR 10.00\n"
+    let conflict: str = "{\"schema\":1,\"id\":\"e1\",\"metric\":\"api_calls\",\"quantity\":\"10\",\"at\":1000}\n{\"schema\":1,\"id\":\"e1\",\"metric\":\"api_calls\",\"quantity\":\"11\",\"at\":1000}\n"
+    let refused_conflict: bool = try {
+        let _ = usage_rate_output(conflict, UsageCliPlan { metric: "api_calls", tiers: "100:1.00", mode: "graduated" }, 0u64, std.u64.MAX)?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+        _ => ?,
+    }
+    assert refused_conflict
+    let refused_plan: bool = try {
+        let _ = usage_rate_output(events, UsageCliPlan { metric: "api_calls", tiers: "abc:1.00", mode: "graduated" }, 0u64, std.u64.MAX)?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+        _ => ?,
+    }
+    assert refused_plan
+    let refused_mode: bool = try {
+        let _ = usage_rate_output(events, UsageCliPlan { metric: "api_calls", tiers: "100:1.00", mode: "flat" }, 0u64, std.u64.MAX)?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+        _ => ?,
+    }
+    assert refused_mode
+    let refused_event: bool = try {
+        let _ = usage_rate_output("not json\n", UsageCliPlan { metric: "api_calls", tiers: "100:1.00", mode: "graduated" }, 0u64, std.u64.MAX)?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+        _ => ?,
+    }
+    assert refused_event
+}

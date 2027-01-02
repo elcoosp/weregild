@@ -39,6 +39,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`weregild audit-verify --file PATH`**: re-derives a stored audit chain from its payloads
   (`weregild.store.load_audit_checked`) and prints the entry count, the payload count and the
   head hash, refusing a tampered chain with exit 1.
+- **`weregild usage-rate --events PATH [--metric M] [--tiers SPEC] [--mode graduated|volume] [--from T] [--to T]`**:
+  the usage-rating surface (`weregild.usage`, `weregild.wire`) reaches the CLI — one wire
+  usage event per line is ingested into a `UsageLedger` (duplicates counted, a conflicting
+  id refused) and the metric is rated over the window against a `up_to:price` tier table.
 
 ## [0.1.1] - 2027-01-01
 

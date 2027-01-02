@@ -72,7 +72,7 @@ on the wave-51 tree (2026-12-30, Blood 0.0.30):
 | Gate | Command | Meaning | State |
 |---|---|---|---|
 | G0 | `blood run weregild.gates.main -- weregild` | No binary float in library source (token-level scan; 73 files) + spec/API invariants. | pass |
-| INV-id | `blood run weregild.gates.main -- --inv-map <members>` | Every test cites an INV-id (938 tests scanned, 0 missing); map in `proof/INV_MAP.md`. | pass |
+| INV-id | `blood run weregild.gates.main -- --inv-map <members>` | Every test cites an INV-id (939 tests scanned, 0 missing); map in `proof/INV_MAP.md`. | pass |
 | API-coverage | `blood run weregild.gates.main -- --api-coverage weregild` | Every public function of package `weregild` maps to an INV-id (228/228 mapped, 228 entries, 0 uncovered, 0 stale; `proof/API_COVERAGE.md`). | pass |
 | trap-audit | `blood run weregild.gates.main -- --trap-audit` | Every trap site in the library is allowlisted/reviewed (295 sites, 295 allowlisted, 0 unreviewed, 0 stale; `docs/TRAP_AUDIT.md`). | pass |
 | SMT | `sh proof/smt/run.sh` | Every `(check-sat)` in `proof/smt/*.smt2` answers `unsat` under Z3 5.5.0 (41 files, 275 checks, 0 failed; `docs/SMT_PROOFS.md`). | pass |
@@ -92,7 +92,7 @@ are recorded per invariant in `inv.toml` and summarised in `docs/STATUS.md`.
 | External Python-decimal oracle entries | 52,116 entries, 0 failures | `fixtures/goldens.json`, `docs/ORACLE.md`, `proof/oracle_diff.json` |
 | Coag campaign targets | 9 targets; latest run 147,456 executions (16,384 each, seed 20261229); two-seed soak 294,912 executions, 0 failures | `proof/coag_campaign.json`, `docs/FUZZING.md` |
 | Trap sites audited | 295 sites in the library, 295 allowlisted, 0 unreviewed, 0 stale (gate); 132 sites classified in the audit, 0 open | `docs/TRAP_AUDIT.md`, `proof/trap_allowlist.txt` |
-| Test declarations mapped to INV-ids | 938 tests, 0 missing | `proof/INV_MAP.md` |
+| Test declarations mapped to INV-ids | 939 tests, 0 missing | `proof/INV_MAP.md` |
 | Public functions mapped to INV-ids | 228/228 | `proof/API_COVERAGE.md` |
 
 Every claim above is backed by the named file or gate; a claim without a live artifact or
