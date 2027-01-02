@@ -425,3 +425,45 @@ test "cli usage-rate rates wire usage events against a tier table" {
     }
     assert refused_after_inf
 }
+
+test "cli usage-invoice issues one invoice for rated wire usage" {
+    // INV-id: WER-13, WER-23
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let tmp = std.r#test.TempDir.with_prefix("wg-cli-ui")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path: str = "${std.r#test.TempDir.path(tmp)}/usage.wg"
+        let events: str = "{\"schema\":1,\"id\":\"e1\",\"metric\":\"api_calls\",\"quantity\":\"10\",\"at\":1000}\n{\"schema\":1,\"id\":\"e2\",\"metric\":\"api_calls\",\"quantity\":\"140\",\"at\":1100}\n{\"schema\":1,\"id\":\"e2\",\"metric\":\"api_calls\",\"quantity\":\"140\",\"at\":1100}\n"
+        let spec: UsageInvoiceCli = UsageInvoiceCli {
+            plan: UsageCliPlan { metric: "api_calls", tiers: "100:1.00,inf:0.75", mode: "graduated" },
+            number: "INV-2026-201",
+            customer: "Usage Co",
+            from: 0u64,
+            to: std.u64.MAX
+        }
+        let summary: str = usage_invoice_output(events, UsageInvoiceCli { plan: spec.plan.clone(), number: spec.number.clone(), customer: spec.customer.clone(), from: spec.from, to: spec.to }, path)??
+            ""
+        assert summary == "usage-invoice: number=INV-2026-201 customer=Usage Co metric=api_calls events=3 quantity=150 charge=EUR 137.50 lines=1 subtotal=EUR 137.50 tax=EUR 27.50 total=EUR 165.00\n"
+        let back: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.store.load_invoice(path, move weregild.currency.EUR {})?
+        assert back.number == "INV-2026-201"
+        assert back.status == weregild.invoice.InvoiceStatus.Issued
+        assert back.lines.len() == 1u64
+        assert back.lines[0u64].description == "api_calls usage (150)"
+        let empty_usage: str = "{\"schema\":1,\"id\":\"e1\",\"metric\":\"storage\",\"quantity\":\"5\",\"at\":1000}\n"
+        let empty: bool = try {
+            let _ = usage_invoice_output(empty_usage, UsageInvoiceCli { plan: spec.plan, number: "INV-2026-202", customer: "Usage Co", from: 0u64, to: std.u64.MAX }, "")?
+            false
+        } catch {
+            std.Malformed { .. } => true,
+            _ => ?,
+        }
+        assert empty
+        let bad_plan: bool = try {
+            let _ = usage_invoice_output(events, UsageInvoiceCli { plan: UsageCliPlan { metric: "api_calls", tiers: "100:1.00,50:0.75", mode: "graduated" }, number: "INV-2026-203", customer: "Usage Co", from: 0u64, to: std.u64.MAX }, "")?
+            false
+        } catch {
+            std.Malformed { .. } => true,
+            _ => ?,
+        }
+        assert bad_plan
+    }
+}

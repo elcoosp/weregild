@@ -25,7 +25,7 @@ blood run weregild.gates.main -- --api-coverage weregild      -> OK (228/228)
 blood run weregild.gates.main -- --trap-audit                 -> OK (295 sites, 295 allowlisted)
 blood run weregild.gates.main -- --doc-counts                 -> OK (quoted counts match the tree)
 sh proof/smt/run.sh                                           -> files=41 checks=275 failed=0
-bash tools/cli_adversarial.sh <cli-binary>                    -> 156 passed, 0 failed
+bash tools/cli_adversarial.sh <cli-binary>                    -> 166 passed, 0 failed
 ```
 
 Use an isolated db dir per lane: `blood --db /tmp/wg-<lane>-db ...`.
@@ -120,7 +120,16 @@ graduated|volume] [--from T] [--to T]` reads one wire usage event per line
 (`weregild.wire.decode_usage_event`), ingests them into a `UsageLedger` (duplicates counted,
 a conflicting id refused) and rates the metric over the window with `UsageLedger.rollup`,
 printing the counts, quantity, per-tier lines and charge. 1 CLI test, 14 new adversarial
-cases (156/156), tests 939.
+cases (156/156), tests 940.
+
+## Wave 113 — `usage-invoice`: rate usage and issue the invoice (WER-13, WER-23)
+
+`weregild usage-invoice --events PATH [--metric M] [--tiers up_to:price,...] [--mode
+graduated|volume] [--number N] [--customer NAME] [--from T] [--to T] [--out PATH]` ingests the
+wire usage events, rates the metric over the window, and issues one invoice through
+`weregild.billing.run` whose single line is the rated charge (FR domestic, standard VAT);
+`--out` saves it as a store invoice file. The ledger ingest is now shared with `usage-rate`
+through `usage_ingest`. 1 CLI test, 10 new adversarial cases (166/166), tests 940.
 
 ## Next candidates, in order of expected value
 

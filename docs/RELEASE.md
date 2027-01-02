@@ -46,7 +46,7 @@ blood --db "$DB" check
 # 2. Lint (expect: ok: 0 lint findings)
 blood --db "$DB" lint
 
-# 3. Full deterministic test suite (expect: 939 passed, 0 failed)
+# 3. Full deterministic test suite (expect: 940 passed, 0 failed)
 blood --db "$DB" test
 
 # 4. G0 no-float gate over the library source

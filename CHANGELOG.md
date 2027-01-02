@@ -43,6 +43,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the usage-rating surface (`weregild.usage`, `weregild.wire`) reaches the CLI — one wire
   usage event per line is ingested into a `UsageLedger` (duplicates counted, a conflicting
   id refused) and the metric is rated over the window against a `up_to:price` tier table.
+- **`weregild usage-invoice --events PATH [--metric M] [--tiers SPEC] [--mode graduated|volume] [--number N] [--customer NAME] [--from T] [--to T] [--out PATH]`**:
+  the rated usage charge becomes the usage line of an invoice issued through
+  `weregild.billing.run` (French domestic customer, standard VAT), printed as number, events,
+  quantity, charge, subtotal, tax and total, and optionally saved as a store invoice file.
 
 ## [0.1.1] - 2027-01-01
 

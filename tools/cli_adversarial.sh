@@ -225,6 +225,16 @@ check "usage-rate refuses a non-increasing tier table" 1 "not a tier table" usag
 check "usage-rate refuses a tier after the unbounded one" 1 "not a tier table" usage-rate --events "$WORK/usage.ndjson" --tiers "inf:1.00,100:0.75"
 check "usage-rate refuses a blank tier segment" 1 "not a tier table" usage-rate --events "$WORK/usage.ndjson" --tiers "100:1.00,,inf:0.75"
 check "usage-rate accepts a zero unit price" 0 "charge=EUR 0.00" usage-rate --events "$WORK/usage.ndjson" --tiers "inf:0.00"
+check "usage-invoice issues one invoice for rated usage" 0 "total=EUR 165.00" usage-invoice --events "$WORK/usage.ndjson"
+check "usage-invoice writes a store invoice file" 0 "subtotal=EUR 137.50 tax=EUR 27.50" usage-invoice --events "$WORK/usage.ndjson" --out "$WORK/usage-invoice.wg"
+check "usage-invoice writes a store invoice that store-show-invoice reads" 0 "INV-2026-201" store-show-invoice --file "$WORK/usage-invoice.wg"
+check "usage-invoice honours a volume plan" 0 "charge=EUR 112.50" usage-invoice --events "$WORK/usage.ndjson" --mode volume
+check "usage-invoice refuses an empty window" 1 "no billable usage" usage-invoice --events "$WORK/usage.ndjson" --from 5000 --to 6000
+check "usage-invoice refuses a bad tier table" 1 "not an increasing tier table" usage-invoice --events "$WORK/usage.ndjson" --tiers "100:-1.00"
+check "usage-invoice refuses a missing events file" 1 "cannot read" usage-invoice --events "$WORK/nope.ndjson"
+check "usage-invoice requires --events" 1 "--events is required" usage-invoice
+check "usage-invoice requires --number" 1 "--number is required" usage-invoice --events "$WORK/usage.ndjson" --number ""
+check "usage-invoice requires --customer" 1 "--customer is required" usage-invoice --events "$WORK/usage.ndjson" --customer ""
 check "credit prints the outstanding balance" 0 "credit: invoice=INV-2026-001 credited=EUR 24.00 outstanding=EUR 148.80" credit
 check "credit writes the ledger json" 0 "wrote credit ledger JSON" credit --out "$WORK/credit.json"
 check_text_file "credit json carries the view" '"credited":{"schema":1,"currency":"EUR","amount":"24.00"}' "$WORK/credit.json"
