@@ -23,20 +23,25 @@
       that is not a real calendar day YYYY-MM-DD (BadIssueDate).
 
   Independent validator oracle (never calls the emitter predicates or its
-  tree):
+  tree, and owned by the marked oracle blocks):
     ParseXml scans the emitted document string left to right, splitting
     the declaration, root open tag, leaf open tags with attributes, leaf
     text and closing tags, and reports a parse failure when the structure
     is not well-formed. OracleLeaves re-derives the expected element
     sequence from the scenario with its own right-to-left escape and its
-    own rounding and party/date oracles (days-in-month table, both-party
-    blank checks). SafeEntityText checks that parsed text carries no raw
-    '<' or '>' and that every '&' begins one of the five predefined
-    entities. OracleOk compares the parsed document with OracleLeaves and
-    checks the refusal outcome against OracleStatus. WrongOracle perturbs
-    the oracle's tax-total expectation so the non-identity mutant proves
-    OracleAgreement is not an identity copy of the implementation
-    predicates.
+    own rounding and party/date oracles (own digit parser and digit set,
+    days-in-month table, both-party blank checks). SafeEntityText checks
+    that parsed text carries no raw '<' or '>' and that every '&' begins
+    one of the five predefined entities. OracleOk compares the parsed
+    document with OracleLeaves and checks the refusal outcome against
+    OracleStatus. The oracle shares no implementation helper: it owns
+    ODigitVal, ODigitSet, OLeapOf, OMonthDays, ONum, OracleValidDate,
+    OEscChar, OracleEsc, SafeEntityText, ORound, OInt/OPad/OPriceText,
+    OLineNet, OSubtotal/OTaxTotal/OTotal, OracleStatus, ODecl/ORootOpen/
+    ORootClose, OAttr, ParseXml/ParseLeaves, OracleLeaves and OracleOk.
+    WrongOracle perturbs the oracle's tax-total expectation so the
+    non-identity mutant proves OracleAgreement is not an identity copy of
+    the implementation predicates.
 
   Main config checks:
     TypeOk              : index in 1..NCases and output is ToUbl(case, 1)
@@ -70,6 +75,11 @@
     WrongBlank             : the implementation treats only '' as blank
     WrongLeap              : the implementation never accepts a leap day
     WrongAttr              : the implementation spells currencyId lower-case
+    WrongDigitVal          : the implementation date digit parser maps '4' to 5
+                             (invisible to the old oracle that shared DigitVal)
+    SwapParties            : the buyer party leaves precede the seller party
+                             leaves (a UBL order defect only OracleAgreement
+                             catches)
 *)
 EXTENDS Naturals, Integers, Sequences, FiniteSets
 
@@ -87,7 +97,9 @@ CONSTANTS
   WrongRounding,
   WrongBlank,
   WrongLeap,
-  WrongAttr
+  WrongAttr,
+  WrongDigitVal,
+  SwapParties
 
 VARIABLES
   idx,
@@ -145,13 +157,16 @@ IsBlankRec(s, i) ==
 
 IsBlank(s) == IF WrongBlank THEN Len(s) = 0 ELSE IsBlankRec(s, 1)
 
+(* ORACLE-BEGIN *)
 OBlank(s) == \A i \in 1..Len(s):
                SubSeq(s, i, i) \in {" ", "\t", "\n", "\r"}
+(* ORACLE-END *)
 
 DigitSet == {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9"}
 
 DigitVal(c) ==
-  CASE c = "0" -> 0
+  IF WrongDigitVal /\ c = "4" THEN 5
+  ELSE CASE c = "0" -> 0
     [] c = "1" -> 1
     [] c = "2" -> 2
     [] c = "3" -> 3
@@ -190,8 +205,24 @@ ValidDate(s) ==
            d == NumAt(s, 9, 2)
        IN y >= 1 /\ m >= 1 /\ m <= 12 /\ d >= 1 /\ d <= DaysIn(m, y)
 
-(* Independent oracle date validator: its own leap rule, own digit parse and
-   month-length table rather than the implementation branch ladder. *)
+(* Independent oracle date validator: own digit parser, digit set, leap rule
+   and month-length table rather than the implementation branch ladder. *)
+(* ORACLE-BEGIN *)
+ODigitVal(c) ==
+  IF c = "0" THEN 0
+  ELSE IF c = "1" THEN 1
+  ELSE IF c = "2" THEN 2
+  ELSE IF c = "3" THEN 3
+  ELSE IF c = "4" THEN 4
+  ELSE IF c = "5" THEN 5
+  ELSE IF c = "6" THEN 6
+  ELSE IF c = "7" THEN 7
+  ELSE IF c = "8" THEN 8
+  ELSE IF c = "9" THEN 9
+  ELSE 0
+
+ODigitSet == {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9"}
+
 OLeapOf(y) == IF y % 400 = 0 THEN TRUE
               ELSE IF y % 100 = 0 THEN FALSE
               ELSE y % 4 = 0
@@ -204,12 +235,12 @@ Pow10(n) == IF n <= 0 THEN 1 ELSE 10 * Pow10(n - 1)
 RECURSIVE ONum(_, _, _)
 ONum(s, i, n) ==
   IF n = 0 THEN 0
-  ELSE DigitVal(SubSeq(s, i, i)) * Pow10(n - 1) + ONum(s, i + 1, n - 1)
+  ELSE ODigitVal(SubSeq(s, i, i)) * Pow10(n - 1) + ONum(s, i + 1, n - 1)
 
 OracleValidDate(s) ==
   IF Len(s) # 10 THEN FALSE
   ELSE IF SubSeq(s, 5, 5) # "-" \/ SubSeq(s, 8, 8) # "-" THEN FALSE
-  ELSE IF \E i \in {1, 2, 3, 4, 6, 7, 9, 10} : SubSeq(s, i, i) \notin DigitSet
+  ELSE IF \E i \in {1, 2, 3, 4, 6, 7, 9, 10} : SubSeq(s, i, i) \notin ODigitSet
   THEN FALSE
   ELSE LET y == ONum(s, 1, 4)
            m == ONum(s, 6, 2)
@@ -218,6 +249,7 @@ OracleValidDate(s) ==
           ELSE LET lim == OMonthDays[m]
                           + (IF m = 2 /\ OLeapOf(y) THEN 1 ELSE 0)
                IN d >= 1 /\ d <= lim
+(* ORACLE-END *)
 
 (* ---------------- XML escaping ---------------- *)
 
@@ -232,6 +264,7 @@ MapChar(c) ==
 
 ImplChar(c) == IF UnescapedAmpersand /\ c = "&" THEN "&" ELSE MapChar(c)
 
+(* ORACLE-BEGIN *)
 OEscChar(c) ==
   IF c = "&" THEN "&amp;"
   ELSE IF c = "<" THEN "&lt;"
@@ -239,6 +272,7 @@ OEscChar(c) ==
   ELSE IF c = "\"" THEN "&quot;"
   ELSE IF c = "'" THEN "&apos;"
   ELSE c
+(* ORACLE-END *)
 
 RECURSIVE EscRec(_, _)
 EscRec(s, i) ==
@@ -247,6 +281,7 @@ EscRec(s, i) ==
 
 EscapeXml(s) == EscRec(s, 1)
 
+(* ORACLE-BEGIN *)
 RECURSIVE OracleEscUpTo(_, _)
 OracleEscUpTo(s, i) ==
   IF i = 0 THEN ""
@@ -271,6 +306,7 @@ SafeAt(s, i) ==
        ELSE SafeAt(s, i + 1)
 
 SafeEntityText(s) == SafeAt(s, 1)
+(* ORACLE-END *)
 
 (* ---------------- rounding and amount text ---------------- *)
 
@@ -282,12 +318,14 @@ RoundHalfEven(num, den) ==
           ELSE IF 2 * r < den THEN q
           ELSE IF q % 2 = 0 THEN q ELSE q + 1
 
+(* ORACLE-BEGIN *)
 ORound(num, den) ==
   LET q == num \div den
       twice == 2 * (num % den)
   IN IF twice > den THEN q + 1
      ELSE IF twice < den THEN q
      ELSE q + (q % 2)
+(* ORACLE-END *)
 
 MinorOf(code) ==
   CASE code = "EUR" -> 2
@@ -313,6 +351,7 @@ QuantityText(qtyTenths) ==
 
 (* Independent oracle formatting: own digit writer, padding and minor table. *)
 
+(* ORACLE-BEGIN *)
 ODigit(d) ==
   IF d = 0 THEN "0"
   ELSE IF d = 1 THEN "1"
@@ -365,6 +404,7 @@ OTaxes(sc) == [i \in 1..Len(sc.lines) |-> OLineTax(sc.lines[i])]
 OSubtotal(sc) == OSum(ONets(sc), 1)
 OTaxTotal(sc) == OSum(OTaxes(sc), 1)
 OTotal(sc) == OSubtotal(sc) + OTaxTotal(sc)
+(* ORACLE-END *)
 
 (* ---------------- finite invoice scenarios ---------------- *)
 
@@ -472,6 +512,7 @@ ImplErr(sc) ==
   ELSE IF IsBlank(sc.seller.country) \/ IsBlank(sc.buyer.country) THEN "MissingPartyCountry"
   ELSE "BadIssueDate"
 
+(* ORACLE-BEGIN *)
 OracleStatus(sc) ==
   IF sc.status = "Void" \/ Len(sc.lines) = 0 THEN "EmptyInvoice"
   ELSE IF OBlank(sc.number) THEN "MissingNumber"
@@ -480,6 +521,7 @@ OracleStatus(sc) ==
   ELSE IF OBlank(sc.seller.country) \/ OBlank(sc.buyer.country) THEN "MissingPartyCountry"
   ELSE IF OracleValidDate(sc.date) THEN "OK"
   ELSE "BadIssueDate"
+(* ORACLE-END *)
 
 (* ---------------- implementation element tree ---------------- *)
 
@@ -488,10 +530,12 @@ RootOpen ==
   "<Invoice xmlns=\"urn:oasis:names:specification:ubl:schema:xsd:Invoice-2\" xmlns:cac=\"urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2\" xmlns:cbc=\"urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2\">"
 RootClose == "</Invoice>"
 
+(* ORACLE-BEGIN *)
 ODecl == "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
 ORootOpen ==
   "<Invoice xmlns=\"urn:oasis:names:specification:ubl:schema:xsd:Invoice-2\" xmlns:cac=\"urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2\" xmlns:cbc=\"urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2\">"
 ORootClose == "</Invoice>"
+(* ORACLE-END *)
 
 Leaf(slot, tag, attrs, raw) ==
   [slot |-> slot, tag |-> tag, attrs |-> attrs, raw |-> raw]
@@ -499,7 +543,9 @@ Leaf(slot, tag, attrs, raw) ==
 Attr(code) == IF WrongAttr THEN "currencyId=\"" \o code \o "\""
               ELSE "currencyID=\"" \o code \o "\""
 
+(* ORACLE-BEGIN *)
 OAttr(code) == "currencyID=\"" \o code \o "\""
+(* ORACLE-END *)
 
 PartyLeaves(prefix, p) ==
   << Leaf(prefix \o ".name", "cbc:Name", "", p.name),
@@ -538,8 +584,9 @@ Leaves(sc, call) ==
   << Leaf("id", "cbc:ID", "", sc.number),
      Leaf("date", "cbc:IssueDate", "", sc.date),
      Leaf("cur", "cbc:DocumentCurrencyCode", "", sc.cur) >>
-  \o PartyLeaves("seller", sc.seller)
-  \o PartyLeaves("buyer", sc.buyer)
+  \o (IF SwapParties
+      THEN PartyLeaves("buyer", sc.buyer) \o PartyLeaves("seller", sc.seller)
+      ELSE PartyLeaves("seller", sc.seller) \o PartyLeaves("buyer", sc.buyer))
   \o << Leaf("tax", "cbc:TaxAmount", Attr(sc.cur), TaxText(sc)),
         Leaf("lm.ext", "cbc:LineExtensionAmount", Attr(sc.cur),
              PriceText(Subtotal(sc), sc.cur)),
@@ -575,6 +622,7 @@ ToUbl(sc, call) ==
 
 (* ---------------- independent XML parser and oracle ---------------- *)
 
+(* ORACLE-BEGIN *)
 SplitOpen(openTag) ==
   LET p == Find(openTag, " ")
   IN IF p = 0 THEN [tag |-> openTag, attrs |-> ""]
@@ -682,6 +730,7 @@ OracleOk(sc, res) ==
   LET exp == OracleStatus(sc)
   IN /\ res.ok = (exp = "OK")
      /\ IF res.ok THEN OracleAcceptedOk(sc, res) ELSE res.err = exp
+(* ORACLE-END *)
 
 (* ---------------- implementation predicates ---------------- *)
 
@@ -770,6 +819,7 @@ Inv ==
   /\ LinesMatch(CaseAt(idx), out)
   /\ EscapingSafe(CaseAt(idx), out)
   /\ DocWellFormed(CaseAt(idx), out)
+  (* oracle-load-bearing-clause *)
   /\ OracleAgreement
 
 Init ==
