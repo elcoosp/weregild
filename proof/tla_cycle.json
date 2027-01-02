@@ -1,13 +1,13 @@
 {
   "gate": "TLA-CYCLE",
-  "content": "TLA+ model of weregild cycle geometry and subscription status (WER-24) over finite days -3..3 and all 49 cycles including direct extreme literals: exact days/overlap/contains on cycles accepted by Cycle.new against an independent step-counting, offset-search and set-intersection oracle, saturating subtraction that clamps without wrapping, the allowed command-determined Trialing/Active/Canceled transition table matching ref_status_transition, and sensitivity mutants for off-by-one days, inverted overlap, wrong contains, saturate wrap, wrong transition target, no-op cancel and a non-identity oracle.",
-  "date": "2027-01-01",
+  "content": "TLA+ model of weregild cycle geometry and subscription status (WER-24) over finite days -3..3 and all 49 cycles including direct extreme literals: exact days/overlap/contains on cycles accepted by Cycle.new against a structurally independent ORACLE block oracle (successor-stepped day sets, set-membership containment, set-intersection cardinality overlap and successor-reachability acceptance), saturating subtraction that clamps without wrapping, the allowed command-determined Trialing/Active/Canceled transition table matching ref_status_transition, and sensitivity mutants for off-by-one days, inverted overlap, wrong contains, saturate wrap, wrong transition target, no-op cancel, an over-strict Cycle.new acceptance relation (oracle-only, missed by the previous model) and a non-identity oracle.",
+  "date": "2027-01-02",
   "toolchain": "0.0.29",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
   "status": "green",
   "inv_ids": ["WER-24"],
   "evidence": {
-    "gate": "tools/tla_cycle.sh (exit 0; 8 configs)",
+    "gate": "tools/tla_cycle.sh (exit 0; 9 configs)",
     "model": "specs/weregild_cycle.tla",
     "configs": [
       "specs/weregild_cycle.cfg",
@@ -17,12 +17,13 @@
       "specs/weregild_cycle-mutant-saturate-wrap.cfg",
       "specs/weregild_cycle-mutant-wrong-target.cfg",
       "specs/weregild_cycle-mutant-noop-cancel.cfg",
+      "specs/weregild_cycle-mutant-newvalid-too-strict.cfg",
       "specs/weregild_cycle-mutant-oracle-non-identity.cfg"
     ],
     "main": "No error has been found; 2753 distinct states",
-    "mutants": "days-off-by-one, overlap-inverted, contains-wrong, saturate-wrap, wrong-target, noop-cancel and oracle-non-identity all violate Inv (TLC exit 12)",
-    "oracle": "OracleDays counts by recursion, OracleContains searches offsets 0..C-1, OracleOverlap is the cardinality of the oracle day-set intersection and OracleTransitions is an explicit status table; mutant-oracle-non-identity proves agreement is not an identity copy",
-    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
+    "mutants": "days-off-by-one (1/1 initial state), overlap-inverted (1/1 initial state), contains-wrong (1/1 initial state), saturate-wrap (1/1 initial state), wrong-target (1/1 initial state), noop-cancel (1/1 initial state), newvalid-too-strict (1/1 initial state; only OracleAgreement catches it, missed by the previous model) and oracle-non-identity (1/1 initial state) all violate Inv (TLC exit 12)",
+    "oracle": "structurally independent ORACLE block: ODayWalk builds each cycle's day set by +1 successor stepping with equality and cardinality caps only, ODaysVal is its cardinality, OContainsVal is set membership, OOverlapVal is set-intersection cardinality, OValid is reachability in 0..C successor steps, and OStatuses/OracleTransitions/OracleNext are the oracle's own status set and table; no subtraction, no quotient or remainder, no implementation helper or domain; ValidOracleAgreement checks the Cycle.new acceptance relation against OValid, and mutant-oracle-non-identity proves agreement is not an identity copy",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail, the oracle-independence guard rejects an oracle that calls an implementation helper or uses subtraction, and OracleAgreement is load-bearing (newvalid-too-strict fails with the clause and passes once the clause is removed from Inv)",
     "docs": "docs/TLA_CYCLE.md",
     "artifacts": [
       "specs/weregild_cycle.tla",
@@ -33,6 +34,7 @@
       "specs/weregild_cycle-mutant-saturate-wrap.cfg",
       "specs/weregild_cycle-mutant-wrong-target.cfg",
       "specs/weregild_cycle-mutant-noop-cancel.cfg",
+      "specs/weregild_cycle-mutant-newvalid-too-strict.cfg",
       "specs/weregild_cycle-mutant-oracle-non-identity.cfg",
       "tools/tla_cycle.sh",
       "tools/tla/tlc.sh",

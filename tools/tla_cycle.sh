@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # tools/tla_cycle.sh — TLC gate for specs/weregild_cycle.tla.
 #
-# Runs eight configs with the pinned sTLA+ TLC (no JVM):
-#   main                              cycle days/overlap/contains against an
-#                                     independent geometry oracle, saturation
-#                                     on extreme literals and the allowed
-#                                     subscription status transitions: no error;
+# Runs nine configs with the pinned sTLA+ TLC (no JVM):
+#   main                              cycle days/overlap/contains against a
+#                                     structurally independent geometry oracle,
+#                                     saturation on extreme literals and the
+#                                     allowed subscription status transitions:
+#                                     no error;
 #   mutant-days-off-by-one            days adds one day: must fail;
 #   mutant-overlap-inverted           disjoint cycles report a value and
 #                                     overlapping cycles report zero: must fail;
@@ -14,14 +15,23 @@
 #   mutant-saturate-wrap              saturation wraps instead of clamping: must fail;
 #   mutant-wrong-target               activate and cancel swap targets: must fail;
 #   mutant-noop-cancel                cancel leaves the prior status unchanged: must fail;
+#   mutant-newvalid-too-strict        Cycle.new rejects zero-length and full-span
+#                                     cycles (every other invariant holds, so
+#                                     only oracle agreement catches it; the
+#                                     previous model missed it): must fail;
 #   mutant-oracle-non-identity        the day oracle is off by one: must fail.
 #
 # TLC binary: $TLC_SH, the vendored tools/tla/tlc.sh first, then tlc.sh on PATH,
 #   or ~/.capy/artifacts/captain-bloody/scripts/tlc.sh (pinned sTLA+ v1.14.0).
 # TLC exits 12 on an invariant violation. The gate fails on zero work, requires
-# INVARIANT Inv in every config, docs/TLA_CYCLE.md, proof/tla_cycle.json, and the
-# inv.toml WER-24 mechanism note citing the model and this gate. It also self-tests
-# the zero-work and missing-INVARIANT guards.
+# INVARIANT Inv in every config, self-tests the zero-work and missing-INVARIANT
+# guards, checks that the marked ORACLE block calls no implementation symbol and
+# uses no subtraction, quotient or remainder, self-tests that the
+# oracle-independence guard rejects a leaking oracle, and self-tests that
+# OracleAgreement is load-bearing: the newvalid-too-strict mutant fails with the
+# clause and passes when the clause is removed from Inv. It also requires
+# docs/TLA_CYCLE.md, proof/tla_cycle.json and the inv.toml WER-24 mechanism note
+# citing the model and this gate.
 #
 # Usage: tools/tla_cycle.sh    # exit 0 when expected verdicts all match
 set -euo pipefail
@@ -117,6 +127,102 @@ require_invariant() { # <cfg>
   require_invariant_file "$CFG_DIR/$1"
 }
 
+run_tlc_model() { # <model> <cfg> <name> -> writes $WORK/<name>.log, sets TLC_RC
+  local model="$1" cfg="$2" name="$3"
+  local dir="$WORK/model-$name" specname
+  specname="$(basename "$MODEL")"
+  mkdir -p "$dir"
+  cp "$model" "$dir/$specname"
+  cp "$CFG_DIR/$cfg" "$dir/$cfg"
+  TLC_RC=0
+  if [[ -n "$TLC_SH" ]]; then
+    (cd "$dir" && "$TLC_SH" "$specname" "$cfg" -- -metadir "$dir/meta" -workers 4 > "$WORK/$name.log" 2>&1) || TLC_RC=$?
+  else
+    (cd "$dir" && "$STLA_BIN" tlc -config "$cfg" -metadir "$dir/meta" -workers 4 "$specname" > "$WORK/$name.log" 2>&1) || TLC_RC=$?
+  fi
+}
+
+ORACLE_FORBIDDEN="ImplDays ImplSatSub ImplOverlap ImplContains ImplNext Clamp Wrap NewValid Cycles CycleCases OverlapCases StatusCases Cases D Commands Statuses TypeOk Inv DaysInclusiveExclusive DaysBounds OverlapRange OverlapSymmetry OverlapDisjointZero SaturationBound SaturationExact ExtremesSaturate AllowedTransitionsOnly CommandTargets StatusProgression ValidOracleAgreement DaysOracleAgreement ContainsOracleAgreement OverlapOracleAgreement OracleAgreement"
+
+oracle_block() { # <model file>
+  awk '$0 == "(* ORACLE-BEGIN *)"{f=1;next} $0 == "(* ORACLE-END *)"{f=0} f' "$1"
+}
+
+oracle_block_code() { # <model file> -> comment-stripped oracle code
+  oracle_block "$1" | perl -0777 -pe 's/\(\*.*?\*\)//gs'
+}
+
+check_oracle_independence() { # <model file> <label>
+  local model="$1" label="$2" body sym
+  body="$(oracle_block_code "$model")"
+  [[ -n "$body" ]] || fail "$label has no ORACLE-BEGIN/ORACLE-END block"
+  for sym in $ORACLE_FORBIDDEN; do
+    if printf '%s\n' "$body" | grep -qw "$sym"; then
+      fail "$label oracle is not structurally independent: calls $sym"
+    fi
+  done
+  if printf '%s\n' "$body" | grep -qF '\div'; then
+    fail "$label oracle is not structurally independent: uses quotient division"
+  fi
+  if printf '%s\n' "$body" | grep -qF '%'; then
+    fail "$label oracle is not structurally independent: uses remainder modulo"
+  fi
+  if printf '%s\n' "$body" | grep -qE '([[:alnum:]_)]|})[[:space:]]*-|-[[:space:]]*[[:alnum:]_(]'; then
+    fail "$label oracle is not structurally independent: uses subtraction"
+  fi
+  for need in ODayWalk ODaySet OValid ODaysVal OContainsVal OOverlapVal OStatuses OracleTransitions OracleNext; do
+    printf '%s\n' "$body" | grep -qw "$need" \
+      || fail "$label oracle lacks its own $need"
+  done
+}
+
+selftest_oracle() {
+  check_oracle_independence "$MODEL" model
+  {
+    echo '(* ORACLE-BEGIN *)'
+    echo 'Leak == ImplDays([start_day |-> 0, end_day |-> 1])'
+    echo '(* ORACLE-END *)'
+  } > "$WORK/oracle-leak.tla"
+  if ( check_oracle_independence "$WORK/oracle-leak.tla" leak ) >/dev/null 2>&1; then
+    fail "oracle-independence guard did not fail on an oracle that calls the implementation"
+  fi
+  {
+    echo '(* ORACLE-BEGIN *)'
+    echo 'Leak == { c \in Cycles : c.end_day - c.start_day = 0 }'
+    echo '(* ORACLE-END *)'
+  } > "$WORK/oracle-sub-leak.tla"
+  if ( check_oracle_independence "$WORK/oracle-sub-leak.tla" subleak ) >/dev/null 2>&1; then
+    fail "oracle-independence guard did not fail on an oracle that uses subtraction"
+  fi
+
+  # The acceptance defect is caught only by ValidOracleAgreement inside OracleAgreement.
+  run_tlc "weregild_cycle-mutant-newvalid-too-strict.cfg" selftest_oracle_only
+  nonzero_work "$WORK/selftest_oracle_only.log" selftest_oracle_only >/dev/null
+  if [[ "$TLC_RC" -ne 12 ]] \
+    || ! grep -q "Error: Invariant Inv is violated" "$WORK/selftest_oracle_only.log"; then
+    fail "oracle-only newvalid-too-strict mutant did not fail (oracle clause not load-bearing)" \
+      "$WORK/selftest_oracle_only.log"
+  fi
+
+  # Removing OracleAgreement from Inv must lose that sensitivity.
+  grep -q 'oracle-load-bearing-clause' "$MODEL" \
+    || fail "model lacks the oracle-load-bearing-clause marker"
+  awk '/oracle-load-bearing-clause/{getline; next} {print}' "$MODEL" \
+    > "$WORK/oracle-less.tla"
+  if grep -qE '^[[:space:]]*/\\ OracleAgreement[[:space:]]*$' "$WORK/oracle-less.tla"; then
+    fail "failed to remove the OracleAgreement clause from Inv"
+  fi
+  run_tlc_model "$WORK/oracle-less.tla" \
+    "weregild_cycle-mutant-newvalid-too-strict.cfg" selftest_oracle_less
+  nonzero_work "$WORK/selftest_oracle_less.log" selftest_oracle_less >/dev/null
+  if [[ "$TLC_RC" -ne 0 ]] \
+    || ! grep -q "No error has been found" "$WORK/selftest_oracle_less.log"; then
+    fail "removing the OracleAgreement clause did not lose sensitivity" \
+      "$WORK/selftest_oracle_less.log"
+  fi
+  echo "tla gate: self-test oracle independence and load-bearing PASS"
+}
+
 wer24_note() {
   awk '/^id = "WER-24"/{f=1} f && /^\[\[inv\]\]/{f=0} f' "$ROOT/inv.toml"
 }
@@ -149,11 +255,12 @@ selftest_guards() {
 
 require_artifacts
 selftest_guards
+selftest_oracle
 
 shopt -s nullglob
 CONFIGS=("$CFG_DIR"/weregild_cycle*.cfg)
-if [[ "${#CONFIGS[@]}" -lt 8 ]]; then
-  fail "expected at least 8 cycle configs, found ${#CONFIGS[@]} (zero work is a failure)"
+if [[ "${#CONFIGS[@]}" -lt 9 ]]; then
+  fail "expected at least 9 cycle configs, found ${#CONFIGS[@]} (zero work is a failure)"
 fi
 
 require_invariant "weregild_cycle.cfg"
@@ -183,6 +290,7 @@ check_mutant "weregild_cycle-mutant-contains-wrong.cfg" mutant_contains_wrong "m
 check_mutant "weregild_cycle-mutant-saturate-wrap.cfg" mutant_saturate_wrap "mutant-saturate-wrap"
 check_mutant "weregild_cycle-mutant-wrong-target.cfg" mutant_wrong_target "mutant-wrong-target"
 check_mutant "weregild_cycle-mutant-noop-cancel.cfg" mutant_noop_cancel "mutant-noop-cancel"
+check_mutant "weregild_cycle-mutant-newvalid-too-strict.cfg" mutant_newvalid_too_strict "mutant-newvalid-too-strict"
 check_mutant "weregild_cycle-mutant-oracle-non-identity.cfg" mutant_oracle_non_identity "mutant-oracle-non-identity"
 
-echo "tla gate: OK (8 configs, model $MODEL)"
+echo "tla gate: OK (9 configs, model $MODEL)"
