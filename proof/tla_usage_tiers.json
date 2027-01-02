@@ -1,13 +1,13 @@
 {
   "gate": "TLA-USAGE-TIERS",
-  "content": "TLA+ model of weregild usage aggregation and tier rating (WER-23) over five finite usage events, half-open [from, to) windows, four tier tables, both graduated and volume modes: exact window sum, half-open boundaries without double count, graduated slice pricing at each tier's own unit price, volume whole-quantity pricing at the reached tier, and agreement with an independent aggregation/rating oracle",
-  "date": "2027-01-01",
+  "content": "TLA+ model of weregild usage aggregation and tier rating (WER-23) over six finite usage events (a duplicate timestamp on metric \"m\"), half-open [from, to) windows, four tier tables, both graduated and volume modes: exact window sum, half-open boundaries without double count, same-timestamp sum, graduated slice pricing at each tier's own unit price, volume whole-quantity pricing at the reached tier, and agreement with a structurally independent aggregation/rating oracle with oracle independence and oracle load-bearing self-tests; double-count-boundary, missing-last-event, flat-rate, graduated-wrong-tier, volume-uses-graduated, graduated-gap (oracle-only), drop-duplicate-timestamp (invisible on the previous ledger) and oracle-non-identity mutants each violate Inv",
+  "date": "2027-01-02",
   "toolchain": "0.0.29",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
   "status": "green",
   "inv_ids": ["WER-23"],
   "evidence": {
-    "gate": "tools/tla_usage_tiers.sh (exit 0; 7 configs)",
+    "gate": "tools/tla_usage_tiers.sh (exit 0; 9 configs)",
     "model": "specs/weregild_usage_tiers.tla",
     "configs": [
       "specs/weregild_usage_tiers.cfg",
@@ -16,12 +16,14 @@
       "specs/weregild_usage_tiers-mutant-flat-rate.cfg",
       "specs/weregild_usage_tiers-mutant-graduated-wrong-tier.cfg",
       "specs/weregild_usage_tiers-mutant-volume-uses-graduated.cfg",
+      "specs/weregild_usage_tiers-mutant-graduated-gap.cfg",
+      "specs/weregild_usage_tiers-mutant-drop-duplicate-timestamp.cfg",
       "specs/weregild_usage_tiers-mutant-oracle-non-identity.cfg"
     ],
     "main": "No error has been found; 201 states generated, 200 distinct states found",
-    "mutants": "double-count-boundary (1/1 initial state), missing-last-event (1/1 initial state), flat-rate (11/11), graduated-wrong-tier (6/6), volume-uses-graduated (111/111) and oracle-non-identity (1/1 initial state) all violate Inv (TLC exit 12)",
-    "oracle": "independent set-recursion OracleIndexSum over selected event indices, per-unit OracleTierAtUnit/OracleUnitSum graduated oracle and OracleVolumeScan/OracleVolumeTotal reached-tier oracle; none call the implementation predicates; mutant-oracle-non-identity proves the oracle is not an identity copy",
-    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
+    "mutants": "double-count-boundary (1/1 initial state), missing-last-event (1/1 initial state), flat-rate (11/11), graduated-wrong-tier (6/6), volume-uses-graduated (111/111), graduated-gap (6/6), drop-duplicate-timestamp (1/1 initial state) and oracle-non-identity (1/1 initial state) all violate Inv (TLC exit 12); graduated-gap is caught only by OracleAgreement, and drop-duplicate-timestamp is a no-op on the previous ledger (no same-timestamp event on metric \"m\")",
+    "oracle": "oracle-owned helpers live in ORACLE-BEGIN/ORACLE-END blocks: set-recursion OracleSel/OracleIndexSum window sum, set-minimum OReachedTier reached tier (no cap scan), OracleUnitSum/OracleGraduatedTotal per-unit graduated pricing and OracleVolumeTotal whole-quantity pricing; the gate statically rejects any implementation predicate, core invariant or mutant flag (other than WrongOracle) inside the block and self-tests that check against a leaking oracle",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail; oracle self-test verifies the graduated-gap mutant fails only via OracleAgreement and escapes (exit 0, No error has been found) when the clause is removed from Inv",
     "docs": "docs/TLA_USAGE_TIERS.md",
     "artifacts": [
       "specs/weregild_usage_tiers.tla",
@@ -31,6 +33,8 @@
       "specs/weregild_usage_tiers-mutant-flat-rate.cfg",
       "specs/weregild_usage_tiers-mutant-graduated-wrong-tier.cfg",
       "specs/weregild_usage_tiers-mutant-volume-uses-graduated.cfg",
+      "specs/weregild_usage_tiers-mutant-graduated-gap.cfg",
+      "specs/weregild_usage_tiers-mutant-drop-duplicate-timestamp.cfg",
       "specs/weregild_usage_tiers-mutant-oracle-non-identity.cfg",
       "tools/tla_usage_tiers.sh",
       "tools/tla/tlc.sh",

@@ -10,6 +10,8 @@
       metric over the half-open window [from, to): an event with at = from
       is counted, an event with at = to is not counted, and adjacent windows
       never count the same event twice;
+    - two events on the same metric and timestamp are both counted (the
+      ledger never deduplicates by timestamp);
     - Graduated tier rating slices the aggregated quantity: each tier's
       slice is priced at that tier's own unit price and the per-tier lines
       sum to the charge;
@@ -19,19 +21,25 @@
     - a non-positive quantity produces no lines and a zero charge.
 
   Finite abstraction:
-    five usage events on metric "m" (one on "n") at timestamps 0..3 with
-    quantities 2, 3, 4, 5, 7; window from, to in 0..4; four tier tables
-    (caps with -1 as the unbounded sentinel, unit prices in minor units);
-    mode graduated or volume; scanned by a deterministic index over
-    (from x to x plan x mode) = 200 states.
+    six usage events (five on metric "m", one on "n") at timestamps 0..3
+    with quantities 2, 3, 1, 5, 7 on "m" (3 and 1 both at timestamp 1) and
+    4 on "n"; window from, to in 0..4; four tier tables (caps with -1 as the
+    unbounded sentinel, unit prices in minor units); mode graduated or
+    volume; scanned by a deterministic index over (from x to x plan x mode)
+    = 200 states. The duplicate timestamp on "m" makes q = 4 and q = 6
+    reachable, hitting the plan 4 cap 4 and the plan 2 cap 6 exactly.
 
-  Independent oracle (never calls the implementation predicates):
-    OracleIndexSum is a set-recursion sum over the selected event indices,
-    OracleTierAtUnit scans the tier caps once per unit and OracleUnitSum
-    adds the reached unit price for units 1..quantity, OracleVolumeScan
-    finds the volume reached tier. The WrongOracle flag perturbs the oracle
-    window sum by one so the non-identity mutant proves the oracle is not an
-    identity copy of the implementation.
+  Independent oracle (never calls the implementation predicates, and owned
+  by the marked oracle block):
+    OracleSel/OracleIndexSum is a set-recursion sum over the selected event
+    indices, OReachedTier picks the reached tier as the minimum of a
+    candidate set rather than a cap scan, OracleUnitSum/OracleGraduatedTotal
+    price each unit through OReachedTier, OracleVolumeTotal prices the whole
+    quantity through OReachedTier and OracleOk is the agreement predicate.
+    The WrongOracle flag perturbs the oracle window sum by one so the
+    non-identity mutant proves the oracle is not an identity copy of the
+    implementation. The gate checks the oracle block calls no implementation
+    symbol and self-tests that check against a leaking oracle.
 
   Main config checks:
     TypeOk                   : finite state domains and bounds
@@ -46,11 +54,11 @@
     GraduatedSlices          : each slice is in its tier, priced at that
                                tier's unit price, slice-bounded, ordered and
                                sums to the quantity
-    GraduatedOracleAgreement : graduated charge equals the per-unit oracle
-    VolumePricing            : volume mode has one line at the reached tier
-                               price for the whole quantity
-    VolumeOracleAgreement    : volume charge equals the reached-tier oracle
+    VolumePricing            : volume mode has one line for the whole
+                               quantity, priced at its line's tier
     TotalIsLineSum           : total is the sum of the priced lines
+    OracleAgreement          : total equals the independent tier oracle
+                               (the load-bearing clause)
     Inv                      : conjunction of the above
 
   Mutants flip one flag at a time and must fail:
@@ -62,6 +70,12 @@
     GraduatedWrongTier     : graduated slices use the next tier's unit price
     VolumeUsesGraduated    : volume mode prices graduated slices instead of
                              the reached tier
+    GraduatedGap           : the first finite tier slices one unit short and
+                             pushes it into the next tier; structurally valid
+                             and caught only by OracleAgreement
+    DropDuplicateTimestamp : drops an event whose timestamp matches the
+                             previous event; invisible on the previous ledger,
+                             which had no same-timestamp event on metric "m"
     WrongOracle            : the independent oracle window sum is off by one
 *)
 EXTENDS Naturals, Integers, Sequences, FiniteSets, TLC
@@ -72,6 +86,8 @@ CONSTANTS
   FlatRate,
   GraduatedWrongTier,
   VolumeUsesGraduated,
+  GraduatedGap,
+  DropDuplicateTimestamp,
   WrongOracle
 
 Metric == "m"
@@ -79,6 +95,7 @@ Metric == "m"
 Events == <<
   [id |-> "e0", metric |-> "m", qty |-> 2, at |-> 0],
   [id |-> "e1", metric |-> "m", qty |-> 3, at |-> 1],
+  [id |-> "e5", metric |-> "m", qty |-> 1, at |-> 1],
   [id |-> "e2", metric |-> "n", qty |-> 4, at |-> 1],
   [id |-> "e3", metric |-> "m", qty |-> 5, at |-> 2],
   [id |-> "e4", metric |-> "m", qty |-> 7, at |-> 3]
@@ -110,33 +127,15 @@ ImplFold(from, to, i) ==
   IF i > NE
   THEN 0
   ELSE LET e == Events[i]
+           duplicate == DropDuplicateTimestamp /\ i > 1 /\ e.at = Events[i - 1].at
            counted == e.metric = Metric
                       /\ e.at >= from
                       /\ (IF DoubleCountBoundary THEN e.at <= to ELSE e.at < to)
                       /\ ~(MissingLastEvent /\ i = NE)
+                      /\ ~duplicate
        IN (IF counted THEN e.qty ELSE 0) + ImplFold(from, to, i + 1)
 
 ImplWindowSum(from, to) == ImplFold(from, to, 1)
-
-(* ---------------- independent exact window oracle ------------------------- *)
-
-OracleSel(from, to) ==
-  { i \in 1..NE : Events[i].metric = Metric
-                    /\ Events[i].at >= from
-                    /\ Events[i].at < to }
-
-RECURSIVE OracleIndexSum(_)
-OracleIndexSum(S) ==
-  IF S = {}
-  THEN 0
-  ELSE LET i == CHOOSE j \in S : TRUE
-       IN Events[i].qty + OracleIndexSum(S \ {i})
-
-OracleWindowSum(from, to) ==
-  OracleIndexSum(OracleSel(from, to)) + (IF WrongOracle THEN 1 ELSE 0)
-
-QtyAt(t) ==
-  OracleIndexSum({ i \in 1..NE : Events[i].metric = Metric /\ Events[i].at = t })
 
 (* ---------------- implementation: tier rating ----------------------------- *)
 
@@ -152,7 +151,10 @@ GradLinesRec(p, i, remaining, floor) ==
   ELSE LET cap == Caps[p][i]
            price == ImplPrice(p, i)
            span == IF cap >= 0 THEN cap - floor ELSE remaining
-           slice == IF cap >= 0 THEN (IF span < remaining THEN span ELSE remaining) ELSE remaining
+           rawSlice == IF cap >= 0 THEN (IF span < remaining THEN span ELSE remaining) ELSE remaining
+           slice == IF GraduatedGap /\ i = 1 /\ cap >= 2 /\ rawSlice >= 2
+                   THEN rawSlice - 1
+                   ELSE rawSlice
            line == IF slice > 0
                    THEN << [tier |-> i, slice |-> slice, price |-> price, amount |-> price * slice] >>
                    ELSE <<>>
@@ -195,37 +197,57 @@ SliceSumRec(ls, i) ==
 
 SliceTotal(ls) == SliceSumRec(ls, 1)
 
-(* ---------------- independent tier rating oracle ------------------------- *)
+(* ---------------- ORACLE-BEGIN ------------------------------------------- *)
+(* Independent window and tier oracle. It owns its selection predicate, its
+   set-recursion sum, its reached-tier set-minimum choice, its per-unit
+   pricing and its agreement predicate; it calls no implementation predicate
+   or mutant flag other than WrongOracle. *)
 
-RECURSIVE OracleTierAtUnit(_, _, _)
-OracleTierAtUnit(p, i, u) ==
-  IF i >= TierCount(p)
-  THEN TierCount(p)
-  ELSE IF Caps[p][i] < 0 \/ Caps[p][i] >= u
-       THEN i
-       ELSE OracleTierAtUnit(p, i + 1, u)
+OSelected(e, from, to) ==
+  e.metric = Metric /\ e.at >= from /\ e.at < to
+
+OracleSel(from, to) ==
+  { i \in 1..NE : OSelected(Events[i], from, to) }
+
+RECURSIVE OracleIndexSum(_)
+OracleIndexSum(S) ==
+  IF S = {}
+  THEN 0
+  ELSE LET i == CHOOSE j \in S : TRUE
+       IN Events[i].qty + OracleIndexSum(S \ {i})
+
+OracleWindowSum(from, to) ==
+  OracleIndexSum(OracleSel(from, to)) + (IF WrongOracle THEN 1 ELSE 0)
+
+QtyAt(t) ==
+  OracleIndexSum({ i \in 1..NE : Events[i].metric = Metric /\ Events[i].at = t })
+
+OReachedTier(p, limit) ==
+  LET cand == { i \in 1..TierCount(p) : Caps[p][i] < 0 \/ limit <= Caps[p][i] }
+  IN IF cand = {} THEN TierCount(p)
+     ELSE CHOOSE i \in cand : \A j \in cand : i <= j
+
+OracleTierAtUnit(p, u) == OReachedTier(p, u)
+
+OracleVolumeTier(p, q) == OReachedTier(p, q)
 
 RECURSIVE OracleUnitSum(_, _, _)
 OracleUnitSum(p, u, q) ==
   IF u > q
   THEN 0
-  ELSE Prices[p][OracleTierAtUnit(p, 1, u)] + OracleUnitSum(p, u + 1, q)
+  ELSE Prices[p][OracleTierAtUnit(p, u)] + OracleUnitSum(p, u + 1, q)
 
 OracleGraduatedTotal(p, q) ==
   IF q <= 0 THEN 0 ELSE OracleUnitSum(p, 1, q)
 
-RECURSIVE OracleVolumeScan(_, _, _)
-OracleVolumeScan(p, i, q) ==
-  IF i >= TierCount(p)
-  THEN TierCount(p)
-  ELSE IF Caps[p][i] < 0 \/ q <= Caps[p][i]
-       THEN i
-       ELSE OracleVolumeScan(p, i + 1, q)
-
-OracleVolumeTier(p, q) == OracleVolumeScan(p, 1, q)
-
 OracleVolumeTotal(p, q) ==
   IF q <= 0 THEN 0 ELSE Prices[p][OracleVolumeTier(p, q)] * q
+
+OracleOk(md, p, q, t) ==
+  IF md = "Graduated"
+  THEN t = OracleGraduatedTotal(p, q)
+  ELSE t = OracleVolumeTotal(p, q)
+(* ---------------- ORACLE-END --------------------------------------------- *)
 
 (* ---------------- finite input scan --------------------------------------- *)
 
@@ -344,25 +366,21 @@ GraduatedSlices ==
        /\ (\A j \in 2..Len(lines) : lines[j].tier > lines[j - 1].tier)
        /\ SliceTotal(lines) = aggQty
 
-GraduatedOracleAgreement ==
-  mode = "Graduated" => total = OracleGraduatedTotal(plan, aggQty)
-
 VolumePricing ==
   mode = "Volume" =>
     /\ (aggQty > 0 => Len(lines) = 1)
     /\ (aggQty <= 0 => Len(lines) = 0)
     /\ (aggQty > 0 =>
-          LET r == OracleVolumeTier(plan, aggQty)
-          IN /\ lines[1].tier = r
+          /\ lines[1].tier \in 1..TierCount(plan)
              /\ lines[1].slice = aggQty
-             /\ lines[1].price = Prices[plan][r]
-             /\ lines[1].amount = Prices[plan][r] * aggQty)
-
-VolumeOracleAgreement ==
-  mode = "Volume" => total = OracleVolumeTotal(plan, aggQty)
+             /\ lines[1].price = Prices[plan][lines[1].tier]
+             /\ lines[1].amount = Prices[plan][lines[1].tier] * lines[1].slice)
 
 TotalIsLineSum ==
   total = LinesSum(lines)
+
+OracleAgreement ==
+  OracleOk(mode, plan, aggQty, total)
 
 Inv ==
   /\ TypeOk
@@ -373,8 +391,8 @@ Inv ==
   /\ EmptyWindowZero
   /\ QuantityNonNegative
   /\ GraduatedSlices
-  /\ GraduatedOracleAgreement
   /\ VolumePricing
-  /\ VolumeOracleAgreement
   /\ TotalIsLineSum
+  (* oracle-load-bearing-clause *)
+  /\ OracleAgreement
 =============================================================================
