@@ -24,11 +24,20 @@
   previous hash + rehash, reorder, drop a non-tail entry) move the log to
   mode "tampered", where both verify and Reference must be false.
 
-  Main config checks:
+  Independent oracle (ORACLE-BEGIN/ORACLE-END block):
+    the block owns its own genesis seed (OGenesis), its own unary payload
+    digest (ODigest), its own seq table (OSeqStr), its own canonical link
+    serializer (OLink) and its own canonical rebuild (ORebuildWalk, ORebuild,
+    OAccepts). It calls no implementation helper, reads no implementation
+    state and uses no mutant flag, and contains neither \div nor %.
+
+  Main config checks against the independent oracle:
     TypeOk              : bounded log, payloads valid, mode valid
     CleanVerified       : mode = "clean" => verify and Reference both true
     TamperedRejected    : mode = "tampered" => verify and Reference both false
     VerifyIsReference   : verify(entries, payloads) = Reference(entries, payloads)
+    OracleAgreement     : the oracle's own rebuild verdict equals both verify
+                          and Reference (oracle-load-bearing-clause)
 
   Mutants flip one verifier/serialization flag at a time and must fail:
     MutIgnorePrev              : verify skips the previous-hash link check
@@ -37,6 +46,12 @@
     MutAllowDrop               : verify skips the seq and previous-hash checks
     MutAcceptAlteredPayload    : verify skips the payload-hash check
     MutNoncanonical            : hashes use a noncanonical serialization
+    MutAmbiguousLink           : canonical link drops the field separators
+                                 (implementation agrees with itself; only the
+                                 oracle catches it)
+    MutSeqOffByOne             : canonical link encodes seq + 1 instead of seq
+                                 (implementation agrees with itself; only the
+                                 oracle catches it)
 *)
 EXTENDS Naturals, Sequences
 
@@ -46,7 +61,9 @@ CONSTANTS
   MutAllowReorder,
   MutAllowDrop,
   MutAcceptAlteredPayload,
-  MutNoncanonical
+  MutNoncanonical,
+  MutAmbiguousLink,
+  MutSeqOffByOne
 
 Payloads == {"p1", "p2", "p3"}
 Max == 3
@@ -64,9 +81,14 @@ SeqStr(n) ==
 CanonLink(prev, ph, seq) == "H|" \o prev \o "|" \o ph \o "|" \o SeqStr(seq)
 NonCanonLink(prev, ph, seq) == "NC|" \o SeqStr(seq) \o "|" \o prev \o "|" \o ph
 
+ImplCanonLink(prev, ph, seq) ==
+  IF MutAmbiguousLink THEN "H" \o prev \o ph \o SeqStr(seq)
+  ELSE IF MutSeqOffByOne THEN "H|" \o prev \o "|" \o ph \o "|" \o SeqStr(seq + 1)
+  ELSE CanonLink(prev, ph, seq)
+
 LinkHash(prev, ph, seq) ==
   IF MutNoncanonical THEN NonCanonLink(prev, ph, seq)
-  ELSE CanonLink(prev, ph, seq)
+  ELSE ImplCanonLink(prev, ph, seq)
 
 RECURSIVE VerifyWalk(_, _, _, _)
 VerifyWalk(es, ps, i, prev) ==
@@ -91,11 +113,43 @@ ReferenceWalk(es, ps, i, prev) ==
        IN /\ e.seq = i
           /\ e.prev = prev
           /\ e.ph = ph
-          /\ e.hash = CanonLink(e.prev, e.ph, e.seq)
+          /\ e.hash = ImplCanonLink(e.prev, e.ph, e.seq)
           /\ ReferenceWalk(es, ps, i + 1, e.hash)
 
 Reference(es, ps) ==
   (Len(es) = Len(ps)) /\ ReferenceWalk(es, ps, 0, Genesis)
+
+(* ORACLE-BEGIN *)
+(* Independent audit-chain oracle: its own genesis seed, payload digest, seq
+   table, canonical link serializer and canonical rebuild. By construction this
+   block calls no implementation helper, reads no implementation state, uses no
+   mutant flag and contains neither \div nor %. *)
+
+OGenesis == "GENESIS"
+
+ODigest(p) == p
+
+OSeqStr(n) ==
+  IF n = 0 THEN "0"
+  ELSE IF n = 1 THEN "1"
+  ELSE IF n = 2 THEN "2"
+  ELSE IF n = 3 THEN "3"
+  ELSE "4"
+
+OLink(prev, ph, seq) == "H|" \o prev \o "|" \o ph \o "|" \o OSeqStr(seq)
+
+RECURSIVE ORebuildWalk(_, _, _)
+ORebuildWalk(ps, i, prev) ==
+  IF i = Len(ps) THEN <<>>
+  ELSE LET ph == ODigest(ps[i + 1])
+           h == OLink(prev, ph, i)
+           e == [seq |-> i, prev |-> prev, ph |-> ph, hash |-> h]
+       IN <<e>> \o ORebuildWalk(ps, i + 1, h)
+
+ORebuild(ps) == ORebuildWalk(ps, 0, OGenesis)
+
+OAccepts(es, ps) == es = ORebuild(ps)
+(* ORACLE-END *)
 
 RECURSIVE SeqUp(_, _, _, _)
 SeqUp(es, i, out, prev) ==
@@ -209,9 +263,15 @@ TamperedRejected ==
 VerifyIsReference ==
   Verify(entries, payloads) = Reference(entries, payloads)
 
+OracleAgreement ==
+  /\ OAccepts(entries, payloads) = Verify(entries, payloads)
+  /\ OAccepts(entries, payloads) = Reference(entries, payloads)
+
 Inv ==
   /\ TypeOk
   /\ CleanVerified
   /\ TamperedRejected
   /\ VerifyIsReference
+  (* oracle-load-bearing-clause *)
+  /\ OracleAgreement
 ==============================================================================

@@ -40,7 +40,7 @@ cancelled).
 | G-TLA-LIFECYCLE | TLA+ invoice lifecycle and numbering model (6 configs; `docs/TLA_LIFECYCLE.md`) | pass |
 | G-TLA-INVOICE-NUMBER | TLA+ invoice-book numbering model: per-book sequential gap-free zero-padded issuance, concurrent issuance, persistence, width/overflow bounds and an independent numbering oracle (9 configs; `docs/TLA_INVOICE_NUMBER.md`) | pass |
 | G-TLA-USAGE | TLA+ usage idempotency model: duplicate and conflicting events, window totals (6 configs; `docs/TLA_USAGE_IDEMPOTENCY.md`) | pass |
-| G-TLA-AUDIT | TLA+ audit chain model: append-only hash chain, tamper detection (7 configs; `docs/TLA_AUDIT_CHAIN.md`) | pass |
+| G-TLA-AUDIT | TLA+ audit chain model: append-only hash chain, tamper detection against a structurally independent oracle, with oracle independence and load-bearing self-tests (9 configs; `docs/TLA_AUDIT_CHAIN.md`) | pass |
 | G-TLA-ALLOC | TLA+ allocation model: largest-remainder allocation conservation, floor/ceil bounds, non-negativity and independent oracle agreement with oracle independence and load-bearing self-tests (10 configs; `docs/TLA_ALLOCATION.md`) | pass |
 | G-TLA-VAT | TLA+ VAT table model: EU-27 codes and rate ranges, net/tax/gross and treatment tags against a structurally independent oracle, with oracle independence and load-bearing self-tests (12 configs; `docs/TLA_VAT.md`) | pass |
 | G-TLA-PRORATION | TLA+ proration bounds model: bounds, full-period identity, DivByZero, monotonicity and a structurally independent exact oracle across all 7 rounding modes, with oracle independence and load-bearing self-tests (9 configs; `docs/TLA_PRORATION.md`) | pass |
