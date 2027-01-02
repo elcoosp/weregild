@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tools/tla_vat.sh — TLC gate for specs/weregild_vat.tla.
 #
-# Runs eight configs with the pinned sTLA+ TLC (no JVM):
+# Runs twelve configs with the pinned sTLA+ TLC (no JVM):
 #   main                     EU-27 VAT table validity, net/tax/gross and tags
 #                            against an independent oracle: no error;
 #   mutant-duplicate-code    row 2 reuses row 1's code: must fail;
@@ -13,13 +13,22 @@
 #   mutant-missing-rate-zero an absent optional rate becomes 0% available: must fail;
 #   mutant-missing-tag       zero-rated treatments lose their tag: must fail;
 #   mutant-wrong-rounding    tax truncates instead of rounding half-even: must fail;
+#   mutant-wrong-table-rate  row 2 standard rate is 2000 bps instead of 2100
+#                            (valid, unique, availability unchanged; only oracle
+#                            agreement catches it): must fail;
 #   mutant-wrong-oracle      the oracle itself is off by one: must fail.
 #
 # TLC binary: $TLC_SH, the vendored tools/tla/tlc.sh first, then tlc.sh on PATH,
 #   or ~/.capy/artifacts/captain-bloody/scripts/tlc.sh (pinned sTLA+ v1.14.0).
-# TLC exits 12 on an invariant violation. The gate fails on zero work, requires
-# INVARIANT Inv in every config, docs/TLA_VAT.md, proof/tla_vat.json, and the
-# inv.toml WER-11 mechanism note citing the model and this gate.
+# TLC exits 12 on an invariant violation. The gate fails on zero work (no configs
+# or no generated states), requires INVARIANT Inv in every config, self-tests the
+# zero-work and missing-INVARIANT guards, checks that the marked ORACLE block
+# calls no implementation symbol and uses neither \div nor %, self-tests that
+# the oracle-independence guard rejects a leaking oracle, and self-tests that
+# OracleAgreement is load-bearing: the wrong-table-rate mutant fails with the
+# clause and passes when the clause is removed from Inv. It also requires
+# docs/TLA_VAT.md, proof/tla_vat.json and the inv.toml WER-11 mechanism note
+# citing the model and this gate.
 #
 # Usage: tools/tla_vat.sh    # exit 0 when expected verdicts all match
 set -euo pipefail
@@ -115,6 +124,91 @@ require_invariant() { # <cfg>
   require_invariant_file "$CFG_DIR/$1"
 }
 
+run_tlc_model() { # <model> <cfg> <name> -> writes $WORK/<name>.log, sets TLC_RC
+  local model="$1" cfg="$2" name="$3"
+  local dir="$WORK/model-$name" specname
+  specname="$(basename "$MODEL")"
+  mkdir -p "$dir"
+  cp "$model" "$dir/$specname"
+  cp "$CFG_DIR/$cfg" "$dir/$cfg"
+  TLC_RC=0
+  if [[ -n "$TLC_SH" ]]; then
+    (cd "$dir" && "$TLC_SH" "$specname" "$cfg" -- -metadir "$dir/meta" -workers 4 > "$WORK/$name.log" 2>&1) || TLC_RC=$?
+  else
+    (cd "$dir" && "$STLA_BIN" tlc -config "$cfg" -metadir "$dir/meta" -workers 4 "$specname" > "$WORK/$name.log" 2>&1) || TLC_RC=$?
+  fi
+}
+
+ORACLE_FORBIDDEN="Rows BaseRows Row HasRow RowOf RateInfo MissingOptionalRate ImplZeroRated RawRate ImplRate ImplTax ImplTag ComputeResult InputAt Nets Categories Treatments Countries Total Inv OracleAgreement OracleTableAgrees FreshCodes RangeOk"
+
+oracle_block() { # <model file>
+  awk '$0 == "(* ORACLE-BEGIN *)"{f=1;next} $0 == "(* ORACLE-END *)"{f=0} f' "$1"
+}
+
+oracle_block_code() { # <model file> -> comment-stripped oracle code
+  oracle_block "$1" | perl -0777 -pe 's/\(\*.*?\*\)//gs'
+}
+
+check_oracle_independence() { # <model file> <label>
+  local model="$1" label="$2" body sym
+  body="$(oracle_block_code "$model")"
+  [[ -n "$body" ]] || fail "$label has no ORACLE-BEGIN/ORACLE-END block"
+  for sym in $ORACLE_FORBIDDEN; do
+    if printf '%s\n' "$body" | grep -qw "$sym"; then
+      fail "$label oracle is not structurally independent: calls $sym"
+    fi
+  done
+  if printf '%s\n' "$body" | grep -qF '\div'; then
+    fail "$label oracle is not structurally independent: uses quotient division"
+  fi
+  if printf '%s\n' "$body" | grep -qF '%'; then
+    fail "$label oracle is not structurally independent: uses remainder modulo"
+  fi
+  for need in ORows OHasRow OZeroRated OCategoryHasRate OAvailable ORateBps OTax OEven OTag; do
+    printf '%s\n' "$body" | grep -qw "$need" \
+      || fail "$label oracle lacks its own $need"
+  done
+}
+
+selftest_oracle() {
+  check_oracle_independence "$MODEL" model
+  {
+    echo '(* ORACLE-BEGIN *)'
+    echo 'Leak == ImplRate("AT", "Standard", "DomesticTaxable")'
+    echo '(* ORACLE-END *)'
+  } > "$WORK/oracle-leak.tla"
+  if ( check_oracle_independence "$WORK/oracle-leak.tla" leak ) >/dev/null 2>&1; then
+    fail "oracle-independence guard did not fail on an oracle that calls the implementation"
+  fi
+
+  # The table-rate defect is caught only by OracleTableAgrees inside OracleAgreement.
+  run_tlc "weregild_vat-mutant-wrong-table-rate.cfg" selftest_oracle_only
+  nonzero_work "$WORK/selftest_oracle_only.log" selftest_oracle_only >/dev/null
+  if [[ "$TLC_RC" -ne 12 ]] \
+    || ! grep -q "Error: Invariant Inv is violated" "$WORK/selftest_oracle_only.log"; then
+    fail "oracle-only wrong-table-rate mutant did not fail (oracle clause not load-bearing)" \
+      "$WORK/selftest_oracle_only.log"
+  fi
+
+  # Removing OracleAgreement from Inv must lose that sensitivity.
+  grep -q 'oracle-load-bearing-clause' "$MODEL" \
+    || fail "model lacks the oracle-load-bearing-clause marker"
+  awk '/oracle-load-bearing-clause/{getline; next} {print}' "$MODEL" \
+    > "$WORK/oracle-less.tla"
+  if grep -qE '^[[:space:]]*/\\ OracleAgreement[[:space:]]*$' "$WORK/oracle-less.tla"; then
+    fail "failed to remove the OracleAgreement clause from Inv"
+  fi
+  run_tlc_model "$WORK/oracle-less.tla" \
+    "weregild_vat-mutant-wrong-table-rate.cfg" selftest_oracle_less
+  nonzero_work "$WORK/selftest_oracle_less.log" selftest_oracle_less >/dev/null
+  if [[ "$TLC_RC" -ne 0 ]] \
+    || ! grep -q "No error has been found" "$WORK/selftest_oracle_less.log"; then
+    fail "removing the OracleAgreement clause did not lose sensitivity" \
+      "$WORK/selftest_oracle_less.log"
+  fi
+  echo "tla gate: self-test oracle independence and load-bearing PASS"
+}
+
 wer11_note() {
   awk '/^id = "WER-11"/{f=1} f && /^\[\[inv\]\]/{f=0} f' "$ROOT/inv.toml"
 }
@@ -147,11 +241,12 @@ selftest_guards() {
 
 require_artifacts
 selftest_guards
+selftest_oracle
 
 shopt -s nullglob
 CONFIGS=("$CFG_DIR"/weregild_vat*.cfg)
-if [[ "${#CONFIGS[@]}" -lt 11 ]]; then
-  fail "expected at least 11 VAT configs, found ${#CONFIGS[@]} (zero work is a failure)"
+if [[ "${#CONFIGS[@]}" -lt 12 ]]; then
+  fail "expected at least 12 VAT configs, found ${#CONFIGS[@]} (zero work is a failure)"
 fi
 
 require_invariant "weregild_vat.cfg"
@@ -184,6 +279,7 @@ check_mutant "weregild_vat-mutant-exempt-taxable.cfg" mutant_exempt_taxable "mut
 check_mutant "weregild_vat-mutant-missing-rate-zero.cfg" mutant_missing_rate_zero "mutant-missing-rate-zero"
 check_mutant "weregild_vat-mutant-missing-tag.cfg" mutant_missing_tag "mutant-missing-tag"
 check_mutant "weregild_vat-mutant-wrong-rounding.cfg" mutant_wrong_rounding "mutant-wrong-rounding"
+check_mutant "weregild_vat-mutant-wrong-table-rate.cfg" mutant_wrong_table_rate "mutant-wrong-table-rate"
 check_mutant "weregild_vat-mutant-wrong-oracle.cfg" mutant_wrong_oracle "mutant-wrong-oracle"
 
-echo "tla gate: OK (11 configs, model $MODEL)"
+echo "tla gate: OK (12 configs, model $MODEL)"

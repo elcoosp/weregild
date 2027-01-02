@@ -20,7 +20,16 @@
     0..100, scanned by a deterministic index counter. Each reachable state is
     one transaction input with its computed rate, tax, gross and tag.
 
-  Main config checks against an independent oracle:
+  Independent oracle (ORACLE-BEGIN/ORACLE-END block):
+    the block owns its own literal EU-27 rate table (ORows), its own
+    availability, zero-rate and tag maps, and its own tax rounder (a bounded
+    nearest-integer search with ties to even, using multiplication parity and
+    absolute distance only: no \div, no %, and no call into any implementation
+    helper, table or mutant flag). OracleTableAgrees compares the implementation
+    table with the oracle table, so the table data itself is checked rather
+    than mirrored.
+
+  Main config checks against the independent oracle:
     UniqueCodes       : 27 distinct row codes, exactly the EU-27 code set
     RangeOk           : standard in 1..5000 bps, optional rates <= standard,
                         super-reduced <= reduced
@@ -29,11 +38,11 @@
                         and carry their treatment tag (explicit per-treatment)
     AvailabilityOk    : a result is available exactly when the row exists and
                         the category has a rate (or the treatment is zero-rated)
+                        per the oracle's own availability map
     TagOk             : every result carries its treatment tag
-    OracleAgreement   : result rate, tax, gross and tag equal an independent
-                        oracle (distance-minimising tie-to-even tax over
-                        candidate quotients, separate zero-rate, availability,
-                        rate and tag maps)
+    OracleAgreement   : the implementation table, and each result's rate, tax,
+                        gross and tag, equal the independent oracle
+                        (oracle-load-bearing-clause)
 
   Mutants flip one flag at a time and must fail:
     DuplicateCode       : row 2 reuses row 1's code
@@ -45,6 +54,9 @@
     MissingRateZero     : an absent optional rate becomes available at 0 bps
     MissingTag          : zero-rated treatments lose their tag
     WrongRounding       : tax truncates instead of rounding half-even
+    WrongTableRate      : row 2 standard rate is 2000 bps instead of 2100
+                          (still valid and unique; only oracle agreement
+                          catches it)
     WrongOracle         : the oracle itself is off by one (non-identity oracle)
 *)
 EXTENDS Naturals, Integers, Sequences, FiniteSets
@@ -59,6 +71,7 @@ CONSTANTS
   MissingRateZero,
   MissingTag,
   WrongRounding,
+  WrongTableRate,
   WrongOracle
 
 Countries ==
@@ -112,6 +125,8 @@ Rows ==
   THEN [BaseRows EXCEPT ![2].code = BaseRows[1].code]
   ELSE IF OutOfRangeBps
   THEN [BaseRows EXCEPT ![1].std = 5001]
+  ELSE IF WrongTableRate
+  THEN [BaseRows EXCEPT ![2].std = 2000]
   ELSE BaseRows
 
 HasRow(c) == \E i \in 1..27 : Rows[i].code = c
@@ -134,20 +149,6 @@ RateInfo(row, cat) ==
     IF row.park = 0 THEN MissingOptionalRate
     ELSE [ok |-> TRUE, bps |-> row.park]
   ELSE [ok |-> TRUE, bps |-> 0]
-
-OracleZeroRated(tr) ==
-  tr \in {"IntraEuB2BReverseCharge", "ExportZeroRated", "Exempt"}
-
-OracleCategoryAvailable(row, cat) ==
-  IF cat = "Standard" THEN TRUE
-  ELSE IF cat = "Reduced" THEN row.red > 0
-  ELSE IF cat = "SuperReduced" THEN row.sup > 0
-  ELSE IF cat = "Parking" THEN row.park > 0
-  ELSE TRUE
-
-OracleOk(c, cat, tr) ==
-  HasRow(c)
-  /\ (OracleZeroRated(tr) \/ OracleCategoryAvailable(RowOf(c), cat))
 
 ImplZeroRated(tr) ==
   \/ (tr = "IntraEuB2BReverseCharge" /\ ~ReverseChargeTaxable)
@@ -173,34 +174,6 @@ ImplTax(net, bps) ==
     IN IF 2 * r > 10000 THEN q + 1
        ELSE IF 2 * r < 10000 THEN q
        ELSE IF q % 2 = 0 THEN q ELSE q + 1
-
-OracleQs(net, bps) == 0..((net * bps) \div 10000 + 1)
-
-OracleDist(num, k) ==
-  IF num >= k * 10000 THEN num - k * 10000 ELSE k * 10000 - num
-
-OracleTax(net, bps) ==
-  LET num == net * bps
-      qs == OracleQs(net, bps)
-      best == CHOOSE k \in qs :
-                \A m \in qs :
-                  m = k
-                  \/ OracleDist(num, k) < OracleDist(num, m)
-                  \/ (OracleDist(num, k) = OracleDist(num, m) /\ k % 2 = 0)
-  IN IF WrongOracle THEN best + 1 ELSE best
-
-OracleRawRate(c, cat) ==
-  LET row == RowOf(c)
-  IN IF cat = "Standard" THEN row.std
-     ELSE IF cat = "Reduced" THEN row.red
-     ELSE IF cat = "SuperReduced" THEN row.sup
-     ELSE IF cat = "Parking" THEN row.park
-     ELSE 0
-
-OracleRateBps(c, cat, tr) ==
-  IF OracleZeroRated(tr) THEN 0 ELSE OracleRawRate(c, cat)
-
-OracleTag(tr) == tr
 
 ImplTag(tr) ==
   IF MissingTag /\ ImplZeroRated(tr) THEN ""
@@ -232,6 +205,104 @@ ComputeResult(c, cat, tr, n) ==
            gross |-> (IF GrossOffByOne THEN n + t + 1 ELSE n + t),
            tag |-> ImplTag(tr)]
      ELSE [ok |-> FALSE, bps |-> 0, tax |-> 0, gross |-> 0, tag |-> ""]
+
+(* ORACLE-BEGIN *)
+(* Independent EU-27 VAT oracle: its own literal rate table, its own
+   availability, zero-rate and tag maps, and its own nearest-integer tie-to-even
+   tax search. By construction this block calls no implementation helper, reads
+   no implementation table and uses neither \div nor %. *)
+
+ORows ==
+  <<[code |-> "AT", std |-> 2000, red |-> 1000, sup |->   0, park |-> 1300],
+    [code |-> "BE", std |-> 2100, red |->  600, sup |->   0, park |-> 1200],
+    [code |-> "BG", std |-> 2000, red |->  900, sup |->   0, park |->    0],
+    [code |-> "CY", std |-> 1900, red |->  500, sup |-> 300, park |->    0],
+    [code |-> "CZ", std |-> 2100, red |-> 1200, sup |->   0, park |->    0],
+    [code |-> "DE", std |-> 1900, red |->  700, sup |->   0, park |->    0],
+    [code |-> "DK", std |-> 2500, red |->    0, sup |->   0, park |->    0],
+    [code |-> "EE", std |-> 2400, red |->  900, sup |->   0, park |->    0],
+    [code |-> "EL", std |-> 2400, red |->  600, sup |-> 400, park |->    0],
+    [code |-> "ES", std |-> 2100, red |-> 1000, sup |-> 400, park |->    0],
+    [code |-> "FI", std |-> 2550, red |-> 1000, sup |->   0, park |->    0],
+    [code |-> "FR", std |-> 2000, red |->  550, sup |-> 210, park |->    0],
+    [code |-> "HR", std |-> 2500, red |->  500, sup |->   0, park |->    0],
+    [code |-> "HU", std |-> 2700, red |->  500, sup |->   0, park |->    0],
+    [code |-> "IE", std |-> 2300, red |->  900, sup |->   0, park |->    0],
+    [code |-> "IT", std |-> 2200, red |->  500, sup |-> 400, park |->    0],
+    [code |-> "LT", std |-> 2100, red |->  500, sup |->   0, park |->    0],
+    [code |-> "LU", std |-> 1700, red |->  800, sup |-> 300, park |-> 1400],
+    [code |-> "LV", std |-> 2100, red |->  500, sup |->   0, park |->    0],
+    [code |-> "MT", std |-> 1800, red |->  500, sup |->   0, park |-> 1200],
+    [code |-> "NL", std |-> 2100, red |->  900, sup |->   0, park |->    0],
+    [code |-> "PL", std |-> 2300, red |->  500, sup |->   0, park |->    0],
+    [code |-> "PT", std |-> 2300, red |->  600, sup |->   0, park |-> 1300],
+    [code |-> "RO", std |-> 2100, red |-> 1100, sup |->   0, park |->    0],
+    [code |-> "SE", std |-> 2500, red |->  600, sup |->   0, park |->    0],
+    [code |-> "SI", std |-> 2200, red |->  500, sup |->   0, park |->    0],
+    [code |-> "SK", std |-> 2300, red |->  500, sup |->   0, park |->    0]>>
+
+OHasRow(c) == \E i \in 1..27 : ORows[i].code = c
+
+ORowOf(c) == ORows[CHOOSE i \in 1..27 : ORows[i].code = c]
+
+OZeroRated(tr) ==
+  tr = "IntraEuB2BReverseCharge"
+  \/ tr = "ExportZeroRated"
+  \/ tr = "Exempt"
+
+OCategoryHasRate(c, cat) ==
+  IF cat = "Standard" THEN TRUE
+  ELSE IF cat = "Reduced" THEN
+    \E i \in 1..27 : ORows[i].code = c /\ ORows[i].red > 0
+  ELSE IF cat = "SuperReduced" THEN
+    \E i \in 1..27 : ORows[i].code = c /\ ORows[i].sup > 0
+  ELSE IF cat = "Parking" THEN
+    \E i \in 1..27 : ORows[i].code = c /\ ORows[i].park > 0
+  ELSE TRUE
+
+OAvailable(c, cat, tr) ==
+  OHasRow(c) /\ (OZeroRated(tr) \/ OCategoryHasRate(c, cat))
+
+ORateBps(c, cat, tr) ==
+  IF OZeroRated(tr) THEN 0
+  ELSE
+    LET row == ORowOf(c)
+    IN IF cat = "Standard" THEN row.std
+       ELSE IF cat = "Reduced" THEN row.red
+       ELSE IF cat = "SuperReduced" THEN row.sup
+       ELSE IF cat = "Parking" THEN row.park
+       ELSE 0
+
+OTaxCandidates(net) == 0..net
+
+OTaxDist(num, k) ==
+  IF num >= k * 10000 THEN num - k * 10000 ELSE k * 10000 - num
+
+OEven(k) == \E h \in 0..k : 2 * h = k
+
+OTaxRaw(net, bps) ==
+  LET num == net * bps
+      qs == OTaxCandidates(net)
+  IN CHOOSE k \in qs :
+       \A m \in qs :
+         m = k
+         \/ OTaxDist(num, k) < OTaxDist(num, m)
+         \/ (OTaxDist(num, k) = OTaxDist(num, m) /\ OEven(k))
+
+OTax(net, bps) ==
+  LET best == OTaxRaw(net, bps)
+  IN IF WrongOracle THEN best + 1 ELSE best
+
+OTag(tr) == tr
+(* ORACLE-END *)
+
+OracleTableAgrees ==
+  \A i \in 1..27 :
+    /\ Rows[i].code = ORows[i].code
+    /\ Rows[i].std = ORows[i].std
+    /\ Rows[i].red = ORows[i].red
+    /\ Rows[i].sup = ORows[i].sup
+    /\ Rows[i].park = ORows[i].park
 
 VARIABLES
   idx,
@@ -319,16 +390,17 @@ ZeroTaxTagged ==
           (tax = 0 /\ bps = 0 /\ tag = "Exempt"))
 
 AvailabilityOk ==
-  ok = OracleOk(country, category, treatment)
+  ok = OAvailable(country, category, treatment)
 
 TagOk == ok => tag = treatment
 
 OracleAgreement ==
-  ok =>
-    /\ bps = OracleRateBps(country, category, treatment)
-    /\ tax = OracleTax(net, bps)
-    /\ gross = net + OracleTax(net, bps)
-    /\ tag = OracleTag(treatment)
+  /\ OracleTableAgrees
+  /\ ok =>
+    /\ bps = ORateBps(country, category, treatment)
+    /\ tax = OTax(net, bps)
+    /\ gross = net + OTax(net, bps)
+    /\ tag = OTag(treatment)
 
 Inv ==
   /\ TypeOk
@@ -338,5 +410,6 @@ Inv ==
   /\ ZeroTaxTagged
   /\ AvailabilityOk
   /\ TagOk
+  (* oracle-load-bearing-clause *)
   /\ OracleAgreement
 =============================================================================
