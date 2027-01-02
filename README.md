@@ -150,7 +150,7 @@ CLI commands (`weregild.cli`):
 | `weregild store-import-invoice --ubl P --book P` | Adopt a UBL 2.1 invoice as the current invoice of a `weregild.store` book file |
 | `weregild audit-verify --file P` | Verify a store audit chain against its payloads: entry count, payload count and head hash |
 | `weregild audit-append --file P --payload T` | Append a payload to a store audit chain file and print the new chain head |
-| `weregild store-show-book --file P [--json] [--out P]` | Read a store book file and print its summary (current invoice, sequence, applied keys, totals) or wire JSON |
+| `weregild store-show-book --file P [--json] [--out P]` | Read a store book file and print its summary (current invoice, sequence, applied keys, totals) or wire JSON; `--out` writes the view to a file |
 | `weregild usage-rate --events P [--metric M] [--tiers S] [--mode graduated\|volume] [--from T] [--to T]` | Rate wire usage events against an increasing `up_to:price` tier table: accepted/duplicate counts, quantity, per-tier lines and charge |
 | `weregild usage-invoice --events P [--metric M] [--tiers S] [--mode graduated\|volume] [--number N] [--customer C] [--from T] [--to T] [--out P]` | Rate wire usage events and issue one invoice for the rated charge, optionally saved as a store invoice file |
 | `weregild export-ubl --file P [--seller S --seller-vat V --seller-country C] [--buyer B --buyer-vat V --buyer-country C] [--date D] [--out P]` | Export a store invoice file as a UBL 2.1 e-invoice XML document |

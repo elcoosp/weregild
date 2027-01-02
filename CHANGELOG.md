@@ -55,7 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the UBL 2.1 CreditNote export (`weregild.einvoice.to_ubl_credit_note`) reaches the CLI — a
   store credit note file becomes a credit note XML document that `einvoice-import` reads back.
 - **`weregild store-show-book --file PATH [--json] [--out PATH]`**: reads the store book file
-  that `store import-invoice --book` and the billing book writers produce — summary line
+  that `store-import-invoice --book` and the billing book writers produce — summary line
   (current invoice number, status, lines, subtotal/tax/total, sequence counter, applied key
   count) or its wire JSON, with `--out` writing the view to a file.
 - **`audit-append` is lock-safe**: the read-modify-write runs under the store single-writer
