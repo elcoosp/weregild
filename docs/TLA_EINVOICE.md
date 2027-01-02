@@ -32,24 +32,32 @@ against an independent validator oracle.
   calendar day `YYYY-MM-DD` (`BadIssueDate`), leap years included.
 
 The independent validator oracle never calls the emitter predicates or its
-tree. `ParseXml` scans the emitted document string left to right, splitting
-the declaration, root open tag, leaf open tags with attributes, leaf text and
-closing tags, and reports a parse failure on any malformed structure.
-`OracleLeaves` re-derives the expected element sequence from the scenario with
-its own right-to-left escaper (`OEscChar`), its own digit writer, padding and
-minor-unit formatter (`OInt`, `OPriceText`, `OPercentText`, `OQuantityText`),
-its own half-even rounding and totals (`ORound`, `OLineNet`, `OSubtotal`,
-`OTaxTotal`, `OTotal`), its own attribute literal (`OAttr`), its own blank
-check (`OBlank`), its own leap rule and month-length table (`OLeapOf`,
-`ONum`, `OracleValidDate`) and its own declaration/root literals
-(`ODecl`, `ORootOpen`, `ORootClose`) — no implementation helper is shared.
-`SafeEntityText` checks that every parsed text leaf carries no raw `<` or `>`
-and that every `&` begins one of the five predefined entities. `OracleOk`
-compares the parsed document with `OracleLeaves` and the refusal outcome with
-`OracleStatus`. `WrongOracle` perturbs the oracle's tax total expectation, and
-the seven helper-sensitivity mutants perturb only implementation helpers while
-the oracle stays independent, proving `OracleAgreement` is not an identity copy
-of the implementation predicates.
+tree, and every oracle-owned helper lives inside a marked oracle block
+(`ORACLE-BEGIN`/`ORACLE-END`), which the gate statically checks for any
+implementation symbol. `ParseXml` scans the emitted document string left to
+right, splitting the declaration, root open tag, leaf open tags with
+attributes, leaf text and closing tags, and reports a parse failure on any
+malformed structure. `OracleLeaves` re-derives the expected element sequence
+from the scenario with its own right-to-left escaper (`OEscChar`), its own
+digit writer, padding and minor-unit formatter (`OInt`, `OPriceText`,
+`OPercentText`, `OQuantityText`), its own half-even rounding and totals
+(`ORound`, `OLineNet`, `OSubtotal`, `OTaxTotal`, `OTotal`), its own attribute
+literal (`OAttr`), its own blank check (`OBlank`), its own date oracle with its
+own digit parser, digit set, leap rule and month-length table (`ODigitVal`,
+`ODigitSet`, `OLeapOf`, `ONum`, `OracleValidDate`) and its own
+declaration/root literals (`ODecl`, `ORootOpen`, `ORootClose`) — no
+implementation helper is shared. `SafeEntityText` checks that every parsed text
+leaf carries no raw `<` or `>` and that every `&` begins one of the five
+predefined entities. `OracleOk` compares the parsed document with `OracleLeaves`
+and the refusal outcome with `OracleStatus`. `WrongOracle` perturbs the oracle's
+tax total expectation, and the helper-sensitivity mutants perturb only
+implementation helpers while the oracle stays independent, proving
+`OracleAgreement` is not an identity copy of the implementation predicates.
+`SwapParties` emits the buyer party before the seller party: every other
+invariant still holds, so only oracle agreement on the ordered element tree
+catches it. `WrongDigitVal` maps `'4'` to 5 in the implementation date digit
+parser, which the old oracle that shared `DigitVal` could not see; the
+independent `ODigitVal` catches it.
 
 | File | Role |
 | --- | --- |
@@ -69,7 +77,9 @@ of the implementation predicates.
 | `specs/weregild_einvoice-mutant-wrong-blank.cfg` | mutant: implementation treats only empty string as blank — must fail |
 | `specs/weregild_einvoice-mutant-wrong-leap.cfg` | mutant: implementation never accepts a leap day — must fail |
 | `specs/weregild_einvoice-mutant-wrong-attr.cfg` | mutant: implementation spells `currencyId` lower-case — must fail |
-| `tools/tla_einvoice.sh` | gate: runs all fifteen configs, checks expected verdicts (TLC exit 12), self-tests the zero-work and missing-INVARIANT guards, and checks docs, proof JSON and the WER-31 mechanism note |
+| `specs/weregild_einvoice-mutant-wrong-digit-val.cfg` | mutant: implementation date digit parser maps `'4'` to 5 — must fail (missed by an oracle sharing `DigitVal`) |
+| `specs/weregild_einvoice-mutant-swap-parties.cfg` | mutant: buyer party leaves precede the seller party leaves — must fail only via oracle agreement |
+| `tools/tla_einvoice.sh` | gate: runs all seventeen configs, checks expected verdicts (TLC exit 12), self-tests the zero-work and missing-INVARIANT guards, checks oracle structural independence and self-tests that `OracleAgreement` is load-bearing, and checks docs, proof JSON and the WER-31 mechanism note |
 | `proof/tla_einvoice.json` | gate record |
 
 ## Run
@@ -82,8 +92,11 @@ The gate uses the vendored pinned sTLA+ runner at `tools/tla/tlc.sh` (override
 with `TLC_SH=...`). TLC exits 12 on an invariant violation. It fails on zero
 work, requires `INVARIANT Inv` in every config, and requires
 `docs/TLA_EINVOICE.md`, `proof/tla_einvoice.json` and the `inv.toml` WER-31
-mechanism note citing the model and the gate. It also self-tests that the
-zero-work and missing-INVARIANT guards fail.
+mechanism note citing the model and the gate. It self-tests that the zero-work
+and missing-INVARIANT guards fail, checks that the marked oracle blocks call no
+implementation symbol (and rejects a leaking oracle in a self-test), and
+self-tests that `OracleAgreement` is load-bearing: the swap-parties mutant
+fails with the clause and escapes when the clause is removed from `Inv`.
 
 ## Invariants checked (main config)
 
@@ -123,6 +136,8 @@ zero-work and missing-INVARIANT guards fail.
 | `weregild_einvoice-mutant-wrong-blank.cfg` | `Inv` violated (case 7) | 7 / 7 |
 | `weregild_einvoice-mutant-wrong-leap.cfg` | `Inv` violated (case 2) | 2 / 2 |
 | `weregild_einvoice-mutant-wrong-attr.cfg` | `Inv` violated (initial state) | 1 / 1 |
+| `weregild_einvoice-mutant-wrong-digit-val.cfg` | `Inv` violated (case 2) | 2 / 2 |
+| `weregild_einvoice-mutant-swap-parties.cfg` | `Inv` violated (initial state) | 1 / 1 |
 
 ## Scope and caveats
 

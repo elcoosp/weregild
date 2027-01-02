@@ -1,13 +1,13 @@
 {
   "gate": "TLA-EINVOICE",
-  "content": "TLA+ model of weregild UBL 2.1 / EN 16931 e-invoice XML (WER-31) over 15 finite invoice scenarios: deterministic document renders, tax total and legal monetary totals equal to the invoice arithmetic, per-line nets, XML-escaped text with no raw < > and every & an entity, typed refusals (EmptyInvoice, MissingNumber, MissingPartyName/Vat/Country, BadIssueDate), an independent XML parser and validator oracle; unescaped-ampersand, totals-mismatch, missing-line-net, wrong-total, empty-number-accepted, nondeterministic-output, oracle-non-identity and helper-sensitivity mutants (wrong-escape-map, wrong-price-format, wrong-quantity-format, wrong-rounding, wrong-blank, wrong-leap, wrong-attr) each violate Inv",
+  "content": "TLA+ model of weregild UBL 2.1 / EN 16931 e-invoice XML (WER-31) over 15 finite invoice scenarios: deterministic document renders, tax total and legal monetary totals equal to the invoice arithmetic, per-line nets, XML-escaped text with no raw < > and every & an entity, typed refusals (EmptyInvoice, MissingNumber, MissingPartyName/Vat/Country, BadIssueDate), an independent XML parser and validator oracle with structurally independent oracle blocks and oracle load-bearing self-tests; unescaped-ampersand, totals-mismatch, missing-line-net, wrong-total, empty-number-accepted, nondeterministic-output, oracle-non-identity, helper-sensitivity mutants (wrong-escape-map, wrong-price-format, wrong-quantity-format, wrong-rounding, wrong-blank, wrong-leap, wrong-attr, wrong-digit-val) and the oracle-only swap-parties order mutant each violate Inv",
   "date": "2027-01-01",
   "toolchain": "0.0.29",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
   "status": "green",
   "inv_ids": ["WER-31"],
   "evidence": {
-    "gate": "tools/tla_einvoice.sh (exit 0; 15 configs)",
+    "gate": "tools/tla_einvoice.sh (exit 0; 17 configs)",
     "model": "specs/weregild_einvoice.tla",
     "configs": [
       "specs/weregild_einvoice.cfg",
@@ -24,10 +24,14 @@
       "specs/weregild_einvoice-mutant-wrong-rounding.cfg",
       "specs/weregild_einvoice-mutant-wrong-blank.cfg",
       "specs/weregild_einvoice-mutant-wrong-leap.cfg",
-      "specs/weregild_einvoice-mutant-wrong-attr.cfg"
+      "specs/weregild_einvoice-mutant-wrong-attr.cfg",
+      "specs/weregild_einvoice-mutant-wrong-digit-val.cfg",
+      "specs/weregild_einvoice-mutant-swap-parties.cfg"
     ],
     "main": "No error has been found; 16 states generated, 15 distinct states found",
-    "mutants": "unescaped-ampersand, wrong-escape-map and wrong-leap violate Inv at case 2, empty-number-accepted and wrong-blank at case 7, wrong-rounding at case 4; totals-mismatch, missing-line-net, wrong-total, nondeterministic-output, oracle-non-identity, wrong-price-format, wrong-quantity-format and wrong-attr violate Inv in the initial state",
+    "mutants": "unescaped-ampersand, wrong-escape-map, wrong-leap and wrong-digit-val violate Inv at case 2, empty-number-accepted and wrong-blank at case 7, wrong-rounding at case 4; totals-mismatch, missing-line-net, wrong-total, nondeterministic-output, oracle-non-identity, wrong-price-format, wrong-quantity-format, wrong-attr and swap-parties violate Inv in the initial state; swap-parties (buyer party leaves before seller) is caught only by OracleAgreement, and wrong-digit-val escapes when the oracle shares the implementation DigitVal",
+    "oracle": "oracle-owned helpers live in ORACLE-BEGIN/ORACLE-END blocks with their own ODigitVal/ODigitSet date parser, OEscChar escaper, ORound/OLineNet arithmetic, OInt/OPriceText formatter, ODecl/OAttr literals, ParseXml parser and OracleLeaves/OracleOk; the gate statically rejects any implementation symbol inside the blocks and self-tests that check against a leaking oracle",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail; oracle self-test verifies the swap-parties mutant fails only via OracleAgreement and escapes (exit 0, No error has been found) when the clause is removed from Inv",
     "docs": "docs/TLA_EINVOICE.md",
     "artifacts": [
       "specs/weregild_einvoice.tla",
@@ -46,6 +50,8 @@
       "specs/weregild_einvoice-mutant-wrong-blank.cfg",
       "specs/weregild_einvoice-mutant-wrong-leap.cfg",
       "specs/weregild_einvoice-mutant-wrong-attr.cfg",
+      "specs/weregild_einvoice-mutant-wrong-digit-val.cfg",
+      "specs/weregild_einvoice-mutant-swap-parties.cfg",
       "tools/tla_einvoice.sh",
       "tools/tla/tlc.sh",
       "docs/TLA_EINVOICE.md"
