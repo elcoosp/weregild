@@ -54,6 +54,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`weregild export-ubl-credit-note --file PATH [--seller ...] [--buyer ...] [--date YYYY-MM-DD] [--out PATH]`**:
   the UBL 2.1 CreditNote export (`weregild.einvoice.to_ubl_credit_note`) reaches the CLI — a
   store credit note file becomes a credit note XML document that `einvoice-import` reads back.
+- **`audit-append` is lock-safe**: the read-modify-write runs under the store single-writer
+  lock (`acquire_lock` on `<file>.lock`), so two concurrent appends no longer lose a payload —
+  the loser exits 1 with `locked by another writer` and the chain is untouched; the lock is
+  released on success and on failure.
 - **Toolchain pin refresh**: `inv.toml`, `slo.toml`, `AGENTS.md` and all 39 `proof/tla_*.json`
   manifests now record the workspace pin (0.0.30); the `--doc-counts` gate fails when any of
   them drifts from `workspace.blood`.

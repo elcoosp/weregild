@@ -604,6 +604,21 @@ test "cli audit-append extends a store audit chain and keeps it verifiable" {
         assert file.payloads[2u64] == "tab\tand\nnewline"
         let verified: str = audit_verify_output(path)?
         assert verified == third
+        assert !weregild.store.lock_is_held(path)
+        std.sys.Fs.write_atomic("${path}.lock", std.bytes.of_str("held\n"))?
+        let locked: bool = try {
+            let _ = audit_append_output(path, "blocked entry")?
+            false
+        } catch {
+            std.Malformed { .. } => true,
+            _ => ?,
+        }
+        assert locked
+        assert audit_verify_output(path)? == third
+        std.sys.Fs.remove("${path}.lock")?
+        let unlocked: str = audit_append_output(path, "unlocked entry") ?? ""
+        assert unlocked.starts_with("audit: entries=4 payloads=4 verified=true head=")
+        assert !weregild.store.lock_is_held(path)
         let tampered: bool = try {
             let text: str = std.sys.Fs.read_text(path)?
             let bad: str = text.replace("first entry", "first entrY")

@@ -1318,7 +1318,11 @@ priv fn dispatch(cmd: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails {
                     return 1u8
                 },
                 std.Malformed { .. } => {
-                    std.sys.Stdio.eprintln("audit-append error: the file is not a weregild store audit chain, or the payload is too large to store")
+                    if weregild.store.lock_is_held(file) {
+                        std.sys.Stdio.eprintln("audit-append error: the store file is locked by another writer (remove '${echo_arg(file)}.lock' if the lock is stale)")
+                    } else {
+                        std.sys.Stdio.eprintln("audit-append error: the file is not a weregild store audit chain, or the payload is too large to store")
+                    }
                     return 1u8
                 },
                 weregild.store.StoreError.Tampered => {
@@ -2759,10 +2763,14 @@ priv fn audit_line(file: weregild.store.AuditFile) -> str {
 
 /// Appends `payload` to the store audit chain at `path` (WER-26): an existing chain is
 /// loaded and verified, rebuilt payload by payload into a log and extended with the new
-/// payload, and the file is rewritten through `weregild.store.append_audit`. A file that
-/// holds any section other than the audit chain is refused, because rewriting it would drop
-/// those sections. Returns the summary line of the resulting chain.
+/// payload, and the file is rewritten through `weregild.store.append_audit`. The whole
+/// read-modify-write runs under the store single-writer lock (`weregild.store.acquire_lock`
+/// on `<path>.lock`), so a concurrent append refuses instead of dropping a payload. A file
+/// that holds any section other than the audit chain is refused, because rewriting it would
+/// drop those sections. Returns the summary line of the resulting chain.
 priv fn audit_append_output(path: str, payload: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, weregild.store.StoreError } {
+    weregild.store.acquire_lock(path)?
+    defer weregild.store.release_lock(path)?
     let log: weregild.AuditLog = weregild.AuditLog.new()
     let exists: bool = std.sys.Fs.exists(path) catch {
         _ => fail std.Malformed { at: 0u64 },

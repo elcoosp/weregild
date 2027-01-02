@@ -25,7 +25,7 @@ blood run weregild.gates.main -- --api-coverage weregild      -> OK (228/228)
 blood run weregild.gates.main -- --trap-audit                 -> OK (295 sites, 295 allowlisted)
 blood run weregild.gates.main -- --doc-counts                 -> OK (quoted counts match the tree)
 sh proof/smt/run.sh                                           -> files=41 checks=275 failed=0
-bash tools/cli_adversarial.sh <cli-binary>                    -> 189 passed, 0 failed
+bash tools/cli_adversarial.sh <cli-binary>                    -> 191 passed, 0 failed
 ```
 
 Use an isolated db dir per lane: `blood --db /tmp/wg-<lane>-db ...`.
@@ -163,6 +163,14 @@ Every recorded pin now carries the workspace toolchain (0.0.30): `inv.toml`, `sl
 (`dc_pin_drift`) that fails when a manifest, `inv.toml`, `slo.toml` or `AGENTS.md` records a
 different pin. Verified by flipping `proof/tla_cycle.json` back to 0.0.29 (gate FAIL) and
 restoring it (gate OK). No new tests or adversarial cases.
+
+## Wave 118 — `audit-append` under the store single-writer lock (WER-26)
+
+`audit_append_output` now brackets its read-modify-write with `weregild.store.acquire_lock`
+/ `release_lock` (`<file>.lock`), so a concurrent append refuses with
+`audit-append error: the store file is locked by another writer` (exit 1, chain untouched)
+instead of silently dropping a payload; the lock is released on success and on failure.
+1 new assertion in the CLI test, 2 new adversarial cases (191/191), tests 944.
 
 ## Next candidates, in order of expected value
 

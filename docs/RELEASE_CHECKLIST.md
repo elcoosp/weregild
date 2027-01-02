@@ -79,7 +79,7 @@ against the current tree (944 tests); every ticked line names the file or comman
       carries the W19 line; `--compare` passes 3/3 runs, 0 `CHECKSUM_MISMATCH`,
       0 `BENCH_REGRESSION`.
 - [x] CLI build + smoke commands documented in `README.md` and `docs/RELEASE.md`;
-      `tools/cli_adversarial.sh` passes 189/189 cases.
+      `tools/cli_adversarial.sh` passes 191/191 cases.
 - [x] Coag campaign command and evidence documented in `docs/FUZZING.md`.
 
 ## Publish state

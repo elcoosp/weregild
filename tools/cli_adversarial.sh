@@ -342,6 +342,14 @@ LC_ALL=C sed -i.bak -e 's/first entry/first entrY/' "$WORK/chain-tampered.wg"
 check "audit-append refuses a tampered chain" 1 "does not verify" audit-append --file "$WORK/chain-tampered.wg" --payload "x"
 check "audit-append requires --file" 1 "--file is required" audit-append
 check "audit-append requires --payload" 1 "--payload is required" audit-append --file "$WORK/chain.wg"
+cp "$WORK/chain.wg" "$WORK/chain-locked.wg"
+printf 'held\n' > "$WORK/chain-locked.wg.lock"
+check "audit-append refuses a locked chain file" 1 "locked by another writer" audit-append --file "$WORK/chain-locked.wg" --payload "x"
+rm -f "$WORK/chain-locked.wg.lock"
+check "audit-append succeeds once the lock is cleared" 0 "audit: entries=4 payloads=4 verified=true head=" audit-append --file "$WORK/chain-locked.wg" --payload "x"
+if [ -e "$WORK/chain-locked.wg.lock" ]; then
+    report_fail "audit-append releases its lock" "lock file left behind" 0
+fi
 
 echo "cli adversarial: ${PASS} passed, ${FAIL} failed"
 
