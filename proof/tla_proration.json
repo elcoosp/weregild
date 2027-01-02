@@ -1,13 +1,15 @@
 {
   "gate": "TLA-PRORATION",
-  "content": "TLA+ model of weregild proration bounds (WER-12) over 12 amounts x 7 rounding modes x (total, kept) pairs: 0 <= prorate <= amount, full-period identity, zero kept, DivByZero, monotonicity and agreement with an independent exact oracle",
-  "date": "2027-01-01",
-  "toolchain": "0.0.29",
+  "content": "TLA+ model of weregild proration bounds (WER-12) over 13 amounts x 7 rounding modes x (total, kept) pairs: 0 <= prorate <= amount, full-period identity, zero kept, DivByZero, monotonicity and agreement with a structurally independent exact oracle",
+  "date": "2027-01-02",
+  "toolchain": "0.0.30",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
   "status": "green",
-  "inv_ids": ["WER-12"],
+  "inv_ids": [
+    "WER-12"
+  ],
   "evidence": {
-    "gate": "tools/tla_proration.sh (exit 0; 7 configs)",
+    "gate": "tools/tla_proration.sh (exit 0; 9 configs)",
     "model": "specs/weregild_proration.tla",
     "configs": [
       "specs/weregild_proration.cfg",
@@ -16,12 +18,14 @@
       "specs/weregild_proration-mutant-full-period-off-by-one.cfg",
       "specs/weregild_proration-mutant-wrong-rounding-mode.cfg",
       "specs/weregild_proration-mutant-div-by-zero-accepted.cfg",
+      "specs/weregild_proration-mutant-tie-always-up.cfg",
+      "specs/weregild_proration-mutant-minor-capped-at-9999.cfg",
       "specs/weregild_proration-mutant-wrong-oracle.cfg"
     ],
-    "main": "No error has been found; 3193 states generated, 3192 distinct states found",
-    "mutants": "ceil-over-bound (90/90), negative-result (266/266), full-period-off-by-one (169/169), wrong-rounding-mode (345/345), div-by-zero-accepted (1/1 initial state), wrong-oracle (85/85) all violate Inv (TLC exit 12)",
-    "oracle": "independent exact distance-minimising oracle over multiplication comparisons, separate from the implementation quotient/remainder predicate; mutant-wrong-oracle proves the oracle is not an identity copy",
-    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail",
+    "main": "No error has been found; 3459 states generated, 3458 distinct states found",
+    "mutants": "ceil-over-bound (97/97), negative-result (287/287), full-period-off-by-one (183/183), wrong-rounding-mode (373/373), div-by-zero-accepted (1/1 initial state), tie-always-up (372/372), minor-capped-at-9999 (267/267) and wrong-oracle (92/92) all violate Inv (TLC exit 12); tie-always-up keeps every other invariant true and is caught only by OracleAgreement; minor-capped-at-9999 is inert over the previous 12-amount 9999-ceiling input space (the previous model passes it with no error over 3193/3192 states) and the added amount 10000 exposes it",
+    "oracle": "the ORACLE-BEGIN/ORACLE-END block owns OracleCandidates, OracleFloor (floor by multiplication inequalities), OracleParityEven and OracleRound (mode by on-product remainder comparisons), re-deriving every mode result without calling ImplRound, ImplProrate, the input tables, the scan or any implementation mutant flag and using neither \\div nor %; mutant-wrong-oracle adds one and proves agreement is not an identity copy; the gate statically checks oracle independence and self-tests the check against a leaking oracle",
+    "guards": "selftest verifies zero-work and missing-INVARIANT cases fail; oracle self-test verifies the tie-always-up mutant fails only via OracleAgreement and escapes when the clause is removed from Inv",
     "docs": "docs/TLA_PRORATION.md",
     "artifacts": [
       "specs/weregild_proration.tla",
@@ -31,6 +35,8 @@
       "specs/weregild_proration-mutant-full-period-off-by-one.cfg",
       "specs/weregild_proration-mutant-wrong-rounding-mode.cfg",
       "specs/weregild_proration-mutant-div-by-zero-accepted.cfg",
+      "specs/weregild_proration-mutant-tie-always-up.cfg",
+      "specs/weregild_proration-mutant-minor-capped-at-9999.cfg",
       "specs/weregild_proration-mutant-wrong-oracle.cfg",
       "tools/tla_proration.sh",
       "tools/tla/tlc.sh",
