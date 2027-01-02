@@ -24,28 +24,23 @@
     span <= C), so valid cycles get exact geometry and extreme literals
     get saturation with no wrap.
 
-  Independent geometry oracle:
-    OracleDays counts days one step at a time from start_day until
-    end_day (recursion, never subtraction) and OracleContains searches an
-    explicit offset range 0..C-1, so neither copies the implementation's
-    inequality predicate; OracleOverlap is the cardinality of the
-    intersection of those oracle day sets, never the min/max formula.
-    OracleNonIdentity shifts OracleDays by one, proving the agreement
-    invariants are not identity copies.
-
-  Independent status oracle:
-    OracleTransitions is an explicit table of every (status, command,
-    next) triple; implementation ImplNext is an if-else ladder compared
-    against the table, and OracleNext selects from the table.
+  Independent oracle (ORACLE-BEGIN/ORACLE-END block):
+    the block owns its own day-set walk (ODayWalk steps from start_day by
+    +1 using equality and cardinality caps only, never subtraction or an
+    ordering comparison), its own length (ODaySet cardinality), its own
+    containment (set membership), its own overlap (set-intersection
+    cardinality), its own acceptance relation (reachability in 0..C
+    successor steps via OValid) and its own status table (OStatuses,
+    OracleTransitions, OracleNext). It calls no implementation helper and
+    reads no implementation flag except OracleNonIdentity, which shifts
+    the oracle length by one so the agreement invariants are not identity
+    copies.
 
   Main config checks:
     TypeOk                    : all domains stay finite
-    DaysOracleAgreement       : valid cycle days equal the oracle count
     DaysInclusiveExclusive    : start in the cycle, end out of it, and the
                                 contained-day count equals the cycle length
     DaysBounds                : days stay inside -C..C
-    ContainsOracleAgreement   : valid contains equals the oracle membership
-    OverlapOracleAgreement    : valid overlap equals the oracle overlap
     OverlapRange              : overlap is non-negative and at most C
     OverlapSymmetry           : overlap(a, b) = overlap(b, a)
     OverlapDisjointZero       : end <= start on either side gives zero
@@ -59,6 +54,11 @@
     CommandTargets            : trial -> Trialing, activate -> Active and
                                 cancel -> Canceled from every status
     StatusProgression         : every step is a member of the oracle table
+    OracleAgreement           : ValidOracleAgreement (NewValid equals the
+                                oracle acceptance relation), plus
+                                DaysOracleAgreement, ContainsOracleAgreement
+                                and OverlapOracleAgreement on oracle-valid
+                                cycles (oracle-load-bearing-clause)
 
   Mutants flip one flag at a time and must fail:
     DaysOffByOne              : days adds one day
@@ -69,6 +69,11 @@
     SaturateWrap              : saturation wraps around instead of clamping
     WrongTarget               : activate and cancel swap their target status
     NoOpCancel                : cancel leaves the prior status unchanged
+    NewValidTooStrict         : Cycle.new rejects zero-length and full-span
+                                cycles (every remaining invariant holds
+                                vacuously or unchanged, so only oracle
+                                agreement catches it; the previous model
+                                missed it)
     OracleNonIdentity         : the day oracle is off by one
 *)
 EXTENDS Naturals, Integers, FiniteSets
@@ -80,6 +85,7 @@ CONSTANTS
   SaturateWrap,
   WrongTarget,
   NoOpCancel,
+  NewValidTooStrict,
   OracleNonIdentity
 
 C == 3
@@ -118,7 +124,10 @@ ImplSatSub(x, y) == IF SaturateWrap THEN Wrap(x - y) ELSE Clamp(x - y)
 ImplDays(c) ==
   ImplSatSub(c.end_day, c.start_day) + (IF DaysOffByOne THEN 1 ELSE 0)
 
-NewValid(c) == c.end_day >= c.start_day /\ c.end_day - c.start_day <= C
+NewValid(c) ==
+  IF NewValidTooStrict
+  THEN c.end_day > c.start_day /\ c.end_day - c.start_day < C
+  ELSE c.end_day >= c.start_day /\ c.end_day - c.start_day <= C
 
 ImplOverlap(a, b) ==
   LET start == IF a.start_day > b.start_day THEN a.start_day ELSE b.start_day
@@ -132,24 +141,6 @@ ImplContains(c, d) ==
   THEN d > c.start_day /\ d <= c.end_day
   ELSE d >= c.start_day /\ d < c.end_day
 
-(* Independent geometry oracle: step counting and offset search, never
-   the implementation's subtraction or inequality predicate. *)
-
-RECURSIVE OracleCount(_, _)
-OracleCount(c, k) ==
-  IF k >= C \/ c.start_day + k >= c.end_day
-  THEN k
-  ELSE OracleCount(c, k + 1)
-
-OracleDays(c) == OracleCount(c, 0) + (IF OracleNonIdentity THEN 1 ELSE 0)
-
-OracleContains(c, d) ==
-  \E k \in 0..(C - 1) : c.start_day + k = d /\ c.start_day + k < c.end_day
-
-OracleDaySet(c) == { d \in D : OracleContains(c, d) }
-
-OracleOverlap(a, b) == Cardinality(OracleDaySet(a) \cap OracleDaySet(b))
-
 (* Implementation status transition ladder. *)
 
 ImplNext(s, cmd) ==
@@ -159,7 +150,33 @@ ImplNext(s, cmd) ==
   THEN IF WrongTarget THEN "Canceled" ELSE "Active"
   ELSE "Trialing"
 
-(* Independent status oracle: explicit transition table. *)
+(* ORACLE-BEGIN *)
+(* Structurally independent cycle and status oracle: day sets are built by
+   successor stepping from start_day to end_day (equality only, capped by
+   cardinality), length is the set cardinality, containment is set membership,
+   overlap is set-intersection cardinality, Cycle.new acceptance is
+   reachability in 0..C successor steps and the status machine is an explicit
+   transition table over its own status set. This block uses no subtraction,
+   no quotient or remainder, and calls no implementation helper or domain. *)
+
+RECURSIVE ODayWalk(_, _, _)
+ODayWalk(cur, end, acc) ==
+  IF cur = end THEN acc
+  ELSE IF cur \in acc THEN acc
+  ELSE IF Cardinality(acc) = C THEN acc
+  ELSE ODayWalk(cur + 1, end, acc \union {cur})
+
+ODaySet(c) == ODayWalk(c.start_day, c.end_day, {})
+
+OValid(c) == \E k \in 0..C : c.start_day + k = c.end_day
+
+ODaysVal(c) == Cardinality(ODaySet(c)) + (IF OracleNonIdentity THEN 1 ELSE 0)
+
+OContainsVal(c, d) == d \in ODaySet(c)
+
+OOverlapVal(a, b) == Cardinality(ODaySet(a) \cap ODaySet(b))
+
+OStatuses == {"Trialing", "Active", "Canceled"}
 
 OracleTransitions ==
   { <<"Trialing", "trial", "Trialing">>,
@@ -172,7 +189,8 @@ OracleTransitions ==
     <<"Canceled", "activate", "Active">>,
     <<"Canceled", "cancel", "Canceled">> }
 
-OracleNext(s, cmd) == CHOOSE r \in Statuses : <<s, cmd, r>> \in OracleTransitions
+OracleNext(s, cmd) == CHOOSE r \in OStatuses : <<s, cmd, r>> \in OracleTransitions
+(* ORACLE-END *)
 
 VARIABLES
   probe
@@ -193,8 +211,25 @@ TypeOk ==
        /\ ImplSatSub(c.end_day, c.start_day) <= C
   /\ \A s \in Statuses, cmd \in Commands: ImplNext(s, cmd) \in Statuses
 
+ValidOracleAgreement ==
+  \A c \in Cycles: NewValid(c) = OValid(c)
+
 DaysOracleAgreement ==
-  \A c \in Cycles: NewValid(c) => ImplDays(c) = OracleDays(c)
+  \A c \in Cycles: OValid(c) => ImplDays(c) = ODaysVal(c)
+
+ContainsOracleAgreement ==
+  \A c \in Cycles, d \in D:
+    OValid(c) => ImplContains(c, d) = OContainsVal(c, d)
+
+OverlapOracleAgreement ==
+  \A a, b \in Cycles:
+    OValid(a) /\ OValid(b) => ImplOverlap(a, b) = OOverlapVal(a, b)
+
+OracleAgreement ==
+  /\ ValidOracleAgreement
+  /\ DaysOracleAgreement
+  /\ ContainsOracleAgreement
+  /\ OverlapOracleAgreement
 
 DaysInclusiveExclusive ==
   \A c \in Cycles:
@@ -205,14 +240,6 @@ DaysInclusiveExclusive ==
 
 DaysBounds ==
   \A c \in Cycles: -C <= ImplDays(c) /\ ImplDays(c) <= C
-
-ContainsOracleAgreement ==
-  \A c \in Cycles, d \in D:
-    NewValid(c) => ImplContains(c, d) = OracleContains(c, d)
-
-OverlapOracleAgreement ==
-  \A a, b \in Cycles:
-    NewValid(a) /\ NewValid(b) => ImplOverlap(a, b) = OracleOverlap(a, b)
 
 OverlapRange ==
   \A a, b \in Cycles: 0 <= ImplOverlap(a, b) /\ ImplOverlap(a, b) <= C
@@ -254,11 +281,8 @@ StatusProgression ==
 
 Inv ==
   /\ TypeOk
-  /\ DaysOracleAgreement
   /\ DaysInclusiveExclusive
   /\ DaysBounds
-  /\ ContainsOracleAgreement
-  /\ OverlapOracleAgreement
   /\ OverlapRange
   /\ OverlapSymmetry
   /\ OverlapDisjointZero
@@ -268,4 +292,6 @@ Inv ==
   /\ AllowedTransitionsOnly
   /\ CommandTargets
   /\ StatusProgression
+  (* oracle-load-bearing-clause *)
+  /\ OracleAgreement
 =============================================================================

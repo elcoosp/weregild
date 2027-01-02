@@ -46,7 +46,7 @@ cancelled).
 | G-TLA-PRORATION | TLA+ proration bounds model: bounds, full-period identity, DivByZero, monotonicity and a structurally independent exact oracle across all 7 rounding modes, with oracle independence and load-bearing self-tests (9 configs; `docs/TLA_PRORATION.md`) | pass |
 | G-TLA-STORE-LOCK | TLA+ store single-writer lock model: one holder, failed-acquire no-mutation, idempotent release and accurate reporting against an independent oracle (7 configs; `docs/TLA_STORE_LOCK.md`) | pass |
 | G-TLA-AGEING | TLA+ ageing buckets model: bucket partition, totals and boundaries (7 configs; `docs/TLA_AGEING.md`) | pass |
-| G-TLA-CYCLE | TLA+ cycle geometry and subscription status model: exact days/overlap/contains, saturation, allowed transitions (8 configs; `docs/TLA_CYCLE.md`) | pass |
+| G-TLA-CYCLE | TLA+ cycle geometry and subscription status model: exact days/overlap/contains, saturation, allowed transitions against a structurally independent oracle, with oracle independence and load-bearing self-tests (9 configs; `docs/TLA_CYCLE.md`) | pass |
 | G-TLA-FEE | TLA+ payment-processor fee model: net bounds, rate/net rejection, single rounding, zero-rate identity with settle and settlement bounds against an independent oracle (8 configs; `docs/TLA_FEE.md`) | pass |
 | G-TLA-FX | TLA+ FX conversion model: single rounding into the target minor unit, half-minor-unit error bound, exact from==to identity across currencies, absent currency fails `std.Malformed` and agreement against an independent exact rational oracle (7 configs; `docs/TLA_FX.md`) | pass |
 | G-TLA-FX-SETTLE | TLA+ cross-currency settlement model: single-rounding conversion and settlement bounds against an independent oracle (8 configs; `docs/TLA_FX_SETTLE.md`) | pass |
@@ -61,7 +61,7 @@ cancelled).
 | G-TLA-WIRE-ROUNDTRIP | TLA+ wire round-trip model: encode/decode identity and refusal set (7 configs; `docs/TLA_WIRE.md`) | pass |
 | G-TLA-LOCALE-PARSE | TLA+ locale parsing model: digit and separator normalisation, code stripping and independent oracle (8 configs; `docs/TLA_LOCALE_PARSE.md`) | pass |
 | G-TLA-MONEY-FORMAT | TLA+ locale money formatting model: grouping, separators, fraction digits and fallback against an independent oracle (7 configs; `docs/TLA_MONEY_FORMAT.md`) | pass |
-| G-TLA-CYCLE | TLA+ cycle geometry model: half-open subscription cycles, boundaries and geometry invariants (8 configs; `docs/TLA_CYCLE.md`) | pass |
+| G-TLA-CYCLE | TLA+ cycle geometry model: half-open subscription cycles, boundaries and geometry invariants against a structurally independent oracle, with oracle independence and load-bearing self-tests (9 configs; `docs/TLA_CYCLE.md`) | pass |
 | G-TLA-USAGE-TIERS | TLA+ usage aggregation and tier rating model: half-open window sums, graduated slice pricing, volume reached-tier pricing and boundary mutants against a structurally independent oracle with oracle independence and load-bearing self-tests (9 configs; `docs/TLA_USAGE_TIERS.md`) | pass |
 | G-TLA-OVERFLOW | TLA+ arithmetic overflow model: checked-add bounds and boundary behaviour (7 configs; `docs/TLA_OVERFLOW.md`) | pass |
 | G-TLA-PDF | TLA+ PDF well-formedness model: %PDF-1.7 header, %%EOF, byte-accurate xref offsets and pointers, /Count, /Kids, /Contents refs, /Length, exact subtotal/tax/total lines, determinism and independently re-derived validator oracles (15 configs; `docs/TLA_PDF.md`) | pass |
