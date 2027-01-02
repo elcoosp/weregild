@@ -478,7 +478,7 @@ test "cli export-ubl renders a store invoice as UBL that einvoice-import reads b
         let _ = usage_invoice_output(events, UsageInvoiceCli { plan: UsageCliPlan { metric: "api_calls", tiers: "100:1.00,inf:0.75", mode: "graduated" }, number: "INV-2026-301", customer: "Usage Co", from: 0u64, to: std.u64.MAX }, store_path)?
         let xml: str = export_ubl_text(UblExportCli {
             path: store_path.clone(),
-            seller: "Weregild SARL",
+            seller: "Böhme & Söhne",
             seller_vat: "FR12345678901",
             seller_country: "FR",
             buyer: "Client GmbH",
@@ -491,6 +491,7 @@ test "cli export-ubl renders a store invoice as UBL that einvoice-import reads b
         assert xml.contains("<cbc:IssueDate>2026-12-31</cbc:IssueDate>")
         let back: weregild.einvoice.ImportedInvoice<weregild.currency.EUR> = weregild.einvoice.parse_ubl(xml, move weregild.currency.EUR {})?
         assert back.invoice.number == "INV-2026-301"
+        assert back.seller.name == "Böhme & Söhne"
         let totals: weregild.invoice.Totals<weregild.currency.EUR> = back.invoice.totals() ?? weregild.invoice.Totals { subtotal: cii_eur("0.00"), tax: cii_eur("0.00"), total: cii_eur("0.00") }
         assert weregild.money.Money.format(totals.total) == "EUR 165.00"
         let bad_date: bool = try {

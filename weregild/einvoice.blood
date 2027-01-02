@@ -580,8 +580,9 @@ priv fn ubl_check_currency_ids(root: XmlElement, code: str) fails { UblError } {
     }
 }
 
-/// Replaces the five predefined XML entities with their characters. A character reference
-/// (`&#…;`), an unknown entity or an unterminated reference fails a declared
+/// Replaces the five predefined XML entities with their characters, copying every other
+/// UTF-8 sequence whole (a multi-byte character next to an entity is not split). A character
+/// reference (`&#…;`), an unknown entity or an unterminated reference fails a declared
 /// `UblError` (WER-41).
 priv fn xe_unescape(raw: str) -> str fails { UblError } {
     if xe_find(raw, 0u64, "&") > raw.len() { return raw.clone() }
@@ -608,8 +609,19 @@ priv fn xe_unescape(raw: str) -> str fails { UblError } {
             }
             i = semi + 1u64
         } else {
-            out.push(raw[i..i + 1u64].clone())
-            i += 1u64
+            let lead: u8 = raw.byte(i)
+            let width: u64 = if lead < 128u8 {
+                1u64
+            } else if lead < 224u8 {
+                2u64
+            } else if lead < 240u8 {
+                3u64
+            } else {
+                4u64
+            }
+            if i + width > n { fail UblError.BadXml }
+            out.push(raw[i..i + width].clone())
+            i += width
         }
     }
     out

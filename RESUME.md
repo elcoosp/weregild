@@ -25,7 +25,7 @@ blood run weregild.gates.main -- --api-coverage weregild      -> OK (228/228)
 blood run weregild.gates.main -- --trap-audit                 -> OK (295 sites, 295 allowlisted)
 blood run weregild.gates.main -- --doc-counts                 -> OK (quoted counts match the tree)
 sh proof/smt/run.sh                                           -> files=41 checks=275 failed=0
-bash tools/cli_adversarial.sh <cli-binary>                    -> 173 passed, 0 failed
+bash tools/cli_adversarial.sh <cli-binary>                    -> 175 passed, 0 failed
 ```
 
 Use an isolated db dir per lane: `blood --db /tmp/wg-<lane>-db ...`.
@@ -135,8 +135,10 @@ through `usage_ingest`. 1 CLI test, 10 new adversarial cases (166/166), tests 94
 
 `weregild export-ubl --file PATH [--seller ...] [--buyer ...] [--date YYYY-MM-DD] [--out PATH]`
 loads a store invoice file and renders it with `weregild.einvoice.to_ubl`, printing the XML or
-writing it to `--out`; the result is read back by `weregild einvoice-import --file`. 1 CLI
-test, 7 new adversarial cases (173/173), tests 941.
+writing it to `--out`; the result is read back by `weregild einvoice-import --file`. Also fixes
+`xe_unescape` in `weregild/einvoice.blood`, which split multi-byte UTF-8 characters byte by
+byte and trapped the importer on a name like `Böhme & Söhne`. 2 new tests, 9 new adversarial
+cases (175/175), tests 942.
 
 ## Next candidates, in order of expected value
 

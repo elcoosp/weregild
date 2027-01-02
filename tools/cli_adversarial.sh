@@ -242,6 +242,8 @@ check "export-ubl refuses a missing file" 1 "--file is required" export-ubl
 check "export-ubl refuses a bad issue date" 1 "invalid issue date" export-ubl --file "$WORK/usage-invoice.wg" --date 31/12/2026
 check "export-ubl refuses a blank seller VAT id" 1 "party VAT id is blank" export-ubl --file "$WORK/usage-invoice.wg" --seller-vat ""
 check "export-ubl refuses a non-store file" 1 "not a weregild store invoice" export-ubl --file "$WORK/usage.ndjson"
+check "export-ubl escapes a multi-byte party name" 0 "wrote e-invoice XML to" export-ubl --file "$WORK/usage-invoice.wg" --seller "Böhme & Söhne" --out "$WORK/utf8.ubl.xml"
+check "export-ubl multi-byte output is read back by einvoice-import" 0 "seller=Böhme & Söhne" einvoice-import --file "$WORK/utf8.ubl.xml"
 check "credit prints the outstanding balance" 0 "credit: invoice=INV-2026-001 credited=EUR 24.00 outstanding=EUR 148.80" credit
 check "credit writes the ledger json" 0 "wrote credit ledger JSON" credit --out "$WORK/credit.json"
 check_text_file "credit json carries the view" '"credited":{"schema":1,"currency":"EUR","amount":"24.00"}' "$WORK/credit.json"

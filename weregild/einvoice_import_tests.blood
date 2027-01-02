@@ -357,3 +357,28 @@ test "einvoice ubl import refuses a credit note it cannot map" {
     assert ui_cn_err(xml.replace("</CreditNote>", "")) == "BadXml"
     assert ui_cn_err(xml.replace("<cac:CreditNoteLine>", "<cac:InvoiceLine>").replace("</cac:CreditNoteLine>", "</cac:InvoiceLine>")) == "UnsupportedElement"
 }
+
+test "einvoice ubl import round-trips multi-byte text next to an entity" {
+    // INV-id: WER-41, WER-31
+    let inv: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.Invoice.new("INV-UTF8", move weregild.currency.EUR {})
+    let a: weregild.invoice.Invoice<weregild.currency.EUR> = inv.add_line(ui_line("Café & Thé — 100 %", "2", "10.00", 2000u32)) ?? inv
+    let seller: weregild.einvoice.Party = weregild.einvoice.Party.new("Böhme & Söhne", "FR12345678901", "FR")
+    let xml: str = weregild.einvoice.to_ubl(a, seller, ui_buyer(), "2026-12-31") ?? ""
+    assert xml.contains("<cbc:Name>Böhme &amp; Söhne</cbc:Name>")
+    let read: weregild.einvoice.ImportedInvoice<weregild.currency.EUR> = weregild.einvoice.parse_ubl(xml, move weregild.currency.EUR {}) ?? weregild.einvoice.ImportedInvoice {
+        invoice: a.clone(),
+        seller: ui_seller(),
+        buyer: ui_buyer(),
+        issue_date: ""
+    }
+    assert read.seller.name == "Böhme & Söhne"
+    assert read.invoice.lines[0u64].description == "Café & Thé — 100 %"
+    let capped: str = weregild.einvoice.to_ubl(a, weregild.einvoice.Party.new("Ångström «&»", "FR12345678901", "FR"), ui_buyer(), "2026-12-31") ?? ""
+    let back: weregild.einvoice.ImportedInvoice<weregild.currency.EUR> = weregild.einvoice.parse_ubl(capped, move weregild.currency.EUR {}) ?? weregild.einvoice.ImportedInvoice {
+        invoice: a.clone(),
+        seller: ui_seller(),
+        buyer: ui_buyer(),
+        issue_date: ""
+    }
+    assert back.seller.name == "Ångström «&»"
+}
