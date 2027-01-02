@@ -11,17 +11,34 @@
   remainders, ties to the earlier index.
 
   Finite abstraction:
-    three weights in 0..3 (at least one positive), budgets 0..6, and the
+    three weights in 0..4 (at least one positive), budgets 0..6, and the
     resulting allocation vector. State is (budget, weights, alloc); Next picks
     a new finite input pair and recomputes the deterministic allocation.
+    The weight range reaches 4 so a weight-clamping defect is observable.
+
+  Independent oracle (never calls the implementation predicates, and owned by
+  its marked oracle block):
+    OSumUpTo / OTotalW / OFloorVec / ORemVec / OLeftOver / ORanks /
+    OracleAlloc re-derive the largest-remainder allocation from (b, w) with
+    their own recursive sum, own floor/remainder/leftover arithmetic and own
+    ranking predicate; OracleOk compares the state allocation with it. The
+    oracle shares no implementation helper (SumRange, EffWeight/EffVec,
+    TotalWeight, FloorOf, RemainderOf, SumFloor, Leftover, Outranks,
+    SelectSet, SelectedCount, LargestRemainderAlloc). WrongOracle adds one
+    unit to index 1 of the oracle's allocation, proving OracleAgreement is not
+    an identity copy. WeightCap clamps every implementation weight above 3 to
+    3: it is invisible on the previous 0..3 weight domain, satisfies
+    conservation, floor/ceil bounds and non-negativity, and is caught only by
+    OracleAgreement.
 
   Main config checks:
+    TypeOk              : budget, weights and allocation stay in their domains
     Conservation        : sum(alloc) = budget
     FloorOrCeil         : every alloc[i] is floor[i] or ceil[i]
     NoNegative          : every alloc[i] >= 0
-    TieBreakDeterministic: alloc equals the canonical largest-remainder result
-                           with ties broken to the earlier index
-  Mutants remove one rule at a time and must fail:
+    OracleAgreement     : alloc equals the independent oracle allocation
+
+  Mutants flip one flag at a time and must fail:
     RoundDownAll        : allocate every floor and drop the leftover
     CeilAll             : allocate ceil instead of floor for every share
     LostRemainder       : distribute leftover-1 units instead of leftover
@@ -29,6 +46,9 @@
     ExtraFirst          : give the whole leftover to index 1
     NegativeAlloc       : subtract one unit from index 1 (move it to index 2)
     ComplementRemainder : rank shares by the complement of their remainder
+    WeightCap           : clamp every weight above 3 to 3 (only the oracle
+                          catches it, and the previous model passed it)
+    WrongOracle         : the independent oracle adds one unit to index 1
 *)
 EXTENDS Naturals, Integers, FiniteSets, TLC
 
@@ -40,23 +60,28 @@ CONSTANTS
   ReverseTieBreak,
   ExtraFirst,
   NegativeAlloc,
-  ComplementRemainder
+  ComplementRemainder,
+  WeightCap,
+  WrongOracle
 
 Budgets == 0..6
-WeightVecs == { w \in [1..N -> 0..3] : \E i \in 1..N : w[i] > 0 }
+WeightVecs == { w \in [1..N -> 0..4] : \E i \in 1..N : w[i] > 0 }
 
 RECURSIVE SumRange(_, _)
 SumRange(f, n) ==
   IF n = 0 THEN 0 ELSE f[n] + SumRange(f, n - 1)
 
-TotalWeight(w) == SumRange(w, N)
+EffWeight(w, i) == IF WeightCap /\ w[i] > 3 THEN 3 ELSE w[i]
+EffVec(w) == [i \in 1..N |-> EffWeight(w, i)]
+
+TotalWeight(w) == SumRange(EffVec(w), N)
 
 FloorOf(b, w) ==
-  [i \in 1..N |-> (b * w[i]) \div TotalWeight(w)]
+  [i \in 1..N |-> (b * EffVec(w)[i]) \div TotalWeight(w)]
 
 RemainderOf(b, w) ==
   [i \in 1..N |->
-    LET r == (b * w[i]) % TotalWeight(w)
+    LET r == (b * EffVec(w)[i]) % TotalWeight(w)
     IN IF ComplementRemainder
        THEN (TotalWeight(w) - r) % TotalWeight(w)
        ELSE r]
@@ -105,16 +130,42 @@ ComputeAlloc(b, w) ==
   ELSE IF NegativeAlloc THEN NegativeAllocVec(b, w)
   ELSE LargestRemainderAlloc(b, w)
 
-CanonicalAlloc(b, w) ==
-  LET tw == SumRange(w, N)
-      f == [i \in 1..N |-> (b * w[i]) \div tw]
-      r == [i \in 1..N |-> (b * w[i]) % tw]
-      lft == b - SumRange(f, N)
+(* ORACLE-BEGIN *)
+(* Independent largest-remainder oracle: own recursive sum, own floor,
+   remainder and leftover arithmetic, own ranking predicate and own
+   allocation, with no implementation helper or mutant flag. *)
+
+RECURSIVE OSumUpTo(_, _)
+OSumUpTo(f, i) ==
+  IF i = 0 THEN 0 ELSE f[i] + OSumUpTo(f, i - 1)
+
+OTotalW(w) == OSumUpTo(w, N)
+
+OFloorVec(b, w) ==
+  [i \in 1..N |-> (b * w[i]) \div OTotalW(w)]
+
+ORemVec(b, w) ==
+  [i \in 1..N |-> (b * w[i]) % OTotalW(w)]
+
+OLeftOver(b, w) == b - OSumUpTo(OFloorVec(b, w), N)
+
+ORanks(b, w, i, j) ==
+  IF ORemVec(b, w)[i] > ORemVec(b, w)[j] THEN TRUE
+  ELSE IF ORemVec(b, w)[i] < ORemVec(b, w)[j] THEN FALSE
+  ELSE i < j
+
+OracleAlloc(b, w) ==
+  LET f == OFloorVec(b, w)
       S == CHOOSE S \in SUBSET (1..N) :
-             /\ Cardinality(S) = lft
-             /\ \A i \in S : \A j \in (1..N) \ S :
-                  r[i] > r[j] \/ (r[i] = r[j] /\ i < j)
-  IN [i \in 1..N |-> f[i] + (IF i \in S THEN 1 ELSE 0)]
+             /\ Cardinality(S) = OLeftOver(b, w)
+             /\ \A i \in S : \A j \in (1..N) \ S : ORanks(b, w, i, j)
+      base == [i \in 1..N |-> f[i] + (IF i \in S THEN 1 ELSE 0)]
+  IN IF WrongOracle
+     THEN [i \in 1..N |-> base[i] + (IF i = 1 THEN 1 ELSE 0)]
+     ELSE base
+
+OracleOk(b, w, a) == a = OracleAlloc(b, w)
+(* ORACLE-END *)
 
 VARIABLES
   budget,
@@ -156,13 +207,14 @@ FloorOrCeil ==
 NoNegative ==
   \A i \in 1..N: alloc[i] >= 0
 
-TieBreakDeterministic ==
-  alloc = CanonicalAlloc(budget, weights)
+OracleAgreement ==
+  OracleOk(budget, weights, alloc)
 
 Inv ==
   /\ TypeOk
   /\ Conservation
   /\ FloorOrCeil
   /\ NoNegative
-  /\ TieBreakDeterministic
+  (* oracle-load-bearing-clause *)
+  /\ OracleAgreement
 =============================================================================
