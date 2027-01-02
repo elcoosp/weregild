@@ -174,5 +174,5 @@ INV-id, API coverage 228/228, trap audit 295/295, doc counts, SMT 41/275, the fo
 gates (idempotency, credit ledger, settlement, billing run, refund, lifecycle, usage
 idempotency, audit chain, allocation, VAT table, proration, store lock, ageing, fee
 settlement, cross-currency settlement, reconciliation journal, reconciliation matching,
-invoice numbering, credit conservation, cycle geometry) and 150
+invoice numbering, credit conservation, cycle geometry) and 156
 adversarial CLI cases all green in one uninterrupted run.

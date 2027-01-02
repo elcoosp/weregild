@@ -219,6 +219,12 @@ check "usage-rate refuses a bad mode" 1 "not a tier table" usage-rate --events "
 check "usage-rate refuses a bad events file" 1 "cannot read" usage-rate --events "$WORK/nope.ndjson"
 check "usage-rate requires --events" 1 "--events is required" usage-rate
 check "usage-rate refuses an overflowing window bound" 1 "--from must be a non-negative integer" usage-rate --events "$WORK/usage.ndjson" --from 99999999999999999999999
+check "usage-rate refuses a negative unit price" 1 "not a tier table" usage-rate --events "$WORK/usage.ndjson" --tiers "100:-1.00"
+check "usage-rate refuses a negative tier cap" 1 "not a tier table" usage-rate --events "$WORK/usage.ndjson" --tiers "-50:1.00,inf:0.75"
+check "usage-rate refuses a non-increasing tier table" 1 "not a tier table" usage-rate --events "$WORK/usage.ndjson" --tiers "100:1.00,50:0.75"
+check "usage-rate refuses a tier after the unbounded one" 1 "not a tier table" usage-rate --events "$WORK/usage.ndjson" --tiers "inf:1.00,100:0.75"
+check "usage-rate refuses a blank tier segment" 1 "not a tier table" usage-rate --events "$WORK/usage.ndjson" --tiers "100:1.00,,inf:0.75"
+check "usage-rate accepts a zero unit price" 0 "charge=EUR 0.00" usage-rate --events "$WORK/usage.ndjson" --tiers "inf:0.00"
 check "credit prints the outstanding balance" 0 "credit: invoice=INV-2026-001 credited=EUR 24.00 outstanding=EUR 148.80" credit
 check "credit writes the ledger json" 0 "wrote credit ledger JSON" credit --out "$WORK/credit.json"
 check_text_file "credit json carries the view" '"credited":{"schema":1,"currency":"EUR","amount":"24.00"}' "$WORK/credit.json"

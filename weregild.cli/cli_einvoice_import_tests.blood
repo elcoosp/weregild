@@ -400,4 +400,28 @@ test "cli usage-rate rates wire usage events against a tier table" {
         _ => ?,
     }
     assert refused_event
+    let refused_negative: bool = try {
+        let _ = usage_rate_output(events, UsageCliPlan { metric: "api_calls", tiers: "100:-1.00", mode: "graduated" }, 0u64, std.u64.MAX)?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+        _ => ?,
+    }
+    assert refused_negative
+    let refused_caps: bool = try {
+        let _ = usage_rate_output(events, UsageCliPlan { metric: "api_calls", tiers: "100:1.00,50:0.75", mode: "graduated" }, 0u64, std.u64.MAX)?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+        _ => ?,
+    }
+    assert refused_caps
+    let refused_after_inf: bool = try {
+        let _ = usage_rate_output(events, UsageCliPlan { metric: "api_calls", tiers: "inf:1.00,100:0.75", mode: "graduated" }, 0u64, std.u64.MAX)?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+        _ => ?,
+    }
+    assert refused_after_inf
 }

@@ -25,7 +25,7 @@ blood run weregild.gates.main -- --api-coverage weregild      -> OK (228/228)
 blood run weregild.gates.main -- --trap-audit                 -> OK (295 sites, 295 allowlisted)
 blood run weregild.gates.main -- --doc-counts                 -> OK (quoted counts match the tree)
 sh proof/smt/run.sh                                           -> files=41 checks=275 failed=0
-bash tools/cli_adversarial.sh <cli-binary>                    -> 150 passed, 0 failed
+bash tools/cli_adversarial.sh <cli-binary>                    -> 156 passed, 0 failed
 ```
 
 Use an isolated db dir per lane: `blood --db /tmp/wg-<lane>-db ...`.
@@ -119,8 +119,8 @@ section and a missing/unreadable file exit 1 with an `audit-verify error:` line.
 graduated|volume] [--from T] [--to T]` reads one wire usage event per line
 (`weregild.wire.decode_usage_event`), ingests them into a `UsageLedger` (duplicates counted,
 a conflicting id refused) and rates the metric over the window with `UsageLedger.rollup`,
-printing the counts, quantity, per-tier lines and charge. 1 CLI test, 7 new adversarial
-cases (150/150), tests 939.
+printing the counts, quantity, per-tier lines and charge. 1 CLI test, 14 new adversarial
+cases (156/156), tests 939.
 
 ## Next candidates, in order of expected value
 

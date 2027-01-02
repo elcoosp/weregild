@@ -149,7 +149,7 @@ CLI commands (`weregild.cli`):
 | `weregild store-show-credit-note --file P [--json] [--out P]` | Print a stored credit note's summary line, or its wire JSON with `--json` |
 | `weregild store-import-invoice --ubl P --book P` | Adopt a UBL 2.1 invoice as the current invoice of a `weregild.store` book file |
 | `weregild audit-verify --file P` | Verify a store audit chain against its payloads: entry count, payload count and head hash |
-| `weregild usage-rate --events P [--metric M] [--tiers S] [--mode graduated\|volume] [--from T] [--to T]` | Rate wire usage events against a tier table: accepted/duplicate counts, quantity, per-tier lines and charge |
+| `weregild usage-rate --events P [--metric M] [--tiers S] [--mode graduated\|volume] [--from T] [--to T]` | Rate wire usage events against an increasing `up_to:price` tier table: accepted/duplicate counts, quantity, per-tier lines and charge |
 | `weregild credit [--out P] [--pdf P] [--invoice INV] [--number CN] [--amount A] [--gross G]` | Credit part of an invoice, print the balance, optionally write the ledger JSON and the credit note PDF |
 
 See [docs/API.md](docs/API.md) for the full public API and [docs/EXAMPLES.md](docs/EXAMPLES.md)
