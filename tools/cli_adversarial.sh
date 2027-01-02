@@ -207,6 +207,13 @@ check_text_file "store-import-invoice book current line" "CURRENT" "$WORK/book.w
 check "store-import-invoice refuses a credit note document" 1 "cannot be read as a UBL 2.1 Invoice" store-import-invoice --ubl "$WORK/note.xml" --book "$WORK/book.wg"
 check "store-import-invoice refuses a file that is not a book" 1 "is not a weregild store book" store-import-invoice --ubl "$WORK/einvoice.xml" --book "$WORK/stored.wg"
 check "store-import-invoice requires its paths" 1 "--ubl and --book are required" store-import-invoice
+check "store-show-book prints the book summary" 0 "book: current=INV/2026 & <x> status=Issued seq=0 applied=0" store-show-book --file "$WORK/book.wg"
+check "store-show-book prints the book totals" 0 "lines=1 subtotal=EUR 144.00 tax=EUR 28.80 total=EUR 172.80" store-show-book --file "$WORK/book.wg"
+check "store-show-book prints the book json" 0 "\"schema\":1" store-show-book --file "$WORK/book.wg" --json
+check "store-show-book writes the view to --out" 0 "wrote store book view to" store-show-book --file "$WORK/book.wg" --out "$WORK/book.txt"
+check "store-show-book refuses an invoice file" 1 "not a weregild store book" store-show-book --file "$WORK/stored.wg"
+check "store-show-book refuses a missing file" 1 "cannot read" store-show-book --file "$WORK/nope.wg"
+check "store-show-book requires a file" 1 "--file is required" store-show-book
 check "audit-verify refuses a store file without an audit chain" 1 "not a weregild store file with an audit chain" audit-verify --file "$WORK/stored.wg"
 check "audit-verify refuses a missing file" 1 "cannot read" audit-verify --file "$WORK/nope.wg"
 check "audit-verify requires a file" 1 "--file is required" audit-verify

@@ -87,6 +87,15 @@ pub enum Command {
         @cli.Command(long: "out", help: "Path of the weregild store credit note file to write", default: "")
         out: str,
     },
+    @cli.Command(help: "Read a weregild store book file and print its summary or wire JSON")
+    StoreShowBook {
+        @cli.Command(long: "file", help: "Path of the weregild store book file to read", default: "")
+        file: str,
+        @cli.Command(long: "json", help: "Print the weregild wire JSON instead of the summary")
+        json: bool,
+        @cli.Command(long: "out", help: "Write the output to this path; omit to print it", default: "")
+        out: str,
+    },
     @cli.Command(help: "Read a weregild store credit note file and print its summary or wire JSON")
     StoreShowCreditNote {
         @cli.Command(long: "file", help: "Path of the weregild store credit note file to read", default: "")
@@ -1171,6 +1180,44 @@ priv fn dispatch(cmd: Command) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails {
                 },
             }
             std.sys.Stdio.write_out(body)?
+            0u8
+        },
+        .StoreShowBook { file, json, out } => {
+            if file.len() == 0u64 {
+                std.sys.Stdio.eprintln("store-show-book error: --file is required")
+                return 1u8
+            }
+            let body: str = try {
+                store_show_book_output(file, json)?
+            } catch {
+                std.sys.IoError { .. } => {
+                    std.sys.Stdio.eprintln("store-show-book error: cannot read '${echo_arg(file)}'")
+                    return 1u8
+                },
+                std.Malformed { .. } => {
+                    std.sys.Stdio.eprintln("store-show-book error: the file is not a weregild store book in EUR")
+                    return 1u8
+                },
+                decimal.InvalidScale { .. } => {
+                    std.sys.Stdio.eprintln("store-show-book error: invalid decimal scale")
+                    return 1u8
+                },
+                std.Overflow { .. } => {
+                    std.sys.Stdio.eprintln("store-show-book error: amount out of range")
+                    return 1u8
+                },
+            }
+            if out.len() > 0u64 {
+                std.sys.Fs.write_atomic(out, std.bytes.of_str(body)) catch {
+                    _ => {
+                        std.sys.Stdio.eprintln("store-show-book error: cannot write '${echo_arg(out)}'")
+                        return 1u8
+                    },
+                }
+                std.sys.Stdio.write_out("wrote store book view to ${echo_arg(out)}\n")?
+            } else {
+                std.sys.Stdio.write_out(body)?
+            }
             0u8
         },
         .StoreShowInvoice { file, json, out } => {
@@ -3037,4 +3084,22 @@ priv fn export_ubl_credit_note_text(spec: UblExportCli) -> str needs { std.sys.F
         weregild.einvoice.Party.new(spec.buyer, spec.buyer_vat, spec.buyer_country),
         spec.date,
     )?
+}
+
+/// Loads the store book at `path` (`weregild.store.load_book`) and renders it either as its
+/// weregild wire JSON (`weregild.wire.encode_book`) or as one summary line: the current
+/// invoice's number, status, line count and totals, the number-sequence counter and the
+/// count of applied idempotency keys (WER-02, WER-22, WER-26).
+priv fn store_show_book_output(path: str, json: bool) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, decimal.InvalidScale, std.Overflow } {
+    let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = weregild.store.load_book(path, move weregild.currency.EUR {})?
+    if json {
+        let out: str = weregild.wire.encode_book(book)
+        out.push("\n")
+        return out
+    }
+    let seq: u64 = weregild.invoice.InvoiceBook.sequence(book)
+    let applied: u64 = weregild.invoice.InvoiceBook.applied_count(book)
+    let cur: weregild.invoice.Invoice<weregild.currency.EUR> = weregild.invoice.InvoiceBook.current(book)
+    let totals: weregild.invoice.Totals<weregild.currency.EUR> = cur.totals()?
+    "book: current=${echo_arg(cur.number)} status=${echo_arg(invoice_status_text(cur.status))} seq=${seq} applied=${applied} lines=${cur.lines.len()} subtotal=${weregild.money.Money.format(totals.subtotal)} tax=${weregild.money.Money.format(totals.tax)} total=${weregild.money.Money.format(totals.total)}\n"
 }

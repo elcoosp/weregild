@@ -646,3 +646,29 @@ test "cli audit-append extends a store audit chain and keeps it verifiable" {
         assert still_valid.starts_with("audit: entries=1 payloads=1 verified=true head=")
     }
 }
+
+test "cli store-show-book prints a book summary and its wire JSON" {
+    // INV-id: WER-02, WER-22, WER-26
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let tmp = std.r#test.TempDir.with_prefix("wg-cli-sb")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let book_path: str = "${std.r#test.TempDir.path(tmp)}/book.wg"
+        let book: weregild.invoice.InvoiceBook<weregild.currency.EUR> = weregild.invoice.InvoiceBook.new(weregild.invoice.Invoice.new("INV-BOOK-1", move weregild.currency.EUR {}))
+        weregild.store.save_book(book_path.clone(), book)?
+        let summary: str = store_show_book_output(book_path, false) ?? ""
+        assert summary == "book: current=INV-BOOK-1 status=Draft seq=0 applied=0 lines=0 subtotal=EUR 0.00 tax=EUR 0.00 total=EUR 0.00\n"
+        let json: str = store_show_book_output(book_path, true) ?? ""
+        assert json.contains("\"number\":\"INV-BOOK-1\"")
+        assert json.ends_with("\n")
+        let invoice_path: str = "${std.r#test.TempDir.path(tmp)}/inv.wg"
+        let _ = weregild.store.save_invoice(invoice_path, weregild.invoice.Invoice.new("INV-X", move weregild.currency.EUR {}))?
+        let wrong: bool = try {
+            let _ = store_show_book_output("${std.r#test.TempDir.path(tmp)}/inv.wg", false)?
+            false
+        } catch {
+            std.Malformed { .. } => true,
+            _ => ?,
+        }
+        assert wrong
+    }
+}
