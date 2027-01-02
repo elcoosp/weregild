@@ -181,6 +181,11 @@ pub fn run_doc_counts() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sy
     ci_phrases.push("Install Blood $toolchain")
     ci_phrases.push("--version $toolchain")
     let failures: u64 = 0u64
+    let drift: Vec<str> = dc_pin_drift(toolchain)?
+    for d in drift {
+        std.sys.Stdio.write_out("doc counts: $d records a toolchain pin other than $toolchain\n")?
+    }
+    failures += drift.len()
     let checks: [str; 6] = ["README.md", "CLAIMS.md", "docs/STATUS.md", "docs/RELEASE_CHECKLIST.md", "docs/RELEASE.md", ".github/workflows/ci.yml"]
     let texts: [str; 6] = [readme, claims, status_text, checklist, release, ci_text]
     let phrase_sets: [Vec<str>; 6] = [readme_phrases, claims_phrases, status_phrases, checklist_phrases, release_phrases, ci_phrases]
@@ -199,6 +204,37 @@ pub fn run_doc_counts() -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sy
         std.sys.Stdio.write_out("doc counts gate: OK (tests $tests, invariants $invariants, T3 $t3, proven $proven, hashed $hashed, API $api, traps $traps, SMT ${smt.0}/${smt.1}, bench rows $rows, fuzz targets $targets, toolchain $toolchain)\n")?
         0u8
     }
+}
+
+/// Every committed artifact and configuration pin must carry the workspace toolchain: the
+/// `"toolchain": "X"` field of every `proof/*.json` manifest that records one, the
+/// `toolchain` row of `inv.toml`, the `blood` pin of `slo.toml` and the `Toolchain: Blood`
+/// line of `AGENTS.md`. Returns the label of each source that disagrees (empty when the
+/// whole tree agrees with the workspace pin).
+priv fn dc_pin_drift(toolchain: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let drift: Vec<str> = Vec.new<str>()
+    let pin: str = "\"toolchain\": \"${toolchain}\""
+    let entries = std.sys.Fs.list("proof")?
+    for ent in entries {
+        if !ent.name.ends_with(".json") { continue }
+        let text: str = std.sys.Fs.read_text(std.path.join("proof", ent.name))?
+        if text.contains("\"toolchain\": \"") && !text.contains(pin) {
+            drift.push(std.path.join("proof", ent.name))
+        }
+    }
+    let inv_text: str = std.sys.Fs.read_text("inv.toml")?
+    if !inv_text.contains("toolchain = \"${toolchain}\"") {
+        drift.push("inv.toml")
+    }
+    let slo_text: str = std.sys.Fs.read_text("slo.toml")?
+    if !slo_text.contains("blood = \"${toolchain}\"") {
+        drift.push("slo.toml")
+    }
+    let agents_text: str = std.sys.Fs.read_text("AGENTS.md")?
+    if agents_text.contains("Toolchain: Blood") && !agents_text.contains("Toolchain: Blood `$toolchain`") {
+        drift.push("AGENTS.md")
+    }
+    drift
 }
 
 priv fn workspace_toolchain(text: str) -> str {

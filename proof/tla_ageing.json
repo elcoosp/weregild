@@ -2,7 +2,7 @@
   "gate": "TLA-AGEING",
   "content": "TLA+ model of weregild accounts-receivable ageing (WER-40) over 21 finite scenarios covering the 0/1/30/31/60/61/90/91 bucket edges, leap and year boundaries, future due dates, partial and fully paid invoices, negative outstanding, negative amounts, malformed dates and extreme years: an independent year-serial day oracle and range-table bucket oracle check calendar-day agreement, sign and bounds, bucket edges, refusals, five fixed-order buckets and exact outstanding totals",
   "date": "2027-01-01",
-  "toolchain": "0.0.29",
+  "toolchain": "0.0.30",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
   "status": "green",
   "inv_ids": ["WER-40"],

@@ -2,7 +2,7 @@
   "gate": "TLA-RECONCILE-MATCH",
   "content": "TLA+ model of weregild bank-statement reconciliation matching (WER-33) over four finite invoices A, B, C, D and two payments: exact reference-and-amount match preferred over a unique amount match, ambiguous and unknown payments unmatched, only Issued invoices settled and each invoice settled at most once, checked against an independent set-based oracle and a second deterministic scan order",
   "date": "2027-01-01",
-  "toolchain": "0.0.29",
+  "toolchain": "0.0.30",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
   "status": "green",
   "inv_ids": ["WER-33"],

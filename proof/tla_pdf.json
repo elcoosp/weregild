@@ -2,7 +2,7 @@
   "gate": "TLA-PDF",
   "content": "TLA+ model of weregild PDF 1.7 well-formedness (WER-16) over 40 finite invoice scenarios (8 row counts x 5 amount shapes): header %PDF-1.7, trailing %%EOF, object layout, byte-accurate xref offsets and startxref/trailer pointers, page count, Pages /Count and /Kids, Page /Contents refs, Contents /Length, exact subtotal/tax/total lines, deterministic renders, and agreement with independently re-derived validator oracle predicates; wrong-header, missing-eof, wrong-xref-offset, missing-totals, nondeterministic-timestamp, page-count-off, drop-kid, wrong-contents-ref, wrong-content-length and oracle-xref/header/footer/pages/totals non-identity mutants each violate Inv",
   "date": "2027-01-01",
-  "toolchain": "0.0.29",
+  "toolchain": "0.0.30",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
   "status": "green",
   "inv_ids": ["WER-16"],

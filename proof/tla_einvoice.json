@@ -2,7 +2,7 @@
   "gate": "TLA-EINVOICE",
   "content": "TLA+ model of weregild UBL 2.1 / EN 16931 e-invoice XML (WER-31) over 15 finite invoice scenarios: deterministic document renders, tax total and legal monetary totals equal to the invoice arithmetic, per-line nets, XML-escaped text with no raw < > and every & an entity, typed refusals (EmptyInvoice, MissingNumber, MissingPartyName/Vat/Country, BadIssueDate), an independent XML parser and validator oracle with structurally independent oracle blocks and oracle load-bearing self-tests; unescaped-ampersand, totals-mismatch, missing-line-net, wrong-total, empty-number-accepted, nondeterministic-output, oracle-non-identity, helper-sensitivity mutants (wrong-escape-map, wrong-price-format, wrong-quantity-format, wrong-rounding, wrong-blank, wrong-leap, wrong-attr, wrong-digit-val) and the oracle-only swap-parties order mutant each violate Inv",
   "date": "2027-01-01",
-  "toolchain": "0.0.29",
+  "toolchain": "0.0.30",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
   "status": "green",
   "inv_ids": ["WER-31"],

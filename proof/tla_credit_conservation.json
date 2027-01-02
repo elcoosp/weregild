@@ -2,7 +2,7 @@
   "gate": "TLA-CREDIT-CONSERVATION",
   "content": "TLA+ model of weregild credit-note totals and the cumulative over-credit bound (WER-29) over two invoices, four notes and a four-entry journal: total = subtotal + tax against an independent oracle, cumulative credited <= gross, over-credit refusal with no state change, replay no-change and no duplicate key",
   "date": "2027-01-01",
-  "toolchain": "0.0.29",
+  "toolchain": "0.0.30",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
   "status": "green",
   "inv_ids": ["WER-29"],

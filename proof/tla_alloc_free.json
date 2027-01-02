@@ -2,7 +2,7 @@
   "gate": "TLA-ALLOC-FREE",
   "content": "TLA+ model of the weregild allocation-free hot path (WER-20) over finite currencies, boundary amounts, quantity/divisor grids and VAT rates: money add/sub/mul/div/compare and tax_on perform zero heap allocations, return exact rounded results, refuse overflow and DivByZero, and agree with an independent hot-path oracle",
   "date": "2027-01-01",
-  "toolchain": "0.0.29",
+  "toolchain": "0.0.30",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
   "status": "green",
   "inv_ids": ["WER-20"],

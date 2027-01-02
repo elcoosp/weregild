@@ -2,7 +2,7 @@
   "gate": "TLA-CYCLE",
   "content": "TLA+ model of weregild cycle geometry and subscription status (WER-24) over finite days -3..3 and all 49 cycles including direct extreme literals: exact days/overlap/contains on cycles accepted by Cycle.new against a structurally independent ORACLE block oracle (successor-stepped day sets, set-membership containment, set-intersection cardinality overlap and successor-reachability acceptance), saturating subtraction that clamps without wrapping, the allowed command-determined Trialing/Active/Canceled transition table matching ref_status_transition, and sensitivity mutants for off-by-one days, inverted overlap, wrong contains, saturate wrap, wrong transition target, no-op cancel, an over-strict Cycle.new acceptance relation (oracle-only, missed by the previous model) and a non-identity oracle.",
   "date": "2027-01-02",
-  "toolchain": "0.0.29",
+  "toolchain": "0.0.30",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
   "status": "green",
   "inv_ids": ["WER-24"],

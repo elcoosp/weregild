@@ -5,7 +5,7 @@
 
 version = 1
 project = "weregild"
-toolchain = "0.0.29"
+toolchain = "0.0.30"
 
 [[inv]]
 id = "WER-01"

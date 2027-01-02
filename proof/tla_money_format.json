@@ -2,7 +2,7 @@
   "gate": "TLA-MONEY-FORMAT",
   "content": "TLA+ model of weregild locale money formatting (WER-21) over 19 finite locale tags (bundled en/fr/de/ar/ja/hi/ru, root en-US/en-GB/xx-YY and nine unparseable tags), three currencies (JPY 0, EUR 2, KWD 3) and eight amounts: exact minor-unit fraction digits, locale grouping and decimal placement, deterministic output, fallback to Money.format on an unparseable tag, no rounding and output re-parse against an independent oracle, with wrong-digits, bad-grouping, no-fallback, rounding-format, wrong-currency-symbol and oracle-non-identity mutants",
   "date": "2027-01-01",
-  "toolchain": "0.0.29",
+  "toolchain": "0.0.30",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
   "status": "green",
   "inv_ids": ["WER-21"],

@@ -2,7 +2,7 @@
   "gate": "TLA-INV-SCANNER",
   "content": "TLA+ model of the weregild INV-id gate scanner (WER-25): test titles, contiguous standalone preceding comments and the first contiguous standalone body comment block are counted and deduplicated, near-miss tokens are rejected, and the result matches an independent ordered line-level oracle across 47 finite source fixtures",
   "date": "2027-01-01",
-  "toolchain": "0.0.29",
+  "toolchain": "0.0.30",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
   "status": "green",
   "inv_ids": [

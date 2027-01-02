@@ -2,7 +2,7 @@
   "gate": "TLA-LOCALE-PARSE",
   "content": "TLA+ model of weregild locale-aware amount parsing (WER-32) over five finite locales (en-US, fr-FR, de-CH, hi-IN, ar-EG), two currencies (EUR 2, KWD 3) and 75 finite token strings: accepted values exact against an independent oracle, non-ASCII Arabic-Indic/Extended Arabic-Indic/Devanagari/fullwidth digits and the Arabic decimal separator normalised value-preservingly, malformed Latin/Indian grouping and mixed separator kinds rejected, one leading or trailing own-currency marker stripped, foreign and repeated markers rejected, empty/sign-only inputs rejected, and non-zero sub-minor digits refused Inexact, with bad-grouping-accepted, foreign-marker-accepted, repeated-marker-accepted, wrong-digits-accepted, sub-minor-rounds, oracle-non-identity and trim-regressed mutants",
   "date": "2027-01-01",
-  "toolchain": "0.0.29",
+  "toolchain": "0.0.30",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
   "status": "green",
   "inv_ids": ["WER-32"],

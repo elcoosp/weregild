@@ -2,7 +2,7 @@
   "gate": "TLA-FX-SETTLE",
   "content": "TLA+ model of weregild cross-currency settlement (WER-37) over a finite currency table {EUR, USD, KWD} plus an unknown code, the EUR cross conversion with a single rounding into the invoice currency, and the WER-34 settlement rules: same-currency identity, single-rounding agreement with an independent exact FX oracle, positive converted only, unknown currency rejected, zero/negative converted amount rejected, settlement conservation and paid bounds",
   "date": "2027-01-01",
-  "toolchain": "0.0.29",
+  "toolchain": "0.0.30",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
   "status": "green",
   "inv_ids": ["WER-37"],

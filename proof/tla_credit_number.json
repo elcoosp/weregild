@@ -2,7 +2,7 @@
   "gate": "TLA-CREDIT-NUMBER",
   "content": "TLA+ model of weregild credit-note numbering and idempotency (WER-30) over one ledger with counter bounded at 5, two invoices capped at 4, two idempotency keys, a four-entry journal and four operations: sequential gap-free zero-padded numbering, counter matches number, duplicate key replays the recorded note without state change, refused credits mutate nothing, journal conservation and an independent numbering oracle, with 6 mutants",
   "date": "2027-01-01",
-  "toolchain": "0.0.29",
+  "toolchain": "0.0.30",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
   "status": "green",
   "inv_ids": ["WER-30"],

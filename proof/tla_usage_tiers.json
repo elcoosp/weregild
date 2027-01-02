@@ -2,7 +2,7 @@
   "gate": "TLA-USAGE-TIERS",
   "content": "TLA+ model of weregild usage aggregation and tier rating (WER-23) over six finite usage events (a duplicate timestamp on metric \"m\"), half-open [from, to) windows, four tier tables, both graduated and volume modes: exact window sum, half-open boundaries without double count, same-timestamp sum, graduated slice pricing at each tier's own unit price, volume whole-quantity pricing at the reached tier, and agreement with a structurally independent aggregation/rating oracle with oracle independence and oracle load-bearing self-tests; double-count-boundary, missing-last-event, flat-rate, graduated-wrong-tier, volume-uses-graduated, graduated-gap (oracle-only), drop-duplicate-timestamp (invisible on the previous ledger) and oracle-non-identity mutants each violate Inv",
   "date": "2027-01-02",
-  "toolchain": "0.0.29",
+  "toolchain": "0.0.30",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
   "status": "green",
   "inv_ids": ["WER-23"],

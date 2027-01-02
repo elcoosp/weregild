@@ -2,7 +2,7 @@
   "gate": "TLA-OVERFLOW",
   "content": "TLA+ model of the weregild Money overflow contract (WER-09) over finite amounts near the signed integer boundaries: add, sub, mul and div whose exact result leaves [IntMin, IntMax] fail std.Overflow, every in-range result is exact, nothing wraps or saturates, and every verdict agrees with an independent checked-arithmetic oracle",
   "date": "2027-01-01",
-  "toolchain": "0.0.29",
+  "toolchain": "0.0.30",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
   "status": "green",
   "inv_ids": ["WER-09"],

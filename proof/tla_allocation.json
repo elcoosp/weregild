@@ -2,7 +2,7 @@
   "gate": "TLA-ALLOCATION",
   "content": "TLA+ model of weregild largest-remainder allocation (WER-07) over three weights in 0..4 and budgets 0..6: conservation, floor/ceil bounds, non-negativity and agreement with a structurally independent largest-remainder oracle with oracle independence and oracle load-bearing self-tests; round-down, ceil, lost-remainder, tiebreak-reverse, extra-first, negative, complement-remainder, weight-cap (oracle-only, missed by the previous 0..3 domain) and oracle-non-identity mutants each violate Inv",
   "date": "2027-01-02",
-  "toolchain": "0.0.29",
+  "toolchain": "0.0.30",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
   "status": "green",
   "inv_ids": ["WER-07"],

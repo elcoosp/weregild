@@ -156,6 +156,14 @@ the same summary line as `audit-verify`. It refuses a file that holds any sectio
 the audit chain (the rewrite keeps only the audit section), a tampered chain and a payload too
 large to store. 1 CLI test, 8 new adversarial cases (189/189), tests 944.
 
+## Wave 117 — toolchain pin refresh + pin-drift guard in `--doc-counts`
+
+Every recorded pin now carries the workspace toolchain (0.0.30): `inv.toml`, `slo.toml`,
+`AGENTS.md` and the 39 `proof/tla_*.json` manifests. `--doc-counts` gained a pin-drift check
+(`dc_pin_drift`) that fails when a manifest, `inv.toml`, `slo.toml` or `AGENTS.md` records a
+different pin. Verified by flipping `proof/tla_cycle.json` back to 0.0.29 (gate FAIL) and
+restoring it (gate OK). No new tests or adversarial cases.
+
 ## Next candidates, in order of expected value
 
 - `weregild.store` load: `bench_store_load_events_200` ~394k insts (200 events) — the per-event

@@ -2,7 +2,7 @@
   "gate": "TLA-TOTALS",
   "content": "TLA+ model of weregild invoice totals conservation (WER-01) over a finite domain of 0..3-line invoices in integer minor units: subtotal = sum(line net), tax = sum(line tax), total = sum(line gross) = subtotal + tax exactly, with single half-even per-line net/tax rounding, no rounding or drift loss, and agreement with an independent rounding/totals oracle",
   "date": "2027-01-01",
-  "toolchain": "0.0.29",
+  "toolchain": "0.0.30",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
   "status": "green",
   "inv_ids": ["WER-01"],

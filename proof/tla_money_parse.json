@@ -2,7 +2,7 @@
   "gate": "TLA-MONEY-PARSE",
   "content": "TLA+ model of WER-08 Money.parse total and exact over finite digit, separator, sign, currency and malformed token classes {JPY (0), EUR (2), KWD (3)}: every input either fails a declared error (Malformed, Inexact, Overflow, InvalidScale) or yields a bounded Money whose canonical format re-parses to the same minor value, scale and sign, with no silent rounding, no negative zero and an independent parse/format oracle",
   "date": "2027-01-01",
-  "toolchain": "0.0.29",
+  "toolchain": "0.0.30",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
   "status": "green",
   "inv_ids": ["WER-08"],

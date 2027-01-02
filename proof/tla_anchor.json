@@ -2,7 +2,7 @@
   "gate": "TLA-ANCHOR",
   "content": "TLA+ model of weregild external audit anchor (WER-28): Anchor { head, size, keyed mac } sealed over a log verifies iff the key is non-empty, the log verifies, the log's Merkle root and length equal the anchored ones and the keyed digest matches; rollback, extension, rewrite, wrong key, empty key, invalid log and tampered mac are rejected, checked against an independent oracle",
   "date": "2027-01-01",
-  "toolchain": "0.0.29",
+  "toolchain": "0.0.30",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
   "status": "green",
   "inv_ids": ["WER-28"],

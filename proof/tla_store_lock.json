@@ -2,7 +2,7 @@
   "gate": "TLA-STORE-LOCK",
   "content": "TLA+ model of weregild store single-writer lock (WER-39) over two holder identities, a lock existence bit, a holder set, the lock_is_held observation and an independent holder-count oracle: at most one holder, lock/holder consistency, accurate reporting, failed-acquire no-mutation, idempotent release and oracle agreement",
   "date": "2027-01-01",
-  "toolchain": "0.0.29",
+  "toolchain": "0.0.30",
   "tool": "sTLA+ v1.14.0 (TLC 2026.12.16), macOS arm64 release, sha256 ba4c3862271a8852d55e7e765e84c4862202e58ead810ade4a55775c90b0b54a",
   "status": "green",
   "inv_ids": ["WER-39"],
