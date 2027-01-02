@@ -2433,7 +2433,7 @@ priv fn parse_usage_u64(text: str) -> Option<u64> {
 
 /// Builds a `PricePlan` for `metric` from `100:1.00,inf:0.75`: one `up_to:unit_price` pair per
 /// tier (`inf` marks the unbounded tier) in the order given, and the tier `mode`
-/// (`graduated` or `volume`). A blank segment, a non-positive unit price, a negative or
+/// (`graduated` or `volume`). A blank segment, a negative unit price, a non-positive or
 /// non-increasing cap, and any tier after the unbounded one are refused as malformed.
 priv fn usage_plan(metric: str, tiers_spec: str, mode_text: str) -> weregild.usage.PricePlan<weregild.currency.EUR> fails { std.Malformed } {
     let mode: weregild.usage.TierMode = if mode_text == "volume" {
